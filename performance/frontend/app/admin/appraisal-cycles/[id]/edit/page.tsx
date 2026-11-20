@@ -9,6 +9,17 @@ import CycleDesignBuilder, {
     validateCycleDesign,
     type CycleDesign
 } from '@/components/appraisals/CycleDesignBuilder';
+import CycleDateTimeline from '@/components/appraisals/CycleDateTimeline';
+import {
+    STEP_LABELS,
+    STEP_ORDER,
+    deriveDefaultPeriod,
+    suggestStepDates,
+    todayDay,
+    validateCycleDates,
+    type CycleDateError,
+    type StepKey
+} from '@/lib/appraisal-cycle-dates';
 import {
     Alert,
     Box,
@@ -86,24 +97,33 @@ const cycleTypeLabels: Record<string, string> = {
     adhoc: 'Ad-Hoc Review'
 };
 
-const phaseLabels: Record<string, string> = {
-    selfAssessment: 'Self-Assessment',
-    managerReview: 'Manager Review',
-    calibration: 'Calibration',
-    finalReview: 'Final Review'
-};
-
 const setupStepLabels = ['Review period', 'Review design', 'People', 'Confirm'];
 
+const DATE_FIELD_PATTERN = /^(periodStart|periodEnd|phases\.|responseDeadlines\.)/;
+
+function blankPhases(): Record<StepKey, { startDate: string; endDate: string }> {
+    return {
+        goalSetting: { startDate: '', endDate: '' },
+        selfAssessment: { startDate: '', endDate: '' },
+        managerReview: { startDate: '', endDate: '' },
+        calibration: { startDate: '', endDate: '' },
+        finalReview: { startDate: '', endDate: '' }
+    };
+}
+
 function createDefaultFormData() {
-    const currentYear = new Date().getUTCFullYear();
+    // SS-7: the default review period ends yesterday, so self-assessment can
+    // open today without breaking the "period ends before self-assessment" rule.
+    // Step dates start empty (steps open as the previous one finishes); HR can
+    // fill them with "Use suggested dates", which also always passes.
+    const { periodStart, periodEnd } = deriveDefaultPeriod(todayDay(), 'annual');
 
     return {
         name: '',
         description: '',
         cycleType: 'annual',
-        periodStart: `${currentYear}-01-01`,
-        periodEnd: `${currentYear}-12-31`,
+        periodStart,
+        periodEnd,
         okrWeight: 40,
         workflowDefinition: JSON.parse(JSON.stringify(DEFAULT_CYCLE_DESIGN)) as CycleDesign,
         sourceTemplate: { id: 'balanced_performance', name: 'Balanced performance review', version: 1 },
@@ -111,12 +131,7 @@ function createDefaultFormData() {
             type: 'organization',
             targetIds: [] as string[]
         },
-        phases: {
-            selfAssessment: { startDate: '', endDate: '' },
-            managerReview: { startDate: '', endDate: '' },
-            calibration: { startDate: '', endDate: '' },
-            finalReview: { startDate: '', endDate: '' }
-        },
+        phases: blankPhases(),
         settings: {
             allowSelfRating: true,
             requireDocumentUpload: false,
@@ -207,6 +222,40 @@ export default function EditAppraisalCyclePage() {
     const [participantTeam, setParticipantTeam] = useState('all');
     const [setupStep, setSetupStep] = useState(0);
     const [cycleStatus, setCycleStatus] = useState('draft');
+    // Stored launch deadlines are not edited here, but the server applies them
+    // when validating step overlap, so the browser checks must see them too.
+    const [storedResponseDeadlines, setStoredResponseDeadlines] = useState<{ selfAssessmentDue?: string; managerReviewDue?: string } | null>(null);
+    // Server date errors stay visible until the form changes after that save.
+    const [serverDateErrors, setServerDateErrors] = useState<{ errors: CycleDateError[]; snapshot: unknown } | null>(null);
+
+    const clientDateErrors = useMemo(
+        () => validateCycleDates({ ...formData, responseDeadlines: storedResponseDeadlines }),
+        [formData, storedResponseDeadlines]
+    );
+    const dateErrors = useMemo(() => {
+        const fromServer = serverDateErrors && serverDateErrors.snapshot === formData ? serverDateErrors.errors : [];
+        const seen = new Set<string>();
+        return [...clientDateErrors, ...fromServer].filter((item) => {
+            const key = `${item.field}|${item.message}`;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        });
+    }, [clientDateErrors, serverDateErrors, formData]);
+    const dateFieldProps = (field: string) => {
+        const messages = dateErrors.filter((item) => item.field === field).map((item) => item.message);
+        return messages.length ? { error: true, helperText: messages.join(' ') } : {};
+    };
+    const dateErrorSummary = (count: number) => `Fix ${count} date problem${count === 1 ? '' : 's'} before continuing. Each one is shown next to its date below.`;
+    const updatePhaseDate = (step: StepKey, edge: 'startDate' | 'endDate', value: string) => setFormData((current) => ({
+        ...current,
+        phases: { ...current.phases, [step]: { ...current.phases[step], [edge]: value } }
+    }));
+    const applySuggestedStepDates = () => setFormData((current) => ({
+        ...current,
+        phases: suggestStepDates({ periodStart: current.periodStart, periodEnd: current.periodEnd }, todayDay())
+    }));
+    const clearStepDates = () => setFormData((current) => ({ ...current, phases: blankPhases() }));
 
     useEffect(() => {
         const fetchCycle = async () => {
@@ -219,6 +268,7 @@ export default function EditAppraisalCyclePage() {
                 const response = await api.get(`/appraisals/cycles/${cycleId}`);
                 const cycle = response.data.data;
                 setCycleStatus(cycle.status || 'draft');
+                setStoredResponseDeadlines(cycle.responseDeadlines?.selfAssessmentDue ? cycle.responseDeadlines : null);
 
                 setFormData({
                     name: cycle.name,
@@ -230,24 +280,10 @@ export default function EditAppraisalCyclePage() {
                     workflowDefinition: cycle.workflowDefinition || JSON.parse(JSON.stringify(DEFAULT_CYCLE_DESIGN)),
                     sourceTemplate: cycle.sourceTemplate || { id: 'balanced_performance', name: 'Balanced performance review', version: 1 },
                     scope: cycle.scope || { type: 'organization', targetIds: [] },
-                    phases: {
-                        selfAssessment: {
-                            startDate: formatDateForInput(cycle.phases?.selfAssessment?.startDate),
-                            endDate: formatDateForInput(cycle.phases?.selfAssessment?.endDate)
-                        },
-                        managerReview: {
-                            startDate: formatDateForInput(cycle.phases?.managerReview?.startDate),
-                            endDate: formatDateForInput(cycle.phases?.managerReview?.endDate)
-                        },
-                        calibration: {
-                            startDate: formatDateForInput(cycle.phases?.calibration?.startDate),
-                            endDate: formatDateForInput(cycle.phases?.calibration?.endDate)
-                        },
-                        finalReview: {
-                            startDate: formatDateForInput(cycle.phases?.finalReview?.startDate),
-                            endDate: formatDateForInput(cycle.phases?.finalReview?.endDate)
-                        }
-                    },
+                    phases: Object.fromEntries(STEP_ORDER.map((step) => [step, {
+                        startDate: formatDateForInput(cycle.phases?.[step]?.startDate),
+                        endDate: formatDateForInput(cycle.phases?.[step]?.endDate)
+                    }])) as ReturnType<typeof blankPhases>,
                     settings: {
                         ...createDefaultFormData().settings,
                         ...(cycle.settings || {})
@@ -368,13 +404,9 @@ export default function EditAppraisalCyclePage() {
             return;
         }
 
-        if (!formData.periodStart || !formData.periodEnd) {
-            setSaveError('Set the cycle period start and end dates.');
-            return;
-        }
-
-        if (new Date(formData.periodStart) > new Date(formData.periodEnd)) {
-            setSaveError('Cycle period end date must be after the start date.');
+        if (clientDateErrors.length > 0) {
+            if (isNewCycle) setSetupStep(0);
+            setSaveError(dateErrorSummary(clientDateErrors.length));
             return;
         }
 
@@ -438,7 +470,19 @@ export default function EditAppraisalCyclePage() {
             router.push('/admin/appraisal-cycles');
         } catch (err: any) {
             console.error('Save cycle error:', err);
-            setSaveError(err.response?.data?.error || err.message || 'Failed to save cycle');
+            const fieldErrors: CycleDateError[] = Array.isArray(err.response?.data?.fieldErrors) ? err.response.data.fieldErrors : [];
+            const dateProblems = fieldErrors.filter((item) => DATE_FIELD_PATTERN.test(String(item.field || '')));
+            const otherProblems = fieldErrors.filter((item) => !DATE_FIELD_PATTERN.test(String(item.field || '')));
+            if (fieldErrors.length > 0) {
+                setServerDateErrors({ errors: dateProblems, snapshot: formData });
+                if (isNewCycle && dateProblems.length > 0) setSetupStep(0);
+                setSaveError([
+                    ...(dateProblems.length ? [dateErrorSummary(dateProblems.length)] : []),
+                    ...otherProblems.map((item) => item.message)
+                ].join(' '));
+            } else {
+                setSaveError(err.response?.data?.error || err.message || 'Failed to save cycle');
+            }
         } finally {
             setSaving(false);
         }
@@ -457,12 +501,8 @@ export default function EditAppraisalCyclePage() {
                 setSaveError('Give this review cycle a clear name, such as “2026 Mid-Year Review”.');
                 return;
             }
-            if (!formData.periodStart || !formData.periodEnd) {
-                setSaveError('Choose the performance period this review covers.');
-                return;
-            }
-            if (new Date(formData.periodStart) > new Date(formData.periodEnd)) {
-                setSaveError('The performance period must end after it starts.');
+            if (dateErrors.length > 0) {
+                setSaveError(dateErrorSummary(dateErrors.length));
                 return;
             }
             setSetupStep(1);
@@ -594,7 +634,15 @@ export default function EditAppraisalCyclePage() {
                                         <Select
                                             value={formData.cycleType}
                                             label="Cycle Type"
-                                            onChange={(e) => setFormData({ ...formData, cycleType: e.target.value as any })}
+                                            onChange={(e) => setFormData((current) => {
+                                                const cycleType = e.target.value as string;
+                                                // Keep the default period in step with the cycle type until HR edits it.
+                                                const previousDefault = deriveDefaultPeriod(todayDay(), current.cycleType);
+                                                const untouched = isNewCycle
+                                                    && current.periodStart === previousDefault.periodStart
+                                                    && current.periodEnd === previousDefault.periodEnd;
+                                                return { ...current, cycleType, ...(untouched ? deriveDefaultPeriod(todayDay(), cycleType) : {}) };
+                                            })}
                                         >
                                             {Object.entries(cycleTypeLabels).map(([value, label]) => (
                                                 <MenuItem key={value} value={value}>{label}</MenuItem>
@@ -616,55 +664,68 @@ export default function EditAppraisalCyclePage() {
                                     <TextField
                                         fullWidth
                                         type="date"
-                                        label="Period Start"
+                                        label="Review period starts"
+                                        name="periodStart"
                                         value={formData.periodStart}
                                         onChange={(e) => setFormData({ ...formData, periodStart: e.target.value })}
                                         InputLabelProps={{ shrink: true }}
+                                        {...dateFieldProps('periodStart')}
                                     />
                                 </Grid>
                                 <Grid size={{ xs: 12, md: 6 }}>
                                     <TextField
                                         fullWidth
                                         type="date"
-                                        label="Period End"
+                                        label="Review period ends"
+                                        name="periodEnd"
                                         value={formData.periodEnd}
                                         onChange={(e) => setFormData({ ...formData, periodEnd: e.target.value })}
                                         InputLabelProps={{ shrink: true }}
+                                        {...dateFieldProps('periodEnd')}
                                     />
                                 </Grid>
                             </Grid>
                         </CardContent>
                     </Card>}
 
-                    {!isNewCycle && <Card sx={{ mb: 3 }}>
+                    {(!isNewCycle || setupStep === 0) && <Card sx={{ mb: 3 }}>
                         <CardContent>
-                            <Typography variant="h6" gutterBottom>Phase Timeline</Typography>
+                            <Typography variant="h6" gutterBottom>Step dates</Typography>
                             <Typography variant="body2" color="text.secondary" paragraph>
-                                Define when each phase should run. The workflow advances automatically as people submit their work.
+                                Optional. Leave a step empty and it opens as soon as the previous step is done. If you set dates, self-assessment must start after the review period ends, and each step must start after the one before it ends.
                             </Typography>
+                            <Stack direction="row" spacing={1} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
+                                <Button variant="outlined" size="small" onClick={applySuggestedStepDates}>
+                                    Use suggested dates
+                                </Button>
+                                <Button variant="text" size="small" onClick={clearStepDates}>
+                                    Clear step dates
+                                </Button>
+                            </Stack>
+                            <Box sx={{ mb: 3 }}>
+                                <CycleDateTimeline
+                                    periodStart={formData.periodStart}
+                                    periodEnd={formData.periodEnd}
+                                    phases={formData.phases}
+                                    errors={dateErrors}
+                                />
+                            </Box>
                             <Grid container spacing={2}>
-                                {Object.entries(phaseLabels).map(([phaseKey, label]) => (
-                                    <Grid size={{ xs: 12 }} key={phaseKey}>
-                                        <Typography variant="subtitle2" gutterBottom>{label}</Typography>
+                                {STEP_ORDER.map((step) => (
+                                    <Grid size={{ xs: 12 }} key={step}>
+                                        <Typography variant="subtitle2" gutterBottom>{STEP_LABELS[step]}</Typography>
                                         <Grid container spacing={2}>
                                             <Grid size={{ xs: 12, sm: 6 }}>
                                                 <TextField
                                                     fullWidth
                                                     size="small"
                                                     type="date"
-                                                    label="Start Date"
-                                                    value={formData.phases[phaseKey as keyof typeof formData.phases]?.startDate || ''}
-                                                    onChange={(e) => setFormData({
-                                                        ...formData,
-                                                        phases: {
-                                                            ...formData.phases,
-                                                            [phaseKey]: {
-                                                                ...formData.phases[phaseKey as keyof typeof formData.phases],
-                                                                startDate: e.target.value
-                                                            }
-                                                        }
-                                                    })}
+                                                    label={`${STEP_LABELS[step]} starts`}
+                                                    name={`phases.${step}.startDate`}
+                                                    value={formData.phases[step]?.startDate || ''}
+                                                    onChange={(e) => updatePhaseDate(step, 'startDate', e.target.value)}
                                                     InputLabelProps={{ shrink: true }}
+                                                    {...dateFieldProps(`phases.${step}.startDate`)}
                                                 />
                                             </Grid>
                                             <Grid size={{ xs: 12, sm: 6 }}>
@@ -672,23 +733,16 @@ export default function EditAppraisalCyclePage() {
                                                     fullWidth
                                                     size="small"
                                                     type="date"
-                                                    label="End Date"
-                                                    value={formData.phases[phaseKey as keyof typeof formData.phases]?.endDate || ''}
-                                                    onChange={(e) => setFormData({
-                                                        ...formData,
-                                                        phases: {
-                                                            ...formData.phases,
-                                                            [phaseKey]: {
-                                                                ...formData.phases[phaseKey as keyof typeof formData.phases],
-                                                                endDate: e.target.value
-                                                            }
-                                                        }
-                                                    })}
+                                                    label={`${STEP_LABELS[step]} ends`}
+                                                    name={`phases.${step}.endDate`}
+                                                    value={formData.phases[step]?.endDate || ''}
+                                                    onChange={(e) => updatePhaseDate(step, 'endDate', e.target.value)}
                                                     InputLabelProps={{ shrink: true }}
+                                                    {...dateFieldProps(`phases.${step}.endDate`)}
                                                 />
                                             </Grid>
                                         </Grid>
-                                        {phaseKey !== 'finalReview' && <Divider sx={{ my: 2 }} />}
+                                        {step !== 'finalReview' && <Divider sx={{ my: 2 }} />}
                                     </Grid>
                                 ))}
                             </Grid>
