@@ -100,9 +100,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
     const employeePrimaryNavigation = personalNavigation.filter(item => ['/dashboard', '/timesheets'].includes(item.href));
     const employeeSecondaryNavigation = personalNavigation.filter(item => !employeePrimaryNavigation.some(primary => primary.href === item.href));
+    // SS-9: Identity owns the People directory; keep it one click away in every mode.
+    const peopleNavigationItem: NavItem = { name: 'People', label: 'People', href: `${hubUrl}/people`, icon: Users };
     const desktopNavigation = workspaceMode === 'management' && showManagement
-        ? [{ name: 'Dashboard', label: 'Dashboard', href: '/dashboard', icon: LayoutGrid }, ...primaryManagementNavigation]
-        : employeePrimaryNavigation;
+        ? [{ name: 'Dashboard', label: 'Dashboard', href: '/dashboard', icon: LayoutGrid }, ...primaryManagementNavigation, peopleNavigationItem]
+        : [...employeePrimaryNavigation, peopleNavigationItem];
     const dropdownNavigation = workspaceMode === 'management' && showManagement ? secondaryManagementNavigation : employeeSecondaryNavigation;
     const dropdownLabel = workspaceMode === 'management' && showManagement ? 'Manage' : 'Work';
 
@@ -402,7 +404,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                             <div className="border-t border-zinc-800 py-5">
                                 <div className="mb-2 text-xs font-medium text-zinc-500">{workspaceMode === 'management' && showManagement ? 'Management' : 'Employee'}</div>
                                 <div className="grid gap-1 sm:grid-cols-2">
-                                    {(workspaceMode === 'management' && showManagement ? managementNavigation : personalNavigation).map(item => renderNavigationLink(item, true))}
+                                    {[...(workspaceMode === 'management' && showManagement ? managementNavigation : personalNavigation), peopleNavigationItem].map(item => renderNavigationLink(item, true))}
                                 </div>
                             </div>
 
