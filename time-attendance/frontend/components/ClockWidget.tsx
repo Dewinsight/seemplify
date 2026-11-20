@@ -11,7 +11,29 @@ interface ClockStatus {
     lastEntry?: any;
     timeWorked?: { hours: number; minutes: number; seconds?: number };
     policy?: { requireNote?: boolean; locationEnabled?: boolean; locationRequired?: boolean; maximumLocationAccuracyMeters?: number };
+    pendingMissedClockOut?: MissedClockOut | null;
+    unresolvedMissedClockOuts?: MissedClockOut[];
     _receivedAt?: number;
+}
+
+interface MissedClockOut {
+    entryId: string;
+    clockInAt: string;
+    localDate?: string;
+    latestAllowed?: string;
+}
+
+// datetime-local inputs work in the browser's local time without a zone.
+function toLocalInputValue(value?: string | number | Date) {
+    if (value === undefined || value === null) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    const pad = (part: number) => String(part).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function describeClockIn(value: string) {
+    return new Date(value).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
 interface ClockWidgetProps {
@@ -35,6 +57,8 @@ export default function ClockWidget({ initialStatus, onStatusChange }: ClockWidg
     const [elapsedTime, setElapsedTime] = useState('00:00:00');
     const [message, setMessage] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const missedEndId = useId();
+    const [missedEnd, setMissedEnd] = useState('');
 
     const refreshStatus = useCallback(async () => {
         try {
@@ -118,7 +142,42 @@ export default function ClockWidget({ initialStatus, onStatusChange }: ClockWidg
         );
         if (succeeded) setClockInNote('');
     };
-    const clockOut = () => run('Recording your location…', (location) => clockApi.clockOut(undefined, location), 'You are clocked out.');
+    const clockOut = async () => {
+        const succeeded = await run('Recording your location…', (location) => clockApi.clockOut(undefined, location), 'You are clocked out.');
+        // The server refuses to close a session from an earlier day at "now";
+        // the refreshed status then shows the end-time prompt instead.
+        if (!succeeded) await refreshStatus();
+    };
+
+    // A session left open from an earlier day (still open, or already flagged
+    // when the employee clocked in today) needs the time they actually left.
+    const missedSession = status.pendingMissedClockOut || status.unresolvedMissedClockOuts?.[0] || null;
+    const missedSessionIsOpen = Boolean(status.pendingMissedClockOut);
+    const reportMissedClockOut = async () => {
+        if (!missedSession) return;
+        const endTime = new Date(missedEnd);
+        if (!missedEnd || Number.isNaN(endTime.getTime())) {
+            setMessage(null);
+            setError('Enter the date and time you stopped working.');
+            return;
+        }
+        try {
+            setLoading(true);
+            setError(null);
+            setMessage('Saving your clock-out time…');
+            const result = await clockApi.reportMissedClockOut(missedSession.entryId, endTime.toISOString());
+            setMissedEnd('');
+            await refreshStatus();
+            setMessage(result?.message || 'Your clock-out time was saved.');
+            onStatusChange?.();
+            setTimeout(() => setMessage(null), 4000);
+        } catch (actionError: any) {
+            setError(getApiErrorMessage(actionError, 'The clock-out time could not be saved.'));
+            setMessage(null);
+        } finally {
+            setLoading(false);
+        }
+    };
     const toggleBreak = async () => {
         try {
             setLoading(true);
@@ -191,6 +250,38 @@ export default function ClockWidget({ initialStatus, onStatusChange }: ClockWidg
                     <p id={noteHelpId} className="mt-1.5 text-xs" style={{ color: 'var(--suite-muted)' }}>
                         Required by your attendance policy.
                     </p>
+                </div>
+            )}
+
+            {missedSession && (
+                <div className="mb-4 rounded-lg border px-3 py-3 text-sm" style={{ borderColor: 'var(--suite-warning)', background: 'var(--suite-surface-muted)' }}>
+                    <p className="font-medium" style={{ color: 'var(--suite-ink)' }}>
+                        You didn&apos;t clock out after clocking in on {describeClockIn(missedSession.clockInAt)}.
+                    </p>
+                    <p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>
+                        {missedSessionIsOpen
+                            ? 'Tell us when you actually stopped working. If you clock in for today instead, that day is marked as a missed clock-out.'
+                            : 'That day is marked as a missed clock-out and counts no hours until you add the time you stopped working.'}
+                    </p>
+                    <label htmlFor={missedEndId} className="mt-3 block text-xs font-medium" style={{ color: 'var(--suite-ink)' }}>
+                        Time you stopped working
+                    </label>
+                    <div className="mt-1.5 flex gap-2">
+                        <input
+                            id={missedEndId}
+                            type="datetime-local"
+                            value={missedEnd}
+                            min={toLocalInputValue(missedSession.clockInAt)}
+                            max={toLocalInputValue(missedSession.latestAllowed || Date.now())}
+                            onChange={(event) => setMissedEnd(event.target.value)}
+                            disabled={loading}
+                            className="min-w-0 flex-1 rounded-lg border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--suite-accent)] disabled:opacity-60"
+                            style={{ borderColor: 'var(--suite-line-strong)', background: 'var(--suite-surface)', color: 'var(--suite-ink)' }}
+                        />
+                        <button onClick={reportMissedClockOut} disabled={loading || !missedEnd} className="suite-button h-10 px-4 disabled:opacity-50">
+                            Save
+                        </button>
+                    </div>
                 </div>
             )}
 

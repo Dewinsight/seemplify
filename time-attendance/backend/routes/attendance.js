@@ -6,6 +6,7 @@ const emailService = require('../services/emailService');
 const { generateTeamAttendanceTableExcel } = require('../services/teamAttendanceTableExportService');
 const { startOfWeek, endOfWeek, subDays, format } = require('date-fns');
 const { localDayBounds } = require('../services/timeCalculationService');
+const { classifyCurrentOpenSession } = require('../services/missedClockOutService');
 
 const MANAGER_ROLES = ['line_manager', 'team_lead'];
 
@@ -33,6 +34,15 @@ router.get('/dashboard', async (req, res) => {
         // Get clock status
         const clockStatus = await TimeEntry.getCurrentStatus(userId, organizationId);
         const breakStatus = await TimeEntry.isOnBreak(userId, organizationId);
+        // A clock-in left open from an earlier day is a missed clock-out, not
+        // a session that is still running today.
+        if (clockStatus.isClockedIn) {
+            const classification = await classifyCurrentOpenSession(clockStatus.lastEntry, policy || {}, userId, organizationId, now);
+            if (classification.requiresResolution) {
+                clockStatus.isClockedIn = false;
+                breakStatus.onBreak = false;
+            }
+        }
 
         // Get today's work time
         const todayEntries = await TimeEntry.getTodayEntries(userId, organizationId);

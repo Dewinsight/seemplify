@@ -139,6 +139,14 @@ const TimeEntrySchema = new Schema({
         },
     },
 
+    // Missed clock-out (SS-1). Set on a clock_in when the employee did not
+    // clock out before a later local day, and on the clock_out the employee
+    // reported afterwards. Legacy entries simply omit these fields.
+    missedClockOut: { type: Boolean },
+    missedClockOutFlaggedAt: Date,
+    endSource: { type: String, enum: ['employee_reported'] },
+    endReportedAt: Date,
+
     // Link to timesheet if aggregated
     timesheetId: {
         type: Schema.Types.ObjectId,
@@ -212,8 +220,10 @@ TimeEntrySchema.statics.getTodayEntries = async function (userId, organizationId
     }).sort({ timestamp: 1 });
 };
 
-// Static method to get current status (clocked in or out)
+// Static method to get current status (clocked in or out). A clock_in that
+// was flagged as a missed clock-out is no longer the active session.
 TimeEntrySchema.statics.getCurrentStatus = async function (userId, organizationId) {
+    const { isActiveClockIn } = require('../services/missedClockOutService');
     const lastEntry = await this.findOne({
         userId,
         organizationId,
@@ -225,17 +235,25 @@ TimeEntrySchema.statics.getCurrentStatus = async function (userId, organizationI
     }
 
     return {
-        isClockedIn: lastEntry.entryType === 'clock_in',
+        isClockedIn: isActiveClockIn(lastEntry),
         lastEntry,
     };
 };
 
-// Static method to check if user is on break
+// Static method to check if user is on break. Only breaks inside the current
+// open session count, so a break left open in an abandoned session cannot
+// make a later session look like it is on break.
 TimeEntrySchema.statics.isOnBreak = async function (userId, organizationId) {
+    const { isClockedIn, lastEntry: clockEntry } = await this.getCurrentStatus(userId, organizationId);
+    if (!isClockedIn) {
+        return { onBreak: false, lastBreakEntry: null };
+    }
+
     const lastBreakEntry = await this.findOne({
         userId,
         organizationId,
         entryType: { $in: ['break_start', 'break_end'] },
+        timestamp: { $gte: clockEntry.timestamp },
     }).sort({ timestamp: -1 });
 
     if (!lastBreakEntry) {

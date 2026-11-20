@@ -130,6 +130,15 @@ function roundMinutes(minutes, rounding = {}) {
     return Math.round(ratio) * increment;
 }
 
+const MISSED_CLOCK_OUT_OPEN = {
+    type: 'no_clock_out',
+    description: 'Missed clock-out: the employee did not clock out and a later day was started. No hours are counted until the end time is recorded.',
+};
+const MISSED_CLOCK_OUT_REPORTED = {
+    type: 'missed_clock_out',
+    description: 'Missed clock-out: the end time was reported later by the employee.',
+};
+
 function buildSessions(entries) {
     const ordered = [...(entries || [])].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
     const sessions = [];
@@ -142,7 +151,9 @@ function buildSessions(entries) {
 
         if (entry.entryType === 'clock_in') {
             if (active) {
-                active.exceptions.push({ type: 'duplicate_session', description: 'A new clock-in occurred before the previous session ended' });
+                active.exceptions.push(active.clockIn.missedClockOut
+                    ? { ...MISSED_CLOCK_OUT_OPEN }
+                    : { type: 'duplicate_session', description: 'A new clock-in occurred before the previous session ended' });
                 sessions.push(active);
             }
             active = { clockIn: entry, clockOut: null, breaks: [], openBreak: null, entries: [entry], exceptions: [] };
@@ -173,13 +184,16 @@ function buildSessions(entries) {
                 active.openBreak = null;
             }
             active.clockOut = entry;
+            if (entry.endSource === 'employee_reported') active.exceptions.push({ ...MISSED_CLOCK_OUT_REPORTED });
             sessions.push(active);
             active = null;
         }
     }
 
     if (active) {
-        active.exceptions.push({ type: 'no_clock_out', description: 'Missing clock out' });
+        active.exceptions.push(active.clockIn.missedClockOut
+            ? { ...MISSED_CLOCK_OUT_OPEN }
+            : { type: 'no_clock_out', description: 'Missing clock out' });
         sessions.push(active);
     }
 
