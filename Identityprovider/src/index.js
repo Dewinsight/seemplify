@@ -532,11 +532,13 @@ export function invalidateClaimsCache(accountSub) {
     }
   }
 }
-import { setProviderInstance } from './middleware/apiAuth.js'
+import { setProviderInstance, requireAuthOrAPIToken } from './middleware/apiAuth.js'
 import organizationsRouter from './routes/organizations.js'
 import geographyRouter from './routes/geography.js'
 import invitationsRouter from './routes/invitations.js'
 import membersRouter from './routes/members.js'
+import { createPeopleRouter } from './routes/people.js'
+import { loadPeopleDirectoryContext } from './services/peopleDirectoryService.js'
 import memberImportsRouter from './routes/memberImports.js'
 import teamsRouter from './routes/teams.js'
 import notificationsRouter from './routes/notifications.js'
@@ -6790,6 +6792,14 @@ app.post('/organizations/:orgId/switch', getSessionUser, async (req, res) => {
     res.redirect(returnUrl.pathname + returnUrl.search)
   }
 })
+
+// SS-9 People directory and employee profiles (visibility enforced in the router).
+app.use(createPeopleRouter({
+  sessionAuth: getSessionUser,
+  apiAuth: requireAuthOrAPIToken,
+  loadContext: loadPeopleDirectoryContext,
+  appUrl: appId => getAppById(appId)?.url || ''
+}))
 
 app.get('/organizations/:orgId/members', getSessionUser, async (req, res) => {
   try {

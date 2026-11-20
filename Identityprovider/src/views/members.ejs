@@ -1093,6 +1093,7 @@
                 <% if (member.id.toString() === user._id.toString()) { %><span style="color: var(--muted); font-size: 12px;">(You)</span><% } %>
               </div>
               <div class="member-email"><%= member.email %></div>
+              <a class="member-profile-link" style="font-size: 12px;" href="/organizations/<%= organization._id %>/people/<%= member.id %>" onclick="event.stopPropagation()">View profile</a>
             </div>
             <div class="member-record__role" onclick="event.stopPropagation()">
               <% if (canManageMemberRoles && member.id.toString() !== user._id.toString()) { %>

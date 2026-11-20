@@ -1,6 +1,4 @@
-const id = value => String(value?._id || value || '')
-const HR = new Set(['owner', 'admin', 'hr_manager'])
-const LEADS = new Set(['line_manager', 'team_lead'])
+import { ORGANIZATION_WIDE_ROLES as HR, TEAM_LEAD_ROLES as LEADS, toId as id, managedTeamIds } from './teamAuthority.js'
 
 // One source of membership and scope for Performance, including people who
 // have never signed into that product. No employment or appraisal data leaves IdP.
@@ -12,19 +10,7 @@ export function buildPerformanceDirectory({ organization, teams, actorId, view }
   const organizationRole = id(organization.owner) === id(actorId) ? 'owner' : actor.role
   const hr = HR.has(organizationRole)
   const nodes = teams.filter(team => id(team.organization) === organizationId)
-  const expand = roots => {
-    const result = new Set(roots)
-    let changed = true
-    while (changed) {
-      changed = false
-      for (const team of nodes) if (result.has(id(team.parentTeam)) && !result.has(id(team))) { result.add(id(team)); changed = true }
-    }
-    return result
-  }
-  const authority = accountId => {
-    const headed = new Set((organization.departments || []).filter(department => id(department.headAccount) === accountId).map(id))
-    return expand(nodes.filter(team => headed.has(id(team.department)) || (team.members || []).some(member => id(member.account) === accountId && member.status !== 'inactive' && LEADS.has(member.role))).map(id))
-  }
+  const authority = accountId => managedTeamIds({ organization, nodes, accountId })
   const managed = authority(id(actorId))
   const organizationView = hr && view !== 'managed'
   const scope = organizationView ? 'organization' : managed.size ? 'managed_teams' : 'self'
