@@ -10,7 +10,7 @@ import {
   getStatusLabel,
   pluralize,
 } from '@/lib/utils';
-import { cn } from '@/lib/utils';
+import { cn, describeApprovalRoute } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Calendar, Clock, User, ArrowUpRight, Users as UsersIcon } from 'lucide-react';
 
@@ -80,7 +80,21 @@ export default function LeaveRequestCard({
               </Badge>
             </div>
           )}
-          {request.assignedApprover && (
+          {request.approvalRoute ? (
+            <div className="mt-2 text-xs text-muted-foreground" title={describeApprovalRoute(request.approvalRoute)?.how}>
+              Assigned to{' '}
+              <span className="font-semibold text-foreground dark:text-zinc-300">
+                {describeApprovalRoute(request.approvalRoute)?.approver}
+              </span>
+              <span className="ml-2 inline-flex items-center rounded-lg bg-muted dark:bg-zinc-800/60 px-2 py-0.5 text-muted-foreground dark:text-zinc-400 border border-border dark:border-zinc-700">
+                {request.approvalRoute.rule === 'line_manager'
+                  ? 'Line Manager'
+                  : request.approvalRoute.rule === 'parent_team_manager'
+                    ? 'Manager of team above'
+                    : 'HR'}
+              </span>
+            </div>
+          ) : request.assignedApprover && (
             <div className="mt-2 text-xs text-muted-foreground">
               Assigned to{' '}
               <span className="font-semibold text-foreground dark:text-zinc-300">

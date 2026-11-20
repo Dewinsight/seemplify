@@ -9,8 +9,8 @@ import Layout from '@/components/Layout';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/context/AuthContext';
 import { leaveBalancesApi, leavePoliciesApi, leaveRequestsApi } from '@/lib/api';
-import { getLeaveTypeLabel } from '@/lib/utils';
-import { LeaveBalance, LeavePolicy } from '@/types';
+import { describeApprovalRoute, getLeaveTypeLabel } from '@/lib/utils';
+import { ApprovalRoute, LeaveBalance, LeavePolicy } from '@/types';
 
 export default function NewLeaveRequestPage() {
   const router = useRouter();
@@ -26,6 +26,9 @@ export default function NewLeaveRequestPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
+  const [approvalRoute, setApprovalRoute] = useState<ApprovalRoute | null>(null);
+  const [routeLoading, setRouteLoading] = useState(true);
+  const [routeError, setRouteError] = useState('');
 
   const teams = useMemo(() => (user?.teams || []).filter(
     (team) => team.organizationId === user?.currentOrganization?.id
@@ -56,6 +59,22 @@ export default function NewLeaveRequestPage() {
       .finally(() => setLoading(false));
     return () => { cancelled = true; };
   }, [isAuthenticated, teams]);
+
+  // SS-6: show who will approve before submitting. The backend resolves this
+  // with the same function it uses on submission.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    setRouteLoading(true);
+    setRouteError('');
+    leaveRequestsApi.getApprovalRoute(teamId || undefined)
+      .then((response) => { if (!cancelled) setApprovalRoute(response.route || null); })
+      .catch(() => { if (!cancelled) { setApprovalRoute(null); setRouteError('We could not check who will approve this request right now.'); } })
+      .finally(() => { if (!cancelled) setRouteLoading(false); });
+    return () => { cancelled = true; };
+  }, [isAuthenticated, teamId]);
+
+  const routeDescription = describeApprovalRoute(approvalRoute);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -156,6 +175,18 @@ export default function NewLeaveRequestPage() {
               {selectedLeaveType?.effectiveMaxConsecutiveDays && <span className="text-muted-foreground"> · up to {selectedLeaveType.effectiveMaxConsecutiveDays} working days per request</span>}
             </div>
           )}
+          <div className="mt-5 rounded-md border border-border bg-muted/30 px-4 py-3 text-sm" data-testid="approval-route-preview" aria-live="polite">
+            {routeLoading ? (
+              <span className="text-muted-foreground">Checking who will approve this request…</span>
+            ) : routeDescription ? (
+              <>
+                <span>This request will go to <span className="font-semibold">{routeDescription.approver}</span>.</span>
+                <span className="block text-xs text-muted-foreground">{routeDescription.how}</span>
+              </>
+            ) : (
+              <span className="text-muted-foreground">{routeError || 'This request will go to HR.'}</span>
+            )}
+          </div>
           {leaveTypes.length === 0 && <p className="mt-4 text-sm text-amber-700">Your organization has no active leave types. Contact an administrator.</p>}
           {error && <p role="alert" className="mt-4 text-sm text-red-600">{error}</p>}
 

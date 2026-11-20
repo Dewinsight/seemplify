@@ -26,7 +26,26 @@ function normalizeMembership(membership) {
   };
 }
 
-async function fetchOrganizationRoster(organizationId) {
+function normalizeDirectoryTeam(team) {
+  const id = String(team.id || team.teamId || team._id || '');
+  return {
+    id,
+    name: String(team.name || 'Team'),
+    // parentTeamId and managerId come straight from Seemplify Identity's
+    // reconciliation payload (Team.parentTeam / Team.manager). managerId is an
+    // Identity account id; memberSubjects are OIDC subjects.
+    parentTeamId: team.parentTeamId ? String(team.parentTeamId) : null,
+    managerId: team.managerId ? String(team.managerId) : null,
+    memberSubjects: Array.isArray(team.members)
+      ? team.members
+        .filter((member) => !member.status || member.status === 'active')
+        .map((member) => String(member.idpSubject || member.subjectId || ''))
+        .filter(Boolean)
+      : [],
+  };
+}
+
+async function fetchOrganizationDirectory(organizationId) {
   const body = { organizationId };
   const serialized = JSON.stringify(body);
   const timestamp = new Date().toISOString();
@@ -58,9 +77,19 @@ async function fetchOrganizationRoster(organizationId) {
     throw new Error('Identity Provider roster response did not contain memberships');
   }
 
-  return snapshot.memberships
-    .map(normalizeMembership)
-    .filter((membership) => membership.userId && ['active', 'scheduled_exit'].includes(membership.status));
+  return {
+    memberships: snapshot.memberships
+      .map(normalizeMembership)
+      .filter((membership) => membership.userId && ['active', 'scheduled_exit'].includes(membership.status)),
+    teams: Array.isArray(snapshot.teams)
+      ? snapshot.teams.map(normalizeDirectoryTeam).filter((team) => team.id)
+      : [],
+  };
+}
+
+async function fetchOrganizationRoster(organizationId) {
+  const directory = await fetchOrganizationDirectory(organizationId);
+  return directory.memberships;
 }
 
 async function findRosterMember(organizationId, userId) {
@@ -69,7 +98,9 @@ async function findRosterMember(organizationId, userId) {
 }
 
 module.exports = {
+  fetchOrganizationDirectory,
   fetchOrganizationRoster,
+  normalizeDirectoryTeam,
   findRosterMember,
   normalizeMembership,
 };

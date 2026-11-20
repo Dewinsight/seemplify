@@ -63,8 +63,37 @@ const leaveRequestSchema = new mongoose.Schema({
     assignedAt: Date,
     assignmentType: {
       type: String,
-      enum: ['line_manager', 'organization_role'],
+      // 'organization_role' and 'team_lead' are kept so documents written by
+      // older code still validate when re-saved (e.g. on approval).
+      enum: ['line_manager', 'parent_team_manager', 'hr', 'organization_role', 'team_lead'],
     },
+  },
+
+  // SS-6: how the approver was chosen when the request was submitted.
+  // Absent on requests created before SS-6; readers must treat it as optional.
+  approvalRoute: {
+    type: new mongoose.Schema({
+      rule: {
+        type: String,
+        enum: ['line_manager', 'parent_team_manager', 'hr'],
+        required: true,
+      },
+      approverId: String, // Seemplify Identity OIDC subject; empty for HR
+      approverName: String,
+      approverEmail: String,
+      teamId: String, // Team whose line manager was chosen
+      teamName: String,
+      startTeamId: String, // Employee's own team the walk started from
+      startTeamName: String,
+      levelsUp: { type: Number, default: 0 },
+      noLineManagerReason: {
+        type: String,
+        enum: ['no_team', 'team_has_no_line_manager', 'manages_own_team', null],
+      },
+      label: String, // "This request will go to <label>"
+      resolvedAt: Date,
+    }, { _id: false }),
+    default: undefined,
   },
 
   // Approval details
@@ -76,7 +105,7 @@ const leaveRequestSchema = new mongoose.Schema({
     comment: String,
     approvalType: {
       type: String,
-      enum: ['organization_role', 'line_manager', 'admin_override'],
+      enum: ['organization_role', 'line_manager', 'team_lead', 'admin_override'],
     },
   },
 

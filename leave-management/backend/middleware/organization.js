@@ -225,7 +225,8 @@ const requireLeavePermission = (permission) => {
 
 // Check if user can approve leave for specific user (team hierarchy check)
 // Supports: line_manager, team_lead roles, and parent team hierarchy
-const canApproveLeaveForUser = async (approverId, requesterId, organizationId, userinfo) => {
+const canApproveLeaveForUser = async (approverId, requesterId, organizationId, userinfo, options = {}) => {
+
   const centralOrganization = (userinfo?.organizations || []).find(
     org => String(org.id || org._id) === String(organizationId)
   );
@@ -247,6 +248,22 @@ const canApproveLeaveForUser = async (approverId, requesterId, organizationId, u
     ?.permissionScopesByApp?.['leave-management']?.approve_leaves;
   if (hasCentralAuthorization && centralScope === 'organization') {
     return { canApprove: true, reason: 'idp_organization_permission', roleType: 'idp' };
+  }
+
+  // SS-6: the request was routed to this person from the Seemplify Identity
+  // reporting line at submission (line manager or manager of a team above).
+  // Identity's permission matrix above still has the final say: without
+  // approve_leaves this point is never reached.
+  if (
+    options.assignedApproverId &&
+    String(options.assignedApproverId) === String(approverId) &&
+    String(approverId) !== String(requesterId)
+  ) {
+    return {
+      canApprove: true,
+      reason: 'assigned_approver',
+      roleType: options.assignmentType === 'parent_team_manager' ? 'parent_team_manager' : 'line_manager',
+    };
   }
 
   // Get requester's teams to check hierarchy
@@ -409,7 +426,11 @@ const requireApprovalPermission = async (req, res, next) => {
       req.user.id,
       leaveRequest.userId,
       leaveRequest.organizationId,
-      userinfo
+      userinfo,
+      {
+        assignedApproverId: leaveRequest.assignedApprover?.userId,
+        assignmentType: leaveRequest.assignedApprover?.assignmentType,
+      }
     );
 
     if (!approvalCheck.canApprove) {

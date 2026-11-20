@@ -1,5 +1,7 @@
 const { format, addDays, differenceInDays, isWeekend, parseISO } = require('date-fns');
 const { utcToZonedTime, zonedTimeToUtc } = require('date-fns-tz');
+const { resolveApprovalRoute } = require('./approvalRouting');
+const { fetchOrganizationDirectory } = require('./rosterService');
 
 /**
  * Calculate the number of working days between two dates
@@ -121,68 +123,46 @@ function validateLeaveDates(startDate, endDate, policy = {}, options = {}) {
 }
 
 /**
- * Find approver for leave request based on team hierarchy
- * Supports: line_manager, team_lead, and parent team hierarchy
+ * Find the approver for a leave request.
+ *
+ * Delegates to the single SS-6 resolver (services/approvalRouting.js):
+ * line manager → manager of the team above (walking up) → HR, never the
+ * requester. The same call backs the "who will approve" preview and request
+ * submission.
+ *
+ * `options.directory` may be passed to reuse an already-loaded Identity
+ * directory (tests, batch use). When omitted the directory is loaded from
+ * Seemplify Identity; if that fails, routing degrades to the requester's OIDC
+ * team claims only.
  */
-async function findApprover(userId, organizationId, userinfo, specificTeamId = null) {
-  // Get user's teams in this organization
-  let userTeams = (userinfo.teams || []).filter(
-    team => team.organizationId === organizationId
-  );
-
-  // If specific team requested, filter to that team
-  if (specificTeamId) {
-    userTeams = userTeams.filter(t => t.id === specificTeamId);
-  }
-
-  if (userTeams.length === 0) {
-    // User not in any team - assign to organization admin/owner
-    return {
-      assignmentType: 'organization_role',
-      // No specific approverId - any user with org permission can approve
-    };
-  }
-
-  // Priority 1: Find team manager with line_manager or team_lead role
-  // Check direct team manager first
-  for (const team of userTeams) {
-    // Check if team has a manager who is not the requester
-    if (team.managerId && team.managerId !== userId) {
-      // Check if manager has line_manager or team_lead role
-      // We need to verify this by checking if manager is in approver's teams with the right role
-      // For now, if managerId exists, assume they can approve (will be validated in middleware)
-      return {
-        approverId: team.managerId,
-        approverName: team.managerName,
-        approverEmail: team.managerEmail,
-        teamId: team.id,
-        teamName: team.name,
-        assignmentType: team.role === 'team_lead' ? 'team_lead' : 'line_manager',
-      };
+async function findApprover(userId, organizationId, userinfo, specificTeamId = null, options = {}) {
+  let directory = options.directory;
+  if (directory === undefined) {
+    try {
+      directory = await fetchOrganizationDirectory(organizationId);
+    } catch (error) {
+      console.warn('Approval routing: Identity directory unavailable, using OIDC team claims only:', error.message);
+      directory = null;
     }
   }
 
-  // Priority 2: Check parent teams for managers
-  // If user is in a sub-team, check parent team's manager
-  for (const team of userTeams) {
-    if (team.parentTeamId) {
-      // Find parent team in user's teams (if user is also in parent team)
-      // Or we need to check if parent team has a manager
-      // For now, we'll assign to org role and let the approval middleware handle hierarchy
-    }
-  }
+  const route = resolveApprovalRoute({
+    requesterId: userId,
+    organizationId,
+    claimTeams: userinfo?.teams || [],
+    directory,
+    teamId: specificTeamId,
+  });
 
-  // Priority 3: Check if any team member with line_manager or team_lead role can approve
-  // (This would be for cases where there's no assigned manager but there's a team lead)
-  for (const team of userTeams) {
-    // If user has line_manager or team_lead role themselves, they can self-approve
-    // But typically we want someone else to approve
-    // This case is handled by the approval permission check
-  }
-
-  // No team manager found - fallback to organization admin/owner
   return {
-    assignmentType: 'organization_role',
+    approverId: route.approver?.userId || undefined,
+    approverName: route.approver?.name || undefined,
+    approverEmail: route.approver?.email || undefined,
+    teamId: route.team?.id || undefined,
+    teamName: route.team?.name || undefined,
+    // Always one of the LeaveRequest.assignedApprover.assignmentType values.
+    assignmentType: route.rule,
+    route,
   };
 }
 

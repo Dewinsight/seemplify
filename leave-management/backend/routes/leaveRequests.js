@@ -20,6 +20,10 @@ const {
   findApprover,
 } = require('../services/leaveCalculations');
 const {
+  toApprovalRouteRecord,
+  listEmployeesWithoutLineManager,
+} = require('../services/approvalRouting');
+const {
   logLeaveRequestCreated,
   logLeaveRequestApproved,
   logLeaveRequestRejected,
@@ -28,7 +32,7 @@ const {
 const emailService = require('../services/emailService');
 const { queueLeaveEvent } = require('../services/attendanceIntegrationService');
 const { normalizeLeaveTypeKey } = require('../services/leaveEntitlementService');
-const { fetchOrganizationRoster } = require('../services/rosterService');
+const { fetchOrganizationDirectory, fetchOrganizationRoster } = require('../services/rosterService');
 const { buildCalendarAnalytics, daysInRange } = require('../services/calendarAnalyticsService');
 const {
   persistLeaveRequestAndBalance,
@@ -148,12 +152,11 @@ router.get('/approvals',
         }
       }
 
+      // Direct reports from claims, plus anything routed to this user by the
+      // SS-6 resolver (e.g. escalated from a sub-team with no line manager).
+      query.$or = [{ 'assignedApprover.userId': req.user.id }];
       if (directReports.size > 0) {
-        query.userId = { $in: Array.from(directReports) };
-      } else {
-        // Also check by assigned approver (for cases where directReports might not be in claims)
-        // If user is assigned as approver, show those requests
-        query['assignedApprover.userId'] = req.user.id;
+        query.$or.push({ userId: { $in: Array.from(directReports) } });
       }
     }
 
@@ -207,11 +210,9 @@ router.get('/team',
         }
       }
 
+      query.$or = [{ 'assignedApprover.userId': req.user.id }];
       if (directReports.size > 0) {
-        query.userId = { $in: Array.from(directReports) };
-      } else {
-        // Fallback: check by assigned approver
-        query['assignedApprover.userId'] = req.user.id;
+        query.$or.push({ userId: { $in: Array.from(directReports) } });
       }
       }
     }
@@ -350,6 +351,52 @@ router.get('/calendar', asyncHandler(async (req, res) => {
   res.json({ requests });
 }));
 
+// SS-6: who will approve the signed-in employee's next request.
+// Uses exactly the same resolver as POST / so the preview cannot disagree
+// with the routing stored on submission.
+router.get('/approval-route', asyncHandler(async (req, res) => {
+  const userinfo = req.user?.userinfo || req.user;
+  const teamId = req.query.teamId ? String(req.query.teamId) : null;
+  const assignment = await findApprover(req.user.id, req.organizationId, userinfo, teamId);
+  res.json({ route: toApprovalRouteRecord(assignment.route) });
+}));
+
+// Organization-wide HR access, matching GET /all: full organization access
+// granted by Seemplify Identity, or (legacy, pre-central authorization) the
+// owner/admin/hr_manager organization roles.
+function hasOrganizationHrAccess(req) {
+  if (req.hasFullAccess) return true;
+  if (req.hasCentralAuthorization) return false;
+  return ['owner', 'admin', 'hr_manager'].includes(req.organizationRole);
+}
+
+// SS-6: HR-only list of employees whose requests do not reach a line manager.
+router.get('/reporting-lines/no-line-manager',
+  requireLeavePermission('view_all_leaves'),
+  asyncHandler(async (req, res) => {
+    if (!hasOrganizationHrAccess(req)) {
+      return res.status(403).json({
+        error: 'HR or organization administrator access required',
+        code: 'PERMISSION_DENIED',
+      });
+    }
+
+    let directory;
+    try {
+      directory = await fetchOrganizationDirectory(req.organizationId);
+    } catch (error) {
+      throw new AppError('Seemplify Identity is unavailable. Try again shortly.', 503, 'IDP_UNAVAILABLE');
+    }
+
+    const employees = listEmployeesWithoutLineManager(directory);
+    res.json({
+      organizationId: req.organizationId,
+      totalMembers: directory.memberships.length,
+      employees,
+    });
+  })
+);
+
 // Get single leave request
 router.get('/:id', asyncHandler(async (req, res) => {
   const request = await LeaveRequest.findById(req.params.id);
@@ -390,7 +437,10 @@ router.get('/:id', asyncHandler(async (req, res) => {
 
   const userinfo = req.user?.userinfo || req.user;
   const approvalCheck = request.status === 'pending'
-    ? await canApproveLeaveForUser(req.user.id, request.userId, request.organizationId, userinfo)
+    ? await canApproveLeaveForUser(req.user.id, request.userId, request.organizationId, userinfo, {
+      assignedApproverId: request.assignedApprover?.userId,
+      assignmentType: request.assignedApprover?.assignmentType,
+    })
     : { canApprove: false };
 
   res.json({
@@ -463,7 +513,8 @@ router.post('/',
       );
     }
 
-    // Find approver based on team hierarchy
+    // Find approver: line manager → manager of the team above → HR (SS-6).
+    // The preview endpoint (GET /approval-route) uses the same resolver.
     const userinfo = req.user?.userinfo || req.user;
     const approverAssignment = await findApprover(
       req.user.id,
@@ -471,12 +522,15 @@ router.post('/',
       userinfo,
       teamId
     );
+    const approvalRoute = toApprovalRouteRecord(approverAssignment.route);
 
     // Get user's team info
     const userTeam = (userinfo.teams || []).find(
       t => t.organizationId === req.organizationId &&
            (teamId ? t.id === teamId : true)
-    );
+    ) || (approverAssignment.route.startTeam
+      ? { id: approverAssignment.route.startTeam.id, name: approverAssignment.route.startTeam.name }
+      : null);
 
     // Create leave request
     const leaveRequest = new LeaveRequest({
@@ -504,6 +558,7 @@ router.post('/',
         assignedAt: new Date(),
         assignmentType: approverAssignment.assignmentType,
       } : null,
+      approvalRoute,
     });
 
     // Add audit log
@@ -511,7 +566,7 @@ router.post('/',
       'created',
       req.user.id,
       req.user.name,
-      `Leave request created, assigned to ${approverAssignment.approverName || 'organization approver'}`
+      `Leave request created, assigned to ${approvalRoute.label} (${approvalRoute.rule})`
     );
 
     // Reserve balance for pending request
@@ -645,11 +700,9 @@ router.post('/:id/approve',
         userEmail: req.user.email,
         approvedAt: new Date(),
         comment,
-        approvalType: approvalContext.reason === 'direct_report' || 
-                      approvalContext.reason === 'team_manager' || 
-                      approvalContext.reason === 'parent_team_manager' 
-                      ? (approvalContext.roleType === 'team_lead' ? 'team_lead' : 'line_manager') 
-                      : 'organization_role',
+        approvalType: ['direct_report', 'team_manager', 'parent_team_manager', 'assigned_approver'].includes(approvalContext.reason)
+          ? (approvalContext.roleType === 'team_lead' ? 'team_lead' : 'line_manager')
+          : 'organization_role',
       };
 
       if (idempotencyKey) {

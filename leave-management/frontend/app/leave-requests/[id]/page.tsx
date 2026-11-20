@@ -14,6 +14,7 @@ import {
   getStatusColor,
   getStatusLabel,
   pluralize,
+  describeApprovalRoute,
 } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -160,6 +161,7 @@ export default function LeaveRequestDetailPage() {
         (Date.now() - new Date(request.approvedBy.approvedAt).getTime()) < 24 * 60 * 60 * 1000));
 
   const canDecideRequest = request?.status === 'pending' && (permissions.canApprove || permissions.canReject);
+  const approvalRouteDescription = describeApprovalRoute(request?.approvalRoute);
 
   if (authLoading || loading) {
     return (
@@ -319,18 +321,25 @@ export default function LeaveRequestDetailPage() {
             </div>
           )}
 
-          {request.status === 'pending' && request.assignedApprover && (
+          {request.status === 'pending' && (request.approvalRoute || request.assignedApprover) && (
             <div className="p-6 border-b border-border dark:border-slate-200/50 bg-amber-500/10 dark:bg-amber-500/20">
               <div className="flex items-start">
                 <AlertCircle className="h-5 w-5 text-yellow-600 mt-0.5 mr-3" />
                 <div>
                   <p className="font-medium text-amber-700 dark:text-yellow-300">Awaiting Approval</p>
-                  <p className="text-sm text-amber-600 dark:text-yellow-400">
-                    Assigned to {request.assignedApprover.userName}
-                    {request.assignedApprover.assignmentType === 'line_manager' && (
-                      <span> (Line Manager)</span>
-                    )}
-                  </p>
+                  {approvalRouteDescription ? (
+                    <p className="text-sm text-amber-600 dark:text-yellow-400" data-testid="approval-route">
+                      Assigned to {approvalRouteDescription.approver}
+                      <span className="block text-xs">{approvalRouteDescription.how}</span>
+                    </p>
+                  ) : request.assignedApprover ? (
+                    <p className="text-sm text-amber-600 dark:text-yellow-400">
+                      Assigned to {request.assignedApprover.userName}
+                      {request.assignedApprover.assignmentType === 'line_manager' && (
+                        <span> (Line Manager)</span>
+                      )}
+                    </p>
+                  ) : null}
                 </div>
               </div>
             </div>

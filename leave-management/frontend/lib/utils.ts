@@ -85,3 +85,26 @@ export function getEntitlementAdjustmentLabel(adjustment: {
   if (operation === 'reset') return 'Reset to organization default';
   return 'Set exact total';
 }
+
+/** SS-6: plain-language description of how a leave request was routed. */
+export function describeApprovalRoute(route?: {
+  rule: string;
+  approverName?: string | null;
+  teamName?: string | null;
+  label?: string | null;
+} | null): { approver: string; how: string } | null {
+  if (!route) return null;
+  const approver = route.label || route.approverName || (route.rule === 'hr' ? 'HR' : 'your manager');
+  if (route.rule === 'line_manager') {
+    return { approver, how: route.teamName ? `Line manager of ${route.teamName}` : 'Line manager' };
+  }
+  if (route.rule === 'parent_team_manager') {
+    return {
+      approver,
+      how: route.teamName
+        ? `No line manager in your team, so it goes to the manager of ${route.teamName}`
+        : 'No line manager in your team, so it goes to the manager of the team above',
+    };
+  }
+  return { approver: 'HR', how: 'No manager found in your reporting line, so HR will approve' };
+}

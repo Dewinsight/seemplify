@@ -9,6 +9,7 @@ import {
   getLeaveTypeLabel,
   getStatusColor,
   getStatusLabel,
+  describeApprovalRoute,
 } from '@/lib/utils';
 import { LeaveRequest } from '@/types';
 
@@ -84,7 +85,9 @@ export default function LeaveCalendarRequestDetails({ requests, emptyMessage }: 
             <p className="text-xs text-muted-foreground">
               {request.approvedBy
                 ? `Approved by ${request.approvedBy.userName}`
-                : request.assignedApprover
+                : request.approvalRoute
+                  ? `Assigned to ${describeApprovalRoute(request.approvalRoute)?.approver}`
+                  : request.assignedApprover
                   ? `Assigned to ${request.assignedApprover.userName}`
                   : 'Awaiting an available approver'}
             </p>

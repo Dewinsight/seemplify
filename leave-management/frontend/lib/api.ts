@@ -118,6 +118,18 @@ export const leaveRequestsApi = {
     return response.data;
   },
 
+  getApprovalRoute: async (teamId?: string) => {
+    const response = await api.get('/leave-requests/approval-route', {
+      params: teamId ? { teamId } : undefined,
+    });
+    return response.data;
+  },
+
+  getEmployeesWithoutLineManager: async () => {
+    const response = await api.get('/leave-requests/reporting-lines/no-line-manager');
+    return response.data;
+  },
+
   getById: async (id: string) => {
     const response = await api.get(`/leave-requests/${id}`);
     return response.data;
