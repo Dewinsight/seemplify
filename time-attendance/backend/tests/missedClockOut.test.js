@@ -396,6 +396,94 @@ describe('timezone boundary', () => {
     });
 });
 
+describe('end time typed in the picker (no zone)', () => {
+    // The wall-clock value is read in the organisation timezone. The same
+    // input gives different instants for different org zones, so neither the
+    // browser's nor the server's own zone can be what is used.
+    test.each([
+        [LAGOS, '2026-11-19T17:30', '2026-11-19T16:30:00.000Z'],
+        ['America/New_York', '2026-11-19T17:30', '2026-11-19T22:30:00.000Z'],
+        ['Asia/Tokyo', '2026-11-19T17:30:00', '2026-11-19T08:30:00.000Z'],
+    ])('is interpreted in the org timezone %s', async (timezone, endTime, expected) => {
+        policy = { ...policy, timezone };
+        seed('clock_in', '2026-11-19T06:00:00Z');
+        at('2026-11-20T23:00:00Z');
+
+        const response = await call('POST', '/out', { endTime });
+
+        expect(response.status).toBe(200);
+        expect(clockEntries('clock_out')[0].timestamp.toISOString()).toBe(expected);
+        expect(response.body.missedClockOut.timezone).toBe(timezone);
+    });
+
+    test('an explicit UTC instant is still taken as given', async () => {
+        policy = { ...policy, timezone: 'America/New_York' };
+        seed('clock_in', '2026-11-19T06:00:00Z');
+        at('2026-11-20T23:00:00Z');
+
+        await call('POST', '/out', { endTime: '2026-11-19T17:30:00.000Z' });
+
+        expect(clockEntries('clock_out')[0].timestamp.toISOString()).toBe('2026-11-19T17:30:00.000Z');
+    });
+
+    test('status tells the client which timezone the picker uses', async () => {
+        policy = { ...policy, timezone: 'America/New_York' };
+        seed('clock_in', '2026-11-19T12:00:00Z');
+        at('2026-11-20T15:00:00Z');
+
+        const status = await call('GET', '/status');
+
+        expect(status.body.pendingMissedClockOut).toMatchObject({ timezone: 'America/New_York', localDate: '2026-11-19' });
+    });
+});
+
+describe('manager team view', () => {
+    const { buildTeamMemberRow, getMissedClockOutMap } = require('../routes/attendance')._test;
+
+    test('an employee whose only open session is from an earlier day is not shown as working', async () => {
+        const stale = seed('clock_in', '2026-11-19T08:00:00Z');
+        at('2026-11-20T09:00:00Z');
+
+        const map = await getMissedClockOutMap('org-1', ['employee-1'], new Map([['employee-1', stale.toObject()]]), policy);
+        const row = buildTeamMemberRow({
+            userId: 'employee-1',
+            seed: null,
+            todayEntries: [],
+            latestEntry: stale.toObject(),
+            latestTimesheet: null,
+            missedClockOut: map.get('employee-1') || null,
+        });
+
+        expect(row).toMatchObject({ status: 'not_clocked_in', hasActiveSession: false });
+        expect(row.missedClockOut).toMatchObject({ localDate: '2026-11-19' });
+    });
+
+    test('a stale session on break is not shown as on break', async () => {
+        seed('clock_in', '2026-11-19T08:00:00Z');
+        const onBreak = seed('break_start', '2026-11-19T12:00:00Z');
+        at('2026-11-20T09:00:00Z');
+
+        const map = await getMissedClockOutMap('org-1', ['employee-1'], new Map([['employee-1', onBreak.toObject()]]), policy);
+
+        expect(map.get('employee-1')).toMatchObject({ localDate: '2026-11-19' });
+    });
+
+    test('a same-day session and a legitimate night shift still show as working', async () => {
+        const today = seed('clock_in', '2026-11-20T08:00:00Z');
+        at('2026-11-20T09:00:00Z');
+        let map = await getMissedClockOutMap('org-1', ['employee-1'], new Map([['employee-1', today.toObject()]]), policy);
+        expect(map.size).toBe(0);
+
+        store = [];
+        const night = seed('clock_in', '2026-11-19T21:00:00Z');
+        at('2026-11-20T04:00:00Z');
+        map = await getMissedClockOutMap('org-1', ['employee-1'], new Map([['employee-1', night.toObject()]]), policy);
+        expect(map.size).toBe(0);
+        const row = buildTeamMemberRow({ userId: 'employee-1', seed: null, todayEntries: [], latestEntry: night.toObject(), latestTimesheet: null });
+        expect(row.status).toBe('working');
+    });
+});
+
 describe('legacy entries without the new fields', () => {
     test('a same-day session still clocks out normally', async () => {
         seed('clock_in', '2026-11-20T08:00:00Z');

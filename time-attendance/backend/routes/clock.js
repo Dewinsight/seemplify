@@ -321,7 +321,7 @@ async function resolveMissedClockOut({ req, res, clockIn, classification }) {
         organizationId,
         timestamp: { $gt: clockIn.timestamp },
     }).sort({ timestamp: 1 }).lean();
-    const validation = validateReportedEndTime({ value: endTime, clockIn, now, laterEntries });
+    const validation = validateReportedEndTime({ value: endTime, clockIn, now, laterEntries, timezone: classification?.timezone });
     const summary = summarizeMissedSession(clockIn, classification, validation.nextClockIn?.timestamp || now);
     if (!validation.ok) {
         return res.status(validation.status).json({

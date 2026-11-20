@@ -28,6 +28,7 @@ type TeamMember = {
     status: 'working' | 'on_break' | 'on_leave' | 'clocked_out' | 'not_clocked_in';
     leave?: { startAt: string; endAt: string; allDay: boolean } | null;
     leaveConflict?: boolean;
+    missedClockOut?: { clockInAt: string; localDate?: string } | null;
     clockInAt?: string | null;
     clockOutAt?: string | null;
     clockInLocation?: any;
@@ -494,6 +495,11 @@ export default function TeamPage() {
                                                 {getStatusLabel(member.status)}
                                             </span>
                                             {member.leaveConflict && <p className="text-[11px] text-amber-700 dark:text-amber-300">Leave conflict</p>}
+                                            {member.missedClockOut && (
+                                                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                                                    Missed clock-out{member.missedClockOut.localDate ? ` (${member.missedClockOut.localDate})` : ''}
+                                                </p>
+                                            )}
                                         </div>
                                     </td>
                                     <td className="px-4 py-4 text-xs tabular-nums text-[var(--suite-muted)]">

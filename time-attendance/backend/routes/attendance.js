@@ -283,7 +283,14 @@ router.get('/team/:userId', async (req, res) => {
             Array.isArray(team.directReports) && team.directReports.includes(targetUserId)
         );
 
+        const missedClockOutMap = await getMissedClockOutMap(
+            organizationId,
+            [targetUserId],
+            new Map([[targetUserId, recentEntries[0] || null]]),
+            policy,
+        );
         const member = buildTeamMemberRow({
+            missedClockOut: missedClockOutMap.get(targetUserId) || null,
             userId: targetUserId,
             seed: managerTeam
                 ? {
@@ -579,6 +586,7 @@ async function getTeamAttendanceRows(req, selectedTeamId = null) {
         getCurrentLeaveMap(organizationId, targetUserIds, todayStart, todayEnd),
     ]);
 
+    const missedClockOutMap = await getMissedClockOutMap(organizationId, targetUserIds, latestEntryMap, policy);
     const entriesByUser = getEntriesByUser(todayEntries);
     const rows = buildTeamRows({
         targetUserIds,
@@ -587,6 +595,7 @@ async function getTeamAttendanceRows(req, selectedTeamId = null) {
         latestEntryMap,
         latestTimesheetMap,
         currentLeaveMap,
+        missedClockOutMap,
     });
 
     return {
@@ -722,7 +731,32 @@ async function getLatestTimesheetMap(organizationId, userIds) {
     return new Map(latestTimesheets.map(item => [item._id, item.timesheet]));
 }
 
-function buildTeamRows({ targetUserIds, memberSeed, entriesByUser, latestEntryMap, latestTimesheetMap, currentLeaveMap }) {
+// Employees whose only open session is from an earlier day (a missed
+// clock-out) are not working today. Only users whose latest entry looks live
+// are checked, so this costs one lookup per apparently working employee.
+async function getMissedClockOutMap(organizationId, userIds, latestEntryMap, policy, now = new Date()) {
+    const result = new Map();
+    for (const userId of userIds) {
+        const latest = latestEntryMap.get(userId);
+        if (!['working', 'on_break'].includes(deriveStatusFromEntry(latest))) continue;
+        const openClockIn = latest.entryType === 'clock_in'
+            ? latest
+            : await TimeEntry.findOne({
+                organizationId,
+                userId,
+                entryType: { $in: ['clock_in', 'clock_out'] },
+                timestamp: { $lte: latest.timestamp },
+            }).sort({ timestamp: -1 }).lean();
+        if (openClockIn?.entryType !== 'clock_in' || openClockIn.missedClockOut) continue;
+        const classification = await classifyCurrentOpenSession(openClockIn, policy || {}, userId, organizationId, now);
+        if (classification.requiresResolution) {
+            result.set(userId, { clockInAt: openClockIn.timestamp, localDate: classification.clockInDate });
+        }
+    }
+    return result;
+}
+
+function buildTeamRows({ targetUserIds, memberSeed, entriesByUser, latestEntryMap, latestTimesheetMap, currentLeaveMap, missedClockOutMap }) {
     const rows = targetUserIds.map(userId => {
         const todayEntries = entriesByUser.get(userId) || [];
         return buildTeamMemberRow({
@@ -732,6 +766,7 @@ function buildTeamRows({ targetUserIds, memberSeed, entriesByUser, latestEntryMa
             latestEntry: latestEntryMap.get(userId) || null,
             latestTimesheet: latestTimesheetMap.get(userId) || null,
             currentLeave: currentLeaveMap?.get(userId) || null,
+            missedClockOut: missedClockOutMap?.get(userId) || null,
         });
     });
 
@@ -751,7 +786,7 @@ function buildTeamRows({ targetUserIds, memberSeed, entriesByUser, latestEntryMa
     });
 }
 
-function buildTeamMemberRow({ userId, seed, todayEntries, latestEntry, latestTimesheet, currentLeave = null }) {
+function buildTeamMemberRow({ userId, seed, todayEntries, latestEntry, latestTimesheet, currentLeave = null, missedClockOut = null }) {
     const todayStats = calculateTodayMemberStats(todayEntries || []);
     const latestReference = latestEntry || todayStats.lastEntryToday || null;
 
@@ -779,7 +814,8 @@ function buildTeamMemberRow({ userId, seed, todayEntries, latestEntry, latestTim
         latestTimesheet?.teamName ||
         null;
 
-    const liveStatus = deriveStatusFromEntry(latestReference);
+    // A session left open from an earlier day is a missed clock-out, not work today.
+    const liveStatus = missedClockOut ? 'not_clocked_in' : deriveStatusFromEntry(latestReference);
     const hasLiveAttendance = liveStatus === 'working' || liveStatus === 'on_break';
 
     return {
@@ -798,7 +834,8 @@ function buildTeamMemberRow({ userId, seed, todayEntries, latestEntry, latestTim
         workedMinutesToday: todayStats.workedMinutes,
         workedHoursToday: todayStats.workedHours,
         breakMinutesToday: todayStats.breakMinutes,
-        hasActiveSession: Boolean(todayStats.activeClockIn),
+        hasActiveSession: !missedClockOut && Boolean(todayStats.activeClockIn),
+        missedClockOut: missedClockOut || null,
         lastActivity: latestReference?.timestamp || null,
         lastActivityType: latestReference?.entryType || null,
     };
@@ -1004,4 +1041,4 @@ function formatDuration(minutes) {
 }
 
 module.exports = router;
-module.exports._test = { buildLeaveWindow, buildTeamMemberRow, buildTeamSummary };
+module.exports._test = { buildLeaveWindow, buildTeamMemberRow, buildTeamSummary, getMissedClockOutMap };

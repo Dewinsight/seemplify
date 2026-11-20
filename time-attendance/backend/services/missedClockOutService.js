@@ -1,4 +1,4 @@
-const { formatInTimeZone } = require('date-fns-tz');
+const { formatInTimeZone, zonedTimeToUtc } = require('date-fns-tz');
 const { normalizeTimeZone } = require('./timeCalculationService');
 
 /**
@@ -93,15 +93,28 @@ function classifyOpenSession({ clockIn, now = new Date(), policy = {}, shifts = 
     return { ...base, requiresResolution: true, reason: 'earlier_day_beyond_max_shift_length' };
 }
 
+// "2026-11-19T17:30" (no zone or offset) is wall-clock time as typed in the
+// end-time picker. It is read in the organisation's attendance timezone, never
+// in the browser's or the server's zone.
+const WALL_CLOCK_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?$/;
+
+function parseReportedEndTime(value, timeZone) {
+    if (typeof value === 'string' && WALL_CLOCK_PATTERN.test(value.trim())) {
+        return toDate(zonedTimeToUtc(value.trim(), normalizeTimeZone(timeZone)));
+    }
+    return toDate(value);
+}
+
 /**
  * Validate the end time an employee reports for a missed clock-out.
  * `laterEntries` are every entry recorded after the clock-in (any type).
+ * `timezone` is the organisation timezone used for wall-clock input.
  */
-function validateReportedEndTime({ value, clockIn, now = new Date(), laterEntries = [] }) {
+function validateReportedEndTime({ value, clockIn, now = new Date(), laterEntries = [], timezone = 'UTC' }) {
     if (value === undefined || value === null || value === '') {
         return { ok: false, status: 409, code: 'MISSED_CLOCK_OUT_END_TIME_REQUIRED', error: 'Enter the time you actually stopped working.' };
     }
-    const endTime = toDate(value);
+    const endTime = parseReportedEndTime(value, timezone);
     if (!endTime) return { ok: false, status: 400, code: 'INVALID_END_TIME', error: 'The end time is not a valid date and time.' };
     const clockInAt = toDate(clockIn?.timestamp);
     if (!clockInAt || endTime <= clockInAt) {
@@ -191,6 +204,7 @@ module.exports = {
     isActiveClockIn,
     localDateKey,
     maxShiftHours,
+    parseReportedEndTime,
     policyTimeZone,
     summarizeMissedSession,
     validateReportedEndTime,

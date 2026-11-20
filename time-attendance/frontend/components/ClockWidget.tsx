@@ -20,20 +20,39 @@ interface MissedClockOut {
     entryId: string;
     clockInAt: string;
     localDate?: string;
+    timezone?: string;
     latestAllowed?: string;
 }
 
-// datetime-local inputs work in the browser's local time without a zone.
-function toLocalInputValue(value?: string | number | Date) {
+// The end-time picker shows and accepts wall-clock time in the organisation's
+// attendance timezone, not the browser's. The value is sent without a zone and
+// the server reads it in that same timezone.
+function toZonedInputValue(value: string | number | Date | undefined, timeZone: string) {
     if (value === undefined || value === null) return '';
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return '';
-    const pad = (part: number) => String(part).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    try {
+        const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+            timeZone,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            hourCycle: 'h23',
+        }).formatToParts(date).map(part => [part.type, part.value]));
+        return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+    } catch {
+        return '';
+    }
 }
 
-function describeClockIn(value: string) {
-    return new Date(value).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+function describeClockIn(value: string, timeZone: string) {
+    try {
+        return new Date(value).toLocaleString(undefined, { timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    } catch {
+        return new Date(value).toLocaleString();
+    }
 }
 
 interface ClockWidgetProps {
@@ -153,10 +172,10 @@ export default function ClockWidget({ initialStatus, onStatusChange }: ClockWidg
     // when the employee clocked in today) needs the time they actually left.
     const missedSession = status.pendingMissedClockOut || status.unresolvedMissedClockOuts?.[0] || null;
     const missedSessionIsOpen = Boolean(status.pendingMissedClockOut);
+    const missedTimeZone = missedSession?.timezone || 'UTC';
     const reportMissedClockOut = async () => {
         if (!missedSession) return;
-        const endTime = new Date(missedEnd);
-        if (!missedEnd || Number.isNaN(endTime.getTime())) {
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(missedEnd)) {
             setMessage(null);
             setError('Enter the date and time you stopped working.');
             return;
@@ -165,7 +184,7 @@ export default function ClockWidget({ initialStatus, onStatusChange }: ClockWidg
             setLoading(true);
             setError(null);
             setMessage('Saving your clock-out time…');
-            const result = await clockApi.reportMissedClockOut(missedSession.entryId, endTime.toISOString());
+            const result = await clockApi.reportMissedClockOut(missedSession.entryId, missedEnd);
             setMissedEnd('');
             await refreshStatus();
             setMessage(result?.message || 'Your clock-out time was saved.');
@@ -256,7 +275,7 @@ export default function ClockWidget({ initialStatus, onStatusChange }: ClockWidg
             {missedSession && (
                 <div className="mb-4 rounded-lg border px-3 py-3 text-sm" style={{ borderColor: 'var(--suite-warning)', background: 'var(--suite-surface-muted)' }}>
                     <p className="font-medium" style={{ color: 'var(--suite-ink)' }}>
-                        You didn&apos;t clock out after clocking in on {describeClockIn(missedSession.clockInAt)}.
+                        You didn&apos;t clock out after clocking in on {describeClockIn(missedSession.clockInAt, missedTimeZone)}.
                     </p>
                     <p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>
                         {missedSessionIsOpen
@@ -264,15 +283,15 @@ export default function ClockWidget({ initialStatus, onStatusChange }: ClockWidg
                             : 'That day is marked as a missed clock-out and counts no hours until you add the time you stopped working.'}
                     </p>
                     <label htmlFor={missedEndId} className="mt-3 block text-xs font-medium" style={{ color: 'var(--suite-ink)' }}>
-                        Time you stopped working
+                        Time you stopped working <span className="font-normal" style={{ color: 'var(--suite-muted)' }}>(times in {missedTimeZone})</span>
                     </label>
                     <div className="mt-1.5 flex gap-2">
                         <input
                             id={missedEndId}
                             type="datetime-local"
                             value={missedEnd}
-                            min={toLocalInputValue(missedSession.clockInAt)}
-                            max={toLocalInputValue(missedSession.latestAllowed || Date.now())}
+                            min={toZonedInputValue(missedSession.clockInAt, missedTimeZone)}
+                            max={toZonedInputValue(missedSession.latestAllowed || Date.now(), missedTimeZone)}
                             onChange={(event) => setMissedEnd(event.target.value)}
                             disabled={loading}
                             className="min-w-0 flex-1 rounded-lg border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--suite-accent)] disabled:opacity-60"

@@ -3673,7 +3673,11 @@
           return attendanceFetch(path, options, false);
         }
         const payload = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(payload.error || 'Attendance action failed');
+        if (!response.ok) {
+          const failure = new Error(payload.error || 'Attendance action failed');
+          failure.code = payload.code;
+          throw failure;
+        }
         return payload;
       }
 
@@ -3704,6 +3708,8 @@
         ));
       }
 
+      const MISSED_CLOCK_OUT_CODES = ['MISSED_CLOCK_OUT_END_TIME_REQUIRED', 'MISSED_CLOCK_OUT_PENDING'];
+
       async function act(path, locationMode = 'none', triggerButton = null) {
         [clockIn, breakButton, clockOut].forEach(button => { button.disabled = true; });
         try {
@@ -3719,7 +3725,17 @@
         } catch (error) {
           strip.dataset.error = 'true';
           strip.dataset.reminder = 'false';
-          hint.textContent = error.message;
+          if (MISSED_CLOCK_OUT_CODES.includes(error.code)) {
+            // A session left open from an earlier day is never closed at "now".
+            // Time & Attendance asks for the real end time.
+            hint.textContent = 'You did not clock out yesterday. Enter the time you actually stopped working in Time & Attendance. ';
+            const link = document.createElement('a');
+            link.href = '/launch/time-attendance';
+            link.textContent = 'Enter yesterday’s end time';
+            hint.appendChild(link);
+          } else {
+            hint.textContent = error.message;
+          }
         } finally {
           [clockIn, breakButton, clockOut].forEach(button => { button.disabled = false; });
         }
