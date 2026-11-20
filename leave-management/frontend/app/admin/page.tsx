@@ -12,7 +12,7 @@ import PeopleEntitlementsPanel from '@/components/admin/PeopleEntitlementsPanel'
 import ReportingLinesPanel from '@/components/admin/ReportingLinesPanel';
 import WorkforceCalendarPanel from '@/components/admin/WorkforceCalendarPanel';
 import { useAuth } from '@/context/AuthContext';
-import { cn } from '@/lib/utils';
+import { cn, hasLeaveHrAccess } from '@/lib/utils';
 
 type AdminTab = 'leave-types' | 'people' | 'calendar' | 'audit' | 'reporting-lines';
 const tabs: Array<{ id: AdminTab; label: string; icon: typeof Settings2; hrOnly?: boolean }> = [
@@ -32,7 +32,7 @@ export default function LeaveAdminPage() {
   const isAdmin = currentOrganization?.role === 'owner' || currentOrganization?.role === 'admin' || permissions.includes('*') || permissions.includes('manage_policies') || permissions.includes('manage_leaves');
   // SS-6: HR managers may open the reporting-lines tab only. The API enforces
   // HR-only access server-side; this just decides what to show.
-  const isHr = isAdmin || currentOrganization?.role === 'hr_manager' || permissions.includes('view_all_leaves');
+  const isHr = isAdmin || hasLeaveHrAccess(currentOrganization);
   const allowed = isAdmin || isHr;
   const visibleTabs = tabs.filter((item) => isAdmin || item.hrOnly);
   const initialTab = visibleTabs.some((item) => item.id === requestedTab) ? requestedTab! : visibleTabs[0]?.id || 'leave-types';

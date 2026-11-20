@@ -108,3 +108,18 @@ export function describeApprovalRoute(route?: {
   }
   return { approver: 'HR', how: 'No manager found in your reporting line, so HR will approve' };
 }
+
+/**
+ * SS-6: may this person open Leave's HR views (e.g. the no-line-manager list)?
+ * Mirrors the backend's hasOrganizationHrAccess as closely as the client can:
+ * owner/admin/hr_manager in the active organization, or full ('*') access.
+ * The API remains the authority and refuses everyone else.
+ */
+export function hasLeaveHrAccess(organization?: {
+  role?: string;
+  appPermissions?: Record<string, string[]>;
+} | null): boolean {
+  if (!organization) return false;
+  const permissions = organization.appPermissions?.['leave-management'] || [];
+  return ['owner', 'admin', 'hr_manager'].includes(organization.role || '') || permissions.includes('*');
+}

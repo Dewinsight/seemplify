@@ -18,7 +18,7 @@ import {
   Building2,
   Users,
 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, hasLeaveHrAccess } from '@/lib/utils';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { exitLeaveToHub } from '@/lib/productExit';
 
@@ -44,7 +44,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     currentOrganization?.role === 'owner' ||
     leavePermissions.includes('*') ||
     leavePermissions.includes('manage_policies') ||
-    leavePermissions.includes('manage_leaves');
+    leavePermissions.includes('manage_leaves') ||
+    hasLeaveHrAccess(currentOrganization); // SS-6: HR lands on the no-line-manager tab
 
   const navigation: NavItem[] = useMemo(() => {
     const main: NavItem[] = [
