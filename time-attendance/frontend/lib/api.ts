@@ -84,6 +84,11 @@ export const clockApi = {
         const response = await api.get('/clock/status');
         return response.data;
     },
+    getMissedClockOut: async (): Promise<{
+        missed: { date: string; clockInAt?: string; exceptionId?: string; timesheetId?: string; source: string } | null;
+        pending: { date: string } | null;
+        completed: { date: string; hours: number; approvedBy: string | null } | null;
+    }> => (await api.get('/clock/missed-clock-out')).data,
     clockIn: async (note?: string, location?: any) => {
         const response = await api.post('/clock/in', { note, location });
         return response.data;

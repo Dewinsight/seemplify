@@ -8,7 +8,8 @@ const {
     isDepartmentHead,
     getDepartmentHeadScope,
 } = require('../middleware/auth');
-const { TimeEntry, Timesheet, AttendancePolicy, EmployeeRoster, Shift, SchedulePublication } = require('../models');
+const { TimeEntry, Timesheet, AttendancePolicy, EmployeeRoster, Shift, SchedulePublication, AttendanceException } = require('../models');
+const { summarizeMissedClockOut, COMPLETED_NOTICE_DAYS } = require('../services/missedClockOutService');
 const geofenceService = require('../services/geofenceService');
 const { enrichLocationWithAddress } = require('../services/geocodingService');
 const { startOfWeek, endOfWeek, getISOWeek, getYear } = require('date-fns');
@@ -196,6 +197,49 @@ async function completeProtectedPeriodAdjustment({ entry, timesheet, disposition
 }
 
 // Get current clock status
+// What the clock screen should say about a missed clock-out (SS-2): a day to
+// fix, a fix awaiting the manager, or a recently approved fix.
+router.get('/missed-clock-out', async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const organizationId = req.organizationId;
+        const policy = await AttendancePolicy.getOrCreateDefault(organizationId, req.organizationName, userId);
+        const timezone = policy.timezone || 'UTC';
+        const correctionFilter = { organizationId, userId, 'correctionRequest.requestedChanges.clockOut': { $exists: true } };
+
+        const [clockStatus, openException, pendingException, completedException] = await Promise.all([
+            TimeEntry.getCurrentStatus(userId, organizationId),
+            AttendanceException.findOne({ organizationId, userId, type: 'no_clock_out', status: 'open' }).sort({ occurrenceDate: -1 }).lean(),
+            AttendanceException.findOne({ ...correctionFilter, status: 'correction_requested', 'correctionRequest.decision': 'pending' })
+                .sort({ 'correctionRequest.requestedAt': -1 }).lean(),
+            AttendanceException.findOne({
+                ...correctionFilter,
+                'correctionRequest.decision': 'accepted',
+                'correctionRequest.reviewedAt': { $gte: new Date(Date.now() - COMPLETED_NOTICE_DAYS * 24 * 60 * 60 * 1000) },
+            }).sort({ 'correctionRequest.reviewedAt': -1 }).lean(),
+        ]);
+
+        const summary = summarizeMissedClockOut({ clockStatus, openException, pendingException, completedException, timezone });
+
+        // The fix is filed against the timesheet that holds the missed day.
+        if (summary.missed) {
+            const timesheet = openException?.timesheetId && summary.missed.source === 'exception'
+                ? { _id: openException.timesheetId }
+                : await Timesheet.findOrCreateCurrentPeriod(userId, organizationId, {
+                    email: req.user.email,
+                    name: req.user.name,
+                    organizationName: req.organizationName,
+                }, policy, new Date(`${summary.missed.date}T12:00:00.000Z`));
+            summary.missed.timesheetId = String(timesheet._id);
+        }
+
+        res.json(summary);
+    } catch (error) {
+        console.error('Missed clock-out check error:', error);
+        res.status(500).json({ error: 'Failed to check for a missed clock-out' });
+    }
+});
+
 router.get('/status', async (req, res) => {
     try {
         const userId = req.user.id;

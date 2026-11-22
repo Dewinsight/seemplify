@@ -20,11 +20,13 @@ type Props = {
     date: string;
     reviewerLabel: string;
     submitting?: boolean;
+    /** Prefills clock-in (HH:mm), e.g. the recorded clock-in of a missed clock-out day. */
+    initialClockIn?: string;
     onCancel: () => void;
     onSubmit: (payload: CorrectionRequestPayload) => Promise<void> | void;
 };
 
-export default function CorrectionRequestDialog({ date, reviewerLabel, submitting = false, onCancel, onSubmit }: Props) {
+export default function CorrectionRequestDialog({ date, reviewerLabel, submitting = false, initialClockIn, onCancel, onSubmit }: Props) {
     const workDate = useMemo(() => {
         const value = new Date(date);
         const year = value.getFullYear();
@@ -32,7 +34,7 @@ export default function CorrectionRequestDialog({ date, reviewerLabel, submittin
         const day = String(value.getDate()).padStart(2, '0');
         return `${year}-${month}-${day}`;
     }, [date]);
-    const [clockIn, setClockIn] = useState('09:00');
+    const [clockIn, setClockIn] = useState(initialClockIn || '09:00');
     const [clockOut, setClockOut] = useState('17:00');
     const [includeBreak, setIncludeBreak] = useState(false);
     const [breakStart, setBreakStart] = useState('13:00');
@@ -41,14 +43,14 @@ export default function CorrectionRequestDialog({ date, reviewerLabel, submittin
     const [validation, setValidation] = useState('');
 
     useEffect(() => {
-        setClockIn('09:00');
+        setClockIn(initialClockIn || '09:00');
         setClockOut('17:00');
         setIncludeBreak(false);
         setBreakStart('13:00');
         setBreakEnd('13:30');
         setExplanation('');
         setValidation('');
-    }, [date]);
+    }, [date, initialClockIn]);
 
     const buildTimestamp = (time: string) => new Date(`${workDate}T${time}:00`).toISOString();
     const submit = async () => {

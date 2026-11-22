@@ -1,9 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useId, useState } from 'react';
-import { Coffee, Loader2, Play, Square } from 'lucide-react';
-import { clockApi } from '@/lib/api';
+import { CheckCircle2, Clock3, Coffee, Loader2, Play, Square, AlertTriangle } from 'lucide-react';
+import { clockApi, exceptionsApi } from '@/lib/api';
 import { getApiErrorMessage } from '@/lib/apiError';
+import CorrectionRequestDialog, { CorrectionRequestPayload } from '@/components/CorrectionRequestDialog';
+
+type MissedClockOut = Awaited<ReturnType<typeof clockApi.getMissedClockOut>>;
+
+const formatDay = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const formatHours = (hours: number) => `${Number(hours.toFixed(2))} ${hours === 1 ? 'hour' : 'hours'}`;
+const localTime = (iso?: string) => {
+    if (!iso) return undefined;
+    const value = new Date(iso);
+    return `${String(value.getHours()).padStart(2, '0')}:${String(value.getMinutes()).padStart(2, '0')}`;
+};
 
 interface ClockStatus {
     isClockedIn: boolean;
@@ -35,6 +46,9 @@ export default function ClockWidget({ initialStatus, onStatusChange }: ClockWidg
     const [elapsedTime, setElapsedTime] = useState('00:00:00');
     const [message, setMessage] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [missedClockOut, setMissedClockOut] = useState<MissedClockOut | null>(null);
+    const [fixing, setFixing] = useState(false);
+    const [sendingFix, setSendingFix] = useState(false);
 
     const refreshStatus = useCallback(async () => {
         try {
@@ -44,7 +58,37 @@ export default function ClockWidget({ initialStatus, onStatusChange }: ClockWidg
         } catch (refreshError) {
             console.error('Failed to refresh status', refreshError);
         }
+        try {
+            setMissedClockOut(await clockApi.getMissedClockOut());
+        } catch (missedError) {
+            console.error('Failed to check for a missed clock-out', missedError);
+        }
     }, []);
+
+    // Send the fix for a missed clock-out to the manager through the existing correction flow.
+    const sendFix = async (payload: CorrectionRequestPayload) => {
+        const missed = missedClockOut?.missed;
+        if (!missed) return;
+        try {
+            setSendingFix(true);
+            setError(null);
+            if (missed.source === 'exception' && missed.exceptionId) {
+                await exceptionsApi.requestCorrection(missed.exceptionId, payload);
+            } else if (missed.timesheetId) {
+                await exceptionsApi.requestTimesheetCorrection(missed.timesheetId, {
+                    ...payload,
+                    date: `${missed.date}T12:00:00.000Z`,
+                    type: 'no_clock_out',
+                });
+            }
+            setFixing(false);
+            await refreshStatus();
+        } catch (fixError: any) {
+            setError(getApiErrorMessage(fixError, 'Your fix could not be sent. Try again.'));
+        } finally {
+            setSendingFix(false);
+        }
+    };
 
     useEffect(() => {
         refreshStatus();
@@ -192,6 +236,33 @@ export default function ClockWidget({ initialStatus, onStatusChange }: ClockWidg
                         Required by your attendance policy.
                     </p>
                 </div>
+            )}
+
+            {missedClockOut?.missed && (
+                <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-sm" style={{ borderColor: 'var(--suite-warning)', background: 'var(--suite-surface-muted)', color: 'var(--suite-ink)' }}>
+                    <span className="flex items-center gap-2"><AlertTriangle className="h-4 w-4 shrink-0" style={{ color: 'var(--suite-warning)' }} />You didn&apos;t clock out on {formatDay(missedClockOut.missed.date)}</span>
+                    <button type="button" onClick={() => setFixing(true)} className="suite-button-secondary h-9 shrink-0 px-3 text-sm">Fix it</button>
+                </div>
+            )}
+            {!missedClockOut?.missed && missedClockOut?.pending && (
+                <div role="status" className="mb-4 flex items-center gap-2 rounded-lg border px-3 py-2.5 text-sm" style={{ borderColor: 'var(--suite-line)', background: 'var(--suite-surface-muted)', color: 'var(--suite-muted)' }}>
+                    <Clock3 className="h-4 w-4 shrink-0" />Your fix for {formatDay(missedClockOut.pending.date)} is awaiting your manager&apos;s approval
+                </div>
+            )}
+            {!missedClockOut?.missed && !missedClockOut?.pending && missedClockOut?.completed && (
+                <div role="status" className="mb-4 flex items-center gap-2 rounded-lg border px-3 py-2.5 text-sm" style={{ borderColor: 'var(--suite-positive)', background: 'var(--suite-surface-muted)', color: 'var(--suite-ink)' }}>
+                    <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: 'var(--suite-positive)' }} />Your attendance for {formatDay(missedClockOut.completed.date)} is complete: {formatHours(missedClockOut.completed.hours)}
+                </div>
+            )}
+            {fixing && missedClockOut?.missed && (
+                <CorrectionRequestDialog
+                    date={`${missedClockOut.missed.date}T12:00:00`}
+                    reviewerLabel="your manager"
+                    initialClockIn={localTime(missedClockOut.missed.clockInAt)}
+                    submitting={sendingFix}
+                    onCancel={() => setFixing(false)}
+                    onSubmit={sendFix}
+                />
             )}
 
             {(message || error) && (
