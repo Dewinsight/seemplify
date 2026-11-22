@@ -1,10 +1,19 @@
 const Timesheet = require('../models/Timesheet');
-const { correctionHours, localDateKey, summarizeMissedClockOut } = require('../services/missedClockOutService');
+const {
+    correctionHours,
+    findUnclosedClockIn,
+    isStaleClockIn,
+    localDateKey,
+    maxShiftHours,
+    summarizeMissedClockOut,
+} = require('../services/missedClockOutService');
 
 // Sunday 22 Nov 2026, 11:00 in Lagos (UTC+1)
 const now = new Date('2026-11-22T10:00:00Z');
 const timezone = 'Africa/Lagos';
-const clockedIn = (timestamp) => ({ isClockedIn: true, lastEntry: { entryType: 'clock_in', timestamp: new Date(timestamp) } });
+const policy = {};
+const clockIn = (timestamp) => ({ entryType: 'clock_in', timestamp: new Date(timestamp) });
+const clockOut = (timestamp) => ({ entryType: 'clock_out', timestamp: new Date(timestamp) });
 const correction = (overrides = {}) => ({
     _id: 'exception-1',
     occurrenceDate: new Date('2026-11-20T00:00:00Z'),
@@ -19,42 +28,81 @@ const correction = (overrides = {}) => ({
     },
 });
 
-describe('SS-2: missed clock-out on the clock screen', () => {
-    test('flags a clock-in from an earlier day that was never closed', () => {
-        // Clocked in Fri 20 Nov 08:30 Lagos time, still open on Sunday
-        expect(summarizeMissedClockOut({ clockStatus: clockedIn('2026-11-20T07:30:00Z'), timezone, now })).toEqual({
+describe('SS-2: which clock-ins count as a missed clock-out', () => {
+    test('uses the policy maximum shift, 10 hours by default', () => {
+        expect(maxShiftHours({})).toBe(10);
+        expect(maxShiftHours({ clockSettings: { autoClockOut: { afterHours: 12 } } })).toBe(12);
+    });
+
+    test('a clock-in from Friday still open on Sunday is a missed clock-out', () => {
+        expect(isStaleClockIn(clockIn('2026-11-20T07:30:00Z'), { policy, timezone, now })).toBe(true);
+    });
+
+    test('a night shift that started last night is not a missed clock-out', () => {
+        // Clocked in Sat 21 Nov 22:00 Lagos; at 06:00 Sunday it has been open 8 hours
+        const sixAm = new Date('2026-11-22T05:00:00Z');
+        expect(isStaleClockIn(clockIn('2026-11-21T21:00:00Z'), { policy, timezone, now: sixAm })).toBe(false);
+    });
+
+    test('a clock-in from this morning is not a missed clock-out', () => {
+        expect(isStaleClockIn(clockIn('2026-11-22T07:00:00Z'), { policy, timezone, now })).toBe(false);
+    });
+
+    test('a clock-out is never stale', () => {
+        expect(isStaleClockIn(clockOut('2026-11-20T16:00:00Z'), { policy, timezone, now })).toBe(false);
+    });
+});
+
+describe('SS-2: finding the day to fix', () => {
+    test('finds a stale open clock-in', () => {
+        const friday = clockIn('2026-11-20T07:30:00Z');
+        expect(findUnclosedClockIn([friday], { policy, timezone, now })).toBe(friday);
+    });
+
+    test('still finds the missed day after the employee clocks in today', () => {
+        const friday = clockIn('2026-11-20T07:30:00Z');
+        const today = clockIn('2026-11-22T07:00:00Z');
+        expect(findUnclosedClockIn([friday, today], { policy, timezone, now })).toBe(friday);
+    });
+
+    test('finds nothing when every clock-in was closed', () => {
+        const entries = [clockIn('2026-11-20T07:30:00Z'), clockOut('2026-11-20T16:00:00Z'), clockIn('2026-11-22T07:00:00Z')];
+        expect(findUnclosedClockIn(entries, { policy, timezone, now })).toBeNull();
+    });
+
+    test('finds nothing for an ongoing night shift', () => {
+        const sixAm = new Date('2026-11-22T05:00:00Z');
+        expect(findUnclosedClockIn([clockIn('2026-11-21T21:00:00Z')], { policy, timezone, now: sixAm })).toBeNull();
+    });
+});
+
+describe('SS-2: what the clock screen shows', () => {
+    test('shows "Fix it" for the missed day', () => {
+        expect(summarizeMissedClockOut({ unclosedClockIn: clockIn('2026-11-20T07:30:00Z'), timezone })).toEqual({
             missed: { date: '2026-11-20', clockInAt: '2026-11-20T07:30:00.000Z', source: 'open_session' },
             pending: null,
             completed: null,
         });
     });
 
-    test('does not flag someone who clocked in today', () => {
-        // Sun 22 Nov 08:00 Lagos time
-        expect(summarizeMissedClockOut({ clockStatus: clockedIn('2026-11-22T07:00:00Z'), timezone, now }).missed).toBeNull();
+    test('uses the organization timezone for the date', () => {
+        // 23:30 UTC on Sat 21 Nov is 00:30 on Sun 22 Nov in Lagos
+        expect(summarizeMissedClockOut({ unclosedClockIn: clockIn('2026-11-21T23:30:00Z'), timezone }).missed.date).toBe('2026-11-22');
+        expect(summarizeMissedClockOut({ unclosedClockIn: clockIn('2026-11-21T23:30:00Z'), timezone: 'UTC' }).missed.date).toBe('2026-11-21');
     });
 
-    test('uses the organization timezone to decide what "today" is', () => {
-        // 23:30 UTC on Sat 21 Nov is 00:30 on Sun 22 Nov in Lagos: that is today, not a missed day
-        expect(summarizeMissedClockOut({ clockStatus: clockedIn('2026-11-21T23:30:00Z'), timezone, now }).missed).toBeNull();
-        // The same moment is still Saturday in UTC, so it is a missed day there
-        expect(summarizeMissedClockOut({ clockStatus: clockedIn('2026-11-21T23:30:00Z'), timezone: 'UTC', now }).missed)
-            .toMatchObject({ date: '2026-11-21' });
-    });
-
-    test('flags an open missed clock-out exception when not clocked in', () => {
+    test('flags an open missed clock-out exception when no clock-in is open', () => {
         const openException = { _id: 'exception-9', occurrenceDate: new Date('2026-11-18T00:00:00Z') };
-        expect(summarizeMissedClockOut({ clockStatus: { isClockedIn: false }, openException, timezone, now }).missed).toEqual({
+        expect(summarizeMissedClockOut({ openException, timezone }).missed).toEqual({
             date: '2026-11-18', exceptionId: 'exception-9', source: 'exception',
         });
     });
 
     test('shows "awaiting approval" instead of "Fix it" once a fix is sent for that day', () => {
         const summary = summarizeMissedClockOut({
-            clockStatus: clockedIn('2026-11-20T07:30:00Z'),
+            unclosedClockIn: clockIn('2026-11-20T07:30:00Z'),
             pendingException: correction({ decision: 'pending' }),
             timezone,
-            now,
         });
         expect(summary.missed).toBeNull();
         expect(summary.pending).toEqual({ date: '2026-11-20' });
@@ -62,17 +110,16 @@ describe('SS-2: missed clock-out on the clock screen', () => {
 
     test('keeps "Fix it" for a different day than the pending fix', () => {
         const summary = summarizeMissedClockOut({
-            clockStatus: clockedIn('2026-11-21T07:30:00Z'),
+            unclosedClockIn: clockIn('2026-11-21T07:30:00Z'),
             pendingException: correction({ decision: 'pending' }),
             timezone,
-            now,
         });
         expect(summary.missed).toMatchObject({ date: '2026-11-21' });
         expect(summary.pending).toEqual({ date: '2026-11-20' });
     });
 
     test('reports the approved day, its hours and who approved it', () => {
-        const summary = summarizeMissedClockOut({ clockStatus: { isClockedIn: false }, completedException: correction({ decision: 'accepted' }), timezone, now });
+        const summary = summarizeMissedClockOut({ completedException: correction({ decision: 'accepted' }), timezone });
         expect(summary.completed).toEqual({ date: '2026-11-20', hours: 8.5, approvedBy: 'Ngozi Bello' });
     });
 });

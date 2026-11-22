@@ -9,7 +9,7 @@ const {
     getDepartmentHeadScope,
 } = require('../middleware/auth');
 const { TimeEntry, Timesheet, AttendancePolicy, EmployeeRoster, Shift, SchedulePublication, AttendanceException } = require('../models');
-const { summarizeMissedClockOut, COMPLETED_NOTICE_DAYS } = require('../services/missedClockOutService');
+const { summarizeMissedClockOut, findUnclosedClockIn, isStaleClockIn, COMPLETED_NOTICE_DAYS } = require('../services/missedClockOutService');
 const geofenceService = require('../services/geofenceService');
 const { enrichLocationWithAddress } = require('../services/geocodingService');
 const { startOfWeek, endOfWeek, getISOWeek, getYear } = require('date-fns');
@@ -207,8 +207,14 @@ router.get('/missed-clock-out', async (req, res) => {
         const timezone = policy.timezone || 'UTC';
         const correctionFilter = { organizationId, userId, 'correctionRequest.requestedChanges.clockOut': { $exists: true } };
 
-        const [clockStatus, openException, pendingException, completedException] = await Promise.all([
-            TimeEntry.getCurrentStatus(userId, organizationId),
+        const now = new Date();
+        const [clockEntries, openException, pendingException, completedException] = await Promise.all([
+            TimeEntry.find({
+                userId,
+                organizationId,
+                entryType: { $in: ['clock_in', 'clock_out'] },
+                timestamp: { $gte: new Date(now.getTime() - 31 * 24 * 60 * 60 * 1000), $lte: now },
+            }).sort({ timestamp: 1 }).select('entryType timestamp').lean(),
             AttendanceException.findOne({ organizationId, userId, type: 'no_clock_out', status: 'open' }).sort({ occurrenceDate: -1 }).lean(),
             AttendanceException.findOne({ ...correctionFilter, status: 'correction_requested', 'correctionRequest.decision': 'pending' })
                 .sort({ 'correctionRequest.requestedAt': -1 }).lean(),
@@ -219,7 +225,8 @@ router.get('/missed-clock-out', async (req, res) => {
             }).sort({ 'correctionRequest.reviewedAt': -1 }).lean(),
         ]);
 
-        const summary = summarizeMissedClockOut({ clockStatus, openException, pendingException, completedException, timezone });
+        const unclosedClockIn = findUnclosedClockIn(clockEntries, { policy, timezone, now });
+        const summary = summarizeMissedClockOut({ unclosedClockIn, openException, pendingException, completedException, timezone });
 
         // The fix is filed against the timesheet that holds the missed day.
         if (summary.missed) {
@@ -246,12 +253,17 @@ router.get('/status', async (req, res) => {
         const organizationId = req.organizationId;
 
         // Get current clock status
-        const clockStatus = await TimeEntry.getCurrentStatus(userId, organizationId);
+        let clockStatus = await TimeEntry.getCurrentStatus(userId, organizationId);
         const breakStatus = await TimeEntry.isOnBreak(userId, organizationId);
 
         // Get today's entries
         const storedPolicy = await AttendancePolicy.getOrCreateDefault(organizationId, req.organizationName, userId);
         const policy = await policyForPublishedShift(storedPolicy, userId, organizationId);
+
+        // A clock-in left open from an earlier day (missed clock-out, SS-2) is not
+        // "working now": the employee fixes it from the clock screen and can clock in today.
+        const missedClockOut = isStaleClockIn(clockStatus.lastEntry, { policy, timezone: policy.timezone || 'UTC' });
+        if (missedClockOut) clockStatus = { ...clockStatus, isClockedIn: false };
         const todayEntries = await TimeEntry.getTodayEntries(userId, organizationId, policy.timezone || 'UTC');
 
         // Pair every session and break exactly once. The bounded lookback lets
@@ -294,6 +306,7 @@ router.get('/status', async (req, res) => {
         res.json({
             isClockedIn: clockStatus.isClockedIn,
             isOnBreak: currentlyOnBreak,
+            missedClockOut,
             lastClockEntry: clockStatus.lastEntry,
             lastBreakEntry: breakStatus.lastBreakEntry,
             todayEntries,
@@ -353,7 +366,7 @@ router.post('/in', async (req, res) => {
         // Check if already clocked in
         const currentStatus = await TimeEntry.getCurrentStatus(userId, organizationId);
         console.log('📊 Current status:', currentStatus);
-        if (currentStatus.isClockedIn) {
+        if (currentStatus.isClockedIn && !isStaleClockIn(currentStatus.lastEntry, { policy, timezone: policy.timezone || 'UTC' })) {
             return res.status(400).json({
                 error: 'Already clocked in',
                 code: 'ALREADY_CLOCKED_IN',
@@ -452,6 +465,14 @@ router.post('/out', async (req, res) => {
             return res.status(400).json({
                 error: 'Not clocked in',
                 code: 'NOT_CLOCKED_IN',
+            });
+        }
+        // Clocking out now would record every hour since an earlier day's clock-in.
+        const clockOutPolicy = await AttendancePolicy.getOrCreateDefault(organizationId, req.organizationName, userId);
+        if (isStaleClockIn(currentStatus.lastEntry, { policy: clockOutPolicy, timezone: clockOutPolicy.timezone || 'UTC' })) {
+            return res.status(409).json({
+                error: 'You did not clock out on an earlier day. Use Fix it on the clock screen to send the correct time.',
+                code: 'MISSED_CLOCK_OUT',
             });
         }
 
@@ -557,7 +578,8 @@ router.post('/break/start', async (req, res) => {
 
         // Must be clocked in
         const clockStatus = await TimeEntry.getCurrentStatus(userId, organizationId);
-        if (!clockStatus.isClockedIn) {
+        const breakPolicy = await AttendancePolicy.getOrCreateDefault(organizationId, req.organizationName, userId);
+        if (!clockStatus.isClockedIn || isStaleClockIn(clockStatus.lastEntry, { policy: breakPolicy, timezone: breakPolicy.timezone || 'UTC' })) {
             return res.status(400).json({
                 error: 'Must be clocked in to start break',
                 code: 'NOT_CLOCKED_IN',
