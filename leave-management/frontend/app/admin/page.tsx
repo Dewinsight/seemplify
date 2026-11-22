@@ -3,9 +3,10 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { CalendarDays, ClipboardCheck, GitBranch, History, Settings2, Users } from 'lucide-react';
+import { CalendarCheck, CalendarDays, ClipboardCheck, GitBranch, History, Settings2, Users } from 'lucide-react';
 
 import Layout from '@/components/Layout';
+import HolidayCorrectionsPanel from '@/components/admin/HolidayCorrectionsPanel';
 import LeaveAuditPanel from '@/components/admin/LeaveAuditPanel';
 import LeaveTypesPanel from '@/components/admin/LeaveTypesPanel';
 import PeopleEntitlementsPanel from '@/components/admin/PeopleEntitlementsPanel';
@@ -14,11 +15,12 @@ import WorkforceCalendarPanel from '@/components/admin/WorkforceCalendarPanel';
 import { useAuth } from '@/context/AuthContext';
 import { cn, hasLeaveHrAccess } from '@/lib/utils';
 
-type AdminTab = 'leave-types' | 'people' | 'calendar' | 'audit' | 'reporting-lines';
+type AdminTab = 'leave-types' | 'people' | 'calendar' | 'holiday-corrections' | 'audit' | 'reporting-lines';
 const tabs: Array<{ id: AdminTab; label: string; icon: typeof Settings2; hrOnly?: boolean }> = [
   { id: 'leave-types', label: 'Leave types', icon: Settings2 },
   { id: 'people', label: 'People', icon: Users },
   { id: 'calendar', label: 'Workforce calendar', icon: CalendarDays },
+  { id: 'holiday-corrections', label: 'Holiday corrections', icon: CalendarCheck },
   { id: 'audit', label: 'Audit history', icon: History },
   { id: 'reporting-lines', label: 'No line manager', icon: GitBranch, hrOnly: true },
 ];
@@ -59,6 +61,7 @@ export default function LeaveAdminPage() {
         {activeTab === 'leave-types' && <LeaveTypesPanel />}
         {activeTab === 'people' && <PeopleEntitlementsPanel />}
         {activeTab === 'calendar' && <WorkforceCalendarPanel />}
+        {activeTab === 'holiday-corrections' && <HolidayCorrectionsPanel />}
         {activeTab === 'audit' && <LeaveAuditPanel />}
         {activeTab === 'reporting-lines' && <ReportingLinesPanel />}
       </div>

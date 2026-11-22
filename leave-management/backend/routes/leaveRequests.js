@@ -16,6 +16,7 @@ const {
 } = require('../middleware');
 const {
   calculateLeaveDays,
+  calculateLeaveDayBreakdown,
   validateLeaveDates,
   findApprover,
 } = require('../services/leaveCalculations');
@@ -34,6 +35,7 @@ const emailService = require('../services/emailService');
 const { queueLeaveEvent } = require('../services/attendanceIntegrationService');
 const { normalizeLeaveTypeKey } = require('../services/leaveEntitlementService');
 const { fetchOrganizationDirectory, fetchOrganizationRoster } = require('../services/rosterService');
+const { findHolidayOvercharges, CHARGED_STATUSES } = require('../services/holidayOverchargeService');
 const { buildCalendarAnalytics, daysInRange } = require('../services/calendarAnalyticsService');
 const {
   persistLeaveRequestAndBalance,
@@ -392,6 +394,45 @@ router.get('/reporting-lines/no-line-manager',
     });
   })
 );
+// Preview how many days a request would deduct, using the organization's
+// working days, timezone and holidays (SS-3).
+router.get('/preview', asyncHandler(async (req, res) => {
+  const { startDate, endDate } = req.query;
+
+  if (!startDate || !endDate) {
+    throw new AppError('startDate and endDate are required', 400, 'INVALID_PARAMS');
+  }
+  if (Number.isNaN(new Date(startDate).getTime()) || Number.isNaN(new Date(endDate).getTime())) {
+    throw new AppError('startDate and endDate must be valid dates', 400, 'INVALID_PARAMS');
+  }
+  if (new Date(startDate) > new Date(endDate)) {
+    throw new AppError('Start date must be before or equal to end date', 400, 'INVALID_PARAMS');
+  }
+
+  const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
+  const { numberOfDays, excludedHolidays } = calculateLeaveDayBreakdown(startDate, endDate, policy);
+
+  res.json({ numberOfDays, excludedHolidays });
+}));
+
+// List charged requests that included a holiday and were deducted too many
+// days, so HR can correct balances (SS-3).
+router.get('/holiday-overcharges', requireLeavePermission('manage_leaves'), asyncHandler(async (req, res) => {
+  const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
+  const requests = await LeaveRequest.find({
+    organizationId: req.organizationId,
+    status: { $in: CHARGED_STATUSES },
+  })
+    .select('userId userName userEmail leaveType leaveTypeName startDate endDate numberOfDays status')
+    .sort({ startDate: -1 })
+    .lean();
+
+  const overcharges = findHolidayOvercharges(requests, policy);
+  res.json({
+    overcharges,
+    totalOverchargedDays: overcharges.reduce((sum, item) => sum + item.overchargedDays, 0),
+  });
+}));
 
 // Get single leave request
 router.get('/:id', asyncHandler(async (req, res) => {

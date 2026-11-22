@@ -307,4 +307,91 @@ describe('leave administration API', () => {
     expect(await LeaveEntitlementAdjustment.countDocuments()).toBe(0);
     consoleError.mockRestore();
   });
+
+  test('previews the days a request would deduct, leaving out this tenant\'s yearly holidays', async () => {
+    await LeavePolicy.updateOne({ organizationId: 'org-a' }, {
+      $set: {
+        timezone: 'Africa/Lagos',
+        holidays: [
+          { name: 'Christmas Day', date: new Date('2025-12-25T00:00:00Z'), isRecurring: true },
+          { name: 'Boxing Day', date: new Date('2025-12-26T00:00:00Z'), isRecurring: true },
+        ],
+      },
+    });
+
+    // Mon 21 - Fri 25 Dec 2026: Christmas falls on Friday, Boxing Day on Saturday
+    const preview = await request(app)
+      .get('/api/leave-requests/preview')
+      .query({ startDate: '2026-12-21', endDate: '2026-12-25' })
+      .set('x-test-organization', 'org-a')
+      .set('x-test-user', 'employee');
+
+    expect(preview.status).toBe(200);
+    expect(preview.body).toEqual({
+      numberOfDays: 4,
+      excludedHolidays: [{ name: 'Christmas Day', date: '2026-12-25' }],
+    });
+
+    // Another organization's holidays are not applied
+    const otherTenant = await request(app)
+      .get('/api/leave-requests/preview')
+      .query({ startDate: '2026-12-21', endDate: '2026-12-25' })
+      .set('x-test-organization', 'org-b');
+
+    expect(otherTenant.status).toBe(200);
+    expect(otherTenant.body).toEqual({ numberOfDays: 5, excludedHolidays: [] });
+  });
+
+  test('lists requests charged for a holiday for this tenant only, and only for leave managers', async () => {
+    const holidays = [{ name: 'Christmas Day', date: new Date('2025-12-25T00:00:00Z'), isRecurring: true }];
+    await LeavePolicy.updateMany({}, { $set: { timezone: 'Africa/Lagos', holidays } });
+    const base = {
+      userId: 'employee-a', userName: 'Employee A', userEmail: 'a@example.com',
+      leaveType: 'annual', leaveTypeName: 'Annual Leave',
+      startDate: new Date('2026-12-21T00:00:00Z'), endDate: new Date('2026-12-25T00:00:00Z'),
+      reason: 'Holiday', timezone: 'Africa/Lagos',
+    };
+    await LeaveRequest.collection.insertMany([
+      { ...base, organizationId: 'org-a', numberOfDays: 5, status: 'approved' },
+      { ...base, organizationId: 'org-a', numberOfDays: 4, status: 'approved' },
+      { ...base, organizationId: 'org-a', numberOfDays: 5, status: 'rejected' },
+      { ...base, organizationId: 'org-b', numberOfDays: 5, status: 'approved' },
+    ]);
+
+    const response = await request(app)
+      .get('/api/leave-requests/holiday-overcharges')
+      .set('x-test-organization', 'org-a');
+
+    expect(response.status).toBe(200);
+    expect(response.body.totalOverchargedDays).toBe(1);
+    expect(response.body.overcharges).toHaveLength(1);
+    expect(response.body.overcharges[0]).toMatchObject({
+      userName: 'Employee A',
+      status: 'approved',
+      chargedDays: 5,
+      correctDays: 4,
+      overchargedDays: 1,
+      excludedHolidays: [{ name: 'Christmas Day', date: '2026-12-25' }],
+    });
+
+    const employee = await request(app)
+      .get('/api/leave-requests/holiday-overcharges')
+      .set('x-test-organization', 'org-a')
+      .set('x-test-user', 'employee');
+    expect(employee.status).toBe(403);
+  });
+
+  test('rejects a preview with missing or reversed dates', async () => {
+    const missing = await request(app)
+      .get('/api/leave-requests/preview')
+      .query({ startDate: '2026-12-21' })
+      .set('x-test-organization', 'org-a');
+    expect(missing.status).toBe(400);
+
+    const reversed = await request(app)
+      .get('/api/leave-requests/preview')
+      .query({ startDate: '2026-12-25', endDate: '2026-12-21' })
+      .set('x-test-organization', 'org-a');
+    expect(reversed.status).toBe(400);
+  });
 });

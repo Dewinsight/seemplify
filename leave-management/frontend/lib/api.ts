@@ -89,6 +89,36 @@ export const leaveRequestsApi = {
     return response.data;
   },
 
+  preview: async (params: { startDate: string; endDate: string }): Promise<{
+    numberOfDays: number;
+    excludedHolidays: { name: string; date: string }[];
+  }> => {
+    const response = await api.get('/leave-requests/preview', { params });
+    return response.data;
+  },
+
+  getHolidayOvercharges: async (): Promise<{
+    overcharges: Array<{
+      requestId: string;
+      userId: string;
+      userName?: string;
+      userEmail?: string;
+      leaveTypeName?: string;
+      leaveType: string;
+      startDate: string;
+      endDate: string;
+      status: string;
+      chargedDays: number;
+      correctDays: number;
+      overchargedDays: number;
+      excludedHolidays: { name: string; date: string }[];
+    }>;
+    totalOverchargedDays: number;
+  }> => {
+    const response = await api.get('/leave-requests/holiday-overcharges');
+    return response.data;
+  },
+
   getApprovals: async (params?: Record<string, string | number>) => {
     const response = await api.get('/leave-requests/approvals', { params });
     return response.data;
