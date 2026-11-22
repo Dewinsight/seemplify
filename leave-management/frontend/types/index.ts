@@ -47,6 +47,8 @@ export interface LeaveRequest {
   endDate: string;
   numberOfDays: number;
   reason?: string;
+  reliever?: { userId: string; userName?: string; userEmail?: string };
+  handoverNote?: string;
   timezone: string;
   status: LeaveStatus;
   assignedApprover?: {
@@ -186,6 +188,7 @@ export interface LeaveTypeDefinition {
 
 export interface LeavePolicy {
   _id: string;
+  relieverRequirement?: 'off' | 'optional' | 'required';
   organizationId: string;
   organizationName?: string;
   annualLeaveDays: number;

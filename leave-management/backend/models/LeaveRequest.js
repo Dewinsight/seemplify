@@ -42,6 +42,14 @@ const leaveRequestSchema = new mongoose.Schema({
   numberOfDays: { type: Number, required: true },
   reason: { type: String, maxlength: 1000 },
 
+  // Colleague covering the employee's work while they are away (SS-5)
+  reliever: {
+    userId: String,
+    userName: String,
+    userEmail: String,
+  },
+  handoverNote: { type: String, maxlength: 1000 },
+
   // Timezone and locale
   timezone: { type: String, default: 'UTC' }, // User's timezone
   workingDaysOnly: { type: Boolean, default: true }, // Exclude weekends/holidays

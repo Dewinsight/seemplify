@@ -125,6 +125,19 @@ export const leaveRequestsApi = {
     return response.data;
   },
 
+  getRelievers: async (): Promise<{ requirement: 'off' | 'optional' | 'required'; colleagues: { userId: string; name: string }[] }> => {
+    const response = await api.get('/leave-requests/relievers');
+    return response.data;
+  },
+
+  getRelieverLeave: async (userId: string, params: { startDate: string; endDate: string }): Promise<{
+    onLeave: boolean;
+    periods: { startDate: string; endDate: string; status: string }[];
+  }> => {
+    const response = await api.get(`/leave-requests/relievers/${encodeURIComponent(userId)}/leave`, { params });
+    return response.data;
+  },
+
   getApprovals: async (params?: Record<string, string | number>) => {
     const response = await api.get('/leave-requests/approvals', { params });
     return response.data;
@@ -177,6 +190,8 @@ export const leaveRequestsApi = {
     endDate: string;
     reason?: string;
     teamId?: string;
+    relieverUserId?: string;
+    handoverNote?: string;
   }) => {
     const response = await api.post('/leave-requests', data);
     return response.data;

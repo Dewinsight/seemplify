@@ -257,6 +257,14 @@ export default function LeaveRequestDetailPage() {
               </div>
             </div>
 
+            {request.reliever?.userName && (
+              <div className="mt-6">
+                <p className="font-semibold text-foreground/80 dark:text-slate-300 mb-2">Reliever</p>
+                <p className="text-foreground dark:text-slate-200">{request.reliever.userName}</p>
+                {request.handoverNote && <p className="mt-2 whitespace-pre-line text-sm text-muted-foreground">{request.handoverNote}</p>}
+              </div>
+            )}
+
             {request.reason && (
               <div className="mt-6">
                 <p className="font-semibold text-foreground/80 dark:text-slate-300 mb-2">Reason</p>
