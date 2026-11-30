@@ -617,7 +617,9 @@ test('a projection failure is repaired in the background without duplicate event
 });
 
 test('startup repair durably rebuilds every pending projection before reporting healthy', async () => {
-  await recordUsage(usageInput());
+  // Startup repair intentionally respects retention. Keep this pending event
+  // current; the shared July fixture eventually falls outside that window.
+  await recordUsage(usageInput({ createdAt: new Date() }));
   await Promise.all([
     AIUsageDailyRollup.deleteMany({}),
     AIUsageLogicalRequest.deleteMany({}),

@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { ORGANIZATION_MEMBERSHIP_ROLES } = require('../utils/organizationRoles');
 
 const OrganizationSchema = new mongoose.Schema({
   name: {
@@ -210,8 +211,7 @@ const OrganizationSchema = new mongoose.Schema({
     },
     role: {
       type: String,
-      // Note: 'member' and 'staff' added for IdP compatibility
-      enum: ['owner', 'admin', 'hr_manager', 'recruiter', 'interviewer', 'employee', 'member', 'staff'],
+      enum: ORGANIZATION_MEMBERSHIP_ROLES,
       default: 'member'
     },
     joinedAt: {

@@ -1,7 +1,7 @@
 'use strict';
 // Minimum signed IdP policy understood by current Performance permissions.
 // A contract test pins this to the central catalogue rather than migrating roles here.
-const MIN_AUTHORIZATION_SCHEMA_VERSION = 5;
+const MIN_AUTHORIZATION_SCHEMA_VERSION = 6;
 function hasRetiredAuthorization(user = {}) {
   const organizations = [...(Array.isArray(user.organizations) ? user.organizations : [])];
   const current = user.currentOrganization || user.current_organization;
