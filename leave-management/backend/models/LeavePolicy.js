@@ -170,7 +170,15 @@ leavePolicySchema.statics.findOrCreate = async function(organizationId, organiza
       organizationId,
       organizationName,
     });
-    await policy.save();
+    try {
+      await policy.save();
+    } catch (error) {
+      // Concurrent OIDC callbacks may provision the same organization. The
+      // unique index chooses a winner; reuse it without resetting its policy.
+      if (error.code !== 11000 || !error.keyPattern?.organizationId) throw error;
+      policy = await this.findOne({ organizationId });
+      if (!policy) throw error;
+    }
   } else if (!Array.isArray(policy.leaveTypes) || policy.leaveTypes.length === 0) {
     policy.leaveTypes = getDefaultLeaveTypes(policy);
     if (organizationName && !policy.organizationName) policy.organizationName = organizationName;

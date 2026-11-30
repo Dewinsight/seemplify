@@ -66,11 +66,39 @@ function requireMongoClient() {
 }
 
 async function requireSessionCollection(store) {
-  const collection = store.collectionPromise
-    ? await store.collectionPromise
-    : store.collection
+  // connect-mongo 5 exposes collectionP. The older/custom store shapes are
+  // retained for adapters, but production must use its real collection.
+  const collection = await (store.collectionP || store.collectionPromise || store.collection)
   if (!collection) throw new Error('Performance session collection is unavailable')
   return collection
+}
+
+async function markSessionClaims(userId, changes) {
+  const identityFilter = buildSessionIdentityFilter(userId)
+  if (!identityFilter) return 0
+  const collection = await requireSessionCollection(requireMongoClient())
+  const sessions = await collection.find(identityFilter).toArray()
+  let modified = 0
+  for (const row of sessions) {
+    // connect-mongo serializes sessions by default. Dot updates against that
+    // string fail, and replacing without a predicate can overwrite a logout
+    // or a concurrent request. Preserve the storage shape and compare value.
+    const serialized = typeof row.session === 'string'
+    const original = serialized ? JSON.parse(row.session) : row.session
+    if (!original || typeof original !== 'object' || Array.isArray(original)) {
+      throw new Error('Performance session payload is invalid')
+    }
+    const next = { ...original, claimsNeedRefresh: true, ...changes }
+    const result = await collection.updateOne(
+      { _id: row._id, session: row.session },
+      { $set: { session: serialized ? JSON.stringify(next) : next } }
+    )
+    if (!result.matchedCount) {
+      throw new Error('Performance session changed during claims refresh; retry the webhook')
+    }
+    modified += result.modifiedCount
+  }
+  return modified
 }
 
 /**
@@ -103,102 +131,15 @@ async function invalidateUserSessions(userId) {
  * Used when user is added to a team
  */
 async function updateUserTeamClaims(userId, newTeamData) {
-  const store = requireMongoClient()
-
-  try {
-    const collection = await requireSessionCollection(store)
-
-    // Mark sessions as needing claims refresh
-    const result = await collection.updateMany(
-      {
-        $or: [
-          { 'session.user.sub': userId },
-          { 'session.user.id': userId },
-          { 'session.passport.user.sub': userId },
-        ],
-      },
-      {
-        $set: {
-          'session.claimsNeedRefresh': true,
-          'session.pendingTeamUpdate': newTeamData,
-        },
-      }
-    )
-
-    console.log(`🔄 Marked ${result.modifiedCount} sessions for claims refresh (user ${userId})`)
-    return result.modifiedCount
-  } catch (error) {
-    console.error(`❌ Failed to update team claims for user ${userId}:`, error)
-    throw error
-  }
+  return markSessionClaims(userId, { pendingTeamUpdate: newTeamData })
 }
 
-/**
- * Update organization claims in user's session
- * Used when user is added to an organization
- */
 async function updateUserOrgClaims(userId, newOrgData) {
-  const store = requireMongoClient()
-
-  try {
-    const collection = await requireSessionCollection(store)
-
-    // Mark sessions as needing claims refresh
-    const result = await collection.updateMany(
-      {
-        $or: [
-          { 'session.user.sub': userId },
-          { 'session.user.id': userId },
-          { 'session.passport.user.sub': userId },
-        ],
-      },
-      {
-        $set: {
-          'session.claimsNeedRefresh': true,
-          'session.pendingOrgUpdate': newOrgData,
-        },
-      }
-    )
-
-    console.log(`🔄 Marked ${result.modifiedCount} sessions for org claims refresh (user ${userId})`)
-    return result.modifiedCount
-  } catch (error) {
-    console.error(`❌ Failed to update org claims for user ${userId}:`, error)
-    throw error
-  }
+  return markSessionClaims(userId, { pendingOrgUpdate: newOrgData })
 }
 
-/**
- * Refresh claims for a user (mark as needing refresh)
- * Used when team role changes
- */
 async function refreshUserClaims(userId) {
-  const store = requireMongoClient()
-
-  try {
-    const collection = await requireSessionCollection(store)
-
-    const result = await collection.updateMany(
-      {
-        $or: [
-          { 'session.user.sub': userId },
-          { 'session.user.id': userId },
-          { 'session.passport.user.sub': userId },
-        ],
-      },
-      {
-        $set: {
-          'session.claimsNeedRefresh': true,
-        },
-      }
-    )
-
-    console.log(`🔄 Marked ${result.modifiedCount} sessions for refresh (user ${userId})`)
-    return result.modifiedCount
-  } catch (error) {
-    console.error(`❌ Failed to mark claims for refresh (user ${userId}):`, error)
-    throw error
-  }
+  return markSessionClaims(userId, {})
 }
 
 /**
@@ -209,19 +150,10 @@ async function getUserSessionCount(userId) {
   if (!store) return 0
 
   try {
-    const collection = store.collectionPromise
-      ? await store.collectionPromise
-      : store.collection
-
-    if (!collection) return 0
-
-    const count = await collection.countDocuments({
-      $or: [
-        { 'session.user.sub': userId },
-        { 'session.user.id': userId },
-        { 'session.passport.user.sub': userId },
-      ],
-    })
+    const identityFilter = buildSessionIdentityFilter(userId)
+    if (!identityFilter) return 0
+    const collection = await requireSessionCollection(store)
+    const count = await collection.countDocuments(identityFilter)
 
     return count
   } catch (error) {

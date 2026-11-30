@@ -22,6 +22,14 @@ describe('leave administration API', () => {
   let app;
   const originalFetch = global.fetch;
 
+  test('parallel first sign-ins reuse one organization policy without overwriting administrator settings', async () => {
+    const policies = await Promise.all(Array.from({length:12},()=>LeavePolicy.findOrCreate('incident-race','Race test')));
+    expect(new Set(policies.map(p=>String(p._id))).size).toBe(1);
+    expect(await LeavePolicy.countDocuments({organizationId:'incident-race'})).toBe(1);
+    await LeavePolicy.updateOne({organizationId:'incident-race'},{$set:{annualLeaveDays:27}});
+    expect((await LeavePolicy.findOrCreate('incident-race','Changed name')).annualLeaveDays).toBe(27);
+  });
+
   beforeAll(async () => {
     process.env.NODE_ENV = 'test';
     process.env.LEAVE_IDP_SERVICE_SECRET = 'integration-secret';

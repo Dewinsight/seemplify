@@ -1,4 +1,5 @@
 const Interview = require('../models/Interview');
+const { appendInterviewSystemNote } = require('../utils/interviewSystemNotes');
 const nylasV3Service = require('./nylasV3Service');
 const NylasAccount = require('../models/NylasAccount');
 const { buildInterviewOrganizationQuery } = require('../utils/organizationResourceScope');
@@ -433,14 +434,8 @@ async function cleanupOldInterviews(organizationId = null) {
           interview.status = 'completed';
           interview.notetakerStatus = interview.notetakerEnabled ? 'failed' : 'disabled';
           interview.completedAt = new Date();
-          if (!interview.notes || !Array.isArray(interview.notes)) {
-            interview.notes = [];
-          }
-          interview.notes.push({
-            note: `Interview auto-completed by system after ${daysSinceScheduled} days. ${verificationNote}. ${meetingOccurred ? 'Meeting appeared to occur but was auto-completed due to age' : 'No evidence of meeting occurrence'}.`,
-            addedBy: 'system',
-            addedAt: new Date()
-          });
+          appendInterviewSystemNote(interview,
+            `Interview auto-completed by system after ${daysSinceScheduled} days. ${verificationNote}. ${meetingOccurred ? 'Meeting appeared to occur but was auto-completed due to age' : 'No evidence of meeting occurrence'}.`);
           
           await interview.save();
         

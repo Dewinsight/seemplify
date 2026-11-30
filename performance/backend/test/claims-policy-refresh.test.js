@@ -36,22 +36,29 @@ test('rolling-deploy retired issuer cannot restore old privileges', async () => 
   const result = await run({ fresh: { organizations: [organization(4)] } });
   assert.equal(result.next, false); assert.equal(result.res.code, 401);
 });
-test('successful schema5 refresh replaces the matrix and continues', async () => {
-  const current = organization(5);
+test('successful current-policy refresh replaces the matrix and continues', async () => {
+  const current = organization(MIN_AUTHORIZATION_SCHEMA_VERSION);
   const result = await run({ fresh: { organizations: [current], currentOrganization: current, teams: [] } });
-  assert.equal(result.next, true); assert.equal(result.req.session.user.organizations[0].authorization.schemaVersion, 5);
+  assert.equal(result.next, true); assert.equal(result.req.session.user.organizations[0].authorization.schemaVersion, MIN_AUTHORIZATION_SCHEMA_VERSION);
   assert.equal(result.req.session.claimsNeedRefresh, false);
 });
 test('current policy does not trigger unnecessary remote refresh', async () => {
-  const result = await run({ version: 5 });
+  const result = await run({ version: MIN_AUTHORIZATION_SCHEMA_VERSION });
   assert.equal(result.next, true); assert.equal(result.discoveries, 0);
 });
 test('webhook-marked permissions fail closed on unavailable or missing refresh token', async () => {
   for (const options of [{ fail: true }, { token: null }]) {
-    const result = await run({ version: 5, stale: true, ...options });
+    const result = await run({ version: MIN_AUTHORIZATION_SCHEMA_VERSION, stale: true, ...options });
     assert.equal(result.next, false); assert.equal(result.res.code, 401);
     assert.equal(result.req.session.claimsNeedRefresh, true);
   }
+});
+
+test('schema5 sessions refresh before using the retired competency policy', async () => {
+  const failed = await run({ version: 5, fail: true });
+  assert.equal(failed.next, false); assert.equal(failed.res.code, 401);
+  const fresh = await run({ version: 5, fresh: { organizations: [organization(MIN_AUTHORIZATION_SCHEMA_VERSION)], teams: [] } });
+  assert.equal(fresh.next, true); assert.equal(fresh.discoveries, 1);
 });
 test('refresh with withdrawn app access removes the organization rather than reviving stale access', async () => {
   const result = await run({ fresh: { organizations: [], teams: [] } });
