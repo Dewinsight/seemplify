@@ -370,11 +370,11 @@ class NylasV3Service {
     }
   }
 
-  async getGrantInfo(grantId) {
+  async getGrantInfo(grantId, accountCredentials = null) {
     try {
       // For Nylas v3, we'll make a direct API call to verify the grant
       // Since the grant is already connected, we can test it by trying to get calendars
-      const calendars = await this.nylas.calendars.list({
+      const calendars = await this.getNylasInstance(accountCredentials).calendars.list({
         identifier: grantId
       });
       
@@ -511,7 +511,6 @@ class NylasV3Service {
       
       console.log(`🔍 Verifying grant ${grantId} using account: ${accountCredentials ? 'custom' : 'default'}`);
       if (accountCredentials) {
-        console.log(`   Using API key: ${apiKey.substring(0, 15)}...`);
         console.log(`   Region: ${region}`);
       }
       
