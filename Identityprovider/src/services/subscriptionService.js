@@ -801,9 +801,16 @@ class SubscriptionService {
    */
   async processGracePeriodEnd() {
     const pastGrace = await Subscription.findPastGracePeriod()
+    let processed = 0
 
     for (const subscription of pastGrace) {
       const organization = await Organization.findById(subscription.organization)
+      // Deleted organizations can leave historical subscriptions behind.
+      // Preserve those records without blocking cleanup for existing tenants.
+      if (!organization) {
+        console.warn('[SUBSCRIPTION] Skipped grace-period cleanup for a missing organization')
+        continue
+      }
       await organization.updateSubscriptionCache(null) // Clear subscription
 
       // Send final access removal notification
@@ -812,9 +819,10 @@ class SubscriptionService {
       // Mark email as sent to prevent duplicate notifications
       subscription.accessRemovalEmailSent = true
       await subscription.save()
+      processed += 1
     }
 
-    return pastGrace.length
+    return processed
   }
 
   /**
