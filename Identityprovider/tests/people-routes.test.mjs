@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import express from 'express'
-import { createPeopleRouter } from '../src/routes/people.js'
+import { createPeopleRouter, PEOPLE_RATE_LIMIT } from '../src/routes/people.js'
 import { peopleFixture } from './fixtures/people-fixture.mjs'
 
 // HTTP-level visibility contract for the SS-9 People routes: the same rules
@@ -28,7 +28,8 @@ function authenticate(req, res, next) {
   return next()
 }
 
-async function withServer(run) {
+let serverCount = 0
+async function withServer(run, rateLimitOptions = {}) {
   const app = express()
   app.set('view engine', 'ejs')
   app.set('views', path.join(here, '../src/views'))
@@ -39,7 +40,9 @@ async function withServer(run) {
       if (orgId !== 'org') throw Object.assign(new Error('Organization not found'), { status: 404 })
       return { ...peopleFixture(), isHr: HR_ACTORS.has(String(user._id)) }
     },
-    appUrl: appId => APP_URLS[appId] || ''
+    appUrl: appId => APP_URLS[appId] || '',
+    // The limiter store is process-wide; give each test server its own bucket.
+    rateLimitOptions: { keyPrefix: `people-test-${++serverCount}`, ...rateLimitOptions }
   }))
   const server = app.listen(0)
   await new Promise(resolve => server.once('listening', resolve))
@@ -131,3 +134,36 @@ test('index.js mounts the People router with session and API-token auth', () => 
   const source = fs.readFileSync(path.join(here, '../src/index.js'), 'utf8')
   assert.match(source, /app\.use\(createPeopleRouter\(\{\s*sessionAuth: getSessionUser,\s*apiAuth: requireAuthOrAPIToken,\s*loadContext: loadPeopleDirectoryContext,/)
 })
+
+test('every People page and API route is rate limited after authentication', () => {
+  const source = fs.readFileSync(path.join(here, '../src/routes/people.js'), 'utf8')
+  const routes = [...source.matchAll(/router\.get\('([^']+)',\s*(\w+),\s*(\w+),/g)].map(([, route, auth, limiter]) => ({ route, auth, limiter }))
+  assert.deepEqual(routes.map(entry => entry.route).sort(), [
+    '/api/organizations/:orgId/people', '/api/organizations/:orgId/people/:memberId',
+    '/organizations/:orgId/people', '/organizations/:orgId/people/:memberId', '/people'
+  ])
+  for (const entry of routes) {
+    assert.match(entry.auth, /^(sessionAuth|apiAuth)$/, entry.route)
+    assert.equal(entry.limiter, 'peopleRateLimit', entry.route)
+  }
+  assert.equal((source.match(/router\.get\(/g) || []).length, routes.length, 'a People route is missing the limiter')
+  assert.deepEqual({ ...PEOPLE_RATE_LIMIT }, { keyPrefix: 'people', maxRequests: 300, windowMs: 15 * 60 * 1000 })
+})
+
+test('requests over the People limit get 429, per account, on pages and API', async () => withServer(async get => {
+  assert.equal((await get('/api/organizations/org/people', 'hr')).status, 200)
+  assert.equal((await get('/organizations/org/people', 'hr')).status, 200)
+  const third = await get('/api/organizations/org/people/emp', 'hr')
+  assert.equal(third.status, 200)
+  assert.equal(third.headers.get('x-ratelimit-remaining'), '0')
+
+  const limitedApi = await get('/api/organizations/org/people/emp', 'hr')
+  assert.equal(limitedApi.status, 429)
+  assert.equal((await limitedApi.json()).error, 'Too many requests')
+  assert.equal((await get('/organizations/org/people/emp', 'hr')).status, 429)
+  assert.equal((await get('/people', 'hr')).status, 429)
+
+  // Another account keeps its own budget, and 403 scoping still applies to it.
+  assert.equal((await get('/api/organizations/org/people/emp', 'lead')).status, 200)
+  assert.equal((await get('/api/organizations/org/people/seller', 'lead')).status, 403)
+}, { maxRequests: 3 }))

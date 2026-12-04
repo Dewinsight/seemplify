@@ -1,4 +1,5 @@
 import express from 'express'
+import { rateLimit } from '../middleware/permissions.js'
 import { buildPeopleDirectory, buildPersonProfile } from '../utils/peopleDirectory.js'
 import { buildPeopleRecordLinks } from '../utils/peopleRecordLinks.js'
 
@@ -38,8 +39,16 @@ function sendPageError(res, error) {
   })
 }
 
-export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, appUrl }) {
+// One per-user budget shared by the People pages and API. Generous enough for
+// an HR user searching all day (one request per search or profile view), low
+// enough to stop scripted enumeration of the directory.
+export const PEOPLE_RATE_LIMIT = Object.freeze({ keyPrefix: 'people', maxRequests: 300, windowMs: 15 * 60 * 1000 })
+
+export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, appUrl, rateLimitOptions = {} }) {
   const router = express.Router()
+  // Runs after authentication so the bucket is keyed by account, not by a
+  // shared office IP (the limiter falls back to req.ip when there is no user).
+  const peopleRateLimit = rateLimit({ ...PEOPLE_RATE_LIMIT, ...rateLimitOptions })
   const directoryFor = async (req) => {
     const context = await loadContext(req.params.orgId, req.user)
     return {
@@ -58,14 +67,14 @@ export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, appUrl }
     return { context, profile }
   }
 
-  router.get('/people', sessionAuth, (req, res) => {
+  router.get('/people', sessionAuth, peopleRateLimit, (req, res) => {
     const orgId = currentOrganizationId(req.user)
     if (!orgId) return res.redirect('/organizations?error=Select an organization to view people')
     const query = req.query.q ? `?q=${encodeURIComponent(String(req.query.q))}` : ''
     return res.redirect(`/organizations/${encodeURIComponent(orgId)}/people${query}`)
   })
 
-  router.get('/organizations/:orgId/people', sessionAuth, async (req, res) => {
+  router.get('/organizations/:orgId/people', sessionAuth, peopleRateLimit, async (req, res) => {
     try {
       const { context, directory } = await directoryFor(req)
       return res.render('people', { organization: context.organization, directory, activeSection: 'people' })
@@ -74,7 +83,7 @@ export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, appUrl }
     }
   })
 
-  router.get('/organizations/:orgId/people/:memberId', sessionAuth, async (req, res) => {
+  router.get('/organizations/:orgId/people/:memberId', sessionAuth, peopleRateLimit, async (req, res) => {
     try {
       const { context, profile } = await profileFor(req)
       return res.render('person', { organization: context.organization, profile, activeSection: 'people' })
@@ -83,7 +92,7 @@ export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, appUrl }
     }
   })
 
-  router.get('/api/organizations/:orgId/people', apiAuth, async (req, res) => {
+  router.get('/api/organizations/:orgId/people', apiAuth, peopleRateLimit, async (req, res) => {
     try {
       return res.json((await directoryFor(req)).directory)
     } catch (error) {
@@ -91,7 +100,7 @@ export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, appUrl }
     }
   })
 
-  router.get('/api/organizations/:orgId/people/:memberId', apiAuth, async (req, res) => {
+  router.get('/api/organizations/:orgId/people/:memberId', apiAuth, peopleRateLimit, async (req, res) => {
     try {
       return res.json((await profileFor(req)).profile)
     } catch (error) {
