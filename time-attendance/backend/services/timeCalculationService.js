@@ -9,6 +9,11 @@ const {
 } = require('date-fns');
 const { formatInTimeZone, utcToZonedTime, zonedTimeToUtc } = require('date-fns-tz');
 
+// Entries this far either side of a period are loaded so sessions crossing
+// local midnight or a period boundary pair with their clock-in or clock-out.
+// Each session is still counted only in the period of its clock-in.
+const SESSION_PAIRING_WINDOW_MS = 36 * 60 * 60 * 1000;
+
 const EDITABLE_TIMESHEET_STATUSES = new Set(['draft', 'rejected', 'revision_requested', 'adjusted']);
 const LOCKED_TIMESHEET_STATUSES = new Set(['approved', 'locked', 'payroll_pending', 'payroll_exported']);
 const LOCATION_FIELDS = [
@@ -470,6 +475,7 @@ function canRecalculateTimesheet(timesheet) {
 
 module.exports = {
     EDITABLE_TIMESHEET_STATUSES,
+    SESSION_PAIRING_WINDOW_MS,
     LOCKED_TIMESHEET_STATUSES,
     buildSessions,
     calculatePeriod,

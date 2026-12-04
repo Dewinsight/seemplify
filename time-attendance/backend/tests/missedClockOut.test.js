@@ -548,6 +548,117 @@ describe('dashboard day and week totals (QA F1)', () => {
     });
 });
 
+describe('sessions crossing org-local midnight (QA round 2)', () => {
+    const attendanceRouter = require('../routes/attendance');
+    const { calculateWeekStats } = attendanceRouter._test;
+    const { calculatePeriod: periodCalc, getPeriodBounds: periodBounds } = require('../services/timeCalculationService');
+    const { zonedTimeToUtc } = require('date-fns-tz');
+    const dashboard = () => call('GET', '/dashboard', {}, attendanceRouter);
+    // Wall-clock time in a zone -> ISO instant.
+    const local = (wallClock, zone) => zonedTimeToUtc(wallClock, zone).toISOString();
+    const ZONES = [LAGOS, 'Asia/Tokyo'];
+
+    test.each(ZONES)('%s: a closed 22:00 -> 06:00 shift counts 8h on its clock-in day', async (zone) => {
+        policy = { ...policy, timezone: zone };
+        seed('clock_in', local('2026-11-18T22:00', zone)); // Wed
+        seed('clock_out', local('2026-11-19T06:00', zone)); // Thu
+        at(local('2026-11-20T10:00', zone)); // Fri
+
+        const response = await dashboard();
+
+        expect(response.body.week).toMatchObject({ totalHours: 8, daysWorked: 1, averageHoursPerDay: 8 });
+    });
+
+    test.each(ZONES)('%s: a reported end at 00:30 the next day counts 14.5h (Fri 10:00 -> Sat 00:30)', async (zone) => {
+        policy = { ...policy, timezone: zone };
+        seed('clock_in', local('2026-11-20T10:00', zone), { missedClockOut: true });
+        seed('clock_out', local('2026-11-21T00:30', zone), {
+            missedClockOut: true,
+            endSource: 'employee_reported',
+            endReportedAt: new Date(local('2026-11-21T09:00', zone)),
+        });
+        at(local('2026-11-21T09:05', zone)); // Sat
+
+        const response = await dashboard();
+
+        expect(response.body.week).toMatchObject({ totalHours: 14.5, daysWorked: 1 });
+        expect(response.body.today.minutesWorked).toBe(0); // counted on Friday, its clock-in day
+    });
+
+    test.each(ZONES)('%s: a night shift closed with a normal clock-out keeps its hours', async (zone) => {
+        policy = { ...policy, timezone: zone };
+        seed('clock_in', local('2026-11-19T21:00', zone)); // Thu
+        at(local('2026-11-20T06:50', zone)); // Fri, 9h50m later: within the max shift length
+
+        const out = await call('POST', '/out', {});
+        expect(out.status).toBe(200);
+        expect(clockEntries('clock_out')[0].endSource).toBeUndefined();
+
+        at(local('2026-11-20T09:00', zone));
+        const response = await dashboard();
+
+        expect(response.body.week).toMatchObject({ totalHours: 9.83, daysWorked: 1 });
+    });
+
+    test.each(ZONES)('%s: a Sun -> Mon session belongs to the week of its clock-in, never both', (zone) => {
+        const entries = [
+            { entryType: 'clock_in', timestamp: new Date(local('2026-11-22T22:00', zone)) }, // Sun
+            { entryType: 'clock_out', timestamp: new Date(local('2026-11-23T06:00', zone)) }, // Mon
+        ];
+        const lastWeek = periodBounds(new Date(local('2026-11-20T12:00', zone)), 'weekly', zone);
+        const thisWeek = periodBounds(new Date(local('2026-11-23T12:00', zone)), 'weekly', zone);
+
+        expect(calculateWeekStats(entries, { timezone: zone, weekStart: lastWeek.start, weekEnd: lastWeek.end }))
+            .toMatchObject({ totalHours: 8, daysWorked: 1 });
+        expect(calculateWeekStats(entries, { timezone: zone, weekStart: thisWeek.start, weekEnd: thisWeek.end }))
+            .toMatchObject({ totalHours: 0, daysWorked: 0 });
+
+        // Timesheets use the same pairing: with the boundary window loaded,
+        // Sunday gets the full 8h and Monday has no orphan clock-out.
+        const policyForCalc = { timezone: zone, workSchedule: { type: 'flexible', workDays: [0, 1, 2, 3, 4, 5, 6] } };
+        const last = periodCalc(entries, lastWeek, policyForCalc);
+        const sunday = last.dailyEntries.find(day => day.exceptions && formatKey(day.date, zone) === '2026-11-22');
+        expect(sunday).toMatchObject({ totalMinutes: 480, status: 'present' });
+        const next = periodCalc(entries, thisWeek, policyForCalc);
+        const monday = next.dailyEntries.find(day => formatKey(day.date, zone) === '2026-11-23');
+        expect(monday.totalMinutes).toBe(0);
+        expect(monday.exceptions.map(item => item.type)).not.toContain('orphan_event');
+    });
+
+    test.each(ZONES)('%s: the dashboard loads entries across the week boundary', async (zone) => {
+        policy = { ...policy, timezone: zone };
+        seed('clock_in', local('2026-11-22T22:00', zone)); // Sun, last week
+        seed('clock_out', local('2026-11-23T06:00', zone)); // Mon
+        seed('clock_in', local('2026-11-23T09:00', zone)); // Mon
+        seed('clock_out', local('2026-11-23T10:00', zone));
+        at(local('2026-11-23T12:00', zone));
+
+        const response = await dashboard();
+
+        expect(response.body.week).toMatchObject({ totalHours: 1, daysWorked: 1 });
+        const findCall = TimeEntry.find.mock.calls.find(([criteria]) => criteria?.timestamp?.$gte && !criteria.entryType);
+        const weekStart = periodBounds(new Date(local('2026-11-23T12:00', zone)), 'weekly', zone).start;
+        expect(new Date(findCall[0].timestamp.$gte).getTime()).toBeLessThan(weekStart.getTime());
+    });
+
+    test('the dashboard week starts on the org-local Monday, not the server Monday', async () => {
+        policy = { ...policy, timezone: 'Asia/Tokyo' };
+        // Mon 00:05-00:25 in Tokyo is still Sunday in UTC and Lagos.
+        seed('clock_in', local('2026-11-23T00:05', 'Asia/Tokyo'));
+        seed('clock_out', local('2026-11-23T00:25', 'Asia/Tokyo'));
+        at(local('2026-11-23T00:30', 'Asia/Tokyo'));
+
+        const response = await dashboard();
+
+        expect(response.body.week).toMatchObject({ totalHours: 0.33, daysWorked: 1 });
+        expect(response.body.today.minutesWorked).toBe(20);
+    });
+
+    function formatKey(date, zone) {
+        return require('date-fns-tz').formatInTimeZone(new Date(date), zone, 'yyyy-MM-dd');
+    }
+});
+
 describe('manager view of flagged and reported missed clock-outs (QA F2)', () => {
     const { listRecentMissedClockOuts } = require('../services/missedClockOutService');
     const { buildTeamMemberRow } = require('../routes/attendance')._test;
