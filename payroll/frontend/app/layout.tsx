@@ -34,6 +34,7 @@ import {
   History,
   Coins,
   ChevronRight,
+  Contact,
 } from 'lucide-react';
 
 function cn(...classes: (string | boolean | undefined)[]) {
@@ -385,6 +386,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                         })}
                       </>
                     )}
+                    {/* SS-9: Identity owns the People directory; one click away in every mode. */}
+                    <a
+                      href={`${hubUrl}/people`}
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200 text-zinc-400 hover:text-white hover:bg-zinc-800/50"
+                    >
+                      <Contact className="h-4 w-4" />
+                      People
+                    </a>
                   </div>
 
                   <div className="flex items-center gap-3">
@@ -710,6 +719,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                           })}
                         </>
                       )}
+                      <a
+                        href={`${hubUrl}/people`}
+                        onClick={() => setMobileOpen(false)}
+                        className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors text-zinc-400 hover:text-white hover:bg-zinc-800/50"
+                      >
+                        <Contact className="h-4 w-4" />
+                        People
+                      </a>
                     </div>
                   </div>
                 </div>
