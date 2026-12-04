@@ -23,7 +23,7 @@ jest.mock('../middleware/auth', () => ({
 }));
 jest.mock('../services/attendanceEventService', () => ({ publish: jest.fn(), subscribe: jest.fn(() => () => {}) }));
 
-const { TimeEntry, Timesheet, AttendancePolicy, EmployeeRoster, Shift, SchedulePublication } = require('../models');
+const { TimeEntry, Timesheet, AttendancePolicy, EmployeeRoster, Shift, SchedulePublication, LeaveSnapshot } = require('../models');
 const clockRouter = require('../routes/clock');
 const { buildSessions, calculatePeriod, getPeriodBounds } = require('../services/timeCalculationService');
 
@@ -103,7 +103,8 @@ function installFakes() {
         return Promise.resolve(this);
     });
     jest.spyOn(AttendancePolicy, 'getOrCreateDefault').mockImplementation(async () => policy);
-    jest.spyOn(AttendancePolicy, 'findOne').mockImplementation(async () => policy);
+    jest.spyOn(AttendancePolicy, 'findOne').mockImplementation(() => query(() => policy));
+    jest.spyOn(LeaveSnapshot, 'findOne').mockImplementation(() => query(() => null));
     jest.spyOn(Shift, 'find').mockImplementation(() => query(() => shifts));
     jest.spyOn(SchedulePublication, 'findOne').mockImplementation(() => query(() => publication));
     jest.spyOn(Timesheet, 'findOne').mockImplementation(() => query(() => null));
@@ -129,7 +130,7 @@ function at(iso) {
     jest.setSystemTime(new Date(iso));
 }
 
-function call(method, url, body = {}) {
+function call(method, url, body = {}, router = clockRouter) {
     return new Promise((resolve, reject) => {
         const req = { method, url, body, headers: {}, query: {}, on: () => {} };
         const res = {
@@ -139,7 +140,7 @@ function call(method, url, body = {}) {
             setHeader(name, value) { this.headers[name] = value; },
             json(payload) { resolve({ status: this.statusCode, body: payload }); return this; },
         };
-        clockRouter.handle(req, res, error => (error ? reject(error) : reject(new Error(`No route for ${method} ${url}`))));
+        router.handle(req, res, error => (error ? reject(error) : reject(new Error(`No route for ${method} ${url}`))));
     });
 }
 
@@ -481,6 +482,183 @@ describe('manager team view', () => {
         expect(map.size).toBe(0);
         const row = buildTeamMemberRow({ userId: 'employee-1', seed: null, todayEntries: [], latestEntry: night.toObject(), latestTimesheet: null });
         expect(row.status).toBe('working');
+    });
+});
+
+describe('dashboard day and week totals (QA F1)', () => {
+    const attendanceRouter = require('../routes/attendance');
+    const { calculateDayStats, calculateWeekStats } = attendanceRouter._test;
+    const dashboard = () => call('GET', '/dashboard', {}, attendanceRouter);
+
+    test('a session left open from an earlier day adds nothing to the week or the average', async () => {
+        seed('clock_in', '2026-11-19T08:00:00Z'); // Thu 09:00 Lagos, never closed
+        at('2026-11-20T09:00:00Z'); // Fri 10:00 Lagos
+
+        const response = await dashboard();
+
+        expect(response.status).toBe(200);
+        expect(response.body.clock.isClockedIn).toBe(false);
+        expect(response.body.week).toMatchObject({ totalHours: 0, averageHoursPerDay: 0, daysWorked: 0 });
+        expect(response.body.today.minutesWorked).toBe(0);
+    });
+
+    test('after clocking in today the flagged day still counts 0h and only today accrues', async () => {
+        seed('clock_in', '2026-11-19T08:00:00Z', { missedClockOut: true, missedClockOutFlaggedAt: new Date('2026-11-20T08:00:00Z') });
+        seed('clock_in', '2026-11-20T08:00:00Z');
+        at('2026-11-20T09:00:00Z');
+
+        const response = await dashboard();
+
+        expect(response.body.clock.isClockedIn).toBe(true);
+        expect(response.body.week).toMatchObject({ totalHours: 1, daysWorked: 1, averageHoursPerDay: 1 });
+        expect(response.body.today.minutesWorked).toBe(60);
+    });
+
+    test('once the end time is reported the reported duration counts', async () => {
+        seed('clock_in', '2026-11-19T07:00:00Z', { missedClockOut: true });
+        seed('break_start', '2026-11-19T11:00:00Z');
+        seed('break_end', '2026-11-19T11:30:00Z');
+        seed('clock_out', '2026-11-19T16:30:00Z', { missedClockOut: true, endSource: 'employee_reported', endReportedAt: new Date('2026-11-20T08:00:00Z') });
+        at('2026-11-20T09:00:00Z');
+
+        const response = await dashboard();
+
+        expect(response.body.week).toMatchObject({ totalHours: 9, daysWorked: 1 });
+    });
+
+    test('today\'s live session (including a live break) still counts until now', () => {
+        const entries = [
+            { _id: 'live', entryType: 'clock_in', timestamp: new Date('2026-11-20T08:00:00Z') },
+            { entryType: 'break_start', timestamp: new Date('2026-11-20T10:00:00Z') },
+        ];
+        const stats = calculateDayStats(entries, { activeClockInId: 'live', now: new Date('2026-11-20T10:30:00Z') });
+        expect(stats).toMatchObject({ minutesWorked: 120, breakMinutes: 30 });
+        expect(calculateDayStats(entries, { activeClockInId: null, now: new Date('2026-11-20T10:30:00Z') }).minutesWorked).toBe(0);
+    });
+
+    test('week days are grouped in the organisation timezone', () => {
+        // 23:30Z on the 19th is 00:30 on the 20th in Lagos: same local day as the 20th's work.
+        const stats = calculateWeekStats([
+            { entryType: 'clock_in', timestamp: new Date('2026-11-19T23:30:00Z') },
+            { entryType: 'clock_out', timestamp: new Date('2026-11-20T01:30:00Z') },
+            { entryType: 'clock_in', timestamp: new Date('2026-11-20T08:00:00Z') },
+            { entryType: 'clock_out', timestamp: new Date('2026-11-20T10:00:00Z') },
+        ], { timezone: LAGOS });
+        expect(stats).toMatchObject({ totalHours: 4, daysWorked: 1 });
+    });
+});
+
+describe('manager view of flagged and reported missed clock-outs (QA F2)', () => {
+    const { listRecentMissedClockOuts } = require('../services/missedClockOutService');
+    const { buildTeamMemberRow } = require('../routes/attendance')._test;
+
+    test('a flagged session awaiting its end time is listed for an employee who is working today', async () => {
+        const flagged = seed('clock_in', '2026-11-19T08:00:00Z', { missedClockOut: true, missedClockOutFlaggedAt: new Date('2026-11-20T08:00:00Z') });
+        const today = seed('clock_in', '2026-11-20T08:00:00Z');
+        at('2026-11-20T09:00:00Z');
+
+        const map = await listRecentMissedClockOuts('org-1', ['employee-1'], { timezone: LAGOS });
+        const row = buildTeamMemberRow({
+            userId: 'employee-1',
+            seed: null,
+            todayEntries: [today.toObject()],
+            latestEntry: today.toObject(),
+            latestTimesheet: null,
+            missedClockOuts: map.get('employee-1'),
+        });
+
+        expect(row.status).toBe('working');
+        expect(row.missedClockOuts).toEqual([
+            expect.objectContaining({ entryId: String(flagged._id), state: 'awaiting_end_time', localDate: '2026-11-19', timezone: LAGOS }),
+        ]);
+    });
+
+    test('an employee-reported end time is labelled with when it was reported', async () => {
+        seed('clock_in', '2026-11-19T08:00:00Z', { missedClockOut: true });
+        seed('clock_out', '2026-11-19T16:30:00Z', { missedClockOut: true, endSource: 'employee_reported', endReportedAt: new Date('2026-11-20T07:30:00Z') });
+        seed('clock_in', '2026-11-20T08:00:00Z');
+        at('2026-11-20T09:00:00Z');
+
+        const map = await listRecentMissedClockOuts('org-1', ['employee-1'], { timezone: LAGOS });
+        const [item] = map.get('employee-1');
+
+        expect(item).toMatchObject({ state: 'employee_reported', localDate: '2026-11-19' });
+        expect(new Date(item.endTime).toISOString()).toBe('2026-11-19T16:30:00.000Z');
+        expect(new Date(item.reportedAt).toISOString()).toBe('2026-11-20T07:30:00.000Z');
+    });
+
+    test('a flagged session closed by someone else is shown as corrected', async () => {
+        seed('clock_in', '2026-11-19T08:00:00Z', { missedClockOut: true });
+        seed('clock_out', '2026-11-19T17:00:00Z', { source: 'manual', isManualEntry: true });
+        seed('clock_in', '2026-11-20T08:00:00Z');
+        at('2026-11-20T09:00:00Z');
+
+        const map = await listRecentMissedClockOuts('org-1', ['employee-1'], { timezone: LAGOS });
+
+        expect(map.get('employee-1')).toEqual([expect.objectContaining({ state: 'corrected' })]);
+    });
+
+    test('the session still open from an earlier day is listed too, and drives the status', () => {
+        const stale = { entryType: 'clock_in', timestamp: new Date('2026-11-19T08:00:00Z') };
+        const row = buildTeamMemberRow({
+            userId: 'employee-1',
+            seed: null,
+            todayEntries: [],
+            latestEntry: stale,
+            latestTimesheet: null,
+            missedClockOut: { clockInAt: stale.timestamp, localDate: '2026-11-19' },
+            missedClockOuts: [],
+        });
+        expect(row.status).toBe('not_clocked_in');
+        expect(row.missedClockOuts).toEqual([expect.objectContaining({ state: 'open', localDate: '2026-11-19' })]);
+    });
+
+    test('employees without missed clock-outs get an empty list', async () => {
+        seed('clock_in', '2026-11-20T08:00:00Z');
+        at('2026-11-20T09:00:00Z');
+        const map = await listRecentMissedClockOuts('org-1', ['employee-1'], { timezone: LAGOS });
+        expect(map.size).toBe(0);
+    });
+});
+
+describe('organisation timezone fallback (QA F3)', () => {
+    const { classifyOpenSession, policyTimeZone } = require('../services/missedClockOutService');
+
+    test('a policy without a timezone uses Africa/Lagos, not UTC', () => {
+        expect(policyTimeZone({})).toBe('Africa/Lagos');
+        expect(policyTimeZone(null)).toBe('Africa/Lagos');
+        // 23:30Z on the 19th is 00:30 on the 20th in Lagos: same local day as now.
+        const result = classifyOpenSession({
+            clockIn: { timestamp: new Date('2026-11-19T23:30:00Z') },
+            now: new Date('2026-11-20T12:00:00Z'),
+            policy: {},
+        });
+        expect(result).toMatchObject({ timezone: 'Africa/Lagos', requiresResolution: false, reason: 'same_day' });
+    });
+});
+
+describe('first-time policy creation race (optional)', () => {
+    test('a duplicate-key error returns the policy the other request created', async () => {
+        AttendancePolicy.getOrCreateDefault.mockRestore();
+        AttendancePolicy.findOne.mockRestore();
+        const winner = new AttendancePolicy({ organizationId: 'org-race', timezone: LAGOS });
+        const findOne = jest.spyOn(AttendancePolicy, 'findOne')
+            .mockResolvedValueOnce(null)
+            .mockResolvedValue(winner);
+        jest.spyOn(AttendancePolicy.prototype, 'save').mockRejectedValue(Object.assign(new Error('E11000 duplicate key'), { code: 11000 }));
+        jest.spyOn(AttendancePolicy, 'updateOne').mockResolvedValue({});
+
+        await expect(AttendancePolicy.getOrCreateDefault('org-race', 'Race Org', 'employee-1')).resolves.toBe(winner);
+        expect(findOne).toHaveBeenCalledTimes(2);
+    });
+
+    test('other save errors are still thrown', async () => {
+        AttendancePolicy.getOrCreateDefault.mockRestore();
+        AttendancePolicy.findOne.mockRestore();
+        jest.spyOn(AttendancePolicy, 'findOne').mockResolvedValue(null);
+        jest.spyOn(AttendancePolicy.prototype, 'save').mockRejectedValue(new Error('database down'));
+
+        await expect(AttendancePolicy.getOrCreateDefault('org-race')).rejects.toThrow('database down');
     });
 });
 

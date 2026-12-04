@@ -19,6 +19,7 @@ import {
     Download,
 } from 'lucide-react';
 import { format } from 'date-fns';
+import MissedClockOutNotes, { type MissedClockOutItem } from '@/components/MissedClockOutNotes';
 
 type TeamMember = {
     userId: string;
@@ -29,6 +30,7 @@ type TeamMember = {
     leave?: { startAt: string; endAt: string; allDay: boolean } | null;
     leaveConflict?: boolean;
     missedClockOut?: { clockInAt: string; localDate?: string } | null;
+    missedClockOuts?: MissedClockOutItem[];
     clockInAt?: string | null;
     clockOutAt?: string | null;
     clockInLocation?: any;
@@ -495,11 +497,7 @@ export default function TeamPage() {
                                                 {getStatusLabel(member.status)}
                                             </span>
                                             {member.leaveConflict && <p className="text-[11px] text-amber-700 dark:text-amber-300">Leave conflict</p>}
-                                            {member.missedClockOut && (
-                                                <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                                                    Missed clock-out{member.missedClockOut.localDate ? ` (${member.missedClockOut.localDate})` : ''}
-                                                </p>
-                                            )}
+                                            <MissedClockOutNotes items={member.missedClockOuts} />
                                         </div>
                                     </td>
                                     <td className="px-4 py-4 text-xs tabular-nums text-[var(--suite-muted)]">

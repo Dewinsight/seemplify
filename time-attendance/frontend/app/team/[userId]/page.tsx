@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { attendanceApi, timesheetApi } from '@/lib/api';
 import { StatusBadge } from '@/components/StatusBadge';
+import MissedClockOutNotes, { type MissedClockOutItem } from '@/components/MissedClockOutNotes';
 import { getApiErrorMessage } from '@/lib/apiError';
 import {
     ArrowLeft,
@@ -30,6 +31,7 @@ type TeamMemberDetail = {
     status: 'working' | 'on_break' | 'on_leave' | 'clocked_out' | 'not_clocked_in';
     leave?: { startAt: string; endAt: string; allDay: boolean } | null;
     leaveConflict?: boolean;
+    missedClockOuts?: MissedClockOutItem[];
     clockInAt?: string | null;
     clockOutAt?: string | null;
     clockInLocation?: any;
@@ -220,6 +222,7 @@ export default function MemberDetailPage() {
                             {memberData?.leaveConflict && (
                                 <p className="mt-2 text-sm text-amber-300">Attendance has been recorded during approved leave and needs review.</p>
                             )}
+                            <MissedClockOutNotes items={memberData?.missedClockOuts} className="mt-2 space-y-0.5" />
                         </div>
                     </div>
 

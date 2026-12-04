@@ -20,6 +20,9 @@ const { normalizeTimeZone } = require('./timeCalculationService');
  *      Longer sessions need resolution.
  */
 
+// Product rule: an organisation without a configured timezone uses Lagos
+// (matches the AttendancePolicy schema default).
+const DEFAULT_TIMEZONE = 'Africa/Lagos';
 const DEFAULT_MAX_SHIFT_HOURS = 10;
 const SCHEDULED_SHIFT_OVERRUN_HOURS = 4;
 const DEFAULT_EARLY_CLOCK_IN_MINUTES = 60;
@@ -33,7 +36,7 @@ function toDate(value) {
 }
 
 function policyTimeZone(policy) {
-    return normalizeTimeZone(policy?.timezone || 'UTC');
+    return normalizeTimeZone(policy?.timezone || DEFAULT_TIMEZONE);
 }
 
 function localDateKey(value, timeZone) {
@@ -110,7 +113,7 @@ function parseReportedEndTime(value, timeZone) {
  * `laterEntries` are every entry recorded after the clock-in (any type).
  * `timezone` is the organisation timezone used for wall-clock input.
  */
-function validateReportedEndTime({ value, clockIn, now = new Date(), laterEntries = [], timezone = 'UTC' }) {
+function validateReportedEndTime({ value, clockIn, now = new Date(), laterEntries = [], timezone = DEFAULT_TIMEZONE }) {
     if (value === undefined || value === null || value === '') {
         return { ok: false, status: 409, code: 'MISSED_CLOCK_OUT_END_TIME_REQUIRED', error: 'Enter the time you actually stopped working.' };
     }
@@ -178,6 +181,75 @@ async function classifyCurrentOpenSession(clockInEntry, policy, userId, organiza
     });
 }
 
+/**
+ * Recent missed clock-outs for a set of employees, for manager and HR views.
+ * Returns Map<userId, item[]>, oldest first. Each item is one flagged
+ * session:
+ *   state 'awaiting_end_time'  - flagged, no end time recorded yet (0 hours)
+ *   state 'employee_reported'  - employee reported the end time later
+ *   state 'corrected'          - closed some other way (e.g. HR correction)
+ */
+async function listRecentMissedClockOuts(organizationId, userIds, { timezone = DEFAULT_TIMEZONE, now = new Date(), lookbackDays = UNRESOLVED_LOOKBACK_DAYS } = {}) {
+    const result = new Map();
+    if (!userIds?.length) return result;
+    const { TimeEntry } = require('../models');
+    const zone = normalizeTimeZone(timezone);
+    const since = new Date(new Date(now).getTime() - lookbackDays * 24 * HOUR_MS);
+    const flaggedEntries = await TimeEntry.find({
+        organizationId,
+        userId: { $in: userIds.map(String) },
+        missedClockOut: true,
+        timestamp: { $gte: since },
+    }).sort({ timestamp: 1 }).lean();
+
+    const byUser = new Map();
+    for (const entry of flaggedEntries) {
+        const key = String(entry.userId);
+        if (!byUser.has(key)) byUser.set(key, []);
+        byUser.get(key).push(entry);
+    }
+
+    for (const [userId, entries] of byUser) {
+        const clockIns = entries.filter(entry => entry.entryType === 'clock_in');
+        const reported = entries.filter(entry => entry.entryType === 'clock_out' && entry.endSource === 'employee_reported');
+        const items = [];
+        for (let index = 0; index < clockIns.length; index += 1) {
+            const clockIn = clockIns[index];
+            const nextFlagged = clockIns[index + 1];
+            const end = reported.find(entry => new Date(entry.timestamp) > new Date(clockIn.timestamp)
+                && (!nextFlagged || new Date(entry.timestamp) < new Date(nextFlagged.timestamp)));
+            const item = {
+                entryId: String(clockIn._id),
+                clockInAt: clockIn.timestamp,
+                localDate: localDateKey(clockIn.timestamp, zone),
+                timezone: zone,
+                flaggedAt: clockIn.missedClockOutFlaggedAt || null,
+            };
+            if (end) {
+                items.push({
+                    ...item,
+                    state: 'employee_reported',
+                    endTime: end.timestamp,
+                    reportedAt: end.endReportedAt || null,
+                    endEntryId: String(end._id),
+                });
+                continue;
+            }
+            const nextClockEntry = await TimeEntry.findOne({
+                organizationId,
+                userId,
+                entryType: { $in: ['clock_in', 'clock_out'] },
+                timestamp: { $gt: clockIn.timestamp },
+            }).sort({ timestamp: 1 }).lean();
+            items.push(nextClockEntry?.entryType === 'clock_out'
+                ? { ...item, state: 'corrected', endTime: nextClockEntry.timestamp }
+                : { ...item, state: 'awaiting_end_time' });
+        }
+        if (items.length) result.set(userId, items);
+    }
+    return result;
+}
+
 /** Clock-in entries flagged as missed clock-outs are no longer the active session. */
 function isActiveClockIn(entry) {
     return entry?.entryType === 'clock_in' && !entry.missedClockOut;
@@ -196,12 +268,14 @@ function summarizeMissedSession(clockIn, classification, latestAllowed) {
 
 module.exports = {
     DEFAULT_MAX_SHIFT_HOURS,
+    DEFAULT_TIMEZONE,
     SCHEDULED_SHIFT_OVERRUN_HOURS,
     UNRESOLVED_LOOKBACK_DAYS,
     classifyCurrentOpenSession,
     classifyOpenSession,
     findCoveringShift,
     isActiveClockIn,
+    listRecentMissedClockOuts,
     localDateKey,
     maxShiftHours,
     parseReportedEndTime,

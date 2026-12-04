@@ -46,7 +46,7 @@ function localTimeText(value, timezone) {
 async function policyForPublishedShift(policyDocument, userId, organizationId, now = new Date()) {
     const policy = policyDocument?.toObject ? policyDocument.toObject() : { ...(policyDocument || {}) };
     if (policy.schedulingSettings?.usePublishedShiftsAsAttendanceSchedule === false) return policy;
-    const bounds = localDayBounds(now, policy.timezone || 'UTC');
+    const bounds = localDayBounds(now, policyTimeZone(policy));
     const [shifts, publication] = await Promise.all([
         Shift.find({
             organizationId,
@@ -71,7 +71,7 @@ async function policyForPublishedShift(policyDocument, userId, organizationId, n
             workSchedule: { ...policy.workSchedule, workDays: [] },
         };
     }
-    const timezone = shift.timezone || policy.timezone || 'UTC';
+    const timezone = shift.timezone || policyTimeZone(policy);
     const weekday = new Intl.DateTimeFormat('en-US', { timeZone: timezone, weekday: 'short' }).format(now);
     const dayOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(weekday);
     return {
@@ -381,11 +381,11 @@ router.get('/status', async (req, res) => {
             organizationId,
             policyTimeZone(storedPolicy),
         );
-        const todayEntries = await TimeEntry.getTodayEntries(userId, organizationId, policy.timezone || 'UTC');
+        const todayEntries = await TimeEntry.getTodayEntries(userId, organizationId, policyTimeZone(policy));
 
         // Pair every session and break exactly once. The bounded lookback lets
         // overnight sessions be clipped to the employee's current local day.
-        const { start: todayStart, end: todayEnd } = localDayBounds(new Date(), policy.timezone || 'UTC');
+        const { start: todayStart, end: todayEnd } = localDayBounds(new Date(), policyTimeZone(policy));
         const lookbackStart = new Date(todayStart.getTime() - (48 * 60 * 60 * 1000));
         const calculationEntries = await TimeEntry.find({
             userId,
