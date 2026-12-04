@@ -85,7 +85,7 @@ export interface LeaveRequest {
   updatedAt: string;
 }
 
-export type ApprovalRouteRule = 'line_manager' | 'parent_team_manager' | 'hr';
+export type ApprovalRouteRule = 'line_manager' | 'parent_team_manager' | 'department_head' | 'hr';
 
 export interface ApprovalRoute {
   rule: ApprovalRouteRule;
@@ -94,6 +94,8 @@ export interface ApprovalRoute {
   approverEmail?: string | null;
   teamId?: string | null;
   teamName?: string | null;
+  departmentId?: string | null;
+  departmentName?: string | null;
   startTeamId?: string | null;
   startTeamName?: string | null;
   levelsUp?: number;

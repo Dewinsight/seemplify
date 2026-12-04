@@ -65,7 +65,7 @@ const leaveRequestSchema = new mongoose.Schema({
       type: String,
       // 'organization_role' and 'team_lead' are kept so documents written by
       // older code still validate when re-saved (e.g. on approval).
-      enum: ['line_manager', 'parent_team_manager', 'hr', 'organization_role', 'team_lead'],
+      enum: ['line_manager', 'parent_team_manager', 'department_head', 'hr', 'organization_role', 'team_lead'],
     },
   },
 
@@ -75,7 +75,7 @@ const leaveRequestSchema = new mongoose.Schema({
     type: new mongoose.Schema({
       rule: {
         type: String,
-        enum: ['line_manager', 'parent_team_manager', 'hr'],
+        enum: ['line_manager', 'parent_team_manager', 'department_head', 'hr'],
         required: true,
       },
       approverId: String, // Seemplify Identity OIDC subject; empty for HR
@@ -83,6 +83,8 @@ const leaveRequestSchema = new mongoose.Schema({
       approverEmail: String,
       teamId: String, // Team whose line manager was chosen
       teamName: String,
+      departmentId: String, // Department whose head was chosen
+      departmentName: String,
       startTeamId: String, // Employee's own team the walk started from
       startTeamName: String,
       levelsUp: { type: Number, default: 0 },
@@ -105,7 +107,7 @@ const leaveRequestSchema = new mongoose.Schema({
     comment: String,
     approvalType: {
       type: String,
-      enum: ['organization_role', 'line_manager', 'team_lead', 'admin_override'],
+      enum: ['organization_role', 'line_manager', 'team_lead', 'department_head', 'admin_override'],
     },
   },
 

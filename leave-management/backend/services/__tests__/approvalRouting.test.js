@@ -174,6 +174,36 @@ describe('approval routing resolver (SS-6)', () => {
     expect(foreign.approverId).toBe('sub-lead');
   });
 
+  test('no manager in the team chain → head of the employee\'s department, walking up departments', async () => {
+    const directory = buildDirectory();
+    directory.memberships.push(member('dee', 'Ops Head'), { ...member('olu', 'Ops Worker'), departmentId: 'ops' });
+    directory.teams.push({ ...team('opsfloor', { members: ['olu'] }), departmentId: 'ops' });
+    directory.departments = [
+      { id: 'root-dept', name: 'Company', parentDepartmentId: null, headAccountId: 'acc-ceo' },
+      { id: 'ops', name: 'Operations', parentDepartmentId: 'root-dept', headAccountId: 'acc-dee' },
+    ];
+    const result = await route('olu', [], { directory });
+    expect(result).toMatchObject({ approverId: 'sub-dee', assignmentType: 'department_head' });
+    expect(result.route.department).toEqual({ id: 'ops', name: 'Operations' });
+
+    directory.departments[1].headAccountId = 'acc-olu'; // the employee heads their own department
+    const walked = await route('olu', [], { directory });
+    expect(walked).toMatchObject({ approverId: 'sub-ceo', assignmentType: 'department_head' });
+    expect(walked.route.levelsUp).toBe(1);
+
+    directory.departments[0].parentDepartmentId = 'ops'; // department cycle, no other head
+    directory.departments[0].headAccountId = null;
+    const cyclic = await route('olu', [], { directory });
+    expect(cyclic.assignmentType).toBe('hr');
+  });
+
+  test('a team manager still wins over the department head', async () => {
+    const directory = buildDirectory();
+    directory.teams = directory.teams.map((entry) => (entry.id === 'web' ? { ...entry, departmentId: 'eng-dept' } : entry));
+    directory.departments = [{ id: 'eng-dept', name: 'Engineering', parentDepartmentId: null, headAccountId: 'acc-ceo' }];
+    expect((await route('dev', [], { directory })).approverId).toBe('sub-lead');
+  });
+
   test('Identity directory unavailable: falls back to the requester\'s team claims', async () => {
     const result = await route('dev', [claim('web', { manager: 'lead', managerName: 'Web Line Manager' })], { directory: null });
     expect(result).toMatchObject({ approverId: 'sub-lead', approverName: 'Web Line Manager', assignmentType: 'line_manager' });

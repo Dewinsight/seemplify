@@ -36,12 +36,33 @@ function normalizeDirectoryTeam(team) {
     // Identity account id; memberSubjects are OIDC subjects.
     parentTeamId: team.parentTeamId ? String(team.parentTeamId) : null,
     managerId: team.managerId ? String(team.managerId) : null,
+    departmentId: team.departmentId ? String(team.departmentId) : null,
     memberSubjects: Array.isArray(team.members)
       ? team.members
         .filter((member) => !member.status || member.status === 'active')
         .map((member) => String(member.idpSubject || member.subjectId || ''))
         .filter(Boolean)
       : [],
+    // Active members holding an approval role in this team (Identity
+    // Team.members[].role), keyed by OIDC subject.
+    approverRoles: Array.isArray(team.members)
+      ? team.members
+        .filter((member) => (!member.status || member.status === 'active') &&
+          ['line_manager', 'team_lead'].includes(member.role))
+        .map((member) => ({ subject: String(member.idpSubject || member.subjectId || ''), role: member.role }))
+        .filter((member) => member.subject)
+      : [],
+  };
+}
+
+function normalizeDirectoryDepartment(department) {
+  const id = String(department.id || department._id || '');
+  return {
+    id,
+    name: String(department.name || 'Department'),
+    parentDepartmentId: department.parentDepartmentId ? String(department.parentDepartmentId) : null,
+    // Identity account id of Organization.departments[].headAccount.
+    headAccountId: department.headAccountId ? String(department.headAccountId) : null,
   };
 }
 
@@ -84,6 +105,10 @@ async function fetchOrganizationDirectory(organizationId) {
     teams: Array.isArray(snapshot.teams)
       ? snapshot.teams.map(normalizeDirectoryTeam).filter((team) => team.id)
       : [],
+    // Present only once Identity's reconcile payload includes departments.
+    departments: Array.isArray(snapshot.departments)
+      ? snapshot.departments.map(normalizeDirectoryDepartment).filter((department) => department.id)
+      : null,
   };
 }
 
@@ -101,6 +126,7 @@ module.exports = {
   fetchOrganizationDirectory,
   fetchOrganizationRoster,
   normalizeDirectoryTeam,
+  normalizeDirectoryDepartment,
   findRosterMember,
   normalizeMembership,
 };

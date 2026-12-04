@@ -91,10 +91,19 @@ export function describeApprovalRoute(route?: {
   rule: string;
   approverName?: string | null;
   teamName?: string | null;
+  departmentName?: string | null;
   label?: string | null;
-} | null): { approver: string; how: string } | null {
+  noLineManagerReason?: string | null;
+} | null, perspective: 'self' | 'other' = 'self'): { approver: string; how: string } | null {
   if (!route) return null;
-  const approver = route.label || route.approverName || (route.rule === 'hr' ? 'HR' : 'your manager');
+  const approver = route.rule === 'hr' ? 'HR' : (route.label || route.approverName || 'your manager');
+  // Why the request skipped a line manager, worded for the person it describes.
+  const self = perspective === 'self';
+  const skipped = route.noLineManagerReason === 'manages_own_team'
+    ? (self ? 'You are the line manager of your team' : 'They are the line manager of their team')
+    : route.noLineManagerReason === 'no_team'
+      ? (self ? 'You are not in a team' : 'They are not in a team')
+      : (self ? 'Your team has no line manager' : 'Their team has no line manager');
   if (route.rule === 'line_manager') {
     return { approver, how: route.teamName ? `Line manager of ${route.teamName}` : 'Line manager' };
   }
@@ -102,24 +111,32 @@ export function describeApprovalRoute(route?: {
     return {
       approver,
       how: route.teamName
-        ? `No line manager in your team, so it goes to the manager of ${route.teamName}`
-        : 'No line manager in your team, so it goes to the manager of the team above',
+        ? `${skipped}, so it goes to the manager of ${route.teamName}`
+        : `${skipped}, so it goes to the manager of the team above`,
     };
   }
-  return { approver: 'HR', how: 'No manager found in your reporting line, so HR will approve' };
+  if (route.rule === 'department_head') {
+    return {
+      approver,
+      how: route.departmentName
+        ? `${skipped} and no manager above it, so it goes to the head of ${route.departmentName}`
+        : `${skipped} and no manager above it, so it goes to the department head`,
+    };
+  }
+  return { approver: 'HR', how: 'No manager or department head was found in the reporting line, so HR will approve' };
 }
 
 /**
  * SS-6: may this person open Leave's HR views (e.g. the no-line-manager list)?
- * Mirrors the backend's hasOrganizationHrAccess as closely as the client can:
- * owner/admin/hr_manager in the active organization, or full ('*') access.
- * The API remains the authority and refuses everyone else.
+ * Mirrors the backend's isOrganizationHr: Seemplify Identity members.manage in
+ * the active organization (legacy tokens: owner/admin/hr_manager). The API
+ * remains the authority and refuses everyone else.
  */
 export function hasLeaveHrAccess(organization?: {
   role?: string;
-  appPermissions?: Record<string, string[]>;
+  permissions?: string[];
 } | null): boolean {
   if (!organization) return false;
-  const permissions = organization.appPermissions?.['leave-management'] || [];
-  return ['owner', 'admin', 'hr_manager'].includes(organization.role || '') || permissions.includes('*');
+  if ((organization.permissions || []).includes('members.manage')) return true;
+  return ['owner', 'admin', 'hr_manager'].includes(organization.role || '');
 }

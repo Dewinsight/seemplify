@@ -40,12 +40,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   // Administration follows the active organization, not a role the user may
   // hold in a different tenant.
   const leavePermissions = currentOrganization?.appPermissions?.['leave-management'] || [];
+  const isLeaveHr = hasLeaveHrAccess(currentOrganization); // SS-6: HR lands on the no-line-manager tab
   const hasAdminAccess = currentOrganization?.role === 'admin' ||
     currentOrganization?.role === 'owner' ||
     leavePermissions.includes('*') ||
     leavePermissions.includes('manage_policies') ||
     leavePermissions.includes('manage_leaves') ||
-    hasLeaveHrAccess(currentOrganization); // SS-6: HR lands on the no-line-manager tab
+    isLeaveHr;
 
   const navigation: NavItem[] = useMemo(() => {
     const main: NavItem[] = [
@@ -55,10 +56,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       { name: 'My Calendar', href: '/calendar', icon: Calendar, section: 'main' },
     ];
     const admin: NavItem[] = hasAdminAccess
-      ? [{ name: 'Admin', href: '/admin', icon: Users, section: 'admin' }]
+      ? [{ name: 'Admin', href: isLeaveHr ? '/admin?tab=reporting-lines' : '/admin', icon: Users, section: 'admin' }]
       : [];
     return [...main, ...admin];
-  }, [hasAdminAccess]);
+  }, [hasAdminAccess, isLeaveHr]);
 
   const handleOrgSwitch = async (orgId: string) => {
     await switchOrganization(orgId);
@@ -92,7 +93,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             {/* Desktop Navigation */}
             <div className="hidden lg:flex items-center gap-2">
               {navigation.map((item) => {
-                const active = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(`${item.href}/`));
+                const active = pathname === item.href.split('?')[0] || (item.href !== '/dashboard' && pathname.startsWith(`${item.href.split('?')[0]}/`));
                 return (
                   <Link
                     key={item.href}
@@ -290,7 +291,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               <div className="space-y-1 mb-6">
                 <div className="text-xs font-semibold text-muted-foreground px-2 mb-2">Navigation</div>
                 {navigation.map((item) => {
-                  const active = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(`${item.href}/`));
+                  const active = pathname === item.href.split('?')[0] || (item.href !== '/dashboard' && pathname.startsWith(`${item.href.split('?')[0]}/`));
                   return (
                     <Link
                       key={item.href}

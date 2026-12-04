@@ -90,7 +90,7 @@ export default function ReportingLinesPanel() {
             </thead>
             <tbody>
               {employees.map((employee) => {
-                const route = describeApprovalRoute(employee.currentRoute);
+                const route = describeApprovalRoute(employee.currentRoute, 'other');
                 return (
                   <tr key={employee.userId} className="border-b border-border last:border-0 align-top">
                     <td className="px-4 py-3">

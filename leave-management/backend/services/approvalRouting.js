@@ -6,7 +6,8 @@
  * preview can never disagree with the stored routing.
  *
  * Chain: the employee's line manager → the manager of the team above (walking
- * up parent teams) → HR. The requester is never routed to themselves (a team's
+ * up parent teams) → the head of the employee's department (walking up parent
+ * departments) → HR. The requester is never routed to themselves (a team's
  * line manager submitting leave goes to the team above).
  *
  * Data sources (all from Seemplify Identity; Leave does not own any of it):
@@ -25,6 +26,7 @@ const MAX_HIERARCHY_DEPTH = 10;
 const ROUTE_RULES = Object.freeze({
   LINE_MANAGER: 'line_manager',
   PARENT_TEAM_MANAGER: 'parent_team_manager',
+  DEPARTMENT_HEAD: 'department_head',
   HR: 'hr',
 });
 
@@ -248,7 +250,43 @@ function resolveApprovalRoute({ requesterId, organizationId, claimTeams = [], di
     frontier = next;
   }
 
-  // 3. Nobody in the reporting line: HR (any organization approver).
+  // 3. Head of the employee's department, walking up parent departments.
+  //    Needs Identity's departments (id, parentDepartmentId, headAccountId).
+  const departments = hasDirectory && Array.isArray(directory.departments) ? directory.departments : [];
+  if (departments.length > 0) {
+    const departmentById = new Map(departments.map((department) => [String(department.id), department]));
+    const startDepartments = [];
+    const addDepartment = (id) => {
+      const key = idString(id);
+      if (key && departmentById.has(key) && !startDepartments.includes(key)) startDepartments.push(key);
+    };
+    addDepartment(requesterMember?.departmentId);
+    for (const team of startTeams) addDepartment(directoryTeamDepartment(directory, team.id));
+    const seenDepartments = new Set();
+    for (const startId of startDepartments) {
+      let current = departmentById.get(startId);
+      for (let depth = 0; current && depth <= MAX_HIERARCHY_DEPTH; depth += 1) {
+        if (seenDepartments.has(String(current.id))) { cycleDetected = cycleDetected || depth > 0; break; }
+        seenDepartments.add(String(current.id));
+        const head = current.headAccountId ? membersByAnyId.get(String(current.headAccountId)) : null;
+        if (head && !requesterKeys.has(String(head.userId)) && !(head.accountId && requesterKeys.has(String(head.accountId)))) {
+          return {
+            ...base,
+            cycleDetected,
+            rule: ROUTE_RULES.DEPARTMENT_HEAD,
+            approver: { userId: String(head.userId), name: head.name || head.email || null, email: head.email || null },
+            team: null,
+            department: { id: String(current.id), name: current.name || null },
+            levelsUp: depth,
+            noLineManagerReason,
+          };
+        }
+        current = current.parentDepartmentId ? departmentById.get(String(current.parentDepartmentId)) : null;
+      }
+    }
+  }
+
+  // 4. Nobody in the reporting line: HR (any organization approver).
   return {
     ...base,
     cycleDetected,
@@ -258,6 +296,11 @@ function resolveApprovalRoute({ requesterId, organizationId, claimTeams = [], di
     levelsUp: 0,
     noLineManagerReason,
   };
+}
+
+function directoryTeamDepartment(directory, teamId) {
+  const team = (directory?.teams || []).find((item) => String(item.id) === String(teamId));
+  return team?.departmentId || null;
 }
 
 function describeRoute(route) {
@@ -277,6 +320,8 @@ function toApprovalRouteRecord(route, resolvedAt = new Date()) {
     approverEmail: route.approver?.email || null,
     teamId: route.team?.id || null,
     teamName: route.team?.name || null,
+    departmentId: route.department?.id || null,
+    departmentName: route.department?.name || null,
     startTeamId: route.startTeam?.id || null,
     startTeamName: route.startTeam?.name || null,
     levelsUp: route.levelsUp || 0,

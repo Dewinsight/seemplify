@@ -1,3 +1,6 @@
+const { authorizeLeaveDecision } = require('../services/leaveDecisionAuthority');
+const { fetchOrganizationDirectory } = require('../services/rosterService');
+
 function getOrganizationTeams(userinfo = {}, organizationId) {
   return (userinfo.teams || []).filter(team => team.organizationId === organizationId);
 }
@@ -223,172 +226,34 @@ const requireLeavePermission = (permission) => {
   };
 };
 
-// Check if user can approve leave for specific user (team hierarchy check)
-// Supports: line_manager, team_lead roles, and parent team hierarchy
+// Can `approverId` approve or reject `requesterId`'s leave request?
+// SS-6: one rule for approve, reject, the detail view's buttons and queues
+// (services/leaveDecisionAuthority.js): the routed approver, a manager or
+// department head over the requester (from the Identity directory), or HR
+// (Identity members.manage). Never the requester. The old claim-based checks
+// read the requester's teams from the approver's own claims, which let any
+// line manager approve any request, including their own.
 const canApproveLeaveForUser = async (approverId, requesterId, organizationId, userinfo, options = {}) => {
-
-  const centralOrganization = (userinfo?.organizations || []).find(
-    org => String(org.id || org._id) === String(organizationId)
-  );
-  const centralPermissionsByApp = centralOrganization?.authorization?.permissionsByApp;
-  const hasCentralAuthorization = Boolean(
-    centralPermissionsByApp &&
-    Object.prototype.hasOwnProperty.call(centralPermissionsByApp, 'leave-management')
-  );
-  const centralPermissions = hasCentralAuthorization
-    ? (centralPermissionsByApp['leave-management'] || [])
-    : [];
-  if (hasCentralAuthorization && centralPermissions.includes('approve_all_leaves')) {
-    return { canApprove: true, reason: 'idp_organization_permission', roleType: 'idp' };
-  }
-  if (hasCentralAuthorization && !centralPermissions.includes('approve_leaves')) {
-    return { canApprove: false, reason: 'idp_permission_denied', roleType: 'idp' };
-  }
-  const centralScope = centralOrganization?.authorization
-    ?.permissionScopesByApp?.['leave-management']?.approve_leaves;
-  if (hasCentralAuthorization && centralScope === 'organization') {
-    return { canApprove: true, reason: 'idp_organization_permission', roleType: 'idp' };
-  }
-
-  // SS-6: the request was routed to this person from the Seemplify Identity
-  // reporting line at submission (line manager or manager of a team above).
-  // Identity's permission matrix above still has the final say: without
-  // approve_leaves this point is never reached.
-  if (
-    options.assignedApproverId &&
-    String(options.assignedApproverId) === String(approverId) &&
-    String(approverId) !== String(requesterId)
-  ) {
-    return {
-      canApprove: true,
-      reason: 'assigned_approver',
-      roleType: options.assignmentType === 'parent_team_manager' ? 'parent_team_manager' : 'line_manager',
-    };
-  }
-
-  // Get requester's teams to check hierarchy
-  const requesterTeams = (userinfo.teams || []).filter(
-    team => team.organizationId === organizationId
-  );
-  
-  // Get approver's teams in this organization where they have approval authority
-  // line_manager and team_lead can both approve
-  const approverTeams = (userinfo.teams || []).filter(
-    team => team.organizationId === organizationId && 
-            (team.role === 'line_manager' || team.role === 'team_lead')
-  );
-
-  // Check if requester is in approver's direct reports (from any team)
-  for (const team of approverTeams) {
-    if (team.directReports && team.directReports.includes(requesterId)) {
-      return {
-        canApprove: true,
-        teamId: team.id,
-        teamName: team.name,
-        reason: 'direct_report',
-        roleType: team.role,
-      };
+  let directory = options.directory;
+  if (directory === undefined) {
+    try {
+      directory = await fetchOrganizationDirectory(organizationId);
+    } catch (error) {
+      console.warn('Approval check: Identity directory unavailable, using signed team claims only:', error.message);
+      directory = null;
     }
   }
-
-  const departmentHeadScope = getDepartmentHeadScope(userinfo, organizationId);
-  if (departmentHeadScope.directReports.includes(String(requesterId))) {
-    return {
-      canApprove: true,
-      reason: 'department_head',
-      roleType: 'department_head',
-      departmentIds: departmentHeadScope.headedDepartmentIds,
-    };
-  }
-
-  // Check parent team hierarchy
-  // If requester is in a sub-team, check if approver manages the parent team
-  for (const requesterTeam of requesterTeams) {
-    if (requesterTeam.parentTeamId) {
-      // Check if approver manages the parent team
-      const parentTeamApprover = approverTeams.find(
-        at => at.id === requesterTeam.parentTeamId && 
-              (at.role === 'line_manager' || at.role === 'team_lead')
-      );
-      
-      if (parentTeamApprover) {
-        // Check if requester is in parent team's direct reports (including sub-team members)
-        if (parentTeamApprover.directReports && parentTeamApprover.directReports.includes(requesterId)) {
-          return {
-            canApprove: true,
-            teamId: parentTeamApprover.id,
-            teamName: parentTeamApprover.name,
-            reason: 'parent_team_manager',
-            roleType: parentTeamApprover.role,
-          };
-        }
-      }
-    }
-  }
-
-  // Check if approver is manager of requester's team (even if not in directReports)
-  // This handles cases where manager is assigned but directReports might not be populated
-  for (const requesterTeam of requesterTeams) {
-    if (requesterTeam.managerId === approverId) {
-      // Verify approver has line_manager or team_lead role
-      const approverTeam = approverTeams.find(at => at.id === requesterTeam.id);
-      if (approverTeam && (approverTeam.role === 'line_manager' || approverTeam.role === 'team_lead')) {
-        return {
-          canApprove: true,
-          teamId: requesterTeam.id,
-          teamName: requesterTeam.name,
-          reason: 'team_manager',
-          roleType: approverTeam.role,
-        };
-      }
-    }
-  }
-
-  // Check organization role permissions
-  const org = centralOrganization;
-  if (org) {
-    const orgPerms = org.appPermissions?.['leave-management'] || [];
-
-    if (hasCentralAuthorization) {
-      return {
-        canApprove: false,
-        reason: 'outside_idp_permission_scope',
-        roleType: 'idp',
-      };
-    }
-
-    // Owner can approve all
-    if (org.role === 'owner' || orgPerms.includes('*')) {
-      return {
-        canApprove: true,
-        reason: 'organization_role',
-        roleType: 'owner',
-      };
-    }
-
-    // Admin can approve all
-    if (org.role === 'admin' || orgPerms.includes('approve_leaves')) {
-      return {
-        canApprove: true,
-        reason: 'organization_role',
-        roleType: 'admin',
-      };
-    }
-
-    // HR Manager can approve all
-    if (org.role === 'hr_manager') {
-      return {
-        canApprove: true,
-        reason: 'organization_role',
-        roleType: 'hr_manager',
-      };
-    }
-  }
-
-  return {
-    canApprove: false,
-    reason: 'not_direct_report_and_no_org_permission',
-  };
+  const decision = authorizeLeaveDecision({
+    actorId: approverId,
+    userinfo,
+    organizationId,
+    requesterId,
+    request: options.request || {
+      assignedApprover: options.assignedApproverId ? { userId: options.assignedApproverId, assignmentType: options.assignmentType } : null,
+    },
+    directory,
+  });
+  return { ...decision, canApprove: decision.allowed };
 };
 
 // Middleware to verify approval permission for specific leave request
@@ -427,15 +292,14 @@ const requireApprovalPermission = async (req, res, next) => {
       leaveRequest.userId,
       leaveRequest.organizationId,
       userinfo,
-      {
-        assignedApproverId: leaveRequest.assignedApprover?.userId,
-        assignmentType: leaveRequest.assignedApprover?.assignmentType,
-      }
+      { request: leaveRequest }
     );
 
     if (!approvalCheck.canApprove) {
       return res.status(403).json({
-        error: `Cannot approve: ${approvalCheck.reason}. Line manager role required or organization permission.`,
+        error: approvalCheck.reason === 'self_approval_not_allowed'
+          ? 'You cannot approve or reject your own leave request.'
+          : `Cannot decide this request: ${approvalCheck.reason}. Only the assigned approver, a manager or department head over the employee, or HR can.`,
         code: 'APPROVAL_DENIED',
       });
     }

@@ -161,7 +161,7 @@ export default function LeaveRequestDetailPage() {
         (Date.now() - new Date(request.approvedBy.approvedAt).getTime()) < 24 * 60 * 60 * 1000));
 
   const canDecideRequest = request?.status === 'pending' && (permissions.canApprove || permissions.canReject);
-  const approvalRouteDescription = describeApprovalRoute(request?.approvalRoute);
+  const approvalRouteDescription = describeApprovalRoute(request?.approvalRoute, request?.userId === user?.id ? 'self' : 'other');
 
   if (authLoading || loading) {
     return (
