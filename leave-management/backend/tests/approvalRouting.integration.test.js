@@ -81,7 +81,8 @@ function reconcileSnapshot() {
       departmentId: MEMBER_DEPARTMENT[key] || null,
       teamIds: TEAMS.filter((team) => team.members[key]).map((team) => team.id),
     })),
-    ...(includeDepartments ? {
+    ...(includeDepartments === 'empty' ? { departments: [] } : {}),
+    ...(includeDepartments === true ? {
       departments: DEPARTMENTS.map((department) => ({
         id: department.id,
         name: department.name,
@@ -440,6 +441,21 @@ describe('SS-6 leave approval routing API', () => {
       expect((await view(created.body.request._id, 'dee')).status).toBe(200);
       expect((await decide(created.body.request._id, 'dee')).status).toBe(200);
       expect((await LeaveRequest.findById(created.body.request._id)).approvedBy.approvalType).toBe('department_head');
+    });
+
+    test.each([
+      ['missing', false],
+      ['empty', 'empty'],
+    ])('older Identity (departments %s): department-head step is skipped, routes to HR, no error', async (_label, mode) => {
+      includeDepartments = mode;
+      const shown = await preview('olu');
+      expect(shown.status).toBe(200);
+      expect(shown.body.route.rule).toBe('hr');
+      const created = await submit('olu');
+      expect(created.status).toBe(201);
+      expect(created.body.request.approvalRoute.rule).toBe('hr');
+      // Requests with a line manager are unaffected.
+      expect((await submit('dev')).body.request.approvalRoute).toMatchObject({ rule: 'line_manager', approverId: 'sub-lead' });
     });
 
     test('department head keeps authority when Identity sends no departments (claims only)', async () => {
