@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import express from 'express'
-import { createPeopleRouter, PEOPLE_RATE_LIMIT, peopleRateLimitKey } from '../src/routes/people.js'
+import { createPeopleRouter, PEOPLE_RATE_LIMIT, PEOPLE_PRE_AUTH_RATE_LIMIT, peopleRateLimitKey } from '../src/routes/people.js'
 import { peopleFixture } from './fixtures/people-fixture.mjs'
 
 // HTTP-level visibility contract for the SS-9 People routes: the same rules
@@ -19,7 +19,9 @@ const APP_URLS = {
   'performance-management': 'https://performance.example.test'
 }
 
+let authCalls = 0
 function authenticate(req, res, next) {
+  authCalls++
   const actor = req.get('x-test-actor')
   if (!actor) return res.status(401).json({ error: 'auth required' })
   req.user = { _id: actor, email: `${actor}@example.test`, profile: { name: actor }, currentOrganization: 'org' }
@@ -28,7 +30,7 @@ function authenticate(req, res, next) {
   return next()
 }
 
-async function withServer(run, rateLimitOptions = {}) {
+async function withServer(run, rateLimitOptions = {}, preAuthRateLimitOptions = {}) {
   const app = express()
   app.set('view engine', 'ejs')
   app.set('views', path.join(here, '../src/views'))
@@ -40,9 +42,10 @@ async function withServer(run, rateLimitOptions = {}) {
       return { ...peopleFixture(), isHr: HR_ACTORS.has(String(user._id)) }
     },
     appUrl: appId => APP_URLS[appId] || '',
-    // createPeopleRouter builds a fresh limiter (and memory store) per server,
+    // createPeopleRouter builds fresh limiters (and memory stores) per server,
     // so counts never leak between tests.
-    rateLimitOptions
+    rateLimitOptions,
+    preAuthRateLimitOptions
   }))
   const server = app.listen(0)
   await new Promise(resolve => server.once('listening', resolve))
@@ -135,23 +138,27 @@ test('index.js mounts the People router with session and API-token auth', () => 
   assert.match(source, /app\.use\(createPeopleRouter\(\{\s*sessionAuth: getSessionUser,\s*apiAuth: requireAuthOrAPIToken,\s*loadContext: loadPeopleDirectoryContext,/)
 })
 
-test('every People page and API route is rate limited after authentication', () => {
+test('every People route is rate limited by IP before auth and per account after auth', () => {
   const source = fs.readFileSync(path.join(here, '../src/routes/people.js'), 'utf8')
   // express-rate-limit, which CodeQL js/missing-rate-limiting recognises.
   assert.match(source, /^import rateLimit, \{ ipKeyGenerator \} from 'express-rate-limit'$/m)
+  assert.match(source, /const preAuthLimiter = rateLimit\(\{/)
   assert.match(source, /const peopleLimiter = rateLimit\(\{/)
   assert.doesNotMatch(source, /middleware\/permissions\.js/)
-  const routes = [...source.matchAll(/router\.get\('([^']+)',\s*(\w+),\s*(\w+),/g)].map(([, route, auth, limiter]) => ({ route, auth, limiter }))
+  const routes = [...source.matchAll(/router\.get\('([^']+)',\s*(\w+),\s*(\w+),\s*(\w+),/g)]
+    .map(([, route, preAuth, auth, limiter]) => ({ route, preAuth, auth, limiter }))
   assert.deepEqual(routes.map(entry => entry.route).sort(), [
     '/api/organizations/:orgId/people', '/api/organizations/:orgId/people/:memberId',
     '/organizations/:orgId/people', '/organizations/:orgId/people/:memberId', '/people'
   ])
   for (const entry of routes) {
+    assert.equal(entry.preAuth, 'preAuthLimiter', entry.route)
     assert.match(entry.auth, /^(sessionAuth|apiAuth)$/, entry.route)
     assert.equal(entry.limiter, 'peopleLimiter', entry.route)
   }
   assert.equal((source.match(/router\.get\(/g) || []).length, routes.length, 'a People route is missing the limiter')
   assert.deepEqual({ ...PEOPLE_RATE_LIMIT }, { windowMs: 15 * 60 * 1000, limit: 300 })
+  assert.deepEqual({ ...PEOPLE_PRE_AUTH_RATE_LIMIT }, { windowMs: 15 * 60 * 1000, limit: 1000 })
 })
 
 test('People limiter keys by signed-in account, falling back to an IP key', () => {
@@ -201,3 +208,23 @@ test('each People router gets its own limiter, so budgets never leak between ser
     assert.equal((await get('/api/organizations/org/people', 'hr')).status, 200)
   }, { limit: 2 })
 })
+
+test('the pre-auth IP limiter returns 429 before authentication runs', async () => withServer(async get => {
+  authCalls = 0
+  // Unauthenticated requests reach auth (401) and spend the IP budget...
+  assert.equal((await get('/organizations/org/people')).status, 401)
+  assert.equal((await get('/api/organizations/org/people')).status, 401)
+  assert.equal((await get('/people', 'hr')).status, 302)
+  assert.equal(authCalls, 3)
+
+  // ...then every People route is refused by IP, and auth is never called.
+  for (const url of ['/people', '/organizations/org/people', '/organizations/org/people/emp',
+    '/api/organizations/org/people', '/api/organizations/org/people/emp']) {
+    const response = await get(url, 'hr')
+    assert.equal(response.status, 429, url)
+    assert.ok(Number(response.headers.get('retry-after')) > 0, url)
+    assert.match(response.headers.get('ratelimit-policy') || '', /q=3; w=900/, url)
+    assert.equal((await response.json()).error, 'Too many requests', url)
+  }
+  assert.equal(authCalls, 3, 'auth must not run once the IP limit is hit')
+}, {}, { limit: 3 }))
