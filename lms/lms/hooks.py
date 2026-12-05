@@ -1,6 +1,6 @@
 from . import __version__ as app_version
 
-app_name = "frappe_lms"
+app_name = "lms"
 app_title = "Frappe LMS"
 app_publisher = "Frappe"
 app_description = "Frappe LMS App"
@@ -151,6 +151,7 @@ fixtures = ["Custom Field", "Function", "Industry", "LMS Category"]
 # ------------------------------
 #
 override_whitelisted_methods = {
+	"frappe.core.doctype.user.user.reset_password": "lms.lms.user.reset_password",
 	# "frappe.desk.search.get_names_for_mentions": "lms.lms.utils.get_names_for_mentions",
 }
 #
@@ -167,6 +168,7 @@ override_whitelisted_methods = {
 
 # Add all simple route rules here
 website_route_rules = [
+	{"from_route": "/update-password", "to_route": "lms-reset-password"},
 	{"from_route": "/lms-login", "to_route": "lms-login"},
 	{"from_route": "/lms/<path:app_path>", "to_route": "lms"},
 	{
@@ -274,3 +276,6 @@ add_to_apps_screen = [
 ]
 
 sqlite_search = ["lms.sqlite.LearningSearch"]
+
+# Production restoration: all interactive authentication is owned by Seemplify Identity.
+before_request = ["lms.lms.production_auth.block_local_auth"]

@@ -2,6 +2,14 @@
 
 This service family provides the private GraphRAG data plane for Experience Management. It is disabled by default, binds every port to `127.0.0.1`, and has no Cloudflare route.
 
+## Hosted production
+
+Hostinger/Dokploy runs the signed runtime, Docling, and ArangoDB only on the private `dokploy-network`; none of their ports or credentials are published through Traefik. Production selects the pinned Azure AI Services `text-embedding-3-large` deployment at 3,072 dimensions for both vector generation and cosine reranking. The Azure API key, Arango users, Docling key, ChatGPT gateway key, and runtime HMAC are mounted from root-owned files below `/opt/seemplify/secrets/knowledge` and never stored in Compose or an image.
+
+`deploy/hostinger/shared-infrastructure.compose.yml` owns persistent Arango data. `deploy/hostinger/extended-apps.compose.yml` owns the runtime state/data volumes and the Experience staging mount. The Experience deployment refuses to start the application until Arango, Docling, Azure embeddings, the ChatGPT gateway, and the signed runtime status are healthy. Host backups include all three knowledge volumes.
+
+ArangoDB Community Edition is operated within its published Community License limits. Monitor aggregate cluster data and move to an appropriately licensed edition before reaching the 100 GB Community limit.
+
 ## Pinned components
 
 | Component | Pin | Host port | Resource ceiling |
@@ -35,12 +43,13 @@ Headers are `x-seemplify-timestamp`, `x-seemplify-nonce`, and `x-seemplify-signa
 - `/v1/index` for a validated staged source reference. Documents are capped at 50 MB. PDF, DOCX, PPTX, XLSX, HTML, CSV, Markdown, text, PNG, JPEG, and TIFF are accepted; archives are rejected.
 - `/v1/backfill` for a bounded, resumable batch of existing chunks into the parallel GTE index. Interactive query and live-index work have priority over backfill work.
 - `/v1/retrieve` for up to five pinned bases and graph depth zero through two.
+- `/v1/scan` for bounded, tenant/base/document/version-pinned corpus pagination used by durable deep analysis.
 - `/v1/graph` for a bounded node/edge snapshot with source support counts and grounded edge provenance.
 - `/v1/delete` for verified physical document or base purging, including text, embeddings, claims, relations, scoped index receipts, entity provenance, and unsupported entities.
 - `/v1/status` for signed operational telemetry.
 - `/v1/shutdown` for a signed Control Center-only graceful drain. The manager waits up to 35 seconds before using a force-stop fallback.
 
-Indexing calls the existing signed Terra gateway activity `experience.knowledge_graph_extract` with a strict schema. Entities, claims, and relations must contain exact grounded spans. If Terra is unavailable, indexing returns a retryable error so the hosted durable job waits; production never falls back to heuristic graph extraction.
+Indexing calls the existing signed ChatGPT gateway activity `experience.knowledge_graph_extract` with a strict schema. Entities, claims, and relations must contain exact grounded spans. If ChatGPT is unavailable, indexing returns a retryable error so the hosted durable job waits; production never falls back to heuristic graph extraction.
 
 Retrieval fuses four bounded stages: Arango vector search (ANN after training, exact cosine before or during training), language-agnostic ArangoSearch BM25, confidence-filtered one/two-hop graph evidence, and the local BGE reranker. Weighted reciprocal-rank fusion ensures a vector-only, lexical-only, or graph-only result can enter the reranker. Index version is an upper-bound watermark over active document revisions, so adding a document does not hide older active documents.
 
@@ -66,7 +75,7 @@ Qwen remains the default provider, its 2,560-dimensional `qwen-v1` collection re
 
 | Environment variable | Default | Purpose |
 | --- | --- | --- |
-| `EXPERIENCE_EMBEDDING_PROVIDER` | `qwen-tei` | Primary provider: `qwen-tei` or `gte-node`. |
+| `EXPERIENCE_EMBEDDING_PROVIDER` | `qwen-tei` | Primary provider: `azure-openai`, `qwen-tei`, or `gte-node`. Hosted production explicitly selects `azure-openai`. |
 | `EXPERIENCE_EMBEDDING_DUAL_WRITE` | `false` | Index new/changed documents into both immutable embedding spaces. |
 | `EXPERIENCE_EMBEDDING_SHADOW_PERCENT` | `0` | Hash-stable percentage of served Qwen searches also evaluated by GTE without changing user results. |
 | `EXPERIENCE_EMBEDDING_ROLLOUT_PERCENT` | Qwen `0`; GTE `100` | Hash-stable percentage eligible for GTE results after coverage is complete. Set 5, 25, or 50 for a staged GTE rollout. |
@@ -111,7 +120,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File experience-management\sc
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\local-knowledge\manage.ps1 -Action restart
 ```
 
-Use a new terminal after setting a persistent user variable so both managers inherit it. Restart Experience first so it stops issuing GTE-profile requests, then restart the local runtime to drain and unload its GTE worker. Confirm `embedding.configured.forceQwenRollback=true`, `activeProvider=qwen-tei`, and GTE traffic settings are zero in signed status before closing the incident. Removing the flag does not itself approve GTE: the other explicit migration settings take effect only after the next restart.
+Use a new terminal after setting a persistent user variable so both managers inherit it. Restart Experience first so it stops issuing GTE-profile requests, then restart the ChatGPT gateway to drain and unload its GTE worker. Confirm `embedding.configured.forceQwenRollback=true`, `activeProvider=qwen-tei`, and GTE traffic settings are zero in signed status before closing the incident. Removing the flag does not itself approve GTE: the other explicit migration settings take effect only after the next restart.
 
 The signed `/v1/test/cleanup` route can drop only a synthetic tenant whose ID matches the reserved `knowledge-live-benchmark-<32 hex>` namespace and whose request carries the fixed explicit confirmation. It cannot accept an arbitrary Experience space. Both live harnesses invoke it in `finally` so benchmark tenant databases do not accumulate.
 
@@ -121,13 +130,13 @@ Run the offline contract tests with:
 node --test tools\local-knowledge\*.test.cjs
 ```
 
-After all services are healthy and the Terra activity is registered, run the synthetic exact/semantic/graph-hop/injection corpus with:
+After all services are healthy and the ChatGPT activity is registered, run the synthetic exact/semantic/graph-hop/injection corpus with:
 
 ```powershell
 node tools\local-knowledge\harness.cjs --live
 ```
 
-To verify the real Arango ANN path without spending Terra inference, run:
+To verify the real Arango ANN path without spending ChatGPT inference, run:
 
 ```powershell
 npm run test:knowledge:ann:live

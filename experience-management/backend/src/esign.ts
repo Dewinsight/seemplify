@@ -1155,6 +1155,18 @@ export function getOwnedArtifactContent(envelopeId: string, artifactId: string, 
   return { bytes, fileName: row.file_name, mimeType: row.mime_type, sha256: row.sha256 };
 }
 
+export function getOwnedCompletedDocumentArtifact(envelopeId: string, artifactId: string, spaceId: string) {
+  const envelope = requireSpaceEnvelope(envelopeId, spaceId);
+  if (envelope.status !== 'completed') {
+    throw new EsignError('The signed document is not ready yet.', 409, 'SIGNED_DOCUMENT_NOT_READY');
+  }
+  const row = db.prepare("SELECT * FROM esign_artifacts WHERE id=? AND envelope_id=? AND kind='completed_pdf' AND state='ready'")
+    .get(artifactId, envelopeId) as any;
+  if (!row) throw new EsignError('Signed document not found.', 404, 'SIGNED_DOCUMENT_NOT_FOUND');
+  const content = getOwnedArtifactContent(envelopeId, artifactId, spaceId);
+  return { ...artifactRow(row), ...content };
+}
+
 export function getPublicArtifactContent(rawToken: string, artifactId: string) {
   const session = signingSession(rawToken);
   if (!session.authenticated) throw new EsignError('Enter the access code first.', 401, 'ACCESS_CODE_REQUIRED');
@@ -1642,7 +1654,7 @@ export class EsignWorker {
   start() {
     if (!this.stopped) return;
     this.stopped = false;
-    const timestamp = now(); const safeAfter = new Date(Date.now() - config.brevoIdempotencyTtlMinutes * 60_000).toISOString();
+    const timestamp = now(); const safeAfter = new Date(Date.now() - config.mailIdempotencyTtlMinutes * 60_000).toISOString();
     db.prepare("UPDATE esign_email_deliveries SET state='failed',error='Delivery state is unknown outside the provider idempotency window; it was not resent.',updated_at=? WHERE state='sending' AND updated_at<?").run(timestamp, safeAfter);
     db.prepare("UPDATE esign_email_deliveries SET state='queued',error=COALESCE(error,'Recovered after restart'),updated_at=? WHERE state='sending'").run(timestamp);
     db.prepare('DELETE FROM esign_signing_sessions WHERE expires_at<? OR revoked_at IS NOT NULL AND revoked_at<?').run(now(), new Date(Date.now() - 7 * 86_400_000).toISOString());

@@ -5,16 +5,19 @@ const path = require('path');
 const test = require('node:test');
 
 process.env.REDIS_ENABLED = 'false';
-process.env.LOCAL_LLM_SHARED_SECRET = '';
-process.env.LOCAL_LLM_BASE_URL = '';
+process.env.CHATGPT_GATEWAY_SHARED_SECRET = '';
+process.env.CHATGPT_GATEWAY_BASE_URL = '';
 
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const Candidate = require('../models/Candidate');
+const Organization = require('../models/Organization');
 const CVProcessingAudit = require('../models/CVProcessingAudit');
+const CVProcessingBatch = require('../models/CVProcessingBatch');
 const CVProcessingJob = require('../models/CVProcessingJob');
 const CVStorageCleanupTask = require('../models/CVStorageCleanupTask');
 const durableCvFileStore = require('../services/durableCvFileStore');
+const staleCvUploadSweeper = require('../services/staleCvUploadSweeper');
 const embeddingService = require('../services/embeddingService');
 const creditsService = require('../services/creditsService');
 const { deductCredits } = require('../middleware/creditsMiddleware');
@@ -96,6 +99,11 @@ function successfulAnalysis() {
 test.before(async () => {
   mongo = await MongoMemoryServer.create();
   await mongoose.connect(mongo.getUri());
+  await Organization.create({
+    _id: organizationId,
+    name: 'Durable CV test organization',
+    owner: new mongoose.Types.ObjectId()
+  });
   await Candidate.syncIndexes();
   fixtureDirectory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'seemplify-durable-cv-test-'));
 });
@@ -111,7 +119,12 @@ test.beforeEach(async () => {
   durableCvFileStore._resetDependenciesForTests();
   cvQueue._resetDependenciesForTests();
   cvQueue._setDependenciesForTests({
-    enqueueJob: async () => ({ id: 'queued-for-test' })
+    enqueueJob: async () => ({ id: 'queued-for-test' }),
+    storageConfigurationResolver: async () => ({
+      configured: true,
+      defaultProvider: 'cloudinary',
+      providers: { cloudinary: { configured: true } }
+    })
   });
   await Promise.all([
     Candidate.deleteMany({}),
@@ -162,8 +175,8 @@ test('submission is immediately visible and does not await Cloudinary or text ex
 
   assert.ok(elapsedMs < 1_000, `submission waited ${elapsedMs} ms`);
   assert.equal(result.job.state, 'queued');
-  assert.equal(result.job.stage, 'ingesting');
-  assert.equal(result.job.progress, 5);
+  assert.equal(result.job.stage, 'stored');
+  assert.equal(result.job.progress, 10);
   assert.equal(result.job.expiresAt, undefined);
   assert.equal(extractionCalls, 0);
   assert.equal(cloudinaryCalls, 0);
@@ -323,13 +336,15 @@ test('upload and extraction failures retry from durable bytes and complete witho
   await assert.rejects(() => cvQueue._processJobForTests(bullJob(result.job, 0)), /synthetic upload failure/);
   let stored = await CVProcessingJob.findById(result.job._id).select('+resumeText');
   assert.equal(stored.state, 'queued');
-  assert.equal(stored.stage, 'uploading');
+  assert.equal(stored.stage, 'retry_scheduled');
+  assert.equal(stored.lastError.stage, 'uploading');
   assert.equal(await Candidate.countDocuments({}), 0);
 
   await assert.rejects(() => cvQueue._processJobForTests(bullJob(result.job, 1)), /Could not extract readable text/);
   stored = await CVProcessingJob.findById(result.job._id).select('+resumeText');
   assert.equal(stored.state, 'queued');
-  assert.equal(stored.stage, 'extracting');
+  assert.equal(stored.stage, 'retry_scheduled');
+  assert.equal(stored.lastError.stage, 'extracting');
   assert.equal(uploadCalls, 2);
 
   await cvQueue._processJobForTests(bullJob(result.job, 2));
@@ -391,22 +406,116 @@ test('full shared capacity preserves preprocessed durable state without counting
       && error.code === 'CV_GLOBAL_DISPATCH_DEFERRED'
   );
   const stored = await CVProcessingJob.findById(result.job._id).select('+resumeText').lean();
-  assert.equal(stored.state, 'waiting_for_local_runtime');
-  assert.equal(stored.stage, 'analyzing');
+  assert.equal(stored.state, 'waiting_for_chatgpt');
+  assert.equal(stored.stage, 'retry_scheduled');
   assert.equal(stored.attempts, 0);
   assert.equal(stored.boundedFailureAttempts, 0);
+  assert.equal(stored.lastError?.message, 'CV analysis is queued while another shared CV analysis finishes');
+  assert.doesNotMatch(stored.lastError?.message || '', /capacity.*full/i);
   assert.equal(stored.resumeText, extractedText);
   assert.ok(stored.cloudinary?.publicId);
   assert.deepEqual(moves, [{ timestamp: 1_250, token: 'worker-token' }]);
 });
 
+test('a public CV is projected from Azure storage onto its candidate before ChatGPT enrichment', async () => {
+  const submitted = await cvQueue.submitUpload(requestFor(await fixtureFile()), 'private');
+  const candidate = await Candidate.create({
+    firstName: 'Ada',
+    lastName: 'Lovelace',
+    email: 'public-ada@example.test',
+    phone: '+44 7700 900123',
+    position: 'Platform Engineer',
+    experience: 'See CV',
+    education: 'See CV',
+    source: 'public',
+    organization: organizationId,
+    processingMetadata: {
+      cvProcessingJobId: submitted.job.publicId,
+      cvIngestionState: 'accepted'
+    }
+  });
+  const processingJob = await CVProcessingJob.findOneAndUpdate(
+    { _id: submitted.job._id },
+    { $set: { source: 'public', linkedCandidate: candidate._id } },
+    { new: true }
+  );
+  cvQueue._setDependenciesForTests({
+    storageConfigurationResolver: async () => ({
+      configured: true,
+      defaultProvider: 'azure-blob',
+      providers: { azureBlob: { configured: true, containerName: 'candidate-cvs' } }
+    }),
+    cloudinary: {
+      async uploadFile() {
+        return {
+          success: true,
+          resumeUrl: 'https://storage.example.test/candidate-cvs/ada.pdf?sig=test',
+          publicId: `resumes/documents/${processingJob.publicId}`,
+          storageProvider: 'azure-blob',
+          storageKey: `resumes/documents/${processingJob.publicId}`,
+          storageContainer: 'candidate-cvs',
+          resourceType: 'blob',
+          deliveryType: 'authenticated'
+        };
+      }
+    },
+    cvParser: {
+      async parseCV() {
+        return extractedText;
+      },
+      async analyzeText() {
+        throw Object.assign(new Error('Connect ChatGPT to use Seemplify AI features.'), {
+          code: 'AI_RUNTIME_ACCOUNT_REQUIRED'
+        });
+      }
+    }
+  });
+
+  await assert.rejects(
+    () => cvQueue._processJobForTests(bullJob(processingJob)),
+    /connected ChatGPT account/
+  );
+
+  const [storedCandidate, storedJob, detail] = await Promise.all([
+    Candidate.findById(candidate._id).lean(),
+    CVProcessingJob.findById(processingJob._id).select('+resumeText').lean(),
+    cvQueue.getAdminJobDetail(processingJob.publicId)
+  ]);
+  assert.equal(storedJob.state, 'waiting_for_chatgpt');
+  assert.equal(storedJob.lastError.code, 'ORG_AUTOMATION_RUNTIME_REQUIRED');
+  assert.equal(storedCandidate.resumeStorageProvider, 'azure-blob');
+  assert.equal(storedCandidate.resumeStorageContainer, 'candidate-cvs');
+  assert.equal(storedCandidate.resumeStorageKey, `resumes/documents/${processingJob.publicId}`);
+  assert.equal(storedCandidate.resumeUrl, 'https://storage.example.test/candidate-cvs/ada.pdf?sig=test');
+  assert.equal(storedCandidate.resumeText, extractedText);
+  assert.equal(storedCandidate.processingMetadata.uploadSuccess, true);
+  assert.equal(storedCandidate.processingMetadata.parseSuccess, true);
+  assert.notEqual(storedCandidate.processingMetadata.aiSuccess, true);
+  assert.equal(detail.candidate.id, String(candidate._id));
+  assert.equal(detail.artifacts.profile.available, true);
+  assert.equal(detail.artifacts.managedFile.provider, 'azure-blob');
+  assert.equal(detail.retry.canRunNow, true);
+
+  cvQueue._setDependenciesForTests({
+    queue: { async getJob() { return null; } }
+  });
+  const reinitiated = await cvQueue.retryJobNow(processingJob.publicId, {
+    organizationId,
+    stage: 'analysis',
+    requestedBy: { type: 'user', id: new mongoose.Types.ObjectId(), name: 'Test recruiter' }
+  });
+  assert.equal(reinitiated.job.state, 'queued');
+  assert.equal(reinitiated.job.stage, 'retry_scheduled');
+  assert.equal(reinitiated.job.retry.manualRequests, 1);
+});
+
 test('offline and BUSY deliveries do not consume the five bounded failure attempts', async () => {
   const result = await cvQueue.submitUpload(requestFor(await fixtureFile()), 'private');
   const deferredErrors = [
-    Object.assign(new Error('Local CV runtime could not be reached'), { code: 'AI_LOCAL_UNAVAILABLE' }),
-    Object.assign(new Error('Local CV runtime could not be reached'), { code: 'LOCAL_LLM_UNAVAILABLE' }),
-    Object.assign(new Error('Inference capacity is occupied'), { code: 'LOCAL_LLM_BUSY' }),
-    Object.assign(new Error('Inference capacity is occupied'), { code: 'LOCAL_LLM_BUSY' })
+    Object.assign(new Error('ChatGPT gateway could not be reached'), { code: 'CHATGPT_GATEWAY_UNAVAILABLE' }),
+    Object.assign(new Error('ChatGPT gateway could not be reached'), { code: 'CHATGPT_GATEWAY_UNAVAILABLE' }),
+    Object.assign(new Error('Inference capacity is occupied'), { code: 'CHATGPT_GATEWAY_BUSY' }),
+    Object.assign(new Error('Inference capacity is occupied'), { code: 'CHATGPT_GATEWAY_BUSY' })
   ];
   cvQueue._setDependenciesForTests({
     cloudinary: {
@@ -443,7 +552,7 @@ test('offline and BUSY deliveries do not consume the five bounded failure attemp
       /could not be reached|capacity is occupied/i
     );
     const stored = await CVProcessingJob.findById(result.job._id);
-    assert.equal(stored.state, 'waiting_for_local_runtime');
+    assert.equal(stored.state, 'waiting_for_chatgpt');
     assert.equal(stored.boundedFailureAttempts, 0);
     assert.notEqual(delivery.discarded, true);
   }
@@ -558,7 +667,7 @@ test('five retryable service failures park the recruiter CV for a later durable 
     const delivery = bullJob(result.job, failure - 1);
     await assert.rejects(() => cvQueue._processJobForTests(delivery), /Temporary inference service failure/);
     const stored = await CVProcessingJob.findById(result.job._id);
-    assert.equal(stored.state, failure === 5 ? 'waiting_for_local_runtime' : 'queued');
+    assert.equal(stored.state, failure === 5 ? 'waiting_for_chatgpt' : 'queued');
     assert.equal(stored.boundedFailureAttempts, failure === 5 ? 0 : failure);
     assert.notEqual(delivery.discarded, true);
   }
@@ -734,7 +843,7 @@ test('manual analysis retry preserves the failed-to-success trail and candidate 
 
   stored = await CVProcessingJob.findById(result.job._id).select('+resumeText');
   assert.equal(stored.state, 'queued');
-  assert.equal(stored.stage, 'analyzing');
+  assert.equal(stored.stage, 'retry_scheduled');
   assert.equal(stored.retry.manualRequests, 1);
   assert.equal(stored.retry.pendingTrigger, 'manual');
   assert.equal(stored.retry.lastRequestedBy.email, requestedBy.email);
@@ -839,7 +948,7 @@ test('manual parsing retry is organization-scoped and reuses the retained origin
     stage: 'parsing'
   });
   assert.equal(retry.effectiveStage, 'parsing');
-  assert.equal(retry.job.stage, 'extracting');
+  assert.equal(retry.job.stage, 'retry_scheduled');
   assert.equal(retry.job.resumeText, '');
   assert.equal(retry.job.durableFile.cleanupState, 'retained');
   assert.equal(retry.job.cloudinary.cleanupState, 'retained');
@@ -870,21 +979,271 @@ test('concurrent duplicate deliveries atomically create one candidate for one pr
     },
     formData: {}
   });
+  let analysisCalls = 0;
   cvQueue._setDependenciesForTests({
     cvParser: {
       async analyzeText() {
+        analysisCalls += 1;
         await new Promise((resolve) => setTimeout(resolve, 50));
         return successfulAnalysis();
       }
     }
   });
 
-  await Promise.all([
+  const deliveries = await Promise.all([
     cvQueue._processJobForTests(bullJob(processingJob, 0)),
     cvQueue._processJobForTests(bullJob(processingJob, 0))
   ]);
 
+  assert.equal(analysisCalls, 1);
+  assert.equal(deliveries.filter((delivery) => delivery?.skipped === true).length, 1);
   assert.equal(await Candidate.countDocuments({
     'processingMetadata.cvProcessingJobId': processingJob.publicId
   }), 1);
+  const completed = await CVProcessingJob.findById(processingJob._id).lean();
+  assert.equal(completed.state, 'completed');
+  assert.ok(completed.candidate);
+});
+
+test('a precommitted intake cannot be swept into a job with missing GridFS bytes', async () => {
+  const filePath = await fixtureFile();
+  let persistedReference;
+  let releasePersist;
+  let markPersisted;
+  const persisted = new Promise((resolve) => { markPersisted = resolve; });
+  cvQueue._setDependenciesForTests({
+    durableFileStore: {
+      ...durableCvFileStore,
+      async persistPath(...args) {
+        persistedReference = await durableCvFileStore.persistPath(...args);
+        markPersisted();
+        await new Promise((resolve) => { releasePersist = resolve; });
+        return persistedReference;
+      }
+    }
+  });
+
+  const submission = cvQueue.submitUpload(requestFor(filePath, 'intake-sweep-race'), 'private');
+  await persisted;
+  await assert.rejects(
+    async () => cvQueue.submitUpload(
+      requestFor(await fixtureFile(), 'intake-sweep-race'),
+      'private'
+    ),
+    (error) => error.code === 'CV_INTAKE_IN_PROGRESS'
+      && error.statusCode === 425
+      && error.retryAfterSeconds > 0
+  );
+  await mongoose.connection.db.collection('cv_ingestion_files.files').updateOne(
+    { _id: new mongoose.Types.ObjectId(persistedReference.fileId) },
+    { $set: { uploadDate: new Date(Date.now() - 60 * 60 * 1000) } }
+  );
+  const swept = await cvQueue._sweepOrphanedDurableIntakesForTests({
+    now: new Date(),
+    pageSize: 10
+  });
+  assert.equal(swept.removed, 0);
+  assert.equal(swept.retained, 1);
+  releasePersist();
+  const accepted = await submission;
+  const stored = await CVProcessingJob.findById(accepted.job._id).lean();
+  assert.equal(stored.stage, 'stored');
+  assert.equal(stored.durableFile.fileId, persistedReference.fileId);
+  assert.equal(await CVProcessingJob.countDocuments({ idempotencyKey: 'intake-sweep-race' }), 1);
+  assert.equal(
+    await mongoose.connection.db.collection('cv_ingestion_files.files').countDocuments({
+      _id: new mongoose.Types.ObjectId(persistedReference.fileId)
+    }),
+    1
+  );
+});
+
+test('stale received receipts are not enqueued and an exact resend repairs the same job', async () => {
+  const key = 'received-resume-replay';
+  cvQueue._setDependenciesForTests({
+    durableFileStore: {
+      async persistPath() {
+        throw Object.assign(new Error('synthetic exit before durable attach'), {
+          code: 'CV_DURABLE_STORAGE_WRITE_FAILED'
+        });
+      },
+      async remove() { return true; }
+    }
+  });
+  await assert.rejects(
+    async () => cvQueue.submitUpload(requestFor(await fixtureFile(), key), 'private'),
+    /synthetic exit/
+  );
+  const receipt = await CVProcessingJob.findOne({ idempotencyKey: key }).lean();
+  assert.equal(receipt.stage, 'received');
+  assert.equal(receipt.durableFile?.fileId, undefined);
+  await CVProcessingJob.collection.updateOne(
+    { _id: receipt._id },
+    { $set: { updatedAt: new Date(Date.now() - 10 * 60 * 1000) } }
+  );
+
+  const enqueued = [];
+  cvQueue._setDependenciesForTests({
+    durableFileStore: durableCvFileStore,
+    queue: {
+      async getJob() { return null; },
+      async add(_name, _data, options) { enqueued.push(options.jobId); return { id: options.jobId }; }
+    }
+  });
+  assert.equal(await cvQueue.recoverStaleJobs(), 0);
+  assert.deepEqual(enqueued, []);
+
+  const repaired = await cvQueue.submitUpload(requestFor(await fixtureFile(), key), 'private');
+  assert.equal(repaired.duplicate, true);
+  assert.equal(String(repaired.job._id), String(receipt._id));
+  assert.equal(repaired.job.stage, 'stored');
+  assert.ok(repaired.job.durableFile?.fileId);
+  assert.equal(await CVProcessingJob.countDocuments({ idempotencyKey: key }), 1);
+});
+
+test('legacy GridFS orphans are swept while referenced legacy files are retained', async () => {
+  const orphan = await durableCvFileStore.persistPath(await fixtureFile(), {
+    originalName: 'legacy-orphan.txt',
+    fileType: 'text/plain',
+    organizationId,
+    source: 'private'
+  });
+  const referenced = await durableCvFileStore.persistPath(await fixtureFile(), {
+    originalName: 'legacy-referenced.txt',
+    fileType: 'text/plain',
+    organizationId,
+    source: 'private'
+  });
+  await CVProcessingJob.create({
+    publicId: `cv_legacy_reference_${new mongoose.Types.ObjectId()}`,
+    statusTokenHash: 'a'.repeat(64),
+    state: 'queued', stage: 'stored', progress: 10,
+    organization: organizationId, source: 'private',
+    originalName: 'legacy-referenced.txt', fileType: 'text/plain', fileSize: resumeBytes.length,
+    durableFile: referenced
+  });
+  const old = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+  await mongoose.connection.db.collection('cv_ingestion_files.files').updateMany(
+    { _id: { $in: [orphan.fileId, referenced.fileId].map((id) => new mongoose.Types.ObjectId(id)) } },
+    { $set: { uploadDate: old } }
+  );
+  const result = await cvQueue._sweepOrphanedDurableIntakesForTests({ now: new Date(), pageSize: 10 });
+  assert.ok(result.removed >= 1);
+  assert.ok(result.retained >= 1);
+  const remaining = await mongoose.connection.db.collection('cv_ingestion_files.files')
+    .find({ _id: { $in: [orphan.fileId, referenced.fileId].map((id) => new mongoose.Types.ObjectId(id)) } })
+    .toArray();
+  assert.deepEqual(remaining.map((file) => String(file._id)), [referenced.fileId]);
+});
+
+test('temporary upload sweep retains an active bulk lease and removes only abandoned owned paths', async () => {
+  const root = path.join(fixtureDirectory, 'uploads');
+  const bulk = path.join(root, 'bulk');
+  const active = path.join(bulk, 'cv-bulk-active-123');
+  const abandoned = path.join(bulk, 'cv-bulk-abandoned-123');
+  await Promise.all([
+    fs.promises.mkdir(active, { recursive: true }),
+    fs.promises.mkdir(abandoned, { recursive: true })
+  ]);
+  const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+  const activeFile = path.join(active, 'candidate.pdf');
+  const abandonedFile = path.join(abandoned, 'candidate.pdf');
+  const activeHeartbeat = path.join(active, staleCvUploadSweeper.BULK_HEARTBEAT_FILE);
+  const abandonedHeartbeat = path.join(abandoned, staleCvUploadSweeper.BULK_HEARTBEAT_FILE);
+  const rootOwned = path.join(root, 'resume-old.pdf');
+  const unrelated = path.join(root, 'keep-me.txt');
+  await Promise.all([
+    fs.promises.writeFile(activeFile, 'active'),
+    fs.promises.writeFile(abandonedFile, 'abandoned'),
+    fs.promises.writeFile(activeHeartbeat, ''),
+    fs.promises.writeFile(abandonedHeartbeat, ''),
+    fs.promises.writeFile(rootOwned, 'old'),
+    fs.promises.writeFile(unrelated, 'unrelated')
+  ]);
+  await Promise.all([
+    fs.promises.utimes(activeFile, old, old),
+    fs.promises.utimes(abandonedFile, old, old),
+    fs.promises.utimes(abandonedHeartbeat, old, old),
+    fs.promises.utimes(rootOwned, old, old),
+    fs.promises.utimes(active, old, old),
+    fs.promises.utimes(abandoned, old, old)
+  ]);
+  const result = await staleCvUploadSweeper.sweepStaleUploads({
+    rootDirectory: root,
+    now: new Date(),
+    graceMs: 60 * 60 * 1000
+  });
+  assert.ok(result.removed >= 2);
+  assert.equal(fs.existsSync(activeFile), true);
+  assert.equal(fs.existsSync(abandoned), false);
+  assert.equal(fs.existsSync(rootOwned), false);
+  assert.equal(fs.existsSync(unrelated), true);
+});
+
+test('a regressed queue state repairs from its committed candidate without another AI call', async () => {
+  const publicId = `cv_committed_${new mongoose.Types.ObjectId()}`;
+  const candidate = await Candidate.create({
+    firstName: 'Already',
+    lastName: 'Committed',
+    email: `committed-${Date.now()}@example.com`,
+    phone: '+44 20 7946 0958',
+    position: 'Product Manager',
+    experience: '10+',
+    education: 'bachelors',
+    organization: organizationId,
+    processingMetadata: { cvProcessingJobId: publicId }
+  });
+  const processingJob = await CVProcessingJob.create({
+    publicId,
+    statusTokenHash: cvQueue.tokenHash('committed-token'),
+    state: 'queued',
+    stage: 'analyzing',
+    progress: 50,
+    organization: organizationId,
+    source: 'bulk',
+    originalName: 'committed.pdf',
+    fileType: 'application/pdf',
+    fileSize: 1_024,
+    resumeText: extractedText,
+    candidate: candidate._id,
+    lastError: {
+      code: 'AI_RUNTIME_ACCOUNT_REQUIRED',
+      message: 'A duplicate delivery failed after completion',
+      stage: 'analyzing',
+      at: new Date()
+    },
+    formData: {}
+  });
+  let analysisCalls = 0;
+  cvQueue._setDependenciesForTests({
+    cvParser: {
+      async analyzeText() {
+        analysisCalls += 1;
+        return successfulAnalysis();
+      }
+    }
+  });
+
+  const batch = await CVProcessingBatch.create({
+    publicId: `batch_committed_${new mongoose.Types.ObjectId()}`,
+    organization: organizationId,
+    jobs: [processingJob._id],
+    totalFiles: 1,
+    rejected: []
+  });
+  const batchStatus = await cvQueue.getBatchStatus(batch.publicId, organizationId);
+  assert.equal(batchStatus.successful, 1);
+  assert.equal(batchStatus.processing, 0);
+  assert.equal(batchStatus.queued, 0);
+
+  const result = await cvQueue._processJobForTests(bullJob(processingJob, 0));
+
+  assert.equal(result.duplicate, true);
+  assert.equal(result.candidateId, String(candidate._id));
+  assert.equal(analysisCalls, 0);
+  const repaired = await CVProcessingJob.findById(processingJob._id).lean();
+  assert.equal(repaired.state, 'completed');
+  assert.equal(repaired.stage, 'completed');
+  assert.equal(repaired.progress, 100);
+  assert.equal(repaired.lastError, undefined);
 });

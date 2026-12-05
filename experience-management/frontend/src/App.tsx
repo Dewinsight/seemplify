@@ -16,7 +16,6 @@ const IntelligencePage = lazy(() => import('@/pages/IntelligencePage').then((mod
 const PersonalAssistantPage = lazy(() => import('@/pages/PersonalAssistantPage').then((module) => ({ default: module.PersonalAssistantPage })));
 const KnowledgeBasesPage = lazy(() => import('@/pages/KnowledgeBasesPage').then((module) => ({ default: module.KnowledgeBasesPage })));
 const KnowledgeBaseWorkspacePage = lazy(() => import('@/pages/KnowledgeBaseWorkspacePage').then((module) => ({ default: module.KnowledgeBaseWorkspacePage })));
-const JourneysPage = lazy(() => import('@/pages/JourneysPage').then((module) => ({ default: module.JourneysPage })));
 const CampaignsPage = lazy(() => import('@/pages/CampaignsPage').then((module) => ({ default: module.CampaignsPage })));
 const CampaignWorkspacePage = lazy(() => import('@/pages/CampaignWorkspacePage').then((module) => ({ default: module.CampaignWorkspacePage })));
 const AgreementsPage = lazy(() => import('@/pages/AgreementsPage').then((module) => ({ default: module.AgreementsPage })));
@@ -41,10 +40,17 @@ const PlatformAdminUsersPage = lazy(() => import('@/pages/platform-admin/UsersPa
 const PlatformAdminUserDetailPage = lazy(() => import('@/pages/platform-admin/UserDetailPage').then((module) => ({ default: module.PlatformAdminUserDetailPage })));
 const PlatformAdminSpacesPage = lazy(() => import('@/pages/platform-admin/SpacesPage').then((module) => ({ default: module.PlatformAdminSpacesPage })));
 const PlatformAdminSpaceDetailPage = lazy(() => import('@/pages/platform-admin/SpaceDetailPage').then((module) => ({ default: module.PlatformAdminSpaceDetailPage })));
+const PlatformAdminPlansPage = lazy(() => import('@/pages/platform-admin/PlansPage').then((module) => ({ default: module.PlatformAdminPlansPage })));
 const PlatformAdminSubscriptionsPage = lazy(() => import('@/pages/platform-admin/SubscriptionsPage').then((module) => ({ default: module.PlatformAdminSubscriptionsPage })));
 const PlatformAdminSubscriptionRequestsPage = lazy(() => import('@/pages/platform-admin/SubscriptionRequestsPage').then((module) => ({ default: module.PlatformAdminSubscriptionRequestsPage })));
 const PlatformAdminSubscriptionRequestDetailPage = lazy(() => import('@/pages/platform-admin/SubscriptionRequestDetailPage').then((module) => ({ default: module.PlatformAdminSubscriptionRequestDetailPage })));
 const PlatformAdminAnalyticsPage = lazy(() => import('@/pages/platform-admin/AnalyticsPage').then((module) => ({ default: module.PlatformAdminAnalyticsPage })));
+const PlatformAdminJobsPage = lazy(() => import('@/pages/platform-admin/JobsPage').then((module) => ({ default: module.PlatformAdminJobsPage })));
+const PlatformAdminJobDetailPage = lazy(() => import('@/pages/platform-admin/JobDetailPage').then((module) => ({ default: module.PlatformAdminJobDetailPage })));
+const PlatformAdminActivityPage = lazy(() => import('@/pages/platform-admin/ActivityPage').then((module) => ({ default: module.PlatformAdminActivityPage })));
+const PlatformAdminRolesPage = lazy(() => import('@/pages/platform-admin/RolesPage').then((module) => ({ default: module.PlatformAdminRolesPage })));
+const PlatformAdminAiDefaultsPage = lazy(() => import('@/pages/platform-admin/AiDefaultsPage').then((module) => ({ default: module.PlatformAdminAiDefaultsPage })));
+const PlatformAdminEmailDeliveryPage = lazy(() => import('@/pages/platform-admin/EmailDeliveryPage').then((module) => ({ default: module.PlatformAdminEmailDeliveryPage })));
 const PlatformAdminAuditPage = lazy(() => import('@/pages/platform-admin/AuditPage').then((module) => ({ default: module.PlatformAdminAuditPage })));
 const PlatformAdminAuditDetailPage = lazy(() => import('@/pages/platform-admin/AuditDetailPage').then((module) => ({ default: module.PlatformAdminAuditDetailPage })));
 
@@ -58,10 +64,17 @@ function PlatformAdminRoutes() {
     <Route path="/admin/users"><PlatformAdminUsersPage /></Route>
     <Route path="/admin/spaces/:id"><PlatformAdminSpaceDetailPage /></Route>
     <Route path="/admin/spaces"><PlatformAdminSpacesPage /></Route>
+    <Route path="/admin/plans"><PlatformAdminPlansPage /></Route>
     <Route path="/admin/subscriptions"><PlatformAdminSubscriptionsPage /></Route>
     <Route path="/admin/subscription-requests/:id"><PlatformAdminSubscriptionRequestDetailPage /></Route>
     <Route path="/admin/subscription-requests"><PlatformAdminSubscriptionRequestsPage /></Route>
     <Route path="/admin/analytics"><PlatformAdminAnalyticsPage /></Route>
+    <Route path="/admin/jobs/:id"><PlatformAdminJobDetailPage /></Route>
+    <Route path="/admin/jobs"><PlatformAdminJobsPage /></Route>
+    <Route path="/admin/activity"><PlatformAdminActivityPage /></Route>
+    <Route path="/admin/roles"><PlatformAdminRolesPage /></Route>
+    <Route path="/admin/ai-defaults"><PlatformAdminAiDefaultsPage /></Route>
+    <Route path="/admin/email-delivery"><PlatformAdminEmailDeliveryPage /></Route>
     <Route path="/admin/audit/:id"><PlatformAdminAuditDetailPage /></Route>
     <Route path="/admin/audit"><PlatformAdminAuditPage /></Route>
     <Route path="/admin"><PlatformAdminOverviewPage /></Route>
@@ -91,7 +104,6 @@ function ExperienceRoutes() {
     <Route path="/assistant"><PersonalAssistantPage /></Route>
     <Route path="/knowledge-bases/:id"><KnowledgeBaseWorkspacePage /></Route>
     <Route path="/knowledge-bases"><KnowledgeBasesPage /></Route>
-    <Route path="/journeys"><JourneysPage /></Route>
     <Route path="/ai-queue"><AiQueuePage /></Route>
     <Route path="/tickets"><TicketsPage /></Route>
     <Route path="/settings/space"><SpaceSettingsPage /></Route>

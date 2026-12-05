@@ -6,11 +6,14 @@ import { getDerivedManagerInfo, hasLineManagerRole } from '../utils/teamManager.
 import {
   requireAuth,
   requireOrganizationMember,
-  requireOrganizationAdmin,
+  requireIdentityPermission,
   requireTeamMember,
   requireTeamAdminOrManager
 } from '../middleware/permissions.js'
+import { requireAuthOrAPIToken } from '../middleware/apiAuth.js'
 import webhookService from '../services/webhookService.js'
+import { invalidateClaimsCache } from '../index.js'
+import { authorizationHasPermission, resolveOrganizationAuthorization } from '../services/accessControlService.js'
 
 const router = express.Router()
 
@@ -40,7 +43,10 @@ async function findCrossDepartmentTeamMembership(organizationId, accountId, depa
  * GET /api/organizations/:orgId/teams
  */
 router.get('/organizations/:orgId/teams',
-  requireAuth,
+  // Payroll and other first-party services use the signed-in user's OAuth
+  // bearer token rather than the IDP browser session. Membership is still
+  // verified immediately below for the requested organization.
+  requireAuthOrAPIToken,
   requireOrganizationMember,
   async (req, res) => {
     try {
@@ -91,7 +97,7 @@ router.get('/organizations/:orgId/teams',
 router.post('/organizations/:orgId/teams',
   requireAuth,
   requireOrganizationMember,
-  requireOrganizationAdmin,
+  requireIdentityPermission('teams.manage'),
   async (req, res) => {
     try {
       await req.organization.save()
@@ -136,6 +142,12 @@ router.post('/organizations/:orgId/teams',
       })
 
       console.log('✅ Team created:', team.name, 'in', req.organization.name, 'by', req.user.email)
+
+      await webhookService.sendWebhook('team.created', {
+        organizationId: req.params.orgId,
+        teamId: team._id.toString(),
+        action: 'created'
+      })
 
       res.status(201).json({
         id: team._id,
@@ -324,6 +336,12 @@ router.put('/:teamId',
 
       console.log('✅ Team updated:', team.name, 'by', req.user.email)
 
+      await webhookService.sendWebhook('team.updated', {
+        organizationId: team.organization.toString(),
+        teamId: team._id.toString(),
+        action: 'updated'
+      })
+
       res.json({
         id: team._id,
         name: team.name,
@@ -359,8 +377,11 @@ router.delete('/:teamId',
         m => m.account.toString() === req.user._id.toString() && m.status === 'active'
       )
 
-      if (!member || !['owner', 'admin'].includes(member.role)) {
-        return res.status(403).json({ error: 'Organization admin or owner role required' })
+      const authorization = member
+        ? await resolveOrganizationAuthorization({ account: req.user, organization, member })
+        : null
+      if (!member || !authorizationHasPermission(authorization, 'identity', 'teams.manage')) {
+        return res.status(403).json({ error: 'Organization team management permission required' })
       }
 
       // Check for sub-teams
@@ -380,6 +401,12 @@ router.delete('/:teamId',
 
       await Team.findByIdAndDelete(req.params.teamId)
       await organization.syncMemberDepartmentsFromTeams(memberIds)
+
+      await webhookService.sendWebhook('team.deleted', {
+        organizationId: organization._id.toString(),
+        teamId: team._id.toString(),
+        action: 'deleted'
+      })
 
       console.log('✅ Team deleted:', team.name, 'by', req.user.email)
 
@@ -487,17 +514,27 @@ router.delete('/:teamId/members/:memberId',
         return res.status(404).json({ error: 'Member not found in team' })
       }
 
-      await req.team.removeMember(memberId)
+      const removedRole = req.team.members.find(member => member.account.toString() === memberId)?.role
+      const removedAccount = await Account.findById(memberId).select('sub').lean()
+      await webhookService.runAuthorizationMutationWithWebhook({
+        event: 'team.member.removed',
+        data: {
+          userId: removedAccount?.sub || memberId,
+          subject: removedAccount?.sub,
+          accountId: memberId,
+          teamId: req.team._id.toString(),
+          organizationId: req.team.organization.toString(),
+          role: removedRole,
+          action: 'removed'
+        },
+        mutation: (session) => req.team.removeMember(
+          memberId,
+          session ? { session } : undefined
+        )
+      })
+      if (removedAccount?.sub) invalidateClaimsCache(removedAccount.sub)
 
       console.log('✅ Member removed from team:', req.team.name, 'by', req.user.email)
-
-      // Send webhook notification for team member removal
-      const removedAccount = await Account.findById(memberId).select('sub').lean()
-      webhookService.notifyTeamMemberRemoved(
-        removedAccount?.sub || memberId,
-        req.team._id.toString(),
-        req.team.organization.toString()
-      ).catch(err => console.error('Webhook notification failed:', err))
 
       res.json({
         message: 'Member removed from team successfully',
@@ -540,19 +577,30 @@ router.put('/:teamId/members/:memberId',
       const member = req.team.members.find(m => m.account.toString() === memberId)
       const oldRole = member?.role || 'member'
 
-      await req.team.updateMemberRole(memberId, role)
+      const targetAccount = await Account.findById(memberId).select('sub').lean()
+      await webhookService.runAuthorizationMutationWithWebhook({
+        event: 'team.member.role_changed',
+        data: {
+          userId: targetAccount?.sub || memberId,
+          subject: targetAccount?.sub,
+          accountId: memberId,
+          teamId: req.team._id.toString(),
+          organizationId: req.team.organization.toString(),
+          oldRole,
+          newRole: role,
+          action: 'role_changed'
+        },
+        mutation: (session) => req.team.updateMemberRole(
+          memberId,
+          role,
+          session ? { session } : undefined
+        )
+      })
+      if (targetAccount?.sub) invalidateClaimsCache(targetAccount.sub)
 
       console.log('✅ Team member role updated to', role, 'in', req.team.name, 'by', req.user.email)
 
       // Send webhook notification for role change
-      const targetAccount = await Account.findById(memberId).select('sub').lean()
-      webhookService.notifyTeamRoleChanged(
-        targetAccount?.sub || memberId,
-        req.team._id.toString(),
-        oldRole,
-        role,
-        req.team.organization.toString()
-      ).catch(err => console.error('Webhook notification failed:', err))
 
       res.json({
         message: 'Team member role updated successfully',

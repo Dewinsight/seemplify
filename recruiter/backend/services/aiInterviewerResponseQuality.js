@@ -1,7 +1,7 @@
 const STOP_WORDS = new Set([
   'about', 'answer', 'ask', 'candidate', 'could', 'current', 'for', 'from', 'have',
   'interview', 'question', 'that', 'the', 'this', 'what', 'when', 'which', 'with',
-  'would', 'your', 'you'
+  'would', 'your', 'you', 'bit', 'detail', 'details', 'further', 'little', 'more'
 ]);
 const CLARIFICATION_INTENT_WORDS = new Set([
   'again', 'can', 'clarification', 'clarify', 'define', 'explain', 'mean', 'meaning',
@@ -14,7 +14,8 @@ function normalize(value) {
 
 function tokens(value) {
   return new Set((normalize(value).toLowerCase().match(/[a-z0-9+#.-]{3,}/g) || [])
-    .filter((token) => !STOP_WORDS.has(token)));
+    .map((token) => token.replace(/^\.+|\.+$/g, ''))
+    .filter((token) => token.length >= 3 && !STOP_WORDS.has(token)));
 }
 
 function overlapCount(left, right) {
@@ -29,6 +30,11 @@ function subjectTokens(value) {
 
 function sentenceCount(value) {
   return normalize(value).split(/(?<=[.!?])\s+/).filter(Boolean).length;
+}
+
+function isInterviewProcessRequest(value) {
+  const text = normalize(value).toLowerCase();
+  return /(?:how many|questions? (?:left|remain)|time (?:left|remain)|how (?:long|much time)|go back|previous question|repeat (?:that|it|the question)|remind me|confirm button|microphone|\bmic\b|interview (?:work|finish|end)|what did (?:i|we|you) (?:say|mention|discuss)|what (?:we|you) (?:said|discussed)|(?:said|discussed|mentioned) (?:earlier|before))/i.test(text);
 }
 
 function assessIntroduction(content, question) {
@@ -48,14 +54,38 @@ function assessIntroduction(content, question) {
   return { passed: issues.length === 0, issues };
 }
 
+function assessSpeechRendition(content, question) {
+  const text = normalize(content);
+  const source = normalize(question);
+  const issues = [];
+  if (!text || text.length > Math.max(1200, source.length * 2)) {
+    issues.push('Keep the spoken rendition complete and close in length to the original question.');
+  }
+  const sourceTokens = tokens(source);
+  const requiredOverlap = Math.min(sourceTokens.size, Math.max(1, Math.ceil(sourceTokens.size * 0.65)));
+  if (requiredOverlap > 0 && overlapCount(text, source) < requiredOverlap) {
+    issues.push('Preserve the original question, its concrete terms, constraints, and assessment intent.');
+  }
+  if (source.includes('?') && !text.includes('?')) issues.push('Keep the original question explicit.');
+  const sourceQuestionMarks = (source.match(/\?/g) || []).length;
+  if ((text.match(/\?/g) || []).length > Math.max(1, sourceQuestionMarks)) {
+    issues.push('Do not add any new question or assessment prompt.');
+  }
+  if (/(expected answer|scoring criteria|rubric|ideal answer)/i.test(text)) {
+    issues.push('Do not reveal hidden scoring guidance.');
+  }
+  return { passed: issues.length === 0, issues };
+}
+
 function assessClarification(content, { question, candidateMessage }) {
   const text = normalize(content);
   const issues = [];
+  const processRequest = isInterviewProcessRequest(candidateMessage);
   if (text.length < 20 || text.length > 900) issues.push('Keep the clarification brief but useful.');
   if (sentenceCount(text) > 5) issues.push('Use no more than five sentences.');
-  if (overlapCount(text, question) < 1) issues.push('Keep the clarification anchored to the selected question.');
+  if (!processRequest && overlapCount(text, question) < 1) issues.push('Keep the clarification anchored to the selected question.');
   const requestedSubjects = subjectTokens(candidateMessage);
-  if (requestedSubjects.size && ![...tokens(text)].some((token) => requestedSubjects.has(token))) {
+  if (!processRequest && requestedSubjects.size && ![...tokens(text)].some((token) => requestedSubjects.has(token))) {
     issues.push('Address the exact term or request raised by the candidate.');
   }
   if ((text.match(/\?/g) || []).length > 1) issues.push('Do not introduce additional assessment questions.');
@@ -82,5 +112,7 @@ module.exports = {
   assessAcknowledgement,
   assessClarification,
   assessIntroduction,
+  assessSpeechRendition,
+  isInterviewProcessRequest,
   repairInstruction
 };

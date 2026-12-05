@@ -6,6 +6,7 @@ import helmet from 'helmet';
 import multer from 'multer';
 import { z } from 'zod';
 import { aiJobRunner } from './aiJobs.js';
+import { createAdmittedAiJob } from './aiJobAdmission.js';
 import { AiJobRetryError, aiJobRetryStatus, retryFailedAiJob } from './aiJobRetry.js';
 import { getAiProviderPreference, getAiProviderState } from './aiProvider.js';
 import { aiProviderRouter } from './aiProviderRoutes.js';
@@ -16,14 +17,16 @@ import {
 import { computeAnalytics } from './analytics.js';
 import { assistantRouter, nylasCallback } from './assistantRoutes.js';
 import { config } from './config.js';
+import { finishIdpAdminSso, finishOidc, goToHub, oidcLogout, oidcStatus, startOidc } from './oidc.js';
 import {
-  createCollector, createJob, createJourney, createResponse, db, deleteJourney, deleteSurvey, findActiveJourneyOptimization, getCollectorBySlug, getJob, getJobForSpace,
+  createCollector, createJourney, createResponse, db, deleteJourney, deleteSurvey, getCollectorBySlug, getJob, getJobForSpace,
   getJourney, getResponse, getSurvey, insertSocialMentions, listCollectors, listInsights, listJourneyVersionSummaries,
   listJobsForSpace, listJourneys, listResponses, listSocialMentionsByIds, listSocialMentionsByIdsForSpace, listSocialMentionsForSpace, listSurveys, restoreJourneyVersion, saveSurvey, updateJob, updateJourney
 } from './database.js';
 import { isDatabaseConstraintError } from './databaseAdapter.js';
 import { attachEventStream, publishEvent } from './events.js';
 import { EMAIL_SENDER_NAME_MAX_LENGTH, emailStatus, getRecipientUnsubscribePreview, listRecipients, markRecipientUnsubscribed, sendInvitations, sendSpaceInvitationEmail } from './emailService.js';
+import { recordPlatformAuditEvent } from './platformAudit.js';
 import {
   addCampaignContacts, campaignTemplates, createCampaign, getCampaignDetail, launchCampaign, listCampaignSummaries,
   getCampaignUnsubscribePreview, markCampaignContactResponded, pauseCampaign, replaceCampaignSteps, resumeCampaign,
@@ -31,7 +34,7 @@ import {
 } from './campaigns.js';
 import { authenticateBrevoWebhook, parseBrevoWebhookPayload, processBrevoWebhookEvents } from './brevoWebhook.js';
 import { parseSocialMentionImport } from './socialImport.js';
-import { getTerraStatus, TerraError } from './terraClient.js';
+import { AiProviderError } from './aiProviderError.js';
 import {
   createIntelligenceReport, createSocialIntelligenceReport, createSocialReplyDraft, getIntelligenceReport,
   IntelligenceError, listIntelligenceReports, listIntelligenceSources, listSocialIntelligenceReports,
@@ -40,8 +43,32 @@ import {
 import { templates } from './templates.js';
 import { esignPublicRouter, esignRecipientRouter, esignRouter } from './esignRoutes.js';
 import { getKnowledgeRuntimeStatus } from './knowledgeClient.js';
+import { removeStoredFile, storeBuffer, type StoredFile } from './storageService.js';
 import { supportsKnowledgeContext } from './knowledgeContext.js';
 import { knowledgeJobRunner } from './knowledgeJobs.js';
+import {
+  assertLegacyJourneyMapDeletionAllowed, discardJourneyMapForLegacyJourney, ensureJourneyMapForLegacyJourney,
+  JourneyMapError
+} from './journeyMaps.js';
+import {
+  listLegacyJourneysWithRollout, readLegacyJourneyWithRollout, runLegacyJourneyWrite
+} from './journeyRollout.js';
+import { journeyEvidenceRouter, journeyMapRouter, journeyPersonaRouter } from './journeyRoutes.js';
+import { journeyRichCardRouter } from './journeyRichCardRoutes.js';
+import { journeyMapSuggestionRouter, journeySuggestionRouter } from './journeySuggestionRoutes.js';
+import {
+  attachJourneySuggestionJob, createJourneySuggestionRun, getJourneySuggestionRun, JourneySuggestionError
+} from './journeySuggestions.js';
+import { journeyEventControlPlaneRouter } from './journeyEventControlPlaneRoutes.js';
+import { journeyEventIngestionRouter } from './journeyEventIngestionRoutes.js';
+import { journeyStageRuleRouter } from './journeyStageRuleRoutes.js';
+import { journeyResearchRouter } from './journeyResearchRoutes.js';
+import { journeyMetricImportRouter, journeyMetricRouter } from './journeyMetricRoutes.js';
+import { journeyIdentityRouter } from './journeyIdentityRoutes.js';
+import { queueJourneyMetricRebuildsForSurvey } from './journeyMetrics.js';
+import {
+  journeyTemplateRouter, platformJourneyTemplateRouter, seedJourneyTemplateCatalog
+} from './journeyTemplates.js';
 import { knowledgeJobRoute, knowledgeRouter, surveyKnowledgeRoutes } from './knowledgeRoutes.js';
 import {
   createKnowledgeMarkdownDocument, getKnowledgeBase, getKnowledgeContext, knowledgeJobAudienceUserId,
@@ -50,29 +77,39 @@ import {
 import { QUESTION_TYPES, type AiJob, type AiJobKind, type Collector, type LogicRule, type Question, type ResponseRecord, type SocialMention, type Survey } from './types.js';
 import {
   clearXOAuthCookie, createXQuery, deleteXCollectedHistory, deleteXConfiguration, deleteXQuery, disconnectXAccount, enqueueXExpansion, enqueueXSync,
-  estimateXExpansion, finishXOAuth, getXIntegrationStatus, listXCollectedMentions, saveXConfiguration, startXOAuth, updateXConnectionSettings, updateXQuery,
+  estimateXExpansion, finishXOAuth, getXIntegrationStatus, listXCollectedMentions, publishSocialReplyDraft, saveXConfiguration, startXOAuth, updateXConnectionSettings, updateXQuery,
   XIntegrationError, xOAuthCookieFromHeader
 } from './xIntegration.js';
 import {
   acceptPendingSpaceInvitationForAccount, acceptSpaceInvitation, createSpace, createSpaceInvitation, getSpaceForUser,
-  assertSpaceOperationalById, invitationPreview, listPendingSpaceInvitationsForAccount, listSpaceInvitations, listSpaceMembers, listSpacesForUser,
+  assertSpaceOperationalById, idpPermissionsForSpaceUser, invitationPreview, listPendingSpaceInvitationsForAccount, listSpaceInvitations, listSpaceMembers, listSpacesForUser,
   removeSpaceMember, renameSpace, resolveRequestSpace, revokeSpaceInvitation, setActiveSpace, SpaceError, spaceSession,
   updateSpaceMember
 } from './spaces.js';
 import { tutorialProgressRouter } from './tutorialProgress.js';
 import { answerResearchQuestion } from './researchChat.js';
 import {
+  cancelDeepAnalysisRun, createDeepAnalysisRun, DeepAnalysisError, getDeepAnalysisRun,
+  listDeepAnalysisRuns, pauseDeepAnalysisRun, resolveDeepKnowledgeRefs, resumeDeepAnalysisRun
+} from './deepAnalysis.js';
+import {
   createRecoveryTicket, getRecoveryTicket, listRecoveryTickets, recordRecoveryTicketEvent, RecoveryTicketError, updateRecoveryTicket
 } from './recovery.js';
 import { platformAdminRouter, subscriptionRouter } from './platformAdmin.js';
+import { adminControlPlaneRouter } from './adminControlPlane.js';
 import {
-  assertCanQueueAiAction, assertSubscriptionQuota, SubscriptionEntitlementError
+  assertCanQueueAiAction, assertSubscriptionFeature, assertSubscriptionQuota, SubscriptionEntitlementError
 } from './subscriptionEntitlements.js';
 
 const app = express();
+seedJourneyTemplateCatalog();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+// Public telemetry has its own strict byte/parser/error contract and must be
+// mounted before the broader authenticated application JSON middleware.
+app.use('/v1', journeyMetricImportRouter);
+app.use('/v1', journeyEventIngestionRouter);
 app.use(express.json({ limit: '3mb' }));
 
 const upload = multer({
@@ -90,12 +127,30 @@ const socialImportUpload = multer({
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
   fileFilter: (_request, file, callback) => callback(null, /\.(csv|json|txt)$/i.test(file.originalname))
 });
-app.post('/api/auth/login', noStore, login);
-app.post('/api/auth/signup', noStore, signup);
-app.post('/api/auth/verify-email', noStore, verifyEmail);
-app.post('/api/auth/resend-verification', noStore, resendEmailVerification);
-app.post('/api/auth/forgot-password', noStore, forgotPassword);
-app.post('/api/auth/reset-password', noStore, resetPassword);
+app.get('/api/auth/oidc/start', noStore, startOidc);
+app.get('/api/auth/oidc/callback', noStore, finishOidc);
+app.get('/api/auth/oidc/logout', noStore, oidcLogout);
+app.get('/api/auth/oidc/status', noStore, oidcStatus);
+app.get('/api/auth/hub', noStore, goToHub);
+app.get('/api/auth/idp-admin', noStore, finishIdpAdminSso);
+if (config.localAuthEnabled) {
+  app.post('/api/auth/login', noStore, login);
+  app.post('/api/auth/signup', noStore, signup);
+  app.post('/api/auth/verify-email', noStore, verifyEmail);
+  app.post('/api/auth/resend-verification', noStore, resendEmailVerification);
+  app.post('/api/auth/forgot-password', noStore, forgotPassword);
+  app.post('/api/auth/reset-password', noStore, resetPassword);
+} else {
+  const idpRequired = (_request: express.Request, response: express.Response) => response.status(410).json({
+    error: 'Sign in with Seemplify Identity.', code: 'IDENTITY_PROVIDER_REQUIRED'
+  });
+  app.post('/api/auth/login', noStore, idpRequired);
+  app.post('/api/auth/signup', noStore, idpRequired);
+  app.post('/api/auth/verify-email', noStore, idpRequired);
+  app.post('/api/auth/resend-verification', noStore, idpRequired);
+  app.post('/api/auth/forgot-password', noStore, idpRequired);
+  app.post('/api/auth/reset-password', noStore, idpRequired);
+}
 app.post('/api/auth/logout', noStore, logout);
 app.get('/api/auth/session', noStore, session);
 app.get('/api/account/profile', noStore, accountProfile);
@@ -169,6 +224,12 @@ function sendError(response: express.Response, error: unknown, status = 400) {
   if (error instanceof SubscriptionEntitlementError) {
     return response.status(error.status).json({ error: error.message, code: error.code, details: error.details });
   }
+  if (error instanceof JourneySuggestionError) {
+    return response.status(error.status).json({ error: error.message, code: error.code, details: error.details });
+  }
+  if (error instanceof JourneyMapError) {
+    return response.status(error.status).json({ error: error.message, code: error.code, details: error.details });
+  }
   const message = error instanceof Error ? error.message : String(error);
   return response.status(status).json({ error: message });
 }
@@ -181,9 +242,11 @@ function xError(response: express.Response, error: unknown) {
 }
 function intelligenceError(response: express.Response, error: unknown) {
   if (error instanceof z.ZodError) return sendError(response, error);
+  if (error instanceof SubscriptionEntitlementError) return sendError(response, error);
   if (error instanceof IntelligenceError) return response.status(error.status).json({ error: error.message });
+  if (error instanceof DeepAnalysisError) return response.status(error.status).json({ error: error.message, code: error.code });
   if (error instanceof KnowledgeError) return response.status(error.status).json({ error: error.message, code: error.code });
-  if (error instanceof TerraError) return response.status(error.status).json({ error: error.message, code: error.code });
+  if (error instanceof AiProviderError) return response.status(error.status).json({ error: error.message, code: error.code });
   return response.status(500).json({ error: error instanceof Error ? error.message : 'The intelligence request could not be completed.' });
 }
 
@@ -201,6 +264,30 @@ function authenticatedUser(request: express.Request) {
 function authenticatedSpace(request: express.Request) {
   const user = authenticatedUser(request);
   return resolveRequestSpace(request, user.id);
+}
+
+function entitledJourneySpace(request: express.Request, options: { ai?: boolean; exports?: boolean } = {}) {
+  const space = authenticatedSpace(request);
+  assertSubscriptionFeature(space.id, 'journeyDesign');
+  if (options.ai) assertSubscriptionFeature(space.id, 'journeyAi');
+  if (options.exports) assertSubscriptionFeature(space.id, 'journeyExports');
+  return space;
+}
+
+function requireLegacyJourneyCapability(space: ReturnType<typeof authenticatedSpace>, capability: 'read' | 'edit' | 'export') {
+  const idpPermissions = idpPermissionsForSpaceUser(space.id, space.userId);
+  if (idpPermissions !== null) {
+    const required = capability === 'read' ? 'journeys.read' : capability === 'edit' ? 'journeys.edit' : 'journeys.export';
+    if (idpPermissions.has(required)) return space;
+    throw new JourneyMapError(`You do not have permission to ${capability} journey maps in this space.`, 403,
+      capability === 'export' ? 'JOURNEY_EXPORT_FORBIDDEN' : 'JOURNEY_MAP_FORBIDDEN');
+  }
+  if (space.role !== 'member') return space;
+  if (capability === 'read') return space;
+  if (capability === 'export') {
+    throw new JourneyMapError('You do not have permission to export journey maps in this space.', 403, 'JOURNEY_EXPORT_FORBIDDEN');
+  }
+  throw new JourneyMapError('You do not have permission to change journey maps in this space.', 403, 'JOURNEY_MAP_FORBIDDEN');
 }
 
 function publicHtml(value: unknown) {
@@ -242,6 +329,7 @@ function uploadResponse(row: any, publicToken?: string) {
     mimeType: row.mime_type,
     size: Number(row.size),
     url,
+    storageProvider: row.storage_provider || 'local',
     transcriptionState: /^(audio|video)\//.test(row.mime_type) ? 'transcript_required' : 'not_applicable'
   };
 }
@@ -287,15 +375,30 @@ function allowPublicUploadAttempt(key: string) {
   return true;
 }
 
+type UploadStorageRow = {
+  id?: string; stored_filename: string; storage_provider?: 'local' | 'cloudinary' | 'azure-blob'; storage_key?: string;
+  storage_container?: string; storage_resource_type?: string; storage_url?: string;
+};
+
 function purgeExpiredPublicUploads() {
   const cutoff = new Date().toISOString();
-  const expired = db.prepare(`SELECT id,stored_filename FROM uploads
+  const expired = db.prepare(`SELECT id,stored_filename,storage_provider,storage_key,storage_container,storage_resource_type,storage_url FROM uploads
     WHERE response_id IS NULL AND expires_at IS NOT NULL AND expires_at<=? LIMIT 500`)
-    .all(cutoff) as Array<{ id: string; stored_filename: string }>;
+    .all(cutoff) as Array<UploadStorageRow & { id: string }>;
   const remove = db.prepare(`DELETE FROM uploads
     WHERE id=? AND response_id IS NULL AND expires_at IS NOT NULL AND expires_at<=?`);
   for (const row of expired) {
-    if (remove.run(row.id, cutoff).changes) removeUploadedFile(path.resolve(config.uploadDir, row.stored_filename));
+    if (remove.run(row.id, cutoff).changes) {
+      if (row.storage_provider && row.storage_provider !== 'local') {
+        void removeStoredFile({
+          storageProvider: row.storage_provider,
+          storageKey: row.storage_key,
+          storageContainer: row.storage_container,
+          storageResourceType: row.storage_resource_type,
+          storageUrl: row.storage_url
+        } as StoredFile).catch((error) => console.error('Expired upload cleanup failed:', error));
+      } else removeUploadedFile(path.resolve(config.uploadDir, row.stored_filename));
+    }
   }
 }
 
@@ -368,6 +471,11 @@ function publicAnswerUploadRows(survey: Survey, collectorId: string, spaceId: st
 }
 
 function sendUploadContent(response: express.Response, row: any) {
+  if (row.storage_provider && row.storage_provider !== 'local' && row.storage_url) {
+    response.setHeader('Cache-Control', 'private, no-store');
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    return response.redirect(302, String(row.storage_url));
+  }
   const resolved = path.resolve(config.uploadDir, String(row.stored_filename));
   const root = `${path.resolve(config.uploadDir)}${path.sep}`.toLowerCase();
   if (!resolved.toLowerCase().startsWith(root) || !fs.existsSync(resolved)) return response.status(404).json({ error: 'Upload not found.' });
@@ -448,7 +556,7 @@ function queueJob(kind: AiJobKind, input: Record<string, unknown>, spaceId: stri
     : [];
   delete queuedInput.knowledgeBaseIds;
   if (refs.length) queuedInput.knowledgeBaseRefs = refs;
-  const job = createJob(kind, queuedInput, spaceId, surveyId, responseId, requestedBy);
+  const job = createAdmittedAiJob(kind, queuedInput, spaceId, surveyId, responseId, requestedBy);
   publishEvent('ai-job', job, spaceId);
   void aiJobRunner.pump();
   return job;
@@ -456,7 +564,7 @@ function queueJob(kind: AiJobKind, input: Record<string, unknown>, spaceId: stri
 
 function recordKnowledgeResolutionFailure(kind: AiJobKind, spaceId: string, surveyId: string | null,
   responseId: string | null, requestedBy: string | null, error: unknown) {
-  const queued = createJob(kind, { knowledgeContextRequired: true }, spaceId, surveyId, responseId, requestedBy);
+  const queued = createAdmittedAiJob(kind, { knowledgeContextRequired: true }, spaceId, surveyId, responseId, requestedBy);
   const message = error instanceof Error ? error.message : 'The required knowledge snapshot could not be resolved.';
   const failed = updateJob(queued.id, { state: 'failed', stage: 'knowledge_unavailable', progress: 100,
     error: message, completedAt: new Date().toISOString() }) || queued;
@@ -484,7 +592,9 @@ app.get('/health', (_request, response) => {
     at: new Date().toISOString()
   });
 });
+app.use('/api/platform-admin/journey-templates', platformJourneyTemplateRouter);
 app.use('/api/platform-admin', platformAdminRouter);
+app.use('/api/platform-admin', adminControlPlaneRouter);
 app.use('/api/subscriptions', subscriptionRouter);
 app.use('/api/ai-provider', aiProviderRouter);
 app.use('/api/esign', esignRouter);
@@ -492,6 +602,18 @@ app.use('/api/public/esign', esignPublicRouter);
 app.use('/api/assistant', assistantRouter);
 app.get('/api/integrations/nylas/callback', noStore, nylasCallback);
 app.use('/api/tutorials', tutorialProgressRouter);
+app.use('/api/journey-maps/:definitionId/ai-suggestions', journeyMapSuggestionRouter);
+app.use('/api/journey-suggestions', journeySuggestionRouter);
+app.use('/api/journey-maps', journeyMapRouter);
+app.use('/api/journey-rich-cards', journeyRichCardRouter);
+app.use('/api/journey-personas', journeyPersonaRouter);
+app.use('/api/journey-evidence', journeyEvidenceRouter);
+app.use('/api/journey-templates', journeyTemplateRouter);
+app.use('/api/journey-event-control-plane', journeyEventControlPlaneRouter);
+app.use('/api/journey-stage-rules', journeyStageRuleRouter);
+app.use('/api/journey-research', journeyResearchRouter);
+app.use('/api/journey-metrics', journeyMetricRouter);
+app.use('/api/journey-identities', journeyIdentityRouter);
 app.use('/api/knowledge-bases', knowledgeRouter);
 knowledgeJobRoute(app);
 surveyKnowledgeRoutes(app);
@@ -506,14 +628,11 @@ app.get('/api/events', (request, response) => {
 app.get('/api/runtime', noStore, async (request, response) => {
   const user = authenticatedUser(request); const space = resolveRequestSpace(request, user.id);
   const preference = getAiProviderPreference(user.id, space.id);
-  const [terra, knowledgeRuntime, ai] = await Promise.all([
-    getTerraStatus(),
+  const [knowledgeRuntime, ai] = await Promise.all([
     getKnowledgeRuntimeStatus(),
-    preference.provider === 'codex'
-      ? getAiProviderState(user.id, space.id)
-      : Promise.resolve({ preference, codex: null })
+    getAiProviderState(user.id, space.id)
   ]);
-  response.json({ terra, ai, email: emailStatus(), worker: aiJobRunner.status(space.id, user.id),
+  response.json({ ai, email: emailStatus(), worker: aiJobRunner.status(space.id, user.id),
     knowledge: { runtime: knowledgeRuntime, worker: knowledgeJobRunner.status(space.id) } });
 });
 app.get('/api/bootstrap', noStore, (request, response) => {
@@ -542,6 +661,17 @@ app.post('/api/spaces', (request, response) => {
   try {
     const user = authenticatedUser(request);
     const space = createSpace(user, { name: request.body?.name });
+    recordPlatformAuditEvent({
+      request,
+      action: 'space_created',
+      actorUserId: user.id,
+      actorRole: 'workspace_user',
+      targetType: 'space',
+      targetId: space.id,
+      spaceId: space.id,
+      reason: 'Workspace created from spaces API.',
+      after: { space_kind: space.isPersonal ? 'personal' : 'workspace' }
+    });
     return response.status(201).json({ space, ...spaceSession(user.id) });
   } catch (error) { return sendError(response, error); }
 });
@@ -867,6 +997,16 @@ app.patch('/api/social/reply-drafts/:id', (request, response) => {
     return response.json(updateSocialReplyDraft(authenticatedUser(request), authenticatedSpace(request).id, String(request.params.id), input));
   } catch (error) { return intelligenceError(response, error); }
 });
+app.post('/api/social/reply-drafts/:id/publish', async (request, response) => {
+  try {
+    const input = z.object({ content: z.string().trim().min(1).max(280), confirmation: z.literal(true) }).strict().parse(request.body || {});
+    const result = await publishSocialReplyDraft(authenticatedUser(request), authenticatedSpace(request).id, String(request.params.id), {
+      content: input.content, requestId: String(request.get('x-request-id') || ''),
+      ipAddress: String(request.ip || ''), userAgent: String(request.get('user-agent') || '')
+    });
+    return response.status(result.replayed ? 200 : 201).json(result);
+  } catch (error) { return xError(response, error); }
+});
 app.get('/api/social/reports', noStore, (request, response) => {
   try { return response.json(listSocialIntelligenceReports(authenticatedUser(request), authenticatedSpace(request).id, typeof request.query.connectionId === 'string' ? request.query.connectionId : undefined)); }
   catch (error) { return intelligenceError(response, error); }
@@ -969,6 +1109,58 @@ app.post('/api/intelligence/reports', (request, response) => {
   } catch (error) { return intelligenceError(response, error); }
 });
 
+app.get('/api/intelligence/deep-runs', noStore, (request, response) => {
+  try {
+    const user = authenticatedUser(request); const space = authenticatedSpace(request);
+    return response.json(listDeepAnalysisRuns(space.id, user.id));
+  } catch (error) { return intelligenceError(response, error); }
+});
+
+app.get('/api/intelligence/deep-runs/:id', noStore, (request, response) => {
+  try {
+    const user = authenticatedUser(request); const space = authenticatedSpace(request);
+    return response.json(getDeepAnalysisRun(space.id, user.id, String(request.params.id)));
+  } catch (error) { return intelligenceError(response, error); }
+});
+
+app.post('/api/intelligence/deep-runs', (request, response) => {
+  try {
+    const input = z.object({
+      title: z.string().trim().min(2).max(180), objective: z.string().trim().min(3).max(2000),
+      mode: z.enum(['deep', 'exhaustive']).default('deep'),
+      sourceRefs: z.array(z.string().trim().min(3).max(200)).max(50).default([]),
+      knowledgeBaseIds: z.array(z.string().uuid()).max(50).default([])
+    }).strict().parse(request.body || {});
+    const user = authenticatedUser(request); const space = authenticatedSpace(request);
+    const knowledgeSourceIds = input.sourceRefs.flatMap((ref) => {
+      const match = /^knowledge-base:([0-9a-f-]{36})$/iu.exec(ref); return match ? [match[1]] : [];
+    });
+    const knowledgeBaseIds = [...new Set([...input.knowledgeBaseIds, ...knowledgeSourceIds])];
+    const historicalSourceRefs = input.sourceRefs.filter((ref) => !ref.startsWith('knowledge-base:'));
+    const created = createDeepAnalysisRun(user, space.id, { title: input.title, objective: input.objective, mode: input.mode,
+      sourceRefs: historicalSourceRefs, knowledgeBaseRefs: resolveDeepKnowledgeRefs(space.id, knowledgeBaseIds, user.id),
+      idempotencyKey: idempotencyKey(request) });
+    for (const job of created.jobs) publishEvent('ai-job', job, space.id);
+    void aiJobRunner.pump();
+    return response.status(202).json({ run: created.run, deduplicated: !created.created,
+      statusUrl: `/api/intelligence/deep-runs/${created.run.id}` });
+  } catch (error) { return intelligenceError(response, error); }
+});
+
+for (const [action, mutate] of [
+  ['pause', pauseDeepAnalysisRun], ['resume', resumeDeepAnalysisRun], ['cancel', cancelDeepAnalysisRun]
+] as const) {
+  app.post(`/api/intelligence/deep-runs/:id/${action}`, (request, response) => {
+    try {
+      const user = authenticatedUser(request); const space = authenticatedSpace(request);
+      const run = mutate(space.id, user.id, String(request.params.id));
+      if (action === 'resume') void aiJobRunner.pump();
+      publishEvent('data-changed', { reason: `deep-analysis-${action}`, runId: run.id }, space.id);
+      return response.json(run);
+    } catch (error) { return intelligenceError(response, error); }
+  });
+}
+
 app.post('/api/intelligence/chat', async (request, response) => {
   try {
     const input = z.object({
@@ -1010,35 +1202,27 @@ function journeyExportFilename(id: string, extension: 'json' | 'csv') {
   return `journey-map-${crypto.createHash('sha256').update(id).digest('hex').slice(0, 16)}.${extension}`;
 }
 function normalizeJourneyFocus(value: unknown) { return String(value || '').trim().replace(/\s+/gu, ' '); }
-function journeyFocusKey(value: unknown) { return normalizeJourneyFocus(value).toLocaleLowerCase('en-US'); }
-function knowledgeRefsKey(value: unknown) {
-  if (!Array.isArray(value)) return '[]';
-  return JSON.stringify(value.map((item) => item && typeof item === 'object'
-    ? `${String((item as Record<string, unknown>).id || '')}@${Number((item as Record<string, unknown>).indexVersion || 0)}`
-    : '').filter(Boolean).sort());
-}
-function activeJourneyOptimizationConflict(job: AiJob, reason: 'different_focus' | 'different_knowledge' | 'stale_snapshot') {
-  return {
-    error: reason === 'stale_snapshot'
-      ? 'An optimization for an older journey version is still active. Wait for it to finish before requesting another audit.'
-      : reason === 'different_knowledge'
-        ? 'An optimization with a different knowledge snapshot is already active for this journey. Wait for it to finish before requesting another audit.'
-      : 'A different optimization is already active for this journey. Wait for it to finish before requesting another audit.',
-    code: 'JOURNEY_OPTIMIZATION_ACTIVE', reason, activeJobId: job.id, activeState: job.state,
-    statusUrl: `/api/ai/jobs/${job.id}`
-  };
-}
-app.get('/api/journeys', noStore, (request, response) => response.json(listJourneys(authenticatedSpace(request).id)));
-app.get('/api/journeys/:id', noStore, (request, response) => { const journey = getJourney(String(request.params.id), authenticatedSpace(request).id); return journey ? response.json(journey) : response.status(404).json({ error: 'Journey not found.' }); });
+app.get('/api/journeys', noStore, (request, response) => {
+  const space = requireLegacyJourneyCapability(entitledJourneySpace(request), 'read');
+  return response.json(listLegacyJourneysWithRollout(space.id, request.get('x-request-id')));
+});
+app.get('/api/journeys/:id', noStore, (request, response) => {
+  const journey = readLegacyJourneyWithRollout(requireLegacyJourneyCapability(entitledJourneySpace(request), 'read').id, String(request.params.id),
+    request.get('x-request-id'));
+  return journey ? response.json(journey) : response.status(404).json({ error: 'Journey not found.' });
+});
 app.post('/api/journeys', (request, response) => {
   const parsed = journeyInput.safeParse(request.body); if (!parsed.success) return sendError(response, parsed.error);
-  const space = authenticatedSpace(request);
+  const space = requireLegacyJourneyCapability(entitledJourneySpace(request), 'edit');
   if (parsed.data.id && getJourney(parsed.data.id, space.id)) return response.status(409).json({ error: 'A journey with this ID already exists.' });
   try {
-    const journey = createJourney({ ...parsed.data, provenance: {
-      origin: 'workspace', lastModifiedBy: 'workspace', evidenceBasis: 'workspace_authored', evidenceLevel: 'hypothesis',
-      generatedAt: null, optimizedAt: null
-    } }, space.id);
+    const journey = runLegacyJourneyWrite({
+      spaceId: space.id, journeyId: null, requestId: request.get('x-request-id'),
+      operation: () => createJourney({ ...parsed.data, provenance: {
+        origin: 'workspace', lastModifiedBy: 'workspace', evidenceBasis: 'workspace_authored', evidenceLevel: 'hypothesis',
+        generatedAt: null, optimizedAt: null
+      } }, space.id)
+    });
     publishEvent('data-changed', { reason: 'journey-created', id: journey.id }, space.id);
     return response.status(201).json(journey);
   } catch (error: any) {
@@ -1048,13 +1232,16 @@ app.post('/api/journeys', (request, response) => {
 });
 app.patch('/api/journeys/:id', (request, response) => {
   const parsed = journeyUpdateInput.safeParse(request.body); if (!parsed.success) return sendError(response, parsed.error);
-  const space = authenticatedSpace(request); const id = String(request.params.id); const current = getJourney(id, space.id);
+  const space = requireLegacyJourneyCapability(entitledJourneySpace(request), 'edit'); const id = String(request.params.id); const current = getJourney(id, space.id);
   if (!current) return response.status(404).json({ error: 'Journey not found.' });
   const { expectedUpdatedAt, ...changes } = parsed.data;
-  const journey = updateJourney(id, {
-    ...changes,
-    provenance: { ...current.provenance, lastModifiedBy: 'workspace', evidenceLevel: 'hypothesis' }
-  }, expectedUpdatedAt, { reason: 'workspace_edit', actor: 'workspace' }, space.id);
+  const journey = runLegacyJourneyWrite({
+    spaceId: space.id, journeyId: id, requestId: request.get('x-request-id'),
+    operation: () => updateJourney(id, {
+      ...changes,
+      provenance: { ...current.provenance, lastModifiedBy: 'workspace', evidenceLevel: 'hypothesis' }
+    }, expectedUpdatedAt, { reason: 'workspace_edit', actor: 'workspace' }, space.id)
+  });
   if (!journey) return response.status(409).json({ error: 'This journey changed since it was opened. Refresh it before saving.', current: getJourney(id, space.id) });
   publishEvent('data-changed', { reason: 'journey-updated', id: journey.id }, space.id);
   return response.json(journey);
@@ -1062,7 +1249,24 @@ app.patch('/api/journeys/:id', (request, response) => {
 app.delete('/api/journeys/:id', (request, response) => {
   const parsed = z.object({ expectedUpdatedAt: z.string().datetime() }).safeParse(request.body || {});
   if (!parsed.success) return sendError(response, parsed.error);
-  const space = authenticatedSpace(request); const id = String(request.params.id); const deleted = deleteJourney(id, parsed.data.expectedUpdatedAt, space.id);
+  const space = requireLegacyJourneyCapability(entitledJourneySpace(request), 'edit'); const id = String(request.params.id);
+  const deletionTarget = getJourney(id, space.id);
+  if (!deletionTarget) return response.status(404).json({ error: 'Journey not found.' });
+  if (deletionTarget.updatedAt !== parsed.data.expectedUpdatedAt) {
+    return response.status(409).json({
+      error: 'This journey changed since it was opened. Refresh it before deleting.', current: deletionTarget
+    });
+  }
+  try { assertLegacyJourneyMapDeletionAllowed(space.id, id); }
+  catch (error) { return sendError(response, error); }
+  const deleted = runLegacyJourneyWrite({
+    spaceId: space.id, journeyId: id, requestId: request.get('x-request-id'), deleting: true,
+    operation: () => {
+      const result = deleteJourney(id, parsed.data.expectedUpdatedAt, space.id);
+      if (result === 'deleted') discardJourneyMapForLegacyJourney(space.id, id);
+      return result;
+    }
+  });
   if (deleted === 'not_found') return response.status(404).json({ error: 'Journey not found.' });
   if (deleted === 'conflict') return response.status(409).json({ error: 'This journey changed since it was opened. Refresh it before deleting.', current: getJourney(id, space.id) });
   publishEvent('data-changed', { reason: 'journey-deleted', id }, space.id);
@@ -1073,52 +1277,50 @@ app.post('/api/ai/journeys', (request, response) => {
     knowledgeBaseIds: z.array(z.string().uuid()).max(5).optional() }).safeParse(request.body);
   if (!parsed.success) return sendError(response, parsed.error);
   try {
-    const space = authenticatedSpace(request);
+    const space = requireLegacyJourneyCapability(entitledJourneySpace(request, { ai: true }), 'edit');
     const job = queueJob('journey.generate', parsed.data, space.id, null, null, authenticatedUser(request).id);
     return response.status(202).json({ jobId: job.id, state: job.state, statusUrl: `/api/ai/jobs/${job.id}` });
   } catch (error) { return sendError(response, error); }
 });
 app.post('/api/journeys/:id/ai/optimize', (request, response) => {
-  const space = authenticatedSpace(request); const journey = getJourney(String(request.params.id), space.id);
-  if (!journey) return response.status(404).json({ error: 'Journey not found.' });
-  const parsed = z.object({ focus: z.string().trim().max(2000).optional(), knowledgeBaseIds: z.array(z.string().uuid()).max(5).optional() }).safeParse(request.body || {}); if (!parsed.success) return sendError(response, parsed.error);
-  const focus = normalizeJourneyFocus(parsed.data.focus);
-  let requestedKnowledgeKey = '[]';
   try {
-    requestedKnowledgeKey = knowledgeRefsKey(resolveKnowledgeBaseRefs(space.id, parsed.data.knowledgeBaseIds, {
-      requireTerra: true, viewerUserId: authenticatedUser(request).id, allowPrivate: false
-    }));
-  } catch (error) { return sendError(response, error); }
-  const existing = findActiveJourneyOptimization(journey.id, space.id);
-  if (existing) {
-    const sameSnapshot = String(existing.input.journeyUpdatedAt || '') === journey.updatedAt;
-    const sameFocus = journeyFocusKey(existing.input.focus) === journeyFocusKey(focus);
-    const sameKnowledge = knowledgeRefsKey(existing.input.knowledgeBaseRefs) === requestedKnowledgeKey;
-    if (sameSnapshot && sameFocus && sameKnowledge) return response.status(202).json({ jobId: existing.id, state: existing.state, statusUrl: `/api/ai/jobs/${existing.id}`, deduplicated: true });
-    return response.status(409).json(activeJourneyOptimizationConflict(existing,
-      !sameSnapshot ? 'stale_snapshot' : !sameFocus ? 'different_focus' : 'different_knowledge'));
-  }
-  try {
-    const job = queueJob('journey.optimize', { journeyId: journey.id, journeyUpdatedAt: journey.updatedAt, focus,
-      knowledgeBaseIds: parsed.data.knowledgeBaseIds }, space.id, null, null, authenticatedUser(request).id);
-    return response.status(202).json({ jobId: job.id, state: job.state, statusUrl: `/api/ai/jobs/${job.id}`, deduplicated: false });
-  } catch (error: any) {
-    const raced = isDatabaseConstraintError(error) ? findActiveJourneyOptimization(journey.id, space.id) : null;
-    if (raced) {
-      const sameSnapshot = String(raced.input.journeyUpdatedAt || '') === journey.updatedAt;
-      const sameFocus = journeyFocusKey(raced.input.focus) === journeyFocusKey(focus);
-      const sameKnowledge = knowledgeRefsKey(raced.input.knowledgeBaseRefs) === requestedKnowledgeKey;
-      if (sameSnapshot && sameFocus && sameKnowledge) return response.status(202).json({ jobId: raced.id, state: raced.state, statusUrl: `/api/ai/jobs/${raced.id}`, deduplicated: true });
-      return response.status(409).json(activeJourneyOptimizationConflict(raced,
-        !sameSnapshot ? 'stale_snapshot' : !sameFocus ? 'different_focus' : 'different_knowledge'));
+    const space = requireLegacyJourneyCapability(entitledJourneySpace(request, { ai: true }), 'edit');
+    const journey = getJourney(String(request.params.id), space.id);
+    if (!journey) return response.status(404).json({ error: 'Journey not found.' });
+    const parsed = z.object({ focus: z.string().trim().max(2000).optional(),
+      knowledgeBaseIds: z.array(z.string().uuid()).max(5).optional() }).strict().parse(request.body || {});
+    if (parsed.knowledgeBaseIds?.length) throw new JourneySuggestionError(
+      'Attach authorised knowledge records to the journey as evidence, then select those evidence links for the AI review.',
+      409, 'JOURNEY_SUGGESTION_LINKED_EVIDENCE_REQUIRED');
+    const focus = normalizeJourneyFocus(parsed.focus);
+    const user = authenticatedUser(request);
+    const { definitionId } = ensureJourneyMapForLegacyJourney(journey, space.id);
+    const queued = db.transaction(() => {
+      const created = createJourneySuggestionRun({ spaceId: space.id, definitionId, userId: user.id, focus,
+        evidenceLinkIds: [] });
+      if (!created.created) return { created: false, detail: created.run, job: null };
+      assertCanQueueAiAction(space.id);
+      const job = createAdmittedAiJob('journey.optimize', { suggestionRunId: created.run.run.id },
+        space.id, null, null, user.id);
+      attachJourneySuggestionJob(space.id, created.run.run.id, job.id);
+      return { created: true, detail: getJourneySuggestionRun(space.id, created.run.run.id, user.id), job };
+    })();
+    if (queued.job) {
+      publishEvent('ai-job', queued.job, space.id);
+      void aiJobRunner.pump();
     }
-    throw error;
-  }
+    const jobId = queued.job?.id || queued.detail.run.aiJobId;
+    return response.status(202).json({ jobId, state: queued.detail.run.state,
+      statusUrl: jobId ? `/api/ai/jobs/${jobId}` : null, deduplicated: !queued.created,
+      suggestionId: queued.detail.run.id,
+      reviewUrl: `/journey-maps/suggestions/${queued.detail.run.id}`,
+      definitionId });
+  } catch (error) { return sendError(response, error); }
 });
 
 app.get('/api/journeys/:id/versions', noStore, (request, response) => {
   const id = String(request.params.id);
-  if (!getJourney(id, authenticatedSpace(request).id)) return response.status(404).json({ error: 'Journey not found.' });
+  if (!getJourney(id, requireLegacyJourneyCapability(entitledJourneySpace(request), 'read').id)) return response.status(404).json({ error: 'Journey not found.' });
   const parsed = z.coerce.number().int().min(1).max(20).safeParse(request.query.limit ?? 10);
   if (!parsed.success) return sendError(response, parsed.error);
   return response.json(listJourneyVersionSummaries(id, parsed.data));
@@ -1127,8 +1329,12 @@ app.post('/api/journeys/:id/versions/:versionId/restore', (request, response) =>
   const parsed = z.object({ expectedUpdatedAt: z.string().datetime() }).safeParse(request.body || {});
   if (!parsed.success) return sendError(response, parsed.error);
   const id = String(request.params.id);
-  const space = authenticatedSpace(request);
-  const restored = restoreJourneyVersion(id, String(request.params.versionId), parsed.data.expectedUpdatedAt, space.id);
+  const space = requireLegacyJourneyCapability(entitledJourneySpace(request), 'edit');
+  const restored = runLegacyJourneyWrite({
+    spaceId: space.id, journeyId: id, requestId: request.get('x-request-id'),
+    operation: () => restoreJourneyVersion(id, String(request.params.versionId), parsed.data.expectedUpdatedAt, space.id),
+    journeyFromResult: (result) => result.status === 'restored' ? result.journey : null
+  });
   if (restored.status === 'not_found') return response.status(404).json({ error: 'Journey not found.' });
   if (restored.status === 'version_not_found') return response.status(404).json({ error: 'Journey version not found.' });
   if (restored.status === 'conflict') return response.status(409).json({ error: 'This journey changed since it was opened. Refresh it before restoring.', current: restored.current });
@@ -1140,7 +1346,8 @@ app.post('/api/journeys/:id/versions/:versionId/restore', (request, response) =>
 });
 
 app.get('/api/journeys/:id/export.:format', noStore, (request, response) => {
-  const journey = getJourney(String(request.params.id), authenticatedSpace(request).id);
+  const journey = readLegacyJourneyWithRollout(requireLegacyJourneyCapability(entitledJourneySpace(request, { exports: true }), 'export').id,
+    String(request.params.id), request.get('x-request-id'));
   if (!journey) return response.status(404).json({ error: 'Journey not found.' });
   const format = String(request.params.format).toLowerCase();
   if (format === 'json') {
@@ -1365,6 +1572,8 @@ app.put('/api/surveys/:id', (request, response) => {
     const current = requireSurvey(String(request.params.id), space.id);
     const input = surveyInput.parse({ ...current, ...request.body, id: current.id });
     const survey = saveSurvey(input as any, input.questions as any, space.id);
+    queueJourneyMetricRebuildsForSurvey({ spaceId: space.id, surveyId: survey.id, reason: 'source_corrected',
+      idempotencyPrefix: `survey-updated:${survey.id}:${survey.updatedAt}`, actorUserId: authenticatedUser(request).id });
     publishEvent('data-changed', { surveyId: survey.id, reason: 'survey-updated' }, space.id);
     return response.json(survey);
   } catch (error) { return sendError(response, error); }
@@ -1372,10 +1581,22 @@ app.put('/api/surveys/:id', (request, response) => {
 app.delete('/api/surveys/:id', (request, response) => {
   const id = String(request.params.id);
   const space = authenticatedSpace(request);
-  const files = db.prepare(`SELECT u.stored_filename FROM uploads u JOIN collectors c ON c.id=u.collector_id
-    WHERE c.survey_id=? AND u.space_id=?`).all(id, space.id) as Array<{ stored_filename: string }>;
+  const files = db.prepare(`SELECT u.stored_filename,u.storage_provider,u.storage_key,u.storage_container,u.storage_resource_type,u.storage_url FROM uploads u JOIN collectors c ON c.id=u.collector_id
+    WHERE c.survey_id=? AND u.space_id=?`).all(id, space.id) as UploadStorageRow[];
+  queueJourneyMetricRebuildsForSurvey({ spaceId: space.id, surveyId: id, reason: 'source_deleted',
+    idempotencyPrefix: `survey-deleted:${id}`, actorUserId: authenticatedUser(request).id });
   if (!deleteSurvey(id, space.id)) return response.status(404).json({ error: 'Survey not found.' });
-  for (const file of files) removeUploadedFile(path.resolve(config.uploadDir, file.stored_filename));
+  for (const file of files) {
+    if (file.storage_provider && file.storage_provider !== 'local') {
+      void removeStoredFile({
+        storageProvider: file.storage_provider,
+        storageKey: file.storage_key,
+        storageContainer: file.storage_container,
+        storageResourceType: file.storage_resource_type,
+        storageUrl: file.storage_url
+      } as StoredFile).catch((error) => console.error('Survey upload cleanup failed:', error));
+    } else removeUploadedFile(path.resolve(config.uploadDir, file.stored_filename));
+  }
   return response.status(204).end();
 });
 app.post('/api/surveys/:id/publish', (request, response) => {
@@ -1500,29 +1721,42 @@ app.post('/api/public/collectors/:slug/responses', (request, response) => {
         recordKnowledgeResolutionFailure('response.analyze', owningSpaceId, survey.id, stored.id, null, error);
       }
     }
+    queueJourneyMetricRebuildsForSurvey({ spaceId: owningSpaceId, surveyId: survey.id, reason: 'source_created',
+      idempotencyPrefix: `survey-response:${stored.id}` });
   }
   publishEvent('response', { surveyId: survey.id, responseId: stored.id, status: stored.status }, owningSpaceId);
   return response.status(201).json({ responseId: stored.id, status: stored.status, thankYouMessage: survey.thankYouMessage });
 });
 
-app.post('/api/public/collectors/:slug/uploads', admitPublicUpload, upload.single('file'), (request, response) => {
+app.post('/api/public/collectors/:slug/uploads', admitPublicUpload, upload.single('file'), async (request, response) => {
   if (!request.file) return response.status(400).json({ error: 'No supported file was uploaded.' });
   const { collector, spaceId, questionId } = response.locals.publicUpload as { collector: Collector; spaceId: string; questionId: string };
   const id = crypto.randomUUID();
   const token = crypto.randomBytes(32).toString('base64url');
   const timestamp = new Date();
+  let stored: StoredFile | null = null;
   try {
+    stored = await storeBuffer(fs.readFileSync(request.file.path), {
+      fileName: request.file.originalname,
+      mimeType: request.file.mimetype,
+      folder: `experience/public-uploads/${spaceId}`
+    });
     db.prepare(`INSERT INTO uploads
-      (id,space_id,collector_id,created_by_user_id,question_id,response_id,stored_filename,original_name,mime_type,size,access_token_hash,expires_at,claimed_at,created_at)
-      VALUES (?,?,?,NULL,?,NULL,?,?,?,?,?,?,NULL,?)`).run(
-      id, spaceId, collector.id, questionId, request.file.filename, path.basename(request.file.originalname).slice(0, 255),
+      (id,space_id,collector_id,created_by_user_id,question_id,response_id,stored_filename,storage_provider,storage_key,storage_container,storage_resource_type,storage_url,original_name,mime_type,size,access_token_hash,expires_at,claimed_at,created_at)
+      VALUES (?,?,?,NULL,?,NULL,?,?,?,?,?,?,?,?,?,?,?,NULL,?)`).run(
+      id, spaceId, collector.id, questionId, request.file.filename,
+      stored.storageProvider, stored.storageKey, stored.storageContainer || null, stored.storageResourceType || null, stored.storageUrl,
+      path.basename(request.file.originalname).slice(0, 255),
       request.file.mimetype, request.file.size, crypto.createHash('sha256').update(token).digest('hex'),
       new Date(timestamp.getTime() + 24 * 60 * 60_000).toISOString(), timestamp.toISOString()
     );
+    // Keep the validated local extraction cache for processors that require a
+    // filesystem path; the managed provider remains the canonical copy.
     const row = db.prepare('SELECT * FROM uploads WHERE id=?').get(id);
     return response.status(201).json(uploadResponse(row, token));
   } catch (error) {
     removeUploadedFile(request.file.path);
+    if (stored) await removeStoredFile(stored).catch(() => undefined);
     return sendError(response, error, 500);
   }
 });
@@ -1535,22 +1769,33 @@ app.get('/api/public/uploads/:id/:token', noStore, (request, response) => {
   return row ? sendUploadContent(response, row) : response.status(404).json({ error: 'Upload not found.' });
 });
 
-app.post('/api/uploads', upload.single('file'), (request, response) => {
+app.post('/api/uploads', upload.single('file'), async (request, response) => {
   if (!request.file) return response.status(400).json({ error: 'No supported file was uploaded.' });
   const space = authenticatedSpace(request);
   const user = authenticatedUser(request);
   const id = crypto.randomUUID();
+  let stored: StoredFile | null = null;
   try {
+    stored = await storeBuffer(fs.readFileSync(request.file.path), {
+      fileName: request.file.originalname,
+      mimeType: request.file.mimetype,
+      folder: `experience/uploads/${space.id}`
+    });
     db.prepare(`INSERT INTO uploads
-      (id,space_id,collector_id,created_by_user_id,stored_filename,original_name,mime_type,size,access_token_hash,created_at)
-      VALUES (?,?,NULL,?,?,?,?,?,NULL,?)`).run(
-      id, space.id, user.id, request.file.filename, path.basename(request.file.originalname).slice(0, 255),
+      (id,space_id,collector_id,created_by_user_id,stored_filename,storage_provider,storage_key,storage_container,storage_resource_type,storage_url,original_name,mime_type,size,access_token_hash,created_at)
+      VALUES (?,?,NULL,?,?,?,?,?,?,?,?,?,?,NULL,?)`).run(
+      id, space.id, user.id, request.file.filename,
+      stored.storageProvider, stored.storageKey, stored.storageContainer || null, stored.storageResourceType || null, stored.storageUrl,
+      path.basename(request.file.originalname).slice(0, 255),
       request.file.mimetype, request.file.size, new Date().toISOString()
     );
+    // Keep the validated local extraction cache for journey/media processors;
+    // lifecycle cleanup removes it together with the canonical provider copy.
     const row = db.prepare('SELECT * FROM uploads WHERE id=?').get(id);
     return response.status(201).json(uploadResponse(row));
   } catch (error) {
     removeUploadedFile(request.file.path);
+    if (stored) await removeStoredFile(stored).catch(() => undefined);
     return sendError(response, error, 500);
   }
 });
@@ -1626,10 +1871,6 @@ app.post('/api/ai/jobs/:id/retry', (request, response) => {
   try {
     z.object({}).strict().parse(request.body || {});
     const user = authenticatedUser(request); const space = resolveRequestSpace(request, user.id);
-    // A retry reuses the existing durable row for idempotency and quota history,
-    // but it can consume another provider execution, so normal AI admission
-    // still applies before the failed row is requeued.
-    assertCanQueueAiAction(space.id);
     const retried = retryFailedAiJob(String(request.params.id), space.id, user.id);
     void aiJobRunner.pump();
     return response.status(202).json({

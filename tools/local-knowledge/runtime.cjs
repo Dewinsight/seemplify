@@ -3,14 +3,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { monitorEventLoopDelay } = require('node:perf_hooks');
 const { AQL } = require('./aql.cjs');
+const { NOMIC_AQL, NOMIC_COLLECTION } = require('./nomic-aql.cjs');
 const { CONFIG } = require('./config.cjs');
-const { assertId, assertStagedSource, signRequest, tenantDatabaseName } = require('./auth.cjs');
+const { assertId, assertStagedSource, tenantDatabaseName } = require('./auth.cjs');
 const { EmbeddingMigrationController } = require('./migration-controller.cjs');
 
+
 const COLLECTIONS = Object.freeze([
-  ['documents', 2], ['chunks', 2], ['experience_chunks_gte_v1', 2], ['entities', 2], ['claims', 2], ['relations', 3], ['operation_receipts', 2],
+  ['documents', 2], ['chunks', 2], [NOMIC_COLLECTION, 2], ['experience_chunks_gte_v1', 2], ['entities', 2], ['claims', 2], ['relations', 3], ['operation_receipts', 2],
 ]);
 const INDEXES = Object.freeze([
+  [NOMIC_COLLECTION, ['spaceId', 'knowledgeBaseId', 'indexVersion', 'activeUntil']],
   ['documents', ['spaceId', 'knowledgeBaseId', 'documentId', 'indexVersion']],
   ['chunks', ['spaceId', 'knowledgeBaseId', 'indexVersion', 'activeUntil']],
   ['experience_chunks_gte_v1', ['spaceId', 'knowledgeBaseId', 'indexVersion', 'activeUntil']],
@@ -87,6 +90,18 @@ function safeMetadata(value) {
 
 function embeddingProfiles(config = CONFIG) {
   return Object.freeze({
+    'nomic-node': Object.freeze({
+      provider: 'nomic-node', model: config.models.nomicEmbedding?.id || 'nomic-ai/nomic-embed-text-v1.5',
+      revision: config.models.nomicEmbedding?.revision || 'e9b6763023c676ca8431644204f50c2b100d9aab',
+      dtype: 'q8', dimensions: 768, vectorIndexVersion: 'nomic-embed-text-v1.5-q8-v1',
+      collection: NOMIC_COLLECTION, vectorIndexName: 'experience_chunks_nomic_v1_vector',
+    }),
+    'azure-openai': Object.freeze({
+      provider: 'azure-openai', model: config.models.azureEmbedding.id, revision: config.models.azureEmbedding.revision,
+      dtype: config.models.azureEmbedding.dtype, dimensions: config.models.azureEmbedding.dimension,
+      vectorIndexVersion: config.models.azureEmbedding.vectorIndexVersion,
+      collection: 'chunks', vectorIndexName: VECTOR_INDEX_NAME,
+    }),
     'qwen-tei': Object.freeze({
       provider: 'qwen-tei', model: config.models.embedding.id, revision: config.models.embedding.revision,
       dtype: 'float16', dimensions: config.models.embedding.dimension, vectorIndexVersion: 'qwen-v1',
@@ -112,7 +127,7 @@ function embeddingProfileContract(profile) {
   };
 }
 
-function resolveEmbeddingProfile(value, config = CONFIG, { fallback = 'qwen-tei' } = {}) {
+function resolveEmbeddingProfile(value, config = CONFIG, { fallback = 'azure-openai' } = {}) {
   const profiles = embeddingProfiles(config);
   const provider = typeof value === 'string' ? value : (value?.provider || fallback);
   const profile = profiles[provider];
@@ -142,7 +157,7 @@ function validateIndexInput(input, config = CONFIG) {
   const embeddingDimension = positiveInteger(input.knowledgeBase?.embeddingDimension, 'knowledgeBase.embeddingDimension', 10_000);
   const embeddingModel = boundedText(input.knowledgeBase?.embeddingModel, 200, 'knowledgeBase.embeddingModel');
   const inferredProvider = Object.values(embeddingProfiles(config)).find((profile) => profile.model === embeddingModel && profile.dimensions === embeddingDimension)?.provider;
-  const primaryEmbeddingProfile = resolveEmbeddingProfile(input.knowledgeBase?.embeddingProfile || inferredProvider || 'qwen-tei', config);
+  const primaryEmbeddingProfile = resolveEmbeddingProfile(input.knowledgeBase?.embeddingProfile || inferredProvider || 'azure-openai', config);
   if (embeddingModel !== primaryEmbeddingProfile.model || embeddingDimension !== primaryEmbeddingProfile.dimensions) {
     throw runtimeError('The request does not match the pinned embedding profile.', { code: 'EMBEDDING_PROFILE_MISMATCH', status: 409 });
   }
@@ -161,9 +176,20 @@ function validateIndexInput(input, config = CONFIG) {
   if (!config.supportedMimeTypes.includes(mimeType)) {
     throw runtimeError('This document type is not supported by the local knowledge runtime.', { code: 'UNSUPPORTED_DOCUMENT_TYPE', status: 415 });
   }
+  const identity = input.aiIdentity;
+  if (!identity || typeof identity !== 'object') {
+    throw runtimeError('A signed Experience AI identity is required for graph extraction.', { code: 'AI_IDENTITY_REQUIRED', status: 400 });
+  }
   return {
     jobId: assertId(input.jobId, 'jobId'),
     spaceId: assertId(input.spaceId, 'spaceId'),
+    aiIdentity: {
+      sub: boundedText(identity.sub, 300, 'aiIdentity.sub'),
+      email: boundedText(identity.email, 320, 'aiIdentity.email').toLowerCase(),
+      displayName: boundedText(identity.displayName, 300, 'aiIdentity.displayName'),
+      ...(identity.organizationId ? { organizationId: boundedText(identity.organizationId, 300, 'aiIdentity.organizationId') } : {}),
+      ...(identity.organizationName ? { organizationName: boundedText(identity.organizationName, 300, 'aiIdentity.organizationName') } : {}),
+    },
     knowledgeBase: {
       id: assertId(input.knowledgeBase?.id, 'knowledgeBase.id'),
       indexVersion: positiveInteger(input.knowledgeBase?.indexVersion, 'knowledgeBase.indexVersion'),
@@ -215,6 +241,22 @@ function validateRetrieveInput(input, config = CONFIG) {
     embeddingProfile: requestedProfile,
     embeddingProfileExplicit,
     evaluation: input?.evaluation === true,
+  };
+}
+
+function validateScanInput(input) {
+  const offset = Number(input?.offset ?? 0);
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw runtimeError('offset must be a non-negative integer.', { code: 'INVALID_REQUEST', status: 400 });
+  }
+  return {
+    requestId: assertId(input?.requestId, 'requestId'),
+    spaceId: assertId(input?.spaceId, 'spaceId'),
+    knowledgeBaseId: assertId(input?.knowledgeBaseId, 'knowledgeBaseId'),
+    documentId: assertId(input?.documentId, 'documentId'),
+    indexVersion: positiveInteger(input?.indexVersion, 'indexVersion'),
+    offset,
+    limit: positiveInteger(input?.limit, 'limit', 50),
   };
 }
 
@@ -492,6 +534,13 @@ async function ensureTenantDatabase({ provisioner, app, appUser, appPassword, sp
       body: { type: 'inverted', name: GTE_SEARCH_INDEX_NAME, fields: [{ name: 'text', analyzer: ANALYZER_NAME }], includeAllFields: false },
     });
   }
+  const nomicIndexes = await app.request(database, `/_api/index?collection=${NOMIC_COLLECTION}`);
+  if (!(nomicIndexes.indexes || []).some((index) => index.name === 'experience_chunks_nomic_v1_text_inverted')) {
+    await app.request(database, `/_api/index?collection=${NOMIC_COLLECTION}`, {
+      method: 'POST', body: { type: 'inverted', name: 'experience_chunks_nomic_v1_text_inverted',
+        fields: [{ name: 'text', analyzer: ANALYZER_NAME }], includeAllFields: false },
+    });
+  }
   const views = await app.request(database, '/_api/view');
   if (!(views.result || []).some((view) => view.name === SEARCH_VIEW_NAME)) {
     await app.request(database, '/_api/view', {
@@ -499,6 +548,7 @@ async function ensureTenantDatabase({ provisioner, app, appUser, appPassword, sp
       body: { name: SEARCH_VIEW_NAME, type: 'search-alias', indexes: [
         { collection: 'chunks', index: SEARCH_INDEX_NAME },
         { collection: GTE_COLLECTION_NAME, index: GTE_SEARCH_INDEX_NAME },
+        { collection: NOMIC_COLLECTION, index: 'experience_chunks_nomic_v1_text_inverted' },
       ] },
     });
   } else {
@@ -506,6 +556,7 @@ async function ensureTenantDatabase({ provisioner, app, appUser, appPassword, sp
       method: 'PUT', body: { indexes: [
         { collection: 'chunks', index: SEARCH_INDEX_NAME },
         { collection: GTE_COLLECTION_NAME, index: GTE_SEARCH_INDEX_NAME },
+        { collection: NOMIC_COLLECTION, index: 'experience_chunks_nomic_v1_text_inverted' },
       ] },
     });
   }
@@ -567,7 +618,7 @@ async function extractDocument(input, { config = CONFIG, fetchImpl = fetch, docl
   form.append('do_ocr', 'true');
   let response;
   try {
-    response = await fetchImpl(`http://${config.host}:${config.ports.docling}/v1/convert/file`, {
+    response = await fetchImpl(`${config.services?.docling || `http://${config.host}:${config.ports.docling}`}/v1/convert/file`, {
       method: 'POST',
       headers: { authorization: `Bearer ${doclingApiKey}`, 'x-api-key': doclingApiKey },
       body: form,
@@ -703,6 +754,26 @@ function chunkText(text, config = CONFIG, { pageCount = null } = {}) {
 }
 
 async function embedTexts(texts, { config = CONFIG, fetchImpl = fetch, apiKey }) {
+  if (config.services?.azureEmbedding) {
+    const vectors = [];
+    for (let offset = 0; offset < texts.length; offset += 32) {
+      let response;
+      try {
+        response = await fetchImpl(config.services.azureEmbedding, {
+          method: 'POST', headers: { 'content-type': 'application/json', 'api-key': apiKey },
+          body: JSON.stringify({ input: texts.slice(offset, offset + 32), dimensions: config.models.azureEmbedding.dimension,
+            encoding_format: 'float' }), signal: AbortSignal.timeout(120_000),
+        });
+      } catch (error) {
+        throw runtimeError(`Azure embedding service is unavailable: ${error.message}`, { code: 'EMBEDDING_UNAVAILABLE', status: 503, retryable: true });
+      }
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw upstreamResponseError('azure embedding', response, `Azure embedding service returned HTTP ${response.status}.`);
+      if (!Array.isArray(payload?.data)) throw runtimeError('Azure embedding service returned an invalid response.', { code: 'INVALID_EMBEDDING_RESPONSE', status: 422 });
+      vectors.push(...payload.data.slice().sort((left, right) => Number(left.index) - Number(right.index)).map((item) => item.embedding));
+    }
+    return vectors;
+  }
   const vectors = [];
   for (let offset = 0; offset < texts.length; offset += 32) {
     let response;
@@ -750,38 +821,50 @@ function groundedMentions(items, source, windowOffset) {
       start = source.indexOf(quote);
       end = start < 0 ? -1 : start + quote.length;
     }
-    if (start < 0) throw runtimeError('Terra returned an ungrounded graph span.', { code: 'UNGROUNDED_GRAPH', status: 422 });
+    if (start < 0) throw runtimeError('ChatGPT returned an ungrounded graph span.', { code: 'UNGROUNDED_GRAPH', status: 422 });
     return { quote, start: start + windowOffset, end: end + windowOffset };
   });
 }
 
-async function terraGraphWindow(source, { jobId, windowIndex, windowOffset, fetchImpl = fetch, gatewaySecret, config = CONFIG }) {
-  const requestPath = '/v1/complete';
+async function chatgptGraphWindow(source, { jobId, windowIndex, windowOffset, fetchImpl = fetch, gatewaySecret, identity, config = CONFIG }) {
+  const requestPath = '/api/internal/ai/v1/complete';
+  const serviceId = 'experience-management';
   const eventId = `usage_${stableKey('knowledge-graph', jobId, windowIndex).slice(0, 48)}`;
   const body = JSON.stringify({
-    activity: 'experience.knowledge_graph_extract', executionMode: 'local-only', runtimeProfile: 'experience-management', requestSource: 'knowledge-runtime',
-    metering: { record: true, eventId, gatewayExecutionId: `localexec_${stableKey(eventId).slice(0, 48)}`, requestId: `${jobId}:${windowIndex}`, sourceApp: 'experience-management' },
+    activity: 'experience.knowledge.graph_extract', identity,
     messages: [
       { role: 'system', content: 'Extract only entities, factual claims, and semantic relations explicitly supported by the supplied source. Every item must cite an exact source quote and zero-based start/end offsets relative to this source window. Do not infer missing facts. Keep relation types concise and stable.' },
       { role: 'user', content: `SOURCE WINDOW ${windowIndex}\n${source}` },
     ],
     jsonSchema: GRAPH_SCHEMA, schemaName: 'experience_knowledge_graph_v1', temperature: 0, maxTokens: 8_000,
+    promptVersion: 'experience-knowledge-graph-v1',
+    context: { requestId: `${jobId}:${windowIndex}`, sourceApp: serviceId, eventId },
   });
-  const signed = signRequest(gatewaySecret, body, requestPath);
+  const timestamp = String(Date.now());
+  const nonce = crypto.randomBytes(24).toString('base64url');
+  const signed = { timestamp, nonce, signature: crypto.createHmac('sha256', gatewaySecret)
+    .update([timestamp, nonce, serviceId, 'POST', requestPath, body].join('\n')).digest('hex') };
   let response;
   try {
-    response = await fetchImpl(`http://${config.host}:11435${requestPath}`, {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-seemplify-timestamp': signed.timestamp, 'x-seemplify-nonce': signed.nonce, 'x-seemplify-signature': signed.signature },
+    response = await fetchImpl(`${config.services?.sharedAi || 'http://recruiter-backend:5001/api/internal/ai/v1'}/complete`, {
+      method: 'POST', headers: {
+        'content-type': 'application/json',
+        'x-seemplify-service': serviceId,
+        'x-seemplify-signature-version': '2',
+        'x-seemplify-timestamp': signed.timestamp,
+        'x-seemplify-nonce': signed.nonce,
+        'x-seemplify-signature': signed.signature
+      },
       body, signal: AbortSignal.timeout(6 * 60_000),
     });
   } catch (error) {
-    throw runtimeError(`Terra graph extraction is unavailable: ${error.message}`, { code: 'TERRA_UNAVAILABLE', status: 503, retryable: true });
+    throw runtimeError(`ChatGPT graph extraction is unavailable: ${error.message}`, { code: 'CHATGPT_UNAVAILABLE', status: 503, retryable: true });
   }
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw upstreamResponseError('terra_graph', response, payload.message || `Terra returned HTTP ${response.status}.`);
+  if (!response.ok) throw upstreamResponseError('chatgpt_graph', response, payload.message || `ChatGPT returned HTTP ${response.status}.`);
   const result = payload.data;
   if (!result || !Array.isArray(result.entities) || !Array.isArray(result.claims) || !Array.isArray(result.relations)) {
-    throw runtimeError('Terra returned an invalid graph payload.', { code: 'INVALID_TERRA_GRAPH', status: 422 });
+    throw runtimeError('ChatGPT returned an invalid graph payload.', { code: 'INVALID_CHATGPT_GRAPH', status: 422 });
   }
   const entities = result.entities.slice(0, 160).map((entity) => ({
     localId: assertId(entity.localId, 'entity.localId'), type: boundedText(entity.type, 80, 'entity.type'), name: boundedText(entity.name, 300, 'entity.name'),
@@ -805,7 +888,7 @@ async function extractGraph(text, context) {
   const limit = context.config.limits.graphWindowCharacters;
   for (let offset = 0, index = 0; offset < text.length; offset += limit, index += 1) {
     const source = text.slice(offset, offset + limit);
-    const graph = await terraGraphWindow(source, { ...context, windowIndex: index, windowOffset: offset });
+    const graph = await chatgptGraphWindow(source, { ...context, windowIndex: index, windowOffset: offset });
     aggregate.entities.push(...graph.entities.map((entity) => ({ ...entity, windowIndex: index })));
     aggregate.claims.push(...graph.claims.map((claim) => ({ ...claim, windowIndex: index })));
     aggregate.relations.push(...graph.relations.map((relation) => ({ ...relation, windowIndex: index })));
@@ -891,13 +974,19 @@ function weightedReciprocalRankFusion(channels, { rankConstant = 60 } = {}) {
 
 async function rerank(query, candidates, { config = CONFIG, fetchImpl = fetch, apiKey }) {
   if (!candidates.length) return [];
+  if (config.services?.azureEmbedding) {
+    const vectors = await embedTexts([query, ...candidates.map((candidate) => candidate.text)], { config, fetchImpl, apiKey });
+    const queryVector = vectors[0];
+    return candidates.map((candidate, index) => ({ candidate, score: cosine(queryVector, vectors[index + 1]) }))
+      .filter((item) => Number.isFinite(item.score)).sort((left, right) => right.score - left.score);
+  }
   const ranked = [];
   const batchSize = 16;
   for (let offset = 0; offset < candidates.length; offset += batchSize) {
     const batch = candidates.slice(offset, offset + batchSize);
     let response;
     try {
-      response = await fetchImpl(`http://${config.host}:${config.ports.reranker}/rerank`, {
+      response = await fetchImpl(`${config.services?.reranker || `http://${config.host}:${config.ports.reranker}`}/rerank`, {
         method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
         body: JSON.stringify({ query, texts: batch.map((candidate) => candidate.text), truncate: true, raw_scores: true }), signal: AbortSignal.timeout(120_000),
       });
@@ -943,14 +1032,16 @@ async function purgeKnowledgeEvidence(app, database, variables) {
   await app.query(database, AQL.purgeClaims, variables);
   await app.query(database, AQL.purgeChunks, variables);
   await app.query(database, AQL.purgeGteChunks, variables);
+  await app.query(database, NOMIC_AQL.purgeGteChunks, variables);
   await app.query(database, AQL.purgeDocuments, variables);
   await app.query(database, AQL.pruneEntityMentions, variables);
   await app.query(database, AQL.removeUnsupportedEntities, variables);
   await app.query(database, AQL.purgeIndexReceipts, variables);
   const [remaining = {}] = await app.query(database, AQL.purgeTargetCounts, variables);
   const [gteRemaining = 0] = await app.query(database, AQL.purgeGteTargetCount, variables);
+  const [nomicRemaining = 0] = await app.query(database, NOMIC_AQL.purgeGteTargetCount, variables);
   const remainingCounts = normalizePurgeCounts(remaining);
-  if (Object.values(remainingCounts).some((count) => count !== 0) || Number(gteRemaining || 0) !== 0) {
+  if (Object.values(remainingCounts).some((count) => count !== 0) || Number(gteRemaining || 0) !== 0 || Number(nomicRemaining || 0) !== 0) {
     throw runtimeError('Physical knowledge purge verification failed.', { code: 'KNOWLEDGE_PURGE_INCOMPLETE', status: 503, retryable: true });
   }
   return {
@@ -965,10 +1056,10 @@ function createKnowledgeRuntime(options = {}) {
   const secret = (name) => options.secrets?.[name] || readSecret(path.join(config.paths.secrets, name));
   const appPassword = secret('arango-app');
   const provisionerPassword = secret('arango-provisioner');
-  const gatewaySecret = secret('llm-service');
-  const embeddingApiKey = secret('tei-api');
+  const gatewaySecret = secret('chatgpt-gateway');
+  const embeddingApiKey = config.embeddingMigration?.provider === 'nomic-node' ? '' : secret('tei-api');
   const doclingApiKey = secret('docling-api');
-  const baseUrl = `http://${config.host}:${config.ports.arango}`;
+  const baseUrl = config.services?.arango || `http://${config.host}:${config.ports.arango}`;
   const app = options.appClient || new ArangoClient({ baseUrl, username: config.database.appUser, password: appPassword, fetchImpl });
   const provisioner = options.provisionerClient || new ArangoClient({ baseUrl, username: config.database.provisionerUser, password: provisionerPassword, fetchImpl });
   const queue = options.queue || new WorkQueue({ maxDepth: config.limits.queueDepth });
@@ -1002,10 +1093,14 @@ function createKnowledgeRuntime(options = {}) {
   if (typeof eventLoopDelay.enable === 'function') eventLoopDelay.enable();
   let gteClient = options.gteClient || null;
   let gteStartPromise = null;
+  let nomicClient = options.nomicClient || null;
+  let nomicStartPromise = null;
   const shadowDiagnostics = [];
   const shadowTasks = new Set();
   let shadowActive = 0;
   const providerMetrics = {
+    'nomic-node': { embeddings: 0, texts: 0, failures: 0, totalMs: 0 },
+    'azure-openai': { embeddings: 0, texts: 0, failures: 0, totalMs: 0 },
     'qwen-tei': { embeddings: 0, texts: 0, failures: 0, totalMs: 0 },
     'gte-node': { embeddings: 0, texts: 0, failures: 0, totalMs: 0 },
   };
@@ -1027,6 +1122,20 @@ function createKnowledgeRuntime(options = {}) {
     return gteClient;
   }
 
+  async function ensureNomicClient() {
+    if (!nomicClient) {
+      const { createGteEmbeddingClient } = require('./gte-embedding-client.cjs');
+      const { EMBEDDING_PROFILES } = require('./embedding-profiles.cjs');
+      nomicClient = createGteEmbeddingClient({ profile: EMBEDDING_PROFILES['nomic-node'],
+        cacheDir: migrationConfig.cacheDir || path.join(config.paths.models, 'transformers'),
+        maxLogicalConcurrency: migrationConfig.concurrency || 2, maxQueueDepth: migrationConfig.queueDepth || 32,
+        maxBatchTexts: 8, maxTextsPerRequest: 8, requestTimeoutMs: migrationConfig.timeoutMs || 120_000 });
+    }
+    if (!nomicStartPromise) nomicStartPromise = Promise.resolve(nomicClient.start()).catch((error) => { nomicStartPromise = null; throw error; });
+    await nomicStartPromise;
+    return nomicClient;
+  }
+
   async function embedForProfile(profile, texts, { priority = 'live-index', requestId = crypto.randomUUID() } = {}) {
     const started = Date.now();
     const metrics = providerMetrics[profile.provider];
@@ -1034,7 +1143,15 @@ function createKnowledgeRuntime(options = {}) {
       let vectors;
       if (options.embedByProfile) {
         vectors = await options.embedByProfile(profile, texts, { priority, requestId });
-      } else if (profile.provider === 'qwen-tei') {
+      } else if (profile.provider === 'nomic-node') {
+        const client = await ensureNomicClient();
+        vectors = [];
+        for (let offset = 0; offset < texts.length; offset += 8) {
+          const result = await client.embed(texts.slice(offset, offset + 8), { priority,
+            requestId: `${requestId}:${offset}`, timeoutMs: migrationConfig.timeoutMs || 120_000 });
+          vectors.push(...result.vectors);
+        }
+      } else if (profile.provider === 'qwen-tei' || profile.provider === 'azure-openai') {
         vectors = await (options.embedTexts || embedTexts)(texts, { config, fetchImpl, apiKey: embeddingApiKey });
       } else {
         const client = await ensureGteClient();
@@ -1107,7 +1224,9 @@ function createKnowledgeRuntime(options = {}) {
       for (const profile of targets) {
         vectorsByProvider.set(profile.provider, await embedForProfile(profile, chunks.map((chunk) => chunk.text), { priority: 'live-index', requestId: `${input.jobId}:${profile.provider}` }));
       }
-      const graph = await (options.extractGraph || extractGraph)(extracted.text, { jobId: input.jobId, config, fetchImpl, gatewaySecret });
+      const graph = await (options.extractGraph || extractGraph)(extracted.text, {
+        jobId: input.jobId, config, fetchImpl, gatewaySecret, identity: input.aiIdentity
+      });
       const canonical = canonicalizeGraph(graph, input, chunks);
       const now = new Date().toISOString();
       const revisionKey = stableKey(input.document.id, input.knowledgeBase.indexVersion);
@@ -1118,15 +1237,16 @@ function createKnowledgeRuntime(options = {}) {
       await app.query(database, AQL.closeDocumentRevision, closeVariables);
       await app.query(database, AQL.closeChunkRevision, closeVariables);
       await app.query(database, AQL.closeGteChunkRevision, closeVariables);
+      await app.query(database, NOMIC_AQL.closeGteChunkRevision, closeVariables);
       await app.query(database, AQL.closeClaimRevision, closeVariables);
       await app.query(database, AQL.closeRelationRevision, closeVariables);
       await app.query(database, AQL.pruneEntityMentions, { spaceId: input.spaceId, knowledgeBaseId: input.knowledgeBase.id, documentId: input.document.id, now });
       await app.query(database, AQL.upsertDocument, { key: revisionKey, document: { _key: revisionKey, spaceId: input.spaceId, knowledgeBaseId: input.knowledgeBase.id, documentId: input.document.id, documentName: input.document.originalName, mimeType: input.document.mimeType, sizeBytes: input.document.sizeBytes, sha256: input.document.sha256, metadata: input.document.metadata, indexVersion: input.knowledgeBase.indexVersion, embeddingModel: input.knowledgeBase.embeddingModel, embeddingDimension: input.knowledgeBase.embeddingDimension, chunkerVersion: input.knowledgeBase.chunkerVersion, receiptKey, operationId: input.jobId, activeUntil: null, pageCount: extracted.pageCount, createdAt: now, updatedAt: now } });
       const baseRecords = chunks.map((chunk, index) => ({ _key: stableKey(revisionKey, chunk.contentHash, index), spaceId: input.spaceId, knowledgeBaseId: input.knowledgeBase.id, documentId: input.document.id, documentName: input.document.originalName, indexVersion: input.knowledgeBase.indexVersion, ordinal: index, text: chunk.text, contentHash: chunk.contentHash, sourceSha256: input.document.sha256, receiptKey, operationId: input.jobId, tokenEstimate: chunk.tokenEstimate, start: chunk.start, end: chunk.end, section: chunk.section, page: chunk.page, entityRefs: chunk.entityRefs || [], activeUntil: null, createdAt: now, updatedAt: now }));
-      const qwenProfile = embeddingProfiles(config)['qwen-tei'];
-      if (vectorsByProvider.has('qwen-tei')) {
-        const records = baseRecords.map((record, index) => ({ ...record, embedding: vectorsByProvider.get('qwen-tei')[index], embeddingProvider: qwenProfile.provider, embeddingModel: qwenProfile.model, embeddingRevision: qwenProfile.revision, embeddingDtype: qwenProfile.dtype, embeddingDimensions: qwenProfile.dimensions, vectorIndexVersion: qwenProfile.vectorIndexVersion }));
-        await app.query(database, AQL.upsertChunks, { chunks: records });
+      const primaryProfile = targets.find((profile) => profile.provider !== 'gte-node');
+      if (primaryProfile && vectorsByProvider.has(primaryProfile.provider)) {
+        const records = baseRecords.map((record, index) => ({ ...record, embedding: vectorsByProvider.get(primaryProfile.provider)[index], embeddingProvider: primaryProfile.provider, embeddingModel: primaryProfile.model, embeddingRevision: primaryProfile.revision, embeddingDtype: primaryProfile.dtype, embeddingDimensions: primaryProfile.dimensions, vectorIndexVersion: primaryProfile.vectorIndexVersion }));
+        await app.query(database, primaryProfile.provider === 'nomic-node' ? NOMIC_AQL.upsertGteChunks : AQL.upsertChunks, { chunks: records });
       }
       if (vectorsByProvider.has('gte-node')) {
         const gteProfile = embeddingProfiles(config)['gte-node'];
@@ -1139,9 +1259,9 @@ function createKnowledgeRuntime(options = {}) {
       await app.query(database, AQL.removeUnsupportedEntities, { spaceId: input.spaceId, knowledgeBaseId: input.knowledgeBase.id, documentId: input.document.id, now });
       const [counts = {}] = await app.query(database, AQL.collectionCounts);
       const vectorIndexes = {};
-      if (vectorsByProvider.has('qwen-tei')) {
-        vectorIndexes.qwen = await ensureVectorIndex(app, database, qwenProfile.dimensions, Number(counts.chunks || 0), { collection: qwenProfile.collection, indexName: qwenProfile.vectorIndexName });
-        indexStates.set(`${database}:qwen-tei`, vectorIndexes.qwen);
+      if (primaryProfile && vectorsByProvider.has(primaryProfile.provider)) {
+        vectorIndexes.primary = await ensureVectorIndex(app, database, primaryProfile.dimensions, Number(primaryProfile.provider === 'nomic-node' ? (await app.query(database, NOMIC_AQL.gteCollectionCount))[0] : counts.chunks || 0), { collection: primaryProfile.collection, indexName: primaryProfile.vectorIndexName });
+        indexStates.set(`${database}:${primaryProfile.provider}`, vectorIndexes.primary);
       }
       if (vectorsByProvider.has('gte-node')) {
         const gteProfile = embeddingProfiles(config)['gte-node'];
@@ -1151,7 +1271,7 @@ function createKnowledgeRuntime(options = {}) {
           : { exists: false, ready: false, training: false, mode: 'exact', eligibleCount: Number(gteCount || 0), deferredUntilBackfillComplete: true };
         indexStates.set(`${database}:gte-node`, vectorIndexes.gte);
       }
-      const response = { document: { pageCount: extracted.pageCount, chunkCount: chunks.length, entityCount: canonical.entities.length, relationshipCount: canonical.relations.length, language: null }, metrics: { durationMs: Date.now() - started, graphWindows: graph.windows, claimCount: canonical.claims.length, relationCount: canonical.relations.length, embeddingModel: input.knowledgeBase.embeddingProfile.model, embeddingDimension: input.knowledgeBase.embeddingProfile.dimensions, embeddingProfiles: targets.map((profile) => ({ provider: profile.provider, model: profile.model, revision: profile.revision, dtype: profile.dtype, dimensions: profile.dimensions, vectorIndexVersion: profile.vectorIndexVersion })), rerankerModel: config.models.reranker.id, vectorIndex: input.knowledgeBase.embeddingProfile.provider === 'gte-node' ? vectorIndexes.gte : vectorIndexes.qwen, vectorIndexes } };
+      const response = { document: { pageCount: extracted.pageCount, chunkCount: chunks.length, entityCount: canonical.entities.length, relationshipCount: canonical.relations.length, language: null }, metrics: { durationMs: Date.now() - started, graphWindows: graph.windows, claimCount: canonical.claims.length, relationCount: canonical.relations.length, embeddingModel: input.knowledgeBase.embeddingProfile.model, embeddingDimension: input.knowledgeBase.embeddingProfile.dimensions, embeddingProfiles: targets.map((profile) => ({ provider: profile.provider, model: profile.model, revision: profile.revision, dtype: profile.dtype, dimensions: profile.dimensions, vectorIndexVersion: profile.vectorIndexVersion })), rerankerModel: config.models.reranker.id, vectorIndex: input.knowledgeBase.embeddingProfile.provider === 'gte-node' ? vectorIndexes.gte : vectorIndexes.primary, vectorIndexes } };
       await app.query(database, AQL.upsertReceipt, { key: receiptKey, receipt: { _key: receiptKey, spaceId: input.spaceId, knowledgeBaseId: input.knowledgeBase.id, documentId: input.document.id, operationId: input.jobId, type: 'index', response, completedAt: new Date().toISOString() } });
       return response;
     });
@@ -1398,13 +1518,13 @@ function createKnowledgeRuntime(options = {}) {
         const measure = recordTimings ? timed : async (_name, work) => work();
         const [queryVector] = await measure(`${timingPrefix}embedding`, () => embedForProfile(profile, [input.query], { priority, requestId }));
         const gte = profile.provider === 'gte-node';
-        const eligibleQuery = gte ? AQL.eligibleGteChunkCount : AQL.eligibleChunkCount;
+        const eligibleQuery = profile.provider === 'nomic-node' ? NOMIC_AQL.eligibleGteChunkCount : gte ? AQL.eligibleGteChunkCount : AQL.eligibleChunkCount;
         const [eligibleCount = 0] = await measure(`${timingPrefix}eligibility`, () => app.query(database, eligibleQuery, { ...common, vectorIndexVersion: profile.vectorIndexVersion }));
         const vectorIndex = await ensureVectorIndex(app, database, profile.dimensions, Number(eligibleCount), { collection: profile.collection, indexName: profile.vectorIndexName });
         indexStates.set(`${database}:${profile.provider}`, vectorIndex);
         let vectorMode = vectorIndex.ready ? 'ann' : 'exact';
-        const annQuery = gte ? AQL.annGteVectorChunks : AQL.annVectorChunks;
-        const exactQuery = gte ? AQL.exactGteVectorChunks : AQL.exactVectorChunks;
+        const annQuery = profile.provider === 'nomic-node' ? NOMIC_AQL.annGteVectorChunks : gte ? AQL.annGteVectorChunks : AQL.annVectorChunks;
+        const exactQuery = profile.provider === 'nomic-node' ? NOMIC_AQL.exactGteVectorChunks : gte ? AQL.exactGteVectorChunks : AQL.exactVectorChunks;
         let vectorItems;
         try {
           vectorItems = await measure(`${timingPrefix}vector`, () => app.query(database, vectorIndex.ready ? annQuery : exactQuery, {
@@ -1415,7 +1535,7 @@ function createKnowledgeRuntime(options = {}) {
           vectorMode = 'exact-fallback';
           vectorItems = await measure(`${timingPrefix}vectorFallback`, () => app.query(database, exactQuery, { ...common, vectorIndexVersion: profile.vectorIndexVersion, queryVector }));
         }
-        return { profile, eligibleCount: Number(eligibleCount), vectorIndex, vectorMode, vectorItems };
+        return { profile, queryVector, eligibleCount: Number(eligibleCount), vectorIndex, vectorMode, vectorItems };
       };
 
       let vectorResult;
@@ -1441,7 +1561,7 @@ function createKnowledgeRuntime(options = {}) {
           const traversalQuery = input.graphDepth === 2 ? AQL.graphNeighbors2 : AQL.graphNeighbors1;
           const neighbors = await timed('graphTraversal', () => app.query(database, traversalQuery, { ...common, seedKeys, minConfidence: 0.55, breadth: 80 }));
           graphKeys = [...new Set([...seedKeys, ...neighbors])].slice(0, 100);
-          const graphQuery = servedProfile.provider === 'gte-node' ? AQL.graphGteChunks : AQL.graphChunks;
+          const graphQuery = servedProfile.provider === 'nomic-node' ? NOMIC_AQL.graphGteChunks : servedProfile.provider === 'gte-node' ? AQL.graphGteChunks : AQL.graphChunks;
           graphItems = await timed('graphEvidence', () => app.query(database, graphQuery, { ...common, entityKeys: graphKeys, vectorIndexVersion: servedProfile.vectorIndexVersion }));
         }
       }
@@ -1450,7 +1570,20 @@ function createKnowledgeRuntime(options = {}) {
         { name: 'lexical', weight: 0.30, items: lexicalItems },
         { name: 'graph', weight: 0.25, items: graphItems },
       ]).slice(0, 80);
-      const reranked = await timed('reranker', () => (options.rerank || rerank)(input.query, fused.map((item) => item.candidate), { config, fetchImpl, apiKey: embeddingApiKey }));
+      const localRerank = async (query, candidates) => {
+        if (!candidates.length) return [];
+        // Reuse the pinned stored vectors and this request's query vector. The
+        // cosine reranker must not re-embed up to 80 documents on every query.
+        const rows = await app.query(database, NOMIC_AQL.candidateVectors, { ...common,
+          keys: candidates.map((c) => c._key), vectorIndexVersion: servedProfile.vectorIndexVersion });
+        const vectors = new Map(rows.map((row) => [row.key, row.embedding]));
+        if (candidates.some((c) => !Array.isArray(vectors.get(c._key)) || vectors.get(c._key).length !== 768)) {
+          throw runtimeError('Nomic evidence changed during retrieval.', { code: 'EMBEDDING_EVIDENCE_CHANGED', status: 503, retryable: true });
+        }
+        return candidates.map((candidate) => ({ candidate, score: cosine(vectorResult.queryVector, vectors.get(candidate._key)) }))
+          .sort((a, b) => b.score - a.score);
+      };
+      const reranked = await timed('reranker', () => (options.rerank || (servedProfile.provider === 'nomic-node' ? localRerank : rerank))(input.query, fused.map((item) => item.candidate), { config, fetchImpl, apiKey: embeddingApiKey }));
       const fusedByKey = new Map(fused.map((item) => [item.candidate._key, item]));
       const ranked = reranked.map((item) => {
         const fusion = fusedByKey.get(item.candidate._key);
@@ -1533,6 +1666,34 @@ function createKnowledgeRuntime(options = {}) {
     });
   }
 
+  async function scan(rawInput) {
+    const input = validateScanInput(rawInput);
+    return queue.schedule('retrieve', input.requestId, async () => {
+      const database = await tenant(input.spaceId);
+      const chunks = await app.query(database, migrationConfig.provider === 'nomic-node' ? AQL.scanDocumentChunks.replaceAll('IN chunks', 'IN '+NOMIC_COLLECTION) : AQL.scanDocumentChunks, input);
+      const items = chunks.map((chunk) => ({
+        sourceRef: `${chunk.knowledgeBaseId}:${chunk.documentId}:${chunk._key}`,
+        knowledgeBaseId: chunk.knowledgeBaseId,
+        documentId: chunk.documentId,
+        documentName: chunk.documentName,
+        indexVersion: Number(chunk.indexVersion),
+        ordinal: Number(chunk.ordinal),
+        text: String(chunk.text || ''),
+        tokenEstimate: Math.max(0, Number(chunk.tokenEstimate || 0)),
+        page: chunk.page == null ? null : Number(chunk.page),
+        section: chunk.section == null ? null : String(chunk.section),
+        contentHash: String(chunk.contentHash || ''),
+      }));
+      return {
+        requestId: input.requestId,
+        items,
+        offset: input.offset,
+        nextOffset: items.length === input.limit ? input.offset + items.length : null,
+        complete: items.length < input.limit,
+      };
+    });
+  }
+
   async function remove(rawInput) {
     const input = validateDeleteInput(rawInput);
     return queue.schedule('delete', input.jobId, async () => {
@@ -1590,13 +1751,13 @@ function createKnowledgeRuntime(options = {}) {
     const services = {};
     const checks = [
       ['arango', `${baseUrl}/_api/version`, { authorization: provisioner.authorization }],
-      ['reranker', `http://${config.host}:${config.ports.reranker}/health`, { authorization: `Bearer ${embeddingApiKey}` }],
-      ['docling', `http://${config.host}:${config.ports.docling}/health`, { authorization: `Bearer ${doclingApiKey}`, 'x-api-key': doclingApiKey }],
-      ['terra', `http://${config.host}:11435/health`, {}],
+      ['docling', `${config.services?.docling || `http://${config.host}:${config.ports.docling}`}/health`, { authorization: `Bearer ${doclingApiKey}`, 'x-api-key': doclingApiKey }],
+      ['chatgpt', `${config.services?.chatgpt || `http://${config.host}:11435`}/health`, {}],
     ];
-    if (migrationConfig.qwenRollbackRetained !== false || migrationConfig.provider === 'qwen-tei' || migrationConfig.dualWrite === true) {
+    if (migrationConfig.provider !== 'nomic-node' && !config.services?.azureEmbedding && (migrationConfig.qwenRollbackRetained !== false || migrationConfig.provider === 'qwen-tei' || migrationConfig.dualWrite === true)) {
       checks.push(['embedding', `http://${config.host}:${config.ports.embedding}/health`, { authorization: `Bearer ${embeddingApiKey}` }]);
     }
+    if (migrationConfig.provider !== 'nomic-node' && !config.services?.azureEmbedding) checks.push(['reranker', `http://${config.host}:${config.ports.reranker}/health`, { authorization: `Bearer ${embeddingApiKey}` }]);
     await Promise.all(checks.map(async ([name, url, headers]) => {
       const started = Date.now();
       try {
@@ -1604,12 +1765,50 @@ function createKnowledgeRuntime(options = {}) {
         services[name] = { healthy: response.ok, statusCode: response.status, latencyMs: Date.now() - started };
       } catch (error) { services[name] = { healthy: false, statusCode: null, latencyMs: Date.now() - started, error: error.message }; }
     }));
+    if (migrationConfig.provider !== 'nomic-node' && config.services?.azureEmbedding) {
+      const started = Date.now();
+      try {
+        await embedTexts(['knowledge runtime health probe'], { config, fetchImpl, apiKey: embeddingApiKey });
+        const health = { healthy: true, statusCode: 200, latencyMs: Date.now() - started };
+        services.embedding = health;
+        services.reranker = { ...health };
+      } catch (error) {
+        const health = { healthy: false, statusCode: error.status || null, latencyMs: Date.now() - started, error: error.message };
+        services.embedding = health;
+        services.reranker = { ...health };
+      }
+    }
+    if (migrationConfig.provider === 'nomic-node') {
+      const local = nomicClient?.status?.();
+      const health = { healthy: local?.ready === true, statusCode: local?.ready === true ? 200 : 503,
+        provider: 'nomic-node', local: true, state: local?.state || 'stopped' };
+      services.embedding = health;
+      services.reranker = { ...health, mode: 'cosine' };
+    }
     const gteRequired = migrationConfig.provider === 'gte-node' || migrationConfig.dualWrite === true
       || Number(migrationConfig.shadowPercent || 0) > 0 || Number(migrationConfig.rolloutPercent || 0) > 0;
     const gteStatus = gteClient?.status?.() || { state: 'stopped', ready: false, accepting: false, queue: { waiting: 0, capacity: migrationConfig.queueDepth || config.limits.queueDepth, oldestWaitMs: 0, byPriority: { query: 0, 'live-index': 0, backfill: 0 } }, metrics: null };
     services.gteEmbedding = { healthy: gteStatus.ready === true || !gteRequired, required: gteRequired, ready: gteStatus.ready === true, state: gteStatus.state };
     let tenantDatabases = null;
-    try { tenantDatabases = ((await provisioner.request('_system', '/_api/database/user')).result || []).filter((name) => name.startsWith(config.database.prefix)).length; } catch {}
+    try {
+      const tenants = ((await provisioner.request('_system', '/_api/database/user')).result || [])
+        .filter((name) => name.startsWith(config.database.prefix));
+      tenantDatabases = tenants.length;
+      // Provisioner access alone does not prove the application's data account
+      // can query its databases. Check it without reading customer documents,
+      // with at most four concurrent probes and fail on the first bad batch.
+      for (let offset = 0; offset < tenants.length; offset += 4) {
+        await Promise.all(tenants.slice(offset, offset + 4).map(async (database) => {
+          const result = await app.request(database, '/_api/cursor', {
+            method: 'POST', body: { query: 'RETURN 1' }, timeoutMs: 3_000 });
+          if (result.result?.[0] !== 1) throw new Error('Data account probe failed.');
+        }));
+      }
+      services.arangoApp = { healthy: true, tenantDatabases };
+    } catch {
+      services.arangoApp = { healthy: false, tenantDatabases,
+        error: 'The knowledge data account cannot query its tenant storage.' };
+    }
     const vectorIndexes = [...indexStates.values()];
     const ready = Object.values(services).every((service) => service.healthy);
     const checkedAt = Date.now();
@@ -1634,6 +1833,7 @@ function createKnowledgeRuntime(options = {}) {
       services,
       queue: queue.snapshot(),
       gte: gteStatus,
+      nomic: nomicClient?.status?.() || null,
       migration: { ...migration.status(), dualWrite: migrationConfig.dualWrite === true, shadowDiagnostics: { active: shadowActive, retained: shadowDiagnostics.length, failures: shadowDiagnostics.filter((item) => item.failed).length, dropped: shadowDiagnostics.filter((item) => item.dropped).length, recent: shadowDiagnostics.slice(-20) } },
       providers: Object.fromEntries(Object.entries(providerMetrics).map(([provider, metrics]) => [provider, { ...metrics, averageEmbeddingMs: metrics.embeddings ? metrics.totalMs / metrics.embeddings : 0 }])),
       resources: { memory: { rssBytes: memory.rss, heapUsedBytes: memory.heapUsed, heapTotalBytes: memory.heapTotal, externalBytes: memory.external }, cpuPercent: ((cpu.user + cpu.system) / elapsedMicros) * 100, eventLoop },
@@ -1649,6 +1849,7 @@ function createKnowledgeRuntime(options = {}) {
   }
 
   async function start() {
+    if (migrationConfig.provider === 'nomic-node') await ensureNomicClient();
     const needed = migrationConfig.provider === 'gte-node' || migrationConfig.dualWrite === true
       || Number(migrationConfig.shadowPercent || 0) > 0 || Number(migrationConfig.rolloutPercent || 0) > 0;
     if (needed) await ensureGteClient();
@@ -1666,6 +1867,7 @@ function createKnowledgeRuntime(options = {}) {
       });
       drained = drained && shadowDrain === true;
     }
+    if (nomicClient) await nomicClient.close({ drainTimeoutMs: force ? 0 : timeoutMs });
     if (gteClient) {
       const result = await gteClient.close({ drainTimeoutMs: force ? 0 : timeoutMs });
       drained = drained && result.drained !== false;
@@ -1674,11 +1876,31 @@ function createKnowledgeRuntime(options = {}) {
     return { closed: true, drained };
   }
 
-  return { index, backfill, retrieve, remove, graph, status, migrationControl, start, close, cleanupTestTenant, queue, tenantDatabaseName: (spaceId) => tenantDatabaseName(spaceId, config.database.prefix) };
+  async function migrateNomic(input) {
+    if (migrationConfig.provider !== 'nomic-node') throw runtimeError('Local Nomic is not configured.', { status: 409 });
+    const { migrateNomicCorpus, validateMigration } = require('./nomic-migration.cjs');
+    const snapshot = validateMigration(input);
+    return queue.schedule('backfill', `nomic:${snapshot.knowledgeBaseId}`, async () => {
+      const database = await tenant(snapshot.spaceId);
+      return migrateNomicCorpus(input, { app, database, profile: embeddingProfiles(config)['nomic-node'],
+        embed: (texts) => embedForProfile(embeddingProfiles(config)['nomic-node'], texts, { priority: 'backfill' }) });
+    });
+  }
+
+  async function embeddings(input) {
+    if (input?.source !== 'recruiter' || !['document', 'query'].includes(input?.purpose) || !Array.isArray(input?.texts) || input.texts.length < 1 || input.texts.length > 8 || input.texts.some(text => typeof text !== 'string' || !text.trim() || text.length > 1024)) {
+      throw runtimeError('Invalid embedding request.', { code: 'INVALID_REQUEST', status: 400 });
+    }
+    const profile = embeddingProfiles(config)['nomic-node'];
+    const vectors = await embedForProfile(profile, input.texts, { priority: input.purpose === 'query' ? 'query' : 'live-index' });
+    return { profile: embeddingProfileContract(profile), vectors };
+  }
+
+  return { embeddings, index, backfill, migrateNomic, retrieve, scan, remove, graph, status, migrationControl, start, close, cleanupTestTenant, queue, tenantDatabaseName: (spaceId) => tenantDatabaseName(spaceId, config.database.prefix) };
 }
 
 module.exports = {
   ArangoClient, BENCHMARK_CLEANUP_CONFIRMATION, BENCHMARK_SPACE_PATTERN, GRAPH_SCHEMA, WorkQueue, canonicalizeGraph, chunkText, createKnowledgeRuntime, ensureTenantDatabase,
-  blendRetrievalScore, embeddingProfiles, extractDocument, extractGraph, groundedMentions, normalizeRawRerankerScore, purgeKnowledgeEvidence, rerank, resolveEmbeddingProfile, runtimeError, selectDeclaredBindVars, upstreamResponseError, validateBackfillInput, validateDeleteInput, validateGraphInput, validateIndexInput, validateMigrationControlInput, validateRetrieveInput, validateTestCleanupInput,
+  blendRetrievalScore, embeddingProfiles, embedTexts, extractDocument, extractGraph, groundedMentions, normalizeRawRerankerScore, purgeKnowledgeEvidence, rerank, resolveEmbeddingProfile, runtimeError, selectDeclaredBindVars, upstreamResponseError, validateBackfillInput, validateDeleteInput, validateGraphInput, validateIndexInput, validateMigrationControlInput, validateRetrieveInput, validateScanInput, validateTestCleanupInput,
   vectorIndexState, weightedReciprocalRankFusion,
 };

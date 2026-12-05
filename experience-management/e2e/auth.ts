@@ -16,6 +16,13 @@ export interface SignupValues {
   organizationName?: string;
 }
 
+export async function signInE2eBootstrap(page: Page) {
+  const response = await page.request.post('/__e2e__/auth/session');
+  expect(response.status(), 'could not establish the IdP-compatible E2E session').toBe(200);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Experience overview' })).toBeVisible();
+}
+
 export async function submitSignup(page: Page, values: SignupValues) {
   const password = values.password || accountPassword;
   await page.goto('/signup');
@@ -58,7 +65,32 @@ export async function verifyEmailAndOnboard(page: Page, values: SignupValues) {
   if (values.jobTitle) await page.getByLabel('Job title (optional)', { exact: true }).fill(values.jobTitle);
   if (values.organizationName) await page.getByLabel('Organisation (optional)', { exact: true }).fill(values.organizationName);
   await page.getByRole('radio', { name: /Customer experience/ }).check();
+  // Signup workflow tests exercise onboarding and first-visit tutorials, not
+  // the ChatGPT-first runtime gate. Let onboarding finish normally, then make
+  // the fixture's runtime choice explicit before checking protected content.
+  // Performing another request from inside a route handler can deadlock the
+  // navigation on slower CI runners.
+  const onboardingResponse = page.waitForResponse((response) =>
+    response.request().method() === 'POST'
+      && new URL(response.url()).pathname === '/api/account/onboarding');
   await page.getByRole('button', { name: 'Finish setup' }).click();
+  expect((await onboardingResponse).status(), 'onboarding did not complete').toBe(200);
+  const loginResponse = await page.request.post('/api/ai-provider/codex/device-login', { data: {} });
+  expect(loginResponse.status(), 'could not start the ChatGPT connection for the signup fixture').toBe(200);
+  let connected = false;
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const stateResponse = await page.request.get('/api/ai-provider');
+    expect(stateResponse.status(), 'could not read the ChatGPT connection state').toBe(200);
+    const state = await stateResponse.json();
+    if (state?.codex?.account?.connected) { connected = true; break; }
+    await page.waitForTimeout(25);
+  }
+  expect(connected, 'the ChatGPT connection did not complete for the signup fixture').toBe(true);
+  const runtimeResponse = await page.request.patch('/api/ai-provider', {
+    data: { provider: 'codex', codexDataSharingAcknowledged: true }
+  });
+  expect(runtimeResponse.status(), 'could not activate ChatGPT Connect for the signup fixture').toBe(200);
+  await page.goto('/');
   const firstVisitTutorial = page.getByRole('dialog');
   await expect(firstVisitTutorial).toBeVisible();
   await firstVisitTutorial.getByRole('button', { name: 'Maybe later' }).click();

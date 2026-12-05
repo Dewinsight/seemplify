@@ -7,6 +7,12 @@ import {
 } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import { Send, AttachFile, SmartToy, Person, Description } from '@mui/icons-material';
+import {
+  CycleQuestionCard,
+  type CycleQuestionDefinition,
+  type CycleQuestionProgress,
+  type CycleQuestionValue,
+} from './CycleQuestionFlow';
 
 interface Message {
   messageId?: string;
@@ -21,7 +27,7 @@ interface Message {
   linkedDocumentId?: string;
   structuredData?: {
     type: string;
-    data: any;
+    data: unknown;
   };
   aiContext?: {
     isAiGenerated: boolean;
@@ -33,11 +39,17 @@ interface Message {
 
 interface ChatInterfaceProps {
   messages: Message[];
-  onSendMessage: (message: string) => Promise<void>;
+  onSendMessage: (message: string) => Promise<boolean>;
   onUploadFile: (file: File) => Promise<void>;
   onAdvancePhase?: () => void;
   isLoading: boolean;
   currentPhase: string;
+  cycleQuestionProgress?: CycleQuestionProgress | null;
+  onSubmitCycleResponse?: (
+    question: CycleQuestionDefinition,
+    value: CycleQuestionValue,
+    skip?: boolean
+  ) => Promise<void>;
   disabled?: boolean;
   canAdvancePhase?: boolean;
 }
@@ -123,12 +135,11 @@ const MessageBubble = ({ message, isUser }: { message: Message; isUser: boolean 
         {!isUser && (
           <Avatar
             sx={{
-              background: isAI
-                ? `linear-gradient(140deg, ${theme.palette.primary.main} 0%, ${theme.palette.info.main} 100%)`
-                : `linear-gradient(140deg, ${theme.palette.secondary.main} 0%, ${theme.palette.warning.main} 100%)`,
+              bgcolor: isAI ? 'primary.main' : 'secondary.main',
+              color: isAI ? 'primary.contrastText' : 'secondary.contrastText',
               width: 36,
               height: 36,
-              boxShadow: `0 8px 18px -12px ${alpha(theme.palette.primary.main, 0.8)}`
+              boxShadow: 'none'
             }}
           >
             {isAI ? <SmartToy fontSize="small" /> : <Person fontSize="small" />}
@@ -154,22 +165,17 @@ const MessageBubble = ({ message, isUser }: { message: Message; isUser: boolean 
             sx={{
               p: 2,
               bgcolor: isUser
-                ? 'transparent'
+                ? 'primary.main'
                 : isAI
                   ? alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.14 : 0.08)
                   : 'background.default',
-              backgroundImage: isUser
-                ? `linear-gradient(145deg, ${theme.palette.primary.main} 0%, ${theme.palette.info.main} 100%)`
-                : undefined,
-              color: isUser ? 'white' : 'text.primary',
+              color: isUser ? 'primary.contrastText' : 'text.primary',
               border: isAI ? 1 : 0,
               borderColor: 'divider',
               borderRadius: 2.75,
               borderTopLeftRadius: isUser ? 18 : 8,
               borderTopRightRadius: isUser ? 8 : 18,
-              boxShadow: isUser
-                ? `0 10px 24px -16px ${alpha(theme.palette.primary.main, 0.9)}`
-                : `0 8px 20px -16px ${alpha(theme.palette.common.black, 0.5)}`
+              boxShadow: 'none'
             }}
           >
             <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.55 }}>
@@ -206,7 +212,7 @@ const MessageBubble = ({ message, isUser }: { message: Message; isUser: boolean 
         </Box>
 
         {isUser && (
-          <Avatar sx={{ bgcolor: 'secondary.main', width: 36, height: 36 }}>
+          <Avatar sx={{ bgcolor: 'secondary.main', width: 36, height: 36, color: 'secondary.contrastText' }}>
             <Person fontSize="small" />
           </Avatar>
         )}
@@ -217,7 +223,7 @@ const MessageBubble = ({ message, isUser }: { message: Message; isUser: boolean 
 
 const TypingIndicator = () => (
   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2.25 }}>
-    <Avatar sx={{ background: 'linear-gradient(140deg, #0f766e 0%, #0284c7 100%)', width: 36, height: 36 }}>
+    <Avatar sx={{ bgcolor: 'primary.main', color: 'primary.contrastText', width: 36, height: 36 }}>
       <SmartToy fontSize="small" />
     </Avatar>
     <Paper
@@ -260,6 +266,8 @@ export default function ChatInterface({
   onAdvancePhase,
   isLoading,
   currentPhase,
+  cycleQuestionProgress,
+  onSubmitCycleResponse,
   disabled = false,
   canAdvancePhase = false
 }: ChatInterfaceProps) {
@@ -286,11 +294,11 @@ export default function ChatInterface({
     }
 
     setInputError('');
-    setInputValue('');
     setIsSending(true);
 
     try {
-      await onSendMessage(message);
+      const saved = await onSendMessage(message);
+      if (saved) setInputValue('');
     } finally {
       setIsSending(false);
     }
@@ -305,11 +313,10 @@ export default function ChatInterface({
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    // Allow the same file to be selected again even if its upload fails.
+    e.currentTarget.value = '';
     if (file) {
       await onUploadFile(file);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
     }
   };
 
@@ -330,8 +337,7 @@ export default function ChatInterface({
         overflow: 'hidden',
         border: 1,
         borderColor: 'divider',
-        backgroundColor: alpha(theme.palette.background.paper, 0.82),
-        backdropFilter: 'blur(8px)'
+        backgroundColor: 'background.paper'
       }}
     >
       {/* Messages Area */}
@@ -340,12 +346,7 @@ export default function ChatInterface({
           flex: 1,
           overflow: 'auto',
           p: { xs: 1.5, sm: 2 },
-          bgcolor: 'background.default',
-          backgroundImage: `
-            radial-gradient(circle at 6% 0%, ${alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.16 : 0.08)} 0%, transparent 40%),
-            radial-gradient(circle at 95% 8%, ${alpha(theme.palette.info.main, theme.palette.mode === 'dark' ? 0.14 : 0.06)} 0%, transparent 42%),
-            linear-gradient(180deg, ${alpha(theme.palette.background.default, 0.96)} 0%, ${alpha(theme.palette.background.paper, 0.45)} 100%)
-          `
+          bgcolor: 'background.default'
         }}
       >
         {messages.map((msg, index) => (
@@ -361,15 +362,30 @@ export default function ChatInterface({
         <div ref={messagesEndRef} />
       </Box>
 
-      {/* Input Area */}
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleFileSelect}
+        accept=".pdf,.doc,.docx,.txt,.pptx"
+        style={{ display: 'none' }}
+      />
+
+      {cycleQuestionProgress?.currentQuestion && onSubmitCycleResponse ? (
+        <CycleQuestionCard
+          key={cycleQuestionProgress.currentQuestion.key}
+          progress={cycleQuestionProgress}
+          busy={isLoading || isSending || disabled}
+          onSubmit={onSubmitCycleResponse}
+          onUploadEvidence={() => fileInputRef.current?.click()}
+        />
+      ) : (
       <Paper
         elevation={3}
         sx={{
           borderTop: 1,
           borderColor: 'divider',
           borderRadius: 0,
-          bgcolor: alpha(theme.palette.background.paper, 0.92),
-          backdropFilter: 'blur(6px)'
+          bgcolor: 'background.paper'
         }}
       >
         {/* Next Phase Button */}
@@ -412,18 +428,11 @@ export default function ChatInterface({
             ))}
           </Stack>
 
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleFileSelect}
-            accept=".pdf,.doc,.docx,.txt,.pptx"
-            style={{ display: 'none' }}
-          />
-
           <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 1 }}>
             <Tooltip title="Attach document (PDF, DOC, DOCX, TXT, PPTX)">
               <span>
                 <IconButton
+                  aria-label="Attach a document to this self-assessment"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={disabled || isLoading}
                   color="primary"
@@ -463,20 +472,19 @@ export default function ChatInterface({
             />
 
             <IconButton
+              aria-label={isSending ? 'Sending self-assessment message' : 'Send self-assessment message'}
               onClick={handleSend}
               disabled={!inputValue.trim() || isSending || disabled || isLoading}
               color="primary"
               sx={{
                 bgcolor: 'primary.main',
-                color: 'white',
+                color: 'primary.contrastText',
                 mb: 0.5,
                 borderRadius: 2.5,
                 width: 42,
                 height: 42,
-                backgroundImage: `linear-gradient(145deg, ${theme.palette.primary.main} 0%, ${theme.palette.info.main} 100%)`,
                 '&:hover': {
-                  bgcolor: 'primary.dark',
-                  transform: 'translateY(-1px)'
+                  bgcolor: 'primary.dark'
                 },
                 '&.Mui-disabled': { bgcolor: 'action.disabledBackground', color: 'action.disabled' }
               }}
@@ -498,6 +506,7 @@ export default function ChatInterface({
           </Box>
         </Box>
       </Paper>
+      )}
     </Box>
   );
 }

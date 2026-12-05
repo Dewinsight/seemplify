@@ -2,10 +2,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  config, gteKnowledgeEmbeddingProfile, qwenKnowledgeEmbeddingProfile,
+  nomicKnowledgeEmbeddingProfile, azureKnowledgeEmbeddingProfile, config, gteKnowledgeEmbeddingProfile, qwenKnowledgeEmbeddingProfile,
   type KnowledgeEmbeddingProfile
 } from './config.js';
 import { db } from './database.js';
+import { assertSubscriptionQuota, SubscriptionEntitlementError } from './subscriptionEntitlements.js';
+import { downloadStoredFile, removeStoredFile, type StoredFile } from './storageService.js';
 import './spaces.js';
 
 export type KnowledgeBaseStatus = 'empty' | 'indexing' | 'ready' | 'degraded' | 'deleting' | 'deleted';
@@ -70,6 +72,11 @@ export interface KnowledgeDocumentRecord {
   mimeType: string;
   sizeBytes: number;
   sha256: string;
+  storageProvider: 'local' | 'cloudinary' | 'azure-blob';
+  storageKey: string | null;
+  storageContainer: string | null;
+  storageResourceType: string | null;
+  storageUrl: string | null;
   state: KnowledgeDocumentState;
   indexVersion: number;
   pageCount: number | null;
@@ -206,6 +213,11 @@ const applyKnowledgeSchema = db.transaction(() => {
       mime_type TEXT NOT NULL,
       size_bytes INTEGER NOT NULL,
       sha256 TEXT NOT NULL,
+      storage_provider TEXT NOT NULL DEFAULT 'local',
+      storage_key TEXT,
+      storage_container TEXT,
+      storage_resource_type TEXT,
+      storage_url TEXT,
       state TEXT NOT NULL DEFAULT 'queued',
       index_version INTEGER NOT NULL DEFAULT 0,
       page_count INTEGER,
@@ -220,6 +232,7 @@ const applyKnowledgeSchema = db.transaction(() => {
       deleted_at TEXT,
       FOREIGN KEY(knowledge_base_id,space_id) REFERENCES knowledge_bases(id,space_id) ON DELETE CASCADE,
       UNIQUE(id,space_id),
+      UNIQUE(id,knowledge_base_id,space_id),
       UNIQUE(knowledge_base_id,sha256,deleted_at)
     );
     CREATE INDEX knowledge_documents_base_created ON knowledge_documents(knowledge_base_id,created_at DESC);
@@ -314,6 +327,8 @@ const applyKnowledgeSchema = db.transaction(() => {
     .run(9, 'knowledge_graph_rag_control_plane', new Date().toISOString());
 });
 if (db.provider === 'sqlite') applyKnowledgeSchema();
+if (db.provider === 'sqlite') db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS knowledge_documents_research_tenant_identity
+  ON knowledge_documents(id,knowledge_base_id,space_id);`);
 
 if (db.provider === 'sqlite') db.exec(`CREATE TABLE IF NOT EXISTS social_intelligence_publications (
     -- report_id deliberately remains a provenance tombstone rather than a
@@ -385,6 +400,11 @@ if (!knowledgeBaseColumns.has('vector_index_version')) db.exec("ALTER TABLE know
 if (!knowledgeBaseColumns.has('last_allocated_version')) db.exec('ALTER TABLE knowledge_bases ADD COLUMN last_allocated_version INTEGER NOT NULL DEFAULT 0');
 const knowledgeDocumentColumns = new Set((db.prepare('PRAGMA table_info(knowledge_documents)').all() as Array<{ name: string }>).map((column) => column.name));
 if (!knowledgeDocumentColumns.has('relationship_count')) db.exec('ALTER TABLE knowledge_documents ADD COLUMN relationship_count INTEGER NOT NULL DEFAULT 0');
+if (!knowledgeDocumentColumns.has('storage_provider')) db.exec("ALTER TABLE knowledge_documents ADD COLUMN storage_provider TEXT NOT NULL DEFAULT 'local'");
+if (!knowledgeDocumentColumns.has('storage_key')) db.exec('ALTER TABLE knowledge_documents ADD COLUMN storage_key TEXT');
+if (!knowledgeDocumentColumns.has('storage_container')) db.exec('ALTER TABLE knowledge_documents ADD COLUMN storage_container TEXT');
+if (!knowledgeDocumentColumns.has('storage_resource_type')) db.exec('ALTER TABLE knowledge_documents ADD COLUMN storage_resource_type TEXT');
+if (!knowledgeDocumentColumns.has('storage_url')) db.exec('ALTER TABLE knowledge_documents ADD COLUMN storage_url TEXT');
 const knowledgeJobColumns = new Set((db.prepare('PRAGMA table_info(knowledge_jobs)').all() as Array<{ name: string }>).map((column) => column.name));
 if (!knowledgeJobColumns.has('embedding_profile_id')) db.exec(`ALTER TABLE knowledge_jobs ADD COLUMN embedding_profile_id TEXT
   REFERENCES knowledge_embedding_profiles(vector_index_version) ON DELETE RESTRICT`);
@@ -437,6 +457,11 @@ if (db.provider === 'sqlite') db.exec(`
     knowledge_base_id TEXT NOT NULL,
     document_id TEXT,
     stored_filename TEXT NOT NULL UNIQUE,
+    storage_provider TEXT NOT NULL DEFAULT 'local',
+    storage_key TEXT,
+    storage_container TEXT,
+    storage_resource_type TEXT,
+    storage_url TEXT,
     state TEXT NOT NULL DEFAULT 'pending',
     attempt INTEGER NOT NULL DEFAULT 0,
     error TEXT,
@@ -463,7 +488,7 @@ if (db.provider === 'sqlite') db.exec(`
 
   CREATE TABLE IF NOT EXISTS knowledge_embedding_profiles (
     vector_index_version TEXT PRIMARY KEY,
-    provider TEXT NOT NULL CHECK(provider IN ('qwen-tei','gte-node')),
+    provider TEXT NOT NULL CHECK(provider IN ('azure-openai','qwen-tei','gte-node','nomic-node')),
     model TEXT NOT NULL,
     revision TEXT NOT NULL,
     dtype TEXT NOT NULL,
@@ -637,6 +662,11 @@ if (db.provider === 'sqlite') db.exec(`
 `);
 const knowledgeCleanupColumns = new Set((db.prepare('PRAGMA table_info(knowledge_file_cleanup)').all() as Array<{ name: string }>).map((column) => column.name));
 if (!knowledgeCleanupColumns.has('retry_at')) db.exec('ALTER TABLE knowledge_file_cleanup ADD COLUMN retry_at TEXT');
+if (!knowledgeCleanupColumns.has('storage_provider')) db.exec("ALTER TABLE knowledge_file_cleanup ADD COLUMN storage_provider TEXT NOT NULL DEFAULT 'local'");
+if (!knowledgeCleanupColumns.has('storage_key')) db.exec('ALTER TABLE knowledge_file_cleanup ADD COLUMN storage_key TEXT');
+if (!knowledgeCleanupColumns.has('storage_container')) db.exec('ALTER TABLE knowledge_file_cleanup ADD COLUMN storage_container TEXT');
+if (!knowledgeCleanupColumns.has('storage_resource_type')) db.exec('ALTER TABLE knowledge_file_cleanup ADD COLUMN storage_resource_type TEXT');
+if (!knowledgeCleanupColumns.has('storage_url')) db.exec('ALTER TABLE knowledge_file_cleanup ADD COLUMN storage_url TEXT');
 const knowledgeBackfillRunColumns = new Set((db.prepare('PRAGMA table_info(knowledge_backfill_runs)').all() as Array<{ name: string }>).map((column) => column.name));
 if (!knowledgeBackfillRunColumns.has('scope_space_id')) db.exec('ALTER TABLE knowledge_backfill_runs ADD COLUMN scope_space_id TEXT REFERENCES spaces(id) ON DELETE CASCADE');
 const knowledgeBackfillItemColumns = new Set((db.prepare('PRAGMA table_info(knowledge_backfill_items)').all() as Array<{ name: string }>).map((column) => column.name));
@@ -681,6 +711,12 @@ insertProfile.run(gteKnowledgeEmbeddingProfile.vectorIndexVersion, gteKnowledgeE
   gteKnowledgeEmbeddingProfile.dimensions, 'disabled', now, now);
 assertKnowledgeEmbeddingProfileIdentity(qwenKnowledgeEmbeddingProfile);
 assertKnowledgeEmbeddingProfileIdentity(gteKnowledgeEmbeddingProfile);
+if (config.knowledgeEmbeddingProvider === 'azure-openai') {
+  insertProfile.run(azureKnowledgeEmbeddingProfile.vectorIndexVersion, azureKnowledgeEmbeddingProfile.provider,
+    azureKnowledgeEmbeddingProfile.model, azureKnowledgeEmbeddingProfile.revision, azureKnowledgeEmbeddingProfile.dtype,
+    azureKnowledgeEmbeddingProfile.dimensions, 'configured', now, now);
+  assertKnowledgeEmbeddingProfileIdentity(azureKnowledgeEmbeddingProfile);
+}
 db.prepare(`INSERT INTO knowledge_embedding_profiles
   (vector_index_version,provider,model,revision,dtype,dimensions,state,created_at,updated_at)
   VALUES (?,?,?,?,?,?,'configured',?,?)
@@ -713,6 +749,17 @@ db.prepare(`UPDATE knowledge_jobs SET embedding_profile_id=(
 const activeProfileConfiguredAt = new Date().toISOString();
 assertKnowledgeEmbeddingProfileIdentity(qwenKnowledgeEmbeddingProfile);
 assertKnowledgeEmbeddingProfileIdentity(gteKnowledgeEmbeddingProfile);
+if (config.knowledgeEmbeddingProvider === 'azure-openai') {
+  db.prepare(`INSERT INTO knowledge_embedding_profiles
+    (vector_index_version,provider,model,revision,dtype,dimensions,state,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,'configured',?,?)
+    ON CONFLICT(vector_index_version) DO NOTHING`)
+    .run(azureKnowledgeEmbeddingProfile.vectorIndexVersion, azureKnowledgeEmbeddingProfile.provider,
+      azureKnowledgeEmbeddingProfile.model, azureKnowledgeEmbeddingProfile.revision,
+      azureKnowledgeEmbeddingProfile.dtype, azureKnowledgeEmbeddingProfile.dimensions,
+      activeProfileConfiguredAt, activeProfileConfiguredAt);
+  assertKnowledgeEmbeddingProfileIdentity(azureKnowledgeEmbeddingProfile);
+}
 db.prepare(`INSERT INTO knowledge_embedding_profiles
   (vector_index_version,provider,model,revision,dtype,dimensions,state,created_at,updated_at)
   VALUES (?,?,?,?,?,?,'configured',?,?)
@@ -779,7 +826,8 @@ function embeddingProfileFromRow(row: any): KnowledgeEmbeddingProfile {
   if (!isKnowledgeEmbeddingProfile(profile)) {
     throw new Error(`Knowledge embedding profile ${String(row.vector_index_version || 'unknown')} is corrupt.`);
   }
-  const pinned = profile.provider === 'gte-node' ? gteKnowledgeEmbeddingProfile : qwenKnowledgeEmbeddingProfile;
+  const pinned = profile.provider === 'nomic-node' ? nomicKnowledgeEmbeddingProfile : profile.provider === 'azure-openai' ? azureKnowledgeEmbeddingProfile
+    : profile.provider === 'gte-node' ? gteKnowledgeEmbeddingProfile : qwenKnowledgeEmbeddingProfile;
   if (JSON.stringify(profile) !== JSON.stringify(pinned)) {
     throw new Error(`Knowledge embedding profile ${profile.vectorIndexVersion} is not the pinned registry identity.`);
   }
@@ -955,6 +1003,9 @@ function rowDocument(row: any): KnowledgeDocumentRecord {
   return {
     id: row.id, spaceId: row.space_id, knowledgeBaseId: row.knowledge_base_id,
     originalName: row.original_name, mimeType: row.mime_type, sizeBytes: Number(row.size_bytes), sha256: row.sha256,
+    storageProvider: row.storage_provider || 'local', storageKey: row.storage_key || null,
+    storageContainer: row.storage_container || null, storageResourceType: row.storage_resource_type || null,
+    storageUrl: row.storage_url || null,
     state: row.state, indexVersion: Number(row.index_version), pageCount: row.page_count == null ? null : Number(row.page_count),
     chunkCount: Number(row.chunk_count), entityCount: Number(row.entity_count), relationshipCount: Number(row.relationship_count || 0), language: row.language,
     error: row.error, createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at,
@@ -1005,7 +1056,7 @@ function knowledgeJobIntent(values: Record<string, unknown>) {
 function isKnowledgeEmbeddingProfile(value: unknown): value is KnowledgeEmbeddingProfile {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
-  return (item.provider === 'qwen-tei' || item.provider === 'gte-node')
+  return (item.provider === 'nomic-node' || item.provider === 'azure-openai' || item.provider === 'qwen-tei' || item.provider === 'gte-node')
     && typeof item.model === 'string' && Boolean(item.model.trim())
     && typeof item.revision === 'string' && /^[a-f0-9]{40}$/u.test(item.revision)
     && typeof item.dtype === 'string' && Boolean(item.dtype.trim())
@@ -1099,6 +1150,21 @@ export function knowledgeSpaceBytes(spaceId: string) {
     WHERE space_id=? AND deleted_at IS NULL`).get(spaceId) as { bytes?: number } | undefined)?.bytes || 0);
 }
 
+export function assertKnowledgeStorageAllowance(spaceId: string, additionalBytes: number) {
+  const current = knowledgeSpaceBytes(spaceId);
+  if (current + additionalBytes > config.knowledgeMaxSpaceBytes) {
+    throw new KnowledgeError('This space has reached its knowledge storage allowance.', 413, 'KNOWLEDGE_SPACE_QUOTA');
+  }
+  try {
+    return assertSubscriptionQuota(spaceId, 'knowledgeStorageBytes', current, additionalBytes);
+  } catch (error) {
+    if (error instanceof SubscriptionEntitlementError && error.code === 'SUBSCRIPTION_QUOTA_EXCEEDED') {
+      throw new KnowledgeError('This space has reached its plan knowledge storage allowance.', 413, 'KNOWLEDGE_PLAN_STORAGE_QUOTA');
+    }
+    throw error;
+  }
+}
+
 function insertKnowledgeJob(input: {
   spaceId: string; knowledgeBaseId: string; documentId?: string | null; requestedBy?: string | null;
   kind: KnowledgeJobKind; idempotencyKey?: string | null; values?: Record<string, unknown>;
@@ -1170,6 +1236,7 @@ function queueDocumentEmbeddingTargets(document: KnowledgeDocumentRecord, job: K
 export function createKnowledgeDocument(input: {
   spaceId: string; knowledgeBaseId: string; userId: string; storedFilename: string; originalName: string;
   mimeType: string; sizeBytes: number; sha256: string; metadata?: Record<string, unknown>; idempotencyKey?: string;
+  storage?: Partial<StoredFile>;
 }) {
   const base = getKnowledgeBase(input.knowledgeBaseId, input.spaceId);
   if (!base) throw new KnowledgeError('Knowledge base not found.', 404, 'KNOWLEDGE_BASE_NOT_FOUND');
@@ -1192,11 +1259,17 @@ export function createKnowledgeDocument(input: {
     return { document: rowDocument(existing), job: active ? rowJob(active) : null, deduplicated: true };
   }
   return db.transaction(() => {
+    if (db.provider === 'postgres') db.prepare('SELECT id FROM spaces WHERE id=? FOR UPDATE').get(input.spaceId);
+    assertKnowledgeStorageAllowance(input.spaceId, input.sizeBytes);
     const id = crypto.randomUUID(); const now = new Date().toISOString();
     db.prepare(`INSERT INTO knowledge_documents
-      (id,space_id,knowledge_base_id,created_by,stored_filename,original_name,mime_type,size_bytes,sha256,state,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,'queued',?,?)`).run(id, input.spaceId, input.knowledgeBaseId, input.userId,
-        input.storedFilename, input.originalName, input.mimeType, input.sizeBytes, input.sha256, now, now);
+      (id,space_id,knowledge_base_id,created_by,stored_filename,original_name,mime_type,size_bytes,sha256,
+       storage_provider,storage_key,storage_container,storage_resource_type,storage_url,state,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'queued',?,?)`).run(id, input.spaceId, input.knowledgeBaseId, input.userId,
+        input.storedFilename, input.originalName, input.mimeType, input.sizeBytes, input.sha256,
+        input.storage?.storageProvider || 'local', input.storage?.storageKey || null,
+        input.storage?.storageContainer || null, input.storage?.storageResourceType || null,
+        input.storage?.storageUrl || null, now, now);
     db.prepare(`UPDATE knowledge_bases SET status='indexing',updated_at=? WHERE id=? AND space_id=?`).run(now, input.knowledgeBaseId, input.spaceId);
     const job = insertKnowledgeJob({ spaceId: input.spaceId, knowledgeBaseId: input.knowledgeBaseId, documentId: id,
       requestedBy: input.userId, kind: 'document.index', idempotencyKey: input.idempotencyKey,
@@ -1220,37 +1293,64 @@ export const createKnowledgeDocuments = db.transaction((inputs: Parameters<typeo
  */
 export function createKnowledgeMarkdownDocument(input: {
   spaceId: string; knowledgeBaseId: string; userId: string; originalName: string;
-  markdown: string; metadata?: Record<string, unknown>;
+  markdown: string; metadata?: Record<string, unknown>; idempotencyKey?: string;
 }) {
   const bytes = Buffer.from(input.markdown, 'utf8');
   if (!bytes.length) throw new KnowledgeError('Generated knowledge content cannot be empty.', 400, 'KNOWLEDGE_DOCUMENT_EMPTY');
   if (bytes.length > config.knowledgeMaxDocumentBytes) {
     throw new KnowledgeError('The generated knowledge document exceeds the document size limit.', 413, 'KNOWLEDGE_DOCUMENT_TOO_LARGE');
   }
-  if (knowledgeSpaceBytes(input.spaceId) + bytes.length > config.knowledgeMaxSpaceBytes) {
-    throw new KnowledgeError('This space has reached its knowledge storage allowance.', 413, 'KNOWLEDGE_SPACE_QUOTA');
-  }
-
   const originalBase = path.basename(input.originalName).replace(/[\r\n]/gu, ' ').trim().slice(0, 252) || 'Derived intelligence';
   const originalName = originalBase.toLowerCase().endsWith('.md') ? originalBase : `${originalBase}.md`;
-  const storedFilename = `${crypto.randomUUID()}.md`;
+  const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+  const base = getKnowledgeBase(input.knowledgeBaseId, input.spaceId);
+  if (!base) throw new KnowledgeError('Knowledge base not found.', 404, 'KNOWLEDGE_BASE_NOT_FOUND');
+  const jobValues = snapshotKnowledgeJobValues(base,
+    { metadata: input.metadata || {}, sha256, mimeType: 'text/markdown', sizeBytes: bytes.length });
+  const replay = idempotentKnowledgeJob({
+    spaceId: input.spaceId, knowledgeBaseId: input.knowledgeBaseId, requestedBy: input.userId,
+    kind: 'document.index', idempotencyKey: input.idempotencyKey, values: jobValues, acceptAnyDocument: true
+  });
+  if (replay?.documentId) {
+    const document = getKnowledgeDocument(replay.documentId, input.knowledgeBaseId, input.spaceId, true);
+    if (!document) throw new KnowledgeError('The original idempotent document is no longer available.', 409,
+      'KNOWLEDGE_IDEMPOTENCY_ORPHANED');
+    return { document, job: replay, deduplicated: true, sha256 };
+  }
+  // A stable staging name closes the filesystem/database crash window for
+  // resumable server-generated publications. A retry reuses the exact bytes
+  // instead of leaving an unbounded series of orphaned UUID files.
+  const stableName = input.idempotencyKey
+    ? crypto.createHash('sha256').update(`${input.spaceId}\0${input.knowledgeBaseId}\0${input.idempotencyKey}`).digest('hex')
+    : crypto.randomUUID();
+  const storedFilename = `${stableName}.md`;
   const stagedPath = path.resolve(config.knowledgeStorageDir, storedFilename);
   const storageRoot = `${path.resolve(config.knowledgeStorageDir)}${path.sep}`.toLowerCase();
   if (!stagedPath.toLowerCase().startsWith(storageRoot)) {
     throw new KnowledgeError('The generated knowledge storage path is invalid.', 500, 'KNOWLEDGE_STORAGE_PATH_INVALID');
   }
-  const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
-  fs.writeFileSync(stagedPath, bytes, { flag: 'wx' });
+  try { fs.writeFileSync(stagedPath, bytes, { flag: 'wx' }); }
+  catch (error) {
+    if (String((error as NodeJS.ErrnoException)?.code) !== 'EEXIST') throw error;
+    const existingBytes = fs.readFileSync(stagedPath);
+    const existingSha = crypto.createHash('sha256').update(existingBytes).digest('hex');
+    if (existingSha !== sha256) throw new KnowledgeError(
+      'The idempotent generated-document staging reservation has different content.', 409,
+      'KNOWLEDGE_IDEMPOTENCY_CONFLICT');
+  }
   try {
     const created = createKnowledgeDocument({
       spaceId: input.spaceId, knowledgeBaseId: input.knowledgeBaseId, userId: input.userId,
       storedFilename, originalName, mimeType: 'text/markdown', sizeBytes: bytes.length, sha256,
-      metadata: input.metadata || {}
+      metadata: input.metadata || {}, idempotencyKey: input.idempotencyKey
     });
-    if (created.deduplicated) fs.rmSync(stagedPath, { force: true });
+    if (created.deduplicated) {
+      const stored = db.prepare('SELECT stored_filename FROM knowledge_documents WHERE id=? AND space_id=?')
+        .get(created.document.id, input.spaceId) as { stored_filename: string } | undefined;
+      if (stored?.stored_filename !== storedFilename) fs.rmSync(stagedPath, { force: true });
+    }
     return { ...created, sha256 };
   } catch (error) {
-    fs.rmSync(stagedPath, { force: true });
     // A concurrent publisher may have committed the identical immutable
     // artifact after our preflight but before our insert. Resolve that race as
     // a normal deduplicated publication rather than surfacing a transient
@@ -1258,10 +1358,55 @@ export function createKnowledgeMarkdownDocument(input: {
     const existing = db.prepare(`SELECT * FROM knowledge_documents WHERE knowledge_base_id=? AND space_id=?
       AND sha256=? AND deleted_at IS NULL`).get(input.knowledgeBaseId, input.spaceId, sha256) as any;
     if (existing) {
-      const active = db.prepare(`SELECT * FROM knowledge_jobs WHERE document_id=? AND state IN ('queued','processing')
-        ORDER BY created_at LIMIT 1`).get(existing.id) as any;
-      return { document: rowDocument(existing), job: active ? rowJob(active) : null, deduplicated: true, sha256 };
+      // Never remove the deterministic path if another replica has committed
+      // it as the authoritative document between our preflight and insert.
+      if (existing.stored_filename !== storedFilename) fs.rmSync(stagedPath, { force: true });
+      const job = input.idempotencyKey
+        ? db.prepare(`SELECT * FROM knowledge_jobs WHERE space_id=? AND idempotency_key=?`).get(input.spaceId, input.idempotencyKey) as any
+        : db.prepare(`SELECT * FROM knowledge_jobs WHERE document_id=? AND state IN ('queued','processing')
+            ORDER BY created_at LIMIT 1`).get(existing.id) as any;
+      return { document: rowDocument(existing), job: job ? rowJob(job) : null, deduplicated: true, sha256 };
     }
+    fs.rmSync(stagedPath, { force: true });
+    throw error;
+  }
+}
+
+/**
+ * Stage trusted, server-produced bytes through the normal knowledge indexing
+ * pipeline. The caller is responsible for authorizing the source artifact;
+ * quotas, deduplication, immutable hashing, jobs, and audit remain enforced here.
+ */
+export function createKnowledgeBinaryDocument(input: {
+  spaceId: string; knowledgeBaseId: string; userId: string; originalName: string;
+  mimeType: string; bytes: Buffer; metadata?: Record<string, unknown>; idempotencyKey?: string;
+  storage?: Partial<StoredFile>;
+}) {
+  if (!input.bytes.length) throw new KnowledgeError('Generated knowledge content cannot be empty.', 400, 'KNOWLEDGE_DOCUMENT_EMPTY');
+  if (input.bytes.length > config.knowledgeMaxDocumentBytes) {
+    throw new KnowledgeError('The generated knowledge document exceeds the document size limit.', 413, 'KNOWLEDGE_DOCUMENT_TOO_LARGE');
+  }
+  const safeBase = path.basename(input.originalName).replace(/[\r\n]/gu, ' ').trim().slice(0, 252) || 'Signed agreement.pdf';
+  const extension = path.extname(safeBase).toLowerCase();
+  const originalName = extension ? safeBase : `${safeBase}.pdf`;
+  const storedFilename = `${crypto.randomUUID()}${extension || '.pdf'}`;
+  const stagedPath = path.resolve(config.knowledgeStorageDir, storedFilename);
+  const storageRoot = `${path.resolve(config.knowledgeStorageDir)}${path.sep}`.toLowerCase();
+  if (!stagedPath.toLowerCase().startsWith(storageRoot)) {
+    throw new KnowledgeError('The generated knowledge storage path is invalid.', 500, 'KNOWLEDGE_STORAGE_PATH_INVALID');
+  }
+  const sha256 = crypto.createHash('sha256').update(input.bytes).digest('hex');
+  fs.writeFileSync(stagedPath, input.bytes, { flag: 'wx' });
+  try {
+    const created = createKnowledgeDocument({
+      spaceId: input.spaceId, knowledgeBaseId: input.knowledgeBaseId, userId: input.userId,
+      storedFilename, originalName, mimeType: input.mimeType, sizeBytes: input.bytes.length, sha256,
+      metadata: input.metadata || {}, idempotencyKey: input.idempotencyKey, storage: input.storage
+    });
+    if (created.deduplicated) fs.rmSync(stagedPath, { force: true });
+    return { ...created, sha256 };
+  } catch (error) {
+    fs.rmSync(stagedPath, { force: true });
     throw error;
   }
 }
@@ -1478,13 +1623,17 @@ function safeStoredPath(storedFilename: string) {
 
 function enqueueKnowledgeFileCleanup(input: {
   spaceId: string; knowledgeBaseId: string; documentId?: string | null; storedFilename: string;
+  storageProvider?: string | null; storageKey?: string | null; storageContainer?: string | null;
+  storageResourceType?: string | null; storageUrl?: string | null;
 }) {
   const now = new Date().toISOString();
   db.prepare(`INSERT INTO knowledge_file_cleanup
-    (id,space_id,knowledge_base_id,document_id,stored_filename,state,attempt,error,retry_at,created_at,updated_at)
-    VALUES (?,?,?,?,?,'pending',0,NULL,NULL,?,?) ON CONFLICT(stored_filename) DO NOTHING`)
+    (id,space_id,knowledge_base_id,document_id,stored_filename,storage_provider,storage_key,storage_container,
+     storage_resource_type,storage_url,state,attempt,error,retry_at,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,'pending',0,NULL,NULL,?,?) ON CONFLICT(stored_filename) DO NOTHING`)
     .run(crypto.randomUUID(), input.spaceId, input.knowledgeBaseId, input.documentId || null,
-      input.storedFilename, now, now);
+      input.storedFilename, input.storageProvider || 'local', input.storageKey || null,
+      input.storageContainer || null, input.storageResourceType || null, input.storageUrl || null, now, now);
 }
 
 /**
@@ -1492,12 +1641,13 @@ function enqueueKnowledgeFileCleanup(input: {
  * committed. A crash after unlinking but before acknowledgement is harmless:
  * force removal of the already-absent file succeeds on the next pass.
  */
-export function processKnowledgeFileCleanup(limit = 100) {
+export async function processKnowledgeFileCleanup(limit = 100) {
   const now = new Date().toISOString();
   const rows = db.prepare(`SELECT * FROM knowledge_file_cleanup
     WHERE state='pending' AND (retry_at IS NULL OR retry_at<=?)
     ORDER BY created_at,id LIMIT ?`).all(now, Math.max(1, Math.min(500, limit))) as Array<{
-      id: string; stored_filename: string; attempt: number;
+      id: string; stored_filename: string; attempt: number; storage_provider: string; storage_key: string | null;
+      storage_container: string | null; storage_resource_type: string | null; storage_url: string | null;
     }>;
   let completed = 0; let failed = 0;
   for (const row of rows) {
@@ -1506,6 +1656,14 @@ export function processKnowledgeFileCleanup(limit = 100) {
     if (!claimed) continue;
     try {
       fs.rmSync(safeStoredPath(row.stored_filename), { force: true });
+      if (row.storage_provider !== 'local' && row.storage_key) {
+        const removed = await removeStoredFile({
+          storageProvider: row.storage_provider as StoredFile['storageProvider'], storageKey: row.storage_key,
+          storageContainer: row.storage_container || undefined, storageResourceType: row.storage_resource_type || undefined,
+          storageUrl: row.storage_url || undefined
+        });
+        if (!removed) throw new Error('Managed knowledge file could not be removed.');
+      }
       const finishedAt = new Date().toISOString();
       db.prepare(`UPDATE knowledge_file_cleanup SET state='completed',error=NULL,retry_at=NULL,completed_at=?,updated_at=? WHERE id=?`)
         .run(finishedAt, finishedAt, row.id);
@@ -1522,12 +1680,26 @@ export function processKnowledgeFileCleanup(limit = 100) {
   return { inspected: rows.length, completed, failed };
 }
 
-export function knowledgeDocumentSourcePath(document: KnowledgeDocumentRecord) {
-  const row = db.prepare('SELECT stored_filename FROM knowledge_documents WHERE id=? AND space_id=?')
-    .get(document.id, document.spaceId) as { stored_filename: string } | undefined;
+export async function knowledgeDocumentSourcePath(document: KnowledgeDocumentRecord) {
+  const row = db.prepare(`SELECT stored_filename,storage_provider,storage_key,storage_container,storage_resource_type,storage_url
+    FROM knowledge_documents WHERE id=? AND space_id=?`)
+    .get(document.id, document.spaceId) as { stored_filename: string; storage_provider: string; storage_key: string | null;
+      storage_container: string | null; storage_resource_type: string | null; storage_url: string | null } | undefined;
   if (!row) throw new KnowledgeError('Knowledge document not found.', 404, 'KNOWLEDGE_DOCUMENT_NOT_FOUND');
   const resolved = safeStoredPath(row.stored_filename);
-  if (!fs.existsSync(resolved)) throw new KnowledgeError('The staged knowledge document is missing.', 409, 'KNOWLEDGE_DOCUMENT_FILE_MISSING');
+  if (!fs.existsSync(resolved) && row.storage_provider !== 'local' && row.storage_key) {
+    const bytes = await downloadStoredFile({
+      storageProvider: row.storage_provider as StoredFile['storageProvider'], storageKey: row.storage_key,
+      storageContainer: row.storage_container || undefined, storageResourceType: row.storage_resource_type || undefined,
+      storageUrl: row.storage_url || undefined
+    });
+    const digest = crypto.createHash('sha256').update(bytes).digest('hex');
+    if (bytes.length !== document.sizeBytes || digest !== document.sha256) {
+      throw new KnowledgeError('The managed knowledge document failed its integrity check.', 409, 'KNOWLEDGE_DOCUMENT_INTEGRITY_FAILED');
+    }
+    fs.writeFileSync(resolved, bytes, { flag: 'wx' });
+  }
+  if (!fs.existsSync(resolved)) throw new KnowledgeError('The managed knowledge document is missing.', 409, 'KNOWLEDGE_DOCUMENT_FILE_MISSING');
   return resolved;
 }
 
@@ -1561,8 +1733,9 @@ export function completeKnowledgeDelete(job: KnowledgeJobRecord, output: Record<
     lockKnowledgeJobLease(job);
     const now = new Date().toISOString();
     if (job.kind === 'document.delete' && job.documentId) {
-      const stored = db.prepare('SELECT stored_filename FROM knowledge_documents WHERE id=? AND space_id=?')
-        .get(job.documentId, job.spaceId) as { stored_filename: string } | undefined;
+      const stored = db.prepare(`SELECT stored_filename,storage_provider,storage_key,storage_container,storage_resource_type,storage_url
+        FROM knowledge_documents WHERE id=? AND space_id=?`)
+        .get(job.documentId, job.spaceId) as any;
       purgeKnowledgeEvidence(job.spaceId, job.knowledgeBaseId, job.documentId);
       db.prepare(`UPDATE knowledge_documents SET state='deleted',deleted_at=?,original_name='Deleted document',mime_type='application/octet-stream',
         size_bytes=0,sha256='deleted:'||id,page_count=NULL,chunk_count=0,entity_count=0,relationship_count=0,language=NULL,error=NULL,updated_at=?
@@ -1581,10 +1754,13 @@ export function completeKnowledgeDelete(job: KnowledgeJobRecord, output: Record<
         WHEN EXISTS(SELECT 1 FROM knowledge_documents WHERE knowledge_base_id=? AND state='ready' AND deleted_at IS NULL) THEN 'ready' ELSE 'empty' END,
         updated_at=? WHERE id=? AND space_id=?`).run(job.targetVersion || 0, job.knowledgeBaseId, now, job.knowledgeBaseId, job.spaceId);
       if (stored) enqueueKnowledgeFileCleanup({ spaceId: job.spaceId, knowledgeBaseId: job.knowledgeBaseId,
-        documentId: job.documentId, storedFilename: stored.stored_filename });
+        documentId: job.documentId, storedFilename: stored.stored_filename, storageProvider: stored.storage_provider,
+        storageKey: stored.storage_key, storageContainer: stored.storage_container,
+        storageResourceType: stored.storage_resource_type, storageUrl: stored.storage_url });
     } else if (job.kind === 'base.delete') {
-      const stored = db.prepare(`SELECT stored_filename FROM knowledge_documents WHERE knowledge_base_id=? AND space_id=? AND deleted_at IS NULL`)
-        .all(job.knowledgeBaseId, job.spaceId) as Array<{ stored_filename: string }>;
+      const stored = db.prepare(`SELECT stored_filename,storage_provider,storage_key,storage_container,storage_resource_type,storage_url
+        FROM knowledge_documents WHERE knowledge_base_id=? AND space_id=? AND deleted_at IS NULL`)
+        .all(job.knowledgeBaseId, job.spaceId) as any[];
       purgeKnowledgeEvidence(job.spaceId, job.knowledgeBaseId);
       db.prepare('DELETE FROM survey_knowledge_bases WHERE space_id=? AND knowledge_base_id=?')
         .run(job.spaceId, job.knowledgeBaseId);
@@ -1607,7 +1783,8 @@ export function completeKnowledgeDelete(job: KnowledgeJobRecord, output: Record<
       db.prepare(`UPDATE knowledge_base_embedding_profiles SET mode='disabled',state='disabled',error=NULL,updated_at=?
         WHERE knowledge_base_id=? AND space_id=?`).run(now, job.knowledgeBaseId, job.spaceId);
       for (const item of stored) enqueueKnowledgeFileCleanup({ spaceId: job.spaceId, knowledgeBaseId: job.knowledgeBaseId,
-        storedFilename: item.stored_filename });
+        storedFilename: item.stored_filename, storageProvider: item.storage_provider, storageKey: item.storage_key,
+        storageContainer: item.storage_container, storageResourceType: item.storage_resource_type, storageUrl: item.storage_url });
     }
     // Provider snapshots are required while a delete is queued or retrying, but
     // are no longer needed after the destructive operation has committed.
@@ -1620,7 +1797,7 @@ export function completeKnowledgeDelete(job: KnowledgeJobRecord, output: Record<
   })();
   // Keep filesystem side effects outside the SQLite transaction. Any failure is
   // retained durably and retried by the worker without rolling back redaction.
-  processKnowledgeFileCleanup();
+  void processKnowledgeFileCleanup();
   return completed;
 }
 

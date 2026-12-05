@@ -10,15 +10,28 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
+    "test:mail": "node --test test/mail-client.test.mjs",
+    "test:auth-redirects": "node --test test/auth-redirects.test.mjs",
+    "test:oidc-recovery": "node --test test/oidc-recovery-page.test.mjs",
+    "test:hub-pins": "node --test test/hub-pins.test.mjs",
+    "test:member-import": "node --test tests/member-import.test.mjs tests/invitation-view-contract.test.mjs tests/campaign-sequence-and-design.test.mjs",
+    "test:profile-completion": "node --test test/profile-completion.test.mjs src/__tests__/account-profile-schema.test.mjs",
+    "test:profile-ui": "node tests/profile-personal-ui.playwright.mjs",
+    "test:browser-notifications": "node --test test/browser-notification-relay.test.mjs",
+    "test:browser-notification-client": "node test/browser-notification-client.playwright.mjs",
+    "test:surface-retirement": "node --test test/legacy-ui-redirects.test.mjs",
+    "test:workspace-call-admin": "node --test test/workspace-call-admin.test.mjs",
+    "test:workspace-call-admin-ui": "node test/workspace-call-admin-ui.playwright.mjs",
     "seed-admin": "node src/seeds/seedAdminSimple.js",
     "seed-plans": "node src/seeds/seedPlans.js"
   },
   "dependencies": {
+    "@azure/storage-blob": "^12.28.0",
     "@node-saml/passport-saml": "^5.1.0",
     "axios": "^1.14.0",
-    "bcrypt": "^5.1.1",
     "bcryptjs": "^3.0.3",
     "cloudinary": "^2.5.0",
+    "countries-states-cities-service": "^1.5.1",
     "cookie-parser": "^1.4.7",
     "dotenv": "^16.5.0",
     "ejs": "^3.1.10",
@@ -33,6 +46,7 @@
     "pg": "^8.11.3",
     "pino": "^9.4.0",
     "samlify": "^2.10.2",
+    "web-push": "^3.6.7",
     "xlsx": "^0.18.5"
   },
   "pnpm": {
@@ -41,6 +55,7 @@
     }
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.1",
     "nodemon": "^3.1.10"
   }
 }

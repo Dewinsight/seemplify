@@ -8,9 +8,9 @@ const { CONFIG } = require('./config.cjs');
 const { AQL } = require('./aql.cjs');
 const { createReplayGuard, signRequest, tenantDatabaseName, verifyRequest } = require('./auth.cjs');
 const {
-  BENCHMARK_CLEANUP_CONFIRMATION, blendRetrievalScore, chunkText, createKnowledgeRuntime, groundedMentions,
+  BENCHMARK_CLEANUP_CONFIRMATION, blendRetrievalScore, chunkText, createKnowledgeRuntime, embedTexts, extractGraph, groundedMentions,
   normalizeRawRerankerScore, purgeKnowledgeEvidence, rerank,
-  selectDeclaredBindVars, upstreamResponseError, validateRetrieveInput, validateTestCleanupInput, vectorIndexState, weightedReciprocalRankFusion,
+  selectDeclaredBindVars, upstreamResponseError, validateRetrieveInput, validateScanInput, validateTestCleanupInput, vectorIndexState, weightedReciprocalRankFusion,
 } = require('./runtime.cjs');
 
 test('AQL requests send exactly their declared bind parameters', () => {
@@ -56,6 +56,27 @@ test('retrieval enforces five bases and graph depth two', () => {
   assert.throws(() => validateRetrieveInput({ ...base, knowledgeBases, graphDepth: 3 }), /between 0 and 2/);
 });
 
+test('graph snapshots prioritize the most broadly supported entities for bounded corpus analysis', () => {
+  assert.match(AQL.graphSnapshot, /LET supportingSourceCount = LENGTH\(UNIQUE/u);
+  assert.match(AQL.graphSnapshot, /SORT supportingSourceCount DESC, entity\.name ASC/u);
+  assert.match(AQL.graphSnapshot, /FILTER relation\.indexVersion <= @indexVersion/u);
+});
+
+test('corpus scanning is bounded and the static query retains tenant, base, document, and version filters', () => {
+  const input = validateScanInput({ requestId: 'scan_1', spaceId: 'space_1', knowledgeBaseId: 'base_1',
+    documentId: 'document_1', indexVersion: 4, offset: 32, limit: 16 });
+  assert.deepEqual(input, { requestId: 'scan_1', spaceId: 'space_1', knowledgeBaseId: 'base_1',
+    documentId: 'document_1', indexVersion: 4, offset: 32, limit: 16 });
+  assert.throws(() => validateScanInput({ ...input, offset: -1 }), /non-negative integer/);
+  assert.throws(() => validateScanInput({ ...input, limit: 51 }), /positive integer/);
+  assert.match(AQL.scanDocumentChunks, /chunk\.spaceId == @spaceId/);
+  assert.match(AQL.scanDocumentChunks, /chunk\.knowledgeBaseId == @knowledgeBaseId/);
+  assert.match(AQL.scanDocumentChunks, /chunk\.documentId == @documentId/);
+  assert.match(AQL.scanDocumentChunks, /chunk\.indexVersion <= @indexVersion/);
+  assert.match(AQL.scanDocumentChunks, /LIMIT @offset, @limit/);
+  assert.doesNotMatch(AQL.scanDocumentChunks, /embedding/);
+});
+
 test('structure-aware chunking preserves headings, pages, tables, overlap, and deterministic hashes', () => {
   const sections = Array.from({ length: 18 }, (_, index) => `<!-- page_number: ${index + 1} -->\n## Section ${index + 1}\n\n| Metric | Value |\n|---|---|\n| Throughput | ${index + 10} |\n\n${'Operational evidence remains grounded in this section. '.repeat(65)}`).join('\n\n');
   const chunks = chunkText(sections, CONFIG, { pageCount: 18 });
@@ -65,7 +86,7 @@ test('structure-aware chunking preserves headings, pages, tables, overlap, and d
   assert.ok(chunks.some((chunk) => chunk.text.includes('| Metric | Value |')));
 });
 
-test('grounding rejects a fabricated Terra span', () => {
+test('grounding rejects a fabricated ChatGPT span', () => {
   assert.throws(() => groundedMentions([{ quote: 'not present', start: 0, end: 11 }], 'source evidence', 0), (error) => {
     assert.equal(error.code, 'UNGROUNDED_GRAPH');
     assert.equal(error.status, 422);
@@ -79,7 +100,42 @@ test('only transport, 429, and upstream 5xx failures are retryable', () => {
   assert.deepEqual({ code: rejected.code, status: rejected.status, retryable: rejected.retryable }, { code: 'DOCLING_REQUEST_REJECTED', status: 422, retryable: false });
   const limited = upstreamResponseError('docling', { status: 429 }, 'busy');
   assert.deepEqual({ code: limited.code, status: limited.status, retryable: limited.retryable }, { code: 'DOCLING_UNAVAILABLE', status: 503, retryable: true });
-  assert.equal(upstreamResponseError('terra_graph', { status: 500 }, 'offline').retryable, true);
+  assert.equal(upstreamResponseError('chatgpt_graph', { status: 500 }, 'offline').retryable, true);
+});
+
+test('Experience knowledge graph calls use the central shared AI gateway and service credential', async () => {
+  let captured;
+  const serviceSecret = 'experience-local-service-secret';
+  await extractGraph('Acme supports Beta.', {
+    jobId: 'job-service-auth',
+    gatewaySecret: serviceSecret,
+    identity: { sub: 'idp-user-1', email: 'user@example.test', displayName: 'Test User' },
+    config: { ...CONFIG, host: '127.0.0.1',
+      services: { ...CONFIG.services, sharedAi: 'http://127.0.0.1:5001/api/internal/ai/v1' },
+      limits: { ...CONFIG.limits, graphWindowCharacters: 1000 } },
+    fetchImpl: async (url, init) => {
+      captured = { url, init };
+      return new Response(JSON.stringify({ data: { entities: [], claims: [], relations: [] } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
+  });
+  assert.equal(captured.url, 'http://127.0.0.1:5001/api/internal/ai/v1/complete');
+  assert.equal(captured.init.headers['x-seemplify-service'], 'experience-management');
+  assert.equal(captured.init.headers['x-seemplify-signature-version'], '2');
+  const body = captured.init.body;
+  const expected = crypto.createHmac('sha256', serviceSecret)
+    .update([
+      captured.init.headers['x-seemplify-timestamp'],
+      captured.init.headers['x-seemplify-nonce'],
+      'experience-management', 'POST', '/api/internal/ai/v1/complete', body
+    ].join('\n'))
+    .digest('hex');
+  assert.equal(captured.init.headers['x-seemplify-signature'], expected);
+  const payload = JSON.parse(body);
+  assert.equal(payload.activity, 'experience.knowledge.graph_extract');
+  assert.equal(payload.identity.sub, 'idp-user-1');
 });
 
 test('Arango ingesting is treated as an in-progress vector training state', async () => {
@@ -211,16 +267,58 @@ test('test tenant cleanup cannot target an arbitrary production space', () => {
 });
 
 test('status exposes a consistent ready and healthy contract', async () => {
+  const config = { ...CONFIG, services: { ...CONFIG.services, azureEmbedding: 'https://azure.example/embeddings' } };
   const runtime = createKnowledgeRuntime({
-    secrets: { 'arango-app': 'a', 'arango-provisioner': 'p', 'llm-service': 'l', 'tei-api': 't', 'docling-api': 'd' },
+    config,
+    secrets: { 'arango-app': 'a', 'arango-provisioner': 'p', 'chatgpt-gateway': 'l', 'tei-api': 't', 'docling-api': 'd' },
     appClient: {},
     provisionerClient: { authorization: 'Basic test', request: async () => ({ result: [] }) },
-    fetchImpl: async () => ({ ok: true, status: 200 }),
+    gteClient: { status: () => ({ state: 'ready', ready: true, accepting: true, queue: { waiting: 0 } }) },
+    fetchImpl: async (url) => ({
+      ok: true,
+      status: 200,
+      json: async () => String(url).includes('azure.example')
+        ? ({ data: [{ index: 0, embedding: [1] }] })
+        : ({})
+    }),
   });
   const status = await runtime.status();
   assert.equal(status.ready, true);
   assert.equal(status.healthy, true);
-  assert.deepEqual(Object.keys(status.services).sort(), ['arango', 'docling', 'embedding', 'gteEmbedding', 'reranker', 'terra']);
+  assert.deepEqual(Object.keys(status.services).sort(), ['arango', 'arangoApp', 'chatgpt', 'docling', 'embedding', 'gteEmbedding', 'reranker']);
+});
+
+test('Azure embeddings use the API key header, pinned dimensions, stable batching, and response order', async () => {
+  const calls = [];
+  const config = { ...CONFIG, services: { ...CONFIG.services, azureEmbedding: 'https://azure.example/embeddings' } };
+  const texts = Array.from({ length: 33 }, (_, index) => `chunk-${index}`);
+  const vectors = await embedTexts(texts, {
+    config,
+    apiKey: 'test-only-key',
+    fetchImpl: async (url, options) => {
+      const body = JSON.parse(options.body);
+      calls.push({ url, headers: options.headers, body });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: body.input.map((_, index) => ({
+          index: body.input.length - index - 1,
+          embedding: [body.input.length - index - 1]
+        })) })
+      };
+    }
+  });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map((call) => call.body.input.length), [32, 1]);
+  for (const call of calls) {
+    assert.equal(call.url, config.services.azureEmbedding);
+    assert.equal(call.headers['api-key'], 'test-only-key');
+    assert.equal(call.headers.authorization, undefined);
+    assert.equal(call.body.dimensions, 3072);
+    assert.equal(call.body.encoding_format, 'float');
+  }
+  assert.deepEqual(vectors.slice(0, 3), [[0], [1], [2]]);
+  assert.deepEqual(vectors.at(-1), [0]);
 });
 
 test('index response exposes canonical relationshipCount and scoped receipt metadata', async () => {
@@ -253,7 +351,7 @@ test('index response exposes canonical relationshipCount and scoped receipt meta
   try {
     const runtime = createKnowledgeRuntime({
       config, appClient: app, provisionerClient: provisioner,
-      secrets: { 'arango-app': 'a', 'arango-provisioner': 'p', 'llm-service': 'l', 'tei-api': 't', 'docling-api': 'd' },
+      secrets: { 'arango-app': 'a', 'arango-provisioner': 'p', 'chatgpt-gateway': 'l', 'tei-api': 't', 'docling-api': 'd' },
       extractDocument: async () => ({ text: 'Acme works with Beta', pageCount: 1 }),
       embedTexts: async (texts) => texts.map(() => [1, 0]),
       extractGraph: async () => ({ windows: 1, claims: [], entities: [
@@ -263,6 +361,7 @@ test('index response exposes canonical relationshipCount and scoped receipt meta
     });
     const result = await runtime.index({
       jobId: 'job_contract', spaceId: 'space_contract',
+      aiIdentity: { sub: 'idp-user-1', email: 'user@example.test', displayName: 'Test User' },
       knowledgeBase: { id: 'base_contract', indexVersion: 1, embeddingModel: config.models.embedding.id, embeddingDimension: 2, chunkerVersion: 'structured-v1' },
       document: { id: 'doc_contract', sourcePath: filename, originalName: 'source.md', mimeType: 'text/markdown', sizeBytes: fs.statSync(filename).size, sha256: crypto.createHash('sha256').update(fs.readFileSync(filename)).digest('hex'), metadata: {} },
     });

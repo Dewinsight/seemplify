@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html>
+<html lang="en" data-learning-ui>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><%= title %></title>
   <style><%- include('../public/css/idp-theme.css') %></style>
   <link rel="stylesheet" href="/css/main.css">
-  <script src="/js/theme.js?v=2"></script>
+  <script src="/js/theme.js?v=3"></script>
   <style>
     .partner-shell {
       max-width: 1220px;
@@ -416,8 +416,11 @@
       }
     }
   </style>
+  <link rel="icon" type="image/svg+xml" href="<%= typeof brandKey === 'string' && brandKey === 'aiin' ? '/images/aiin_logo.png' : '/images/seemplify-favicon.svg' %>">
+  <link rel="stylesheet" href="/css/seemplify-brand.css?v=20260811-1">
+  <%- include('./partials/experience-ui-head') %>
 </head>
-<body>
+<body class="learning-app">
   <%- include('./partials/nav', { user, activePage, activeLmsView: '' }) %>
 
   <% const section = activeSection || 'overview' %>
@@ -515,7 +518,7 @@
   <% const partnerSalesExportHref = `/api/reports/sales/export${reportQueryString ? `?${reportQueryString}` : ''}` %>
   <% const partnerCommissionExportHref = `/api/reports/commissions/export${reportQueryString ? `?${reportQueryString}` : ''}` %>
 
-  <main class="partner-shell">
+  <main id="main-content" class="partner-shell">
     <aside class="partner-side">
       <div class="partner-side-header">
         <p class="partner-side-kicker">Partner Control</p>
@@ -558,7 +561,7 @@
             </div>
             <div>
               <h1>Partner Dashboard</h1>
-              <p>Track organization performance, agent productivity, payout readiness, and publishing pressure from one aligned purple workspace.</p>
+              <p>Review organisation sales, courses, agents, and commission payments.</p>
             </div>
 
             <div class="stats-grid">
@@ -574,7 +577,7 @@
             </div>
           </div>
           <div class="dashboard-hero-media">
-            <img src="/images/aiin-learning-hero-graphic-new.png" alt="AIIN Learning partner workspace">
+            <img src="/images/aiin-learning-hero-graphic-new.png" alt="<%= brandLearningName || 'Seemplify Learning' %> partner workspace">
           </div>
         </article>
 

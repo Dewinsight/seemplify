@@ -1,11 +1,39 @@
 const mongoose = require('mongoose');
+const { ORGANIZATION_MEMBERSHIP_ROLES } = require('../utils/organizationRoles');
 
 const UserSchema = new mongoose.Schema({
+  idpSubject: {
+    type: String,
+    trim: true,
+    sparse: true,
+    index: true,
+  },
   email: {
     type: String,
     required: true,
     unique: true,
     lowercase: true,
+  },
+  // Stable subject issued by the Seemplify identity provider.  Cross-product
+  // services use this value to resolve the same person without coupling
+  // themselves to Recruiter's local Mongo ObjectId.
+  idpSubject: {
+    type: String,
+    trim: true,
+    maxlength: 255,
+    index: true,
+    sparse: true,
+    unique: true,
+  },
+  // Identity-only rows are created when another Seemplify product needs the
+  // shared ChatGPT account service before the person has ever opened
+  // Recruiter. They are not Recruiter accounts and must never authenticate
+  // locally or fund Recruiter background work. A successful Recruiter OIDC
+  // membership/app-access sync is the only flow allowed to clear this flag.
+  sharedAIOnly: {
+    type: Boolean,
+    default: false,
+    index: true,
   },
   password: {
     type: String,
@@ -29,6 +57,10 @@ const UserSchema = new mongoose.Schema({
       type: String, // URL to profile picture
       trim: true,
     },
+    avatarStorageProvider: { type: String, enum: ['cloudinary', 'azure-blob'] },
+    avatarStorageKey: { type: String, trim: true },
+    avatarStorageContainer: { type: String, trim: true },
+    avatarStorageResourceType: { type: String, trim: true },
     title: {
       type: String, // Job title like "HR Manager", "Recruiter"
       trim: true,
@@ -190,7 +222,7 @@ const UserSchema = new mongoose.Schema({
     },
     role: {
       type: String,
-      enum: ['owner', 'admin', 'hr_manager', 'recruiter', 'interviewer', 'employee'],
+      enum: ORGANIZATION_MEMBERSHIP_ROLES,
       required: true
     },
     joinedAt: {
@@ -200,12 +232,24 @@ const UserSchema = new mongoose.Schema({
     isActive: {
       type: Boolean,
       default: true
-    }
+    },
+    idpPermissions: { type: [String], default: undefined },
+    idpPermissionScopes: { type: mongoose.Schema.Types.Mixed, default: undefined },
+    idpAccessRoleKeys: { type: [String], default: undefined },
+    idpAuthorizationRevision: { type: Number, default: null }
   }],
   currentOrganization: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Organization'
   },
+  // Product authorization is organization-scoped. A person can have
+  // Recruiter in org A and Performance-only access in org B; a global user
+  // flag cannot safely answer which org may use this account for CV work.
+  recruiterAuthorizedOrganizations: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Organization'
+  }],
+  recruiterAppAccessSyncedAt: { type: Date, default: null },
   hasCompletedOrganizationSetup: {
     type: Boolean,
     default: false
@@ -350,19 +394,29 @@ UserSchema.methods.getOrganizationRole = function(organizationId) {
 };
 
 UserSchema.methods.hasOrganizationPermission = function(organizationId, permission) {
-  const role = this.getOrganizationRole(organizationId);
+  const normalizeOrgId = (value) => (value && value._id ? value._id : value)?.toString?.();
+  const membership = this.organizationMemberships.find(
+    m => normalizeOrgId(m.organization) === organizationId.toString() && m.isActive
+  );
+  if (Array.isArray(membership?.idpPermissions)) {
+    return membership.idpPermissions.includes(permission);
+  }
+  const role = membership?.role;
   if (!role) return false;
   
   const permissions = {
     owner: ['all'],
-    admin: ['manage_users', 'manage_jobs', 'manage_candidates', 'view_analytics'],
-    hr_manager: ['manage_jobs', 'manage_candidates', 'view_analytics'],
-    recruiter: ['manage_candidates', 'view_jobs'],
-    interviewer: ['view_candidates', 'view_jobs'],
-    employee: ['view_jobs'] // Employees have minimal read-only access
+    admin: ['all'],
+    hr_manager: ['manage_users', 'manage_settings', 'view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
+    recruiter: ['view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
+    interviewer: ['view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
+    employee: ['view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
+    member: ['view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
+    staff: ['view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics']
   };
-  
-  return permissions[role].includes(permission) || permissions[role].includes('all');
+
+  const rolePermissions = permissions[role] || [];
+  return rolePermissions.includes(permission) || rolePermissions.includes('all');
 };
 
 UserSchema.methods.isOrganizationMember = function(organizationId) {
@@ -474,6 +528,7 @@ UserSchema.index({ isActive: 1 });
 UserSchema.index({ createdAt: -1 });
 UserSchema.index({ currentOrganization: 1 });
 UserSchema.index({ 'organizationMemberships.organization': 1 });
+UserSchema.index({ recruiterAuthorizedOrganizations: 1 });
 UserSchema.index({ hasCompletedOrganizationSetup: 1 });
 UserSchema.index({ nylasGrantId: 1 }, { sparse: true }); // Sparse index for grant lookups
 UserSchema.index({ grantConnectedAt: -1 }, { sparse: true }); // For finding oldest grants

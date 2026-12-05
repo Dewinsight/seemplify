@@ -1,13 +1,18 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useLayoutEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import Script from 'next/script';
 import { useUserContext, useOrganizations } from '@/lib/hooks';
 import { authApi, handleAuthCallback } from '@/lib/api';
 import { resolveIdpUrl } from '@/lib/runtimeConfig';
+import { exitPayrollToHub } from '@/lib/productExit';
 import { PayrollViewModeProvider, PayrollViewMode } from '@/context/PayrollViewModeContext';
 import PageGuide from '@/components/PageGuide';
+import ThemePreferenceMenu from '@/components/ThemePreferenceMenu';
+import { applyThemePreference, readThemePreference } from '@/lib/theme-sync';
+import AttendancePresenceReporter from '@/components/AttendancePresenceReporter';
 import './globals.css';
 import {
   LayoutGrid,
@@ -16,7 +21,6 @@ import {
   Clock,
   Calculator,
   Settings,
-  LogOut,
   Menu,
   X,
   ChevronDown,
@@ -26,6 +30,7 @@ import {
   CheckCircle,
   Check,
   Wallet,
+  Landmark,
   History,
   Coins,
   ChevronRight,
@@ -75,6 +80,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const [mobileExpandedDropdown, setMobileExpandedDropdown] = useState<string | null>(null);
   const [viewMode, setViewModeState] = useState<PayrollViewMode>('personal');
 
+  useLayoutEffect(() => {
+    applyThemePreference(readThemePreference());
+  }, []);
+
   useEffect(() => {
     handleAuthCallback();
   }, []);
@@ -110,6 +119,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const setViewMode = (mode: PayrollViewMode) => {
     if (!isHRAdmin) return;
 
+    setOpenDropdown(null);
+    setOrgMenuOpen(false);
+    setUserMenuOpen(false);
     setViewModeState(mode);
 
     if (typeof window !== 'undefined') {
@@ -128,12 +140,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     (Array.isArray(organizations) && organizations.length > 1
       ? organizations.find((o: any) => o.isCurrent)?.name || organizations[0]?.name
       : 'Organization');
-
-  const handleLogout = async () => {
-    setUserMenuOpen(false);
-    await authApi.logout();
-    router.push('/login');
-  };
 
   const handleSwitchOrganization = async (orgId: string) => {
     if (switchingOrg) return;
@@ -155,13 +161,17 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   const isLoginPage = pathname === '/login';
   const hubUrl = resolveIdpUrl();
+  const handleHubExit = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    void exitPayrollToHub(hubUrl);
+  };
   const hasOrganizations = Array.isArray(organizations) && organizations.length > 0;
   const showNoOrganizations = !contextLoading && !orgsLoading && user && !hasOrganizations;
 
   if (isLoginPage) {
     return (
-      <html lang="en">
-        <body>
+      <html lang="en" suppressHydrationWarning>
+        <body className="payroll-login-shell">
           {children}
         </body>
       </html>
@@ -170,8 +180,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   if (showNoOrganizations) {
     return (
-      <html lang="en">
-        <body className="bg-[rgb(var(--background-start-rgb))]">
+      <html lang="en" suppressHydrationWarning>
+        <body className="payroll-app-shell bg-[rgb(var(--background-start-rgb))]">
+          <Script src={`${hubUrl.replace(/\/$/, '')}/js/seemplify-browser-realtime.js?v=1`} strategy="afterInteractive" />
           <div className="bg-noise" />
           <div className="min-h-screen flex items-center justify-center px-4 py-16">
             <div className="w-full max-w-xl rounded-2xl border border-zinc-700/50 bg-gradient-to-br from-zinc-900/90 to-zinc-800/90 p-8 text-center shadow-2xl">
@@ -187,6 +198,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               </p>
               <a
                 href={hubUrl}
+                onClick={handleHubExit}
                 className="mt-6 inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-amber-500 via-orange-500 to-yellow-500 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-amber-500/20 transition-all hover:shadow-amber-500/30 hover:scale-105 focus:outline-none focus:ring-2 focus:ring-amber-500/50"
               >
                 <LayoutGrid className="h-4 w-4" />
@@ -202,6 +214,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const personalNavItems: NavItem[] = [
     { name: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
     { name: 'My Payslips', href: '/payslips', icon: FileText },
+    { name: 'Banking', href: '/banking', icon: Landmark },
+    { name: 'Dependents', href: '/dependents', icon: Users },
     { name: 'My Requests', href: '/requests', icon: Clock },
   ];
 
@@ -213,6 +227,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         { name: 'Run Payroll', href: '/admin/run', icon: Calculator },
         { name: 'Payroll History', href: '/admin/runs', icon: History },
         { name: 'Approvals', href: '/admin/approvals', icon: CheckCircle },
+        { name: 'Bank changes', href: '/admin/banking-approvals', icon: Landmark },
       ],
     },
     {
@@ -235,6 +250,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       name: 'Settings',
       icon: Settings,
       items: [
+        { name: 'Legal Employers', href: '/admin/settings/employer-entities', icon: Building2 },
         { name: 'Tax Rules', href: '/admin/settings/tax', icon: Calculator },
         { name: 'Currencies', href: '/admin/currencies', icon: Coins },
       ],
@@ -256,18 +272,20 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <html lang="en">
-      <body className="bg-[rgb(var(--background-start-rgb))]">
+    <html lang="en" suppressHydrationWarning>
+      <body className="payroll-app-shell bg-[rgb(var(--background-start-rgb))]">
+        <Script src={`${hubUrl.replace(/\/$/, '')}/js/seemplify-browser-realtime.js?v=1`} strategy="afterInteractive" />
         <div className="bg-noise" />
 
         <PayrollViewModeProvider value={providerValue}>
+          <AttendancePresenceReporter />
           <div className="min-h-screen">
-            <nav className="fixed top-0 left-0 right-0 z-50 border-b border-zinc-800/60 bg-zinc-950/80 backdrop-blur-xl">
+            <nav className="fixed top-0 left-0 right-0 z-50 border-b border-zinc-800/60 bg-zinc-950">
               <div className="mx-auto px-4 lg:px-8">
                 <div className="flex h-16 items-center justify-between">
                   <Link href="https://seemplifyai.com" className="flex items-center gap-3 group">
-                    <div className="relative h-10 w-10 rounded-xl bg-gradient-to-br from-amber-500 via-orange-500 to-yellow-500 flex items-center justify-center shadow-lg shadow-amber-500/20 transition-transform duration-300 group-hover:scale-105">
-                      <DollarSign className="h-5 w-5 text-white" />
+                    <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-amber-500/25 bg-amber-500/10 text-amber-500">
+                      <DollarSign className="h-5 w-5" />
                     </div>
                     <div className="hidden sm:block">
                       <div className="text-sm font-semibold text-white">Payroll Management</div>
@@ -297,7 +315,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                           return (
                             <div key={dropdown.name} className="relative">
                               <button
-                                onClick={() => setOpenDropdown(isOpen ? null : dropdown.name)}
+                                onClick={() => {
+                                  setOrgMenuOpen(false);
+                                  setUserMenuOpen(false);
+                                  setOpenDropdown(isOpen ? null : dropdown.name);
+                                }}
                                 className={cn(
                                   'flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200',
                                   isActive || isOpen
@@ -315,10 +337,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                               {isOpen && (
                                 <>
                                   <div
-                                    className="fixed inset-0 z-40"
+                                    className="fixed inset-x-0 bottom-0 top-16 z-40"
                                     onClick={() => setOpenDropdown(null)}
                                   />
-                                  <div className="absolute left-0 top-11 w-52 rounded-xl border border-zinc-800 bg-zinc-950 shadow-2xl overflow-hidden z-50">
+                                  <div className="payroll-popover absolute left-0 top-11 z-50 w-52">
                                     {dropdown.items.map((item) => {
                                       const itemPath = item.href.split('?')[0];
                                       const itemActive = pathname === itemPath || (itemPath !== '/' && pathname.startsWith(itemPath));
@@ -327,12 +349,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                                           key={item.href}
                                           href={item.href}
                                           onClick={() => setOpenDropdown(null)}
-                                          className={cn(
-                                            'flex items-center gap-2 px-4 py-2.5 text-sm transition-colors',
-                                            itemActive
-                                              ? 'bg-zinc-800/80 text-white'
-                                              : 'text-zinc-400 hover:text-white hover:bg-zinc-800/50'
-                                          )}
+                                          className={cn('payroll-popover-item', itemActive && 'is-active')}
                                         >
                                           <item.icon className="h-4 w-4" />
                                           {item.name}
@@ -371,6 +388,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   </div>
 
                   <div className="flex items-center gap-3">
+                    <ThemePreferenceMenu />
                     {isHRAdmin && (
                       <div className="hidden md:flex items-center rounded-lg border border-zinc-800 bg-zinc-900/70 p-1">
                         <button
@@ -378,7 +396,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                           className={cn(
                             'px-3 py-1.5 text-xs rounded-md font-medium transition-colors',
                             effectiveViewMode === 'admin'
-                              ? 'bg-zinc-700 text-white'
+                              ? 'suite-view-active'
                               : 'text-zinc-400 hover:text-zinc-200'
                           )}
                         >
@@ -389,7 +407,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                           className={cn(
                             'px-3 py-1.5 text-xs rounded-md font-medium transition-colors',
                             effectiveViewMode === 'personal'
-                              ? 'bg-zinc-700 text-white'
+                              ? 'suite-view-active'
                               : 'text-zinc-400 hover:text-zinc-200'
                           )}
                         >
@@ -401,7 +419,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                     {showOrgSwitcher && (
                       <div className="hidden md:block relative">
                         <button
-                          onClick={() => setOrgMenuOpen(!orgMenuOpen)}
+                          onClick={() => {
+                            setOpenDropdown(null);
+                            setUserMenuOpen(false);
+                            setOrgMenuOpen(!orgMenuOpen);
+                          }}
                           className="flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800/70 transition-colors"
                         >
                           <Building2 className="h-4 w-4" />
@@ -411,22 +433,19 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                         {orgMenuOpen && (
                           <>
                             <div
-                              className="fixed inset-0 z-40"
+                              className="fixed inset-x-0 bottom-0 top-16 z-40"
                               onClick={() => setOrgMenuOpen(false)}
                             />
-                            <div className="absolute right-0 top-12 w-64 rounded-xl border border-white/[0.08] bg-[#0a0a0c] shadow-2xl overflow-hidden z-50">
+                            <div className="payroll-popover absolute right-0 top-12 z-50 w-64">
                               {organizations.map((org: any) => (
                                 <button
                                   key={org.id}
                                   onClick={() => !org.isCurrent && handleSwitchOrganization(org.id)}
                                   disabled={org.isCurrent || switchingOrg}
-                                  className={cn(
-                                    'w-full text-left px-4 py-3 text-sm hover:bg-zinc-800/70 transition-colors',
-                                    org.isCurrent && 'bg-zinc-800/70 cursor-default'
-                                  )}
+                                  className={cn('payroll-popover-item px-4 py-3', org.isCurrent && 'is-active cursor-default')}
                                 >
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="text-zinc-200 truncate">{org.name}</span>
+                                    <span className="truncate">{org.name}</span>
                                     <div className="flex items-center gap-2">
                                       <span className="text-xs text-zinc-500 flex-shrink-0">{org.role}</span>
                                       {org.isCurrent && <Check className="h-4 w-4 text-green-500" />}
@@ -442,10 +461,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
                     <div className="relative">
                       <button
-                        onClick={() => setUserMenuOpen(!userMenuOpen)}
+                        onClick={() => {
+                          setOpenDropdown(null);
+                          setOrgMenuOpen(false);
+                          setUserMenuOpen(!userMenuOpen);
+                        }}
                         className="flex items-center gap-2 rounded-lg hover:bg-zinc-800/50 p-2 transition-colors"
                       >
-                        <div className="h-9 w-9 rounded-full bg-gradient-to-br from-amber-500 via-orange-500 to-yellow-500 flex items-center justify-center ring-2 ring-zinc-800">
+                        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-amber-600 ring-2 ring-zinc-800">
                           <span className="text-sm font-semibold text-white">{userName.charAt(0)}</span>
                         </div>
                         <div className="hidden lg:block text-left">
@@ -457,13 +480,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                       {userMenuOpen && (
                         <>
                           <div
-                            className="fixed inset-0 z-40"
+                            className="fixed inset-x-0 bottom-0 top-16 z-40"
                             onClick={() => setUserMenuOpen(false)}
                           />
-                          <div className="absolute right-0 top-14 w-56 rounded-xl border border-zinc-800 bg-zinc-950 shadow-2xl overflow-hidden z-50">
-                            <div className="p-3 border-b border-zinc-800/60">
-                              <div className="text-sm font-medium text-white truncate">{userName}</div>
-                              <div className="text-xs text-zinc-500 truncate">{userEmail}</div>
+                          <div className="payroll-popover absolute right-0 top-14 z-50 w-56">
+                            <div className="payroll-popover-header p-3">
+                              <div className="payroll-dialog-title truncate text-sm font-medium">{userName}</div>
+                              <div className="payroll-dialog-copy truncate text-xs">{userEmail}</div>
                               {roleDisplay && (
                                 <div className="mt-1">
                                   <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/30 text-amber-300 text-xs font-medium">
@@ -473,16 +496,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                               )}
                             </div>
                             <div className="py-2">
-                              <button
-                                className="w-full text-left px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-800/70 transition-colors flex items-center gap-2"
-                                onClick={() => {
-                                  setUserMenuOpen(false);
-                                  handleLogout();
-                                }}
+                            <a
+                                href={hubUrl}
+                                onClick={(event) => { setUserMenuOpen(false); handleHubExit(event); }}
+                                className="payroll-popover-item px-4 py-2"
                               >
-                                <LogOut className="h-4 w-4" />
-                                Logout
-                              </button>
+                                <LayoutGrid className="h-4 w-4" />
+                                Back to App Hub
+                              </a>
                             </div>
                           </div>
                         </>
@@ -504,10 +525,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             {mobileOpen && (
               <>
                 <div
-                  className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 lg:hidden"
+                  className="payroll-overlay lg:hidden"
                   onClick={() => setMobileOpen(false)}
                 />
-                <div className="fixed inset-y-0 right-0 w-80 max-w-[85vw] bg-[#0a0a0c] border-l border-white/[0.08] shadow-2xl z-50 lg:hidden overflow-y-auto">
+                <div className="payroll-mobile-drawer fixed inset-y-0 right-0 z-[51] w-80 max-w-[85vw] overflow-y-auto lg:hidden">
                   <div className="p-4">
                     <div className="flex items-center justify-between mb-6">
                       <div className="flex items-center gap-2">
@@ -527,6 +548,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                       </button>
                     </div>
 
+                    <ThemePreferenceMenu mobile />
+
                     {isHRAdmin && (
                       <div className="mb-5 rounded-lg border border-zinc-800 bg-zinc-900/70 p-1 flex items-center">
                         <button
@@ -534,7 +557,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                           className={cn(
                             'flex-1 px-3 py-2 text-xs rounded-md font-medium transition-colors',
                             effectiveViewMode === 'admin'
-                              ? 'bg-zinc-700 text-white'
+                              ? 'suite-view-active'
                               : 'text-zinc-400 hover:text-zinc-200'
                           )}
                         >
@@ -545,7 +568,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                           className={cn(
                             'flex-1 px-3 py-2 text-xs rounded-md font-medium transition-colors',
                             effectiveViewMode === 'personal'
-                              ? 'bg-zinc-700 text-white'
+                              ? 'suite-view-active'
                               : 'text-zinc-400 hover:text-zinc-200'
                           )}
                         >
@@ -567,7 +590,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                           <ChevronDown className="h-4 w-4 text-zinc-500" />
                         </button>
                         {orgMenuOpen && (
-                          <div className="mt-2 rounded-lg border border-white/[0.08] bg-[#0a0a0c] overflow-hidden">
+                          <div className="payroll-popover mt-2">
                             {organizations.map((org: any) => (
                               <button
                                 key={org.id}
@@ -578,13 +601,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                                   }
                                 }}
                                 disabled={org.isCurrent || switchingOrg}
-                                className={cn(
-                                  'w-full text-left px-3 py-2.5 text-sm hover:bg-zinc-800/70 transition-colors',
-                                  org.isCurrent && 'bg-zinc-800/70 cursor-default'
-                                )}
+                                className={cn('payroll-popover-item px-3 py-2.5', org.isCurrent && 'is-active cursor-default')}
                               >
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="text-zinc-200 truncate">{org.name}</span>
+                                  <span className="truncate">{org.name}</span>
                                   <div className="flex items-center gap-2">
                                     <span className="text-xs text-zinc-500">{org.role}</span>
                                     {org.isCurrent && <Check className="h-4 w-4 text-green-500" />}
@@ -696,7 +716,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               </>
             )}
 
-            <main className="pt-16 min-h-screen">
+            <main className="min-h-screen bg-[var(--suite-canvas)] pt-16 transition-colors duration-150">
               <div className="mx-auto px-4 py-8 lg:px-8 max-w-7xl">
                 {children}
               </div>

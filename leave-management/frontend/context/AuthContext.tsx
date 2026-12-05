@@ -4,6 +4,11 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { User, Organization } from '@/types';
 import { authApi } from '@/lib/api';
 import { websocketService } from '@/lib/websocket';
+import {
+  isInvalidatedByCentralLogout,
+  markCentralSessionEstablished,
+  watchForCentralLogout,
+} from '@/lib/centralSession';
 
 interface AuthContextType {
   user: User | null;
@@ -32,6 +37,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const token = hash.split('access_token=')[1]?.split('&')[0];
           if (token) {
             localStorage.setItem('accessToken', token);
+            markCentralSessionEstablished();
             // Clear hash
             window.history.replaceState(null, '', window.location.pathname);
           }
@@ -40,7 +46,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // Check if we have a token before making the request
       const token = typeof window !== 'undefined' ? localStorage.getItem('accessToken') : null;
-      if (!token) {
+      if (!token || isInvalidatedByCentralLogout(token)) {
+        localStorage.removeItem('accessToken');
         setUser(null);
         setCurrentOrganization(null);
         setIsLoading(false);
@@ -78,6 +85,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     loadUser();
   }, [loadUser]);
+
+  useEffect(() => watchForCentralLogout(
+    () => localStorage.getItem('accessToken'),
+    () => {
+      websocketService.disconnect();
+      localStorage.removeItem('accessToken');
+      setUser(null);
+      setCurrentOrganization(null);
+      window.location.href = '/login';
+    }
+  ), []);
 
   // WebSocket connection for real-time updates
   useEffect(() => {

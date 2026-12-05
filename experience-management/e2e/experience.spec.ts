@@ -10,7 +10,7 @@ test('space settings renders safely when stored timestamps are malformed', async
 
   await page.goto('/login');
   await page.getByLabel('Email').fill('qa@seemplify.local');
-  await page.getByLabel('Password').fill('Playwright-Test-Password-2026!');
+  await page.getByLabel('Password', { exact: true }).fill('Playwright-Test-Password-2026!');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Experience overview' })).toBeVisible();
 
@@ -86,7 +86,7 @@ test('authenticated live refresh stream connects and emits its handshake', async
   test.skip(testInfo.project.name !== 'desktop-chromium', 'One browser project verifies the shared event stream');
   await page.goto('/login');
   await page.getByLabel('Email').fill('qa@seemplify.local');
-  await page.getByLabel('Password').fill('Playwright-Test-Password-2026!');
+  await page.getByLabel('Password', { exact: true }).fill('Playwright-Test-Password-2026!');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Experience overview' })).toBeVisible();
   const result = await page.evaluate(() => new Promise<{ connected: boolean; readyState: number }>((resolve) => {
@@ -100,17 +100,17 @@ test('authenticated live refresh stream connects and emits its handshake', async
 });
 
 test('sidebar runtime identity stays readable and opens the AI queue', async ({ page }, testInfo) => {
-  const providerLabel = 'Terra (Codex local-cloud through managed Local Control Center)';
+  const providerLabel = 'ChatGPT Connect (hosted Codex gateway)';
   const mobile = testInfo.project.name === 'mobile-chromium';
   if (!mobile) await page.setViewportSize({ width: 768, height: 800 });
   await page.route('**/api/runtime', (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify({ terra: { ready: true, reachable: true, providerLabel }, worker: { active: 0, concurrency: 1 } })
+    body: JSON.stringify({ ai: { codex: { account: { connected: true }, selectedModel: providerLabel } }, worker: { active: 0, concurrency: 1 } })
   }));
   await page.goto('/login');
   await page.getByLabel('Email').fill('qa@seemplify.local');
-  await page.getByLabel('Password').fill('Playwright-Test-Password-2026!');
+  await page.getByLabel('Password', { exact: true }).fill('Playwright-Test-Password-2026!');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Experience overview' })).toBeVisible();
 
@@ -196,7 +196,7 @@ test('admin builds, publishes and receives a survey response through the public 
   await page.goto('/');
   await expect(page).toHaveURL(/\/login$/);
   await page.getByLabel('Email').fill('qa@seemplify.local');
-  await page.getByLabel('Password').fill('Playwright-Test-Password-2026!');
+  await page.getByLabel('Password', { exact: true }).fill('Playwright-Test-Password-2026!');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Experience overview' })).toBeVisible();
 
@@ -232,7 +232,7 @@ test('survey editor selects, reorders across pages, and accepts a dragged questi
   test.skip(testInfo.project.name !== 'desktop-chromium', 'Desktop exercises precise pointer and keyboard drag interactions');
   await page.goto('/login');
   await page.getByLabel('Email').fill('qa@seemplify.local');
-  await page.getByLabel('Password').fill('Playwright-Test-Password-2026!');
+  await page.getByLabel('Password', { exact: true }).fill('Playwright-Test-Password-2026!');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Experience overview' })).toBeVisible();
 
@@ -337,7 +337,7 @@ test('runs a sequenced survey campaign through completion', async ({ page }, tes
   test.skip(Boolean(process.env.PLAYWRIGHT_EXTERNAL_URL), 'Outbound campaign delivery is exercised only against the local log-mode provider');
   await page.goto('/login');
   await page.getByLabel('Email').fill('qa@seemplify.local');
-  await page.getByLabel('Password').fill('Playwright-Test-Password-2026!');
+  await page.getByLabel('Password', { exact: true }).fill('Playwright-Test-Password-2026!');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Experience overview' })).toBeVisible();
 
@@ -466,7 +466,7 @@ test('runs a sequenced survey campaign through completion', async ({ page }, tes
 test('admin surface and public survey remain usable at a narrow mobile viewport', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile-chromium', 'Dedicated responsive check');
   await page.goto('/login');
-  await page.getByLabel('Email').fill('qa@seemplify.local'); await page.getByLabel('Password').fill('Playwright-Test-Password-2026!'); await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByLabel('Email').fill('qa@seemplify.local'); await page.getByLabel('Password', { exact: true }).fill('Playwright-Test-Password-2026!'); await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Experience overview' })).toBeVisible();
   await page.getByRole('button', { name: 'Open navigation' }).click();
   await expect(page.getByRole('navigation', { name: 'Primary navigation' })).toBeVisible();
@@ -478,7 +478,7 @@ test('admin surface and public survey remain usable at a narrow mobile viewport'
 test('conditional respondent logic skips a page and opens a recovery case', async ({ page }, testInfo) => {
   await page.goto('/login');
   await page.getByLabel('Email').fill('qa@seemplify.local');
-  await page.getByLabel('Password').fill('Playwright-Test-Password-2026!');
+  await page.getByLabel('Password', { exact: true }).fill('Playwright-Test-Password-2026!');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Experience overview' })).toBeVisible();
   const suffix = `${testInfo.project.name}-${Date.now()}`;
@@ -516,7 +516,7 @@ test('conditional respondent logic skips a page and opens a recovery case', asyn
 test('opens and tracks a manual recovery case from the service recovery workspace', async ({ page }, testInfo) => {
   await page.goto('/login');
   await page.getByLabel('Email').fill('qa@seemplify.local');
-  await page.getByLabel('Password').fill('Playwright-Test-Password-2026!');
+  await page.getByLabel('Password', { exact: true }).fill('Playwright-Test-Password-2026!');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Experience overview' })).toBeVisible();
   const suffix = `${testInfo.project.name}-${Date.now()}`;
@@ -559,7 +559,7 @@ test('opens and tracks a manual recovery case from the service recovery workspac
 test('requests and approves a subscription through the workspace and platform administration', async ({ page }, testInfo) => {
   await page.goto('/login');
   await page.getByLabel('Email').fill('qa@seemplify.local');
-  await page.getByLabel('Password').fill('Playwright-Test-Password-2026!');
+  await page.getByLabel('Password', { exact: true }).fill('Playwright-Test-Password-2026!');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Experience overview' })).toBeVisible();
 
@@ -631,7 +631,7 @@ test('root administration manages a user role and workspace access with an audit
   await page.request.post('/api/auth/logout');
   await page.goto('/login');
   await page.getByLabel('Email').fill('qa@seemplify.local');
-  await page.getByLabel('Password').fill('Playwright-Test-Password-2026!');
+  await page.getByLabel('Password', { exact: true }).fill('Playwright-Test-Password-2026!');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Experience overview' })).toBeVisible();
 
@@ -641,15 +641,16 @@ test('root administration manages a user role and workspace access with an audit
   await expect(userRow).toBeVisible();
   await userRow.getByRole('link', { name: 'Open' }).click();
 
-  await page.getByLabel('Role to grant').selectOption('analyst');
+  await page.getByLabel('Role to assign').selectOption({ label: 'Editor' });
   await page.getByLabel('Required reason for role changes').fill('Temporary analytics access for the browser test.');
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Grant role' }).click();
-  await expect(page.getByText('analyst', { exact: true }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Assign role' }).click();
+  const revokeEditorRole = page.getByRole('button', { name: 'Revoke Editor role' });
+  await expect(revokeEditorRole).toBeVisible();
 
   await page.getByLabel('Required reason for role changes').fill('Remove temporary analytics access after verification.');
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Revoke analyst role' }).click();
+  await revokeEditorRole.click();
   await expect(page.getByText('revoked', { exact: true }).first()).toBeVisible();
 
   await page.getByLabel('Account status').selectOption('suspended');
@@ -679,7 +680,7 @@ test('root administration manages a user role and workspace access with an audit
 test('X social listening setup and journey maps remain visible while Terra work waits durably', async ({ page }, testInfo) => {
   await page.goto('/login');
   await page.getByLabel('Email').fill('qa@seemplify.local');
-  await page.getByLabel('Password').fill('Playwright-Test-Password-2026!');
+  await page.getByLabel('Password', { exact: true }).fill('Playwright-Test-Password-2026!');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Experience overview' })).toBeVisible();
 
@@ -818,22 +819,27 @@ test('X social listening setup and journey maps remain visible while Terra work 
   await expect(page.getByText('Earlier journey version restored. The displaced version is still available.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Stage 4: Expand' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Audit and improve' }).click();
-  await expect(page.getByText('Journey audit queued with Terra.')).toBeVisible();
+  await page.getByRole('button', { name: 'Create reviewable suggestions' }).click();
+  await expect(page.getByText('Journey suggestions queued for review.')).toBeVisible();
 
   await page.goto('/ai-queue');
   await expect(page.getByText('Journey optimization').first()).toBeVisible();
   const currentJourney = await page.request.get(`/api/journeys/${journey.id}`);
   expect(currentJourney.status()).toBe(200);
+  // The reviewed suggestion run queued above is a retained AI audit record, so
+  // the journey is deliberately no longer directly deletable. The precondition
+  // still has to be accepted first: a stale expectedUpdatedAt would fail this
+  // same call with an untyped 409 instead.
   const deleted = await page.request.delete(`/api/journeys/${journey.id}`, { data: { expectedUpdatedAt: (await currentJourney.json()).updatedAt } });
-  expect(deleted.status()).toBe(204);
+  expect(deleted.status()).toBe(409);
+  expect((await deleted.json()).code).toBe('JOURNEY_AI_AUDIT_RETENTION');
 });
 
 test('journey live refresh never lets an older response overwrite a newer edit', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-chromium', 'One browser project exercises the ordered refresh guard');
   await page.goto('/login');
   await page.getByLabel('Email').fill('qa@seemplify.local');
-  await page.getByLabel('Password').fill('Playwright-Test-Password-2026!');
+  await page.getByLabel('Password', { exact: true }).fill('Playwright-Test-Password-2026!');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Experience overview' })).toBeVisible();
 
@@ -883,7 +889,7 @@ test.skip('legacy survey translations remain hidden from the intelligence worksp
   test.skip(testInfo.project.name !== 'desktop-chromium', 'One desktop project exercises the saved-output refresh race');
   await page.goto('/login');
   await page.getByLabel('Email').fill('qa@seemplify.local');
-  await page.getByLabel('Password').fill('Playwright-Test-Password-2026!');
+  await page.getByLabel('Password', { exact: true }).fill('Playwright-Test-Password-2026!');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Experience overview' })).toBeVisible();
 
@@ -1044,7 +1050,7 @@ test('completed survey intelligence opens from saved history and survives a stal
   test.skip(testInfo.project.name !== 'desktop-chromium', 'One desktop project exercises the saved-output refresh race');
   await page.goto('/login');
   await page.getByLabel('Email').fill('qa@seemplify.local');
-  await page.getByLabel('Password').fill('Playwright-Test-Password-2026!');
+  await page.getByLabel('Password', { exact: true }).fill('Playwright-Test-Password-2026!');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Experience overview' })).toBeVisible();
 

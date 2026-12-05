@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Box, Paper, Alert, CircularProgress, Button, Typography, Snackbar, Chip } from '@mui/material';
 import { PlayArrow, AutoAwesome } from '@mui/icons-material';
 import { alpha, useTheme } from '@mui/material/styles';
@@ -8,8 +8,17 @@ import api from '@/lib/api';
 import ChatInterface from './ChatInterface';
 import PhaseProgress from './PhaseProgress';
 import ReportPreview from './ReportPreview';
+import {
+  CycleResponsesReview,
+  formatCycleQuestionValue,
+  normalizeCycleQuestionProgress,
+  type CycleQuestionDefinition,
+  type CycleQuestionProgress,
+  type CycleQuestionValue,
+} from './CycleQuestionFlow';
 
 interface Message {
+  _id?: string;
   messageId?: string;
   sender: {
     userId: string;
@@ -22,7 +31,7 @@ interface Message {
   linkedDocumentId?: string;
   structuredData?: {
     type: string;
-    data: any;
+    data: unknown;
   };
   aiContext?: {
     isAiGenerated: boolean;
@@ -36,7 +45,10 @@ interface OKRSummary {
   id: string;
   title: string;
   progress: number;
-  objectives?: any[];
+  objectives?: Array<{
+    title: string;
+    keyResults?: Array<{ title: string; target: number; current: number; progress: number }>;
+  }>;
 }
 
 interface ConversationState {
@@ -45,10 +57,10 @@ interface ConversationState {
   currentOkrIndex: number;
   completedPhases: string[];
   extractedData: {
-    achievements: any[];
-    challenges: any[];
-    skills: any[];
-    goals: any[];
+    achievements: Array<{ text: string; confidence?: number }>;
+    challenges: Array<{ text: string }>;
+    skills: Array<{ skill: string }>;
+    goals: Array<{ goal: string }>;
   };
   startedAt?: string;
   lastActivityAt?: string;
@@ -63,7 +75,12 @@ interface ReportData {
     improvements: string;
     goals: string;
   };
-  okrAssessment?: any[];
+  okrAssessment?: Array<{
+    okrId: string;
+    okrTitle: string;
+    completionPercentage: number | null;
+    selfComments: string;
+  }>;
   // AI suggestion (not the employee's final self-rating)
   suggestedOverallRating: number | null;
   ratingJustification: string;
@@ -91,10 +108,79 @@ interface ReportData {
 
 interface ConversationalAssessmentProps {
   appraisalId: string;
+  active?: boolean;
+  onBusyChange?: (busy: boolean) => void;
+  onAppraisalChanged?: () => Promise<unknown>;
+  evidenceBusy?: boolean;
   onComplete?: () => void;
+  onChatGptUnavailable?: (message?: string) => void;
 }
 
-export default function ConversationalAssessment({ appraisalId, onComplete }: ConversationalAssessmentProps) {
+const CHATGPT_GATE_CODES = new Set([
+  'AI_GATEWAY_UNAVAILABLE',
+  'AI_REQUEST_FAILED',
+  'AI_RUNTIME_ACCOUNT_REQUIRED',
+  'CHATGPT_CONNECTION_REQUIRED',
+  'CHATGPT_GATEWAY_NOT_CONFIGURED',
+  'CHATGPT_GATEWAY_UNAVAILABLE',
+  'CHATGPT_UNAVAILABLE',
+]);
+
+interface ApiRequestError {
+  response?: {
+    status?: number;
+    data?: {
+      code?: string;
+      error?: string;
+      data?: Record<string, unknown>;
+    };
+  };
+  message?: string;
+}
+
+function asApiRequestError(reason: unknown) {
+  return reason as ApiRequestError;
+}
+
+function chatGptGateFailure(reason: unknown) {
+  const error = asApiRequestError(reason);
+  const code = error.response?.data?.code || '';
+  if (!CHATGPT_GATE_CODES.has(code)) return null;
+  return error.response?.data?.error || error.message || 'ChatGPT is required to continue this conversation.';
+}
+
+function messageIdentity(message: Message) {
+  const persistedId = message.messageId || message._id;
+  if (persistedId) return `id:${persistedId}`;
+  const createdAt = message.createdAt instanceof Date ? message.createdAt.toISOString() : String(message.createdAt || '');
+  return [
+    message.sender?.userId,
+    message.sender?.role,
+    message.messageType,
+    message.phase || '',
+    createdAt,
+    message.message,
+  ].join('|');
+}
+
+function mergeCanonicalChatThread(current: Message[], canonical: Message[]) {
+  if (canonical.length === 0) return current;
+  const merged = [...current];
+  const positions = new Map(merged.map((message, index) => [messageIdentity(message), index]));
+  canonical.forEach((message) => {
+    const identity = messageIdentity(message);
+    const existingIndex = positions.get(identity);
+    if (existingIndex === undefined) {
+      positions.set(identity, merged.length);
+      merged.push(message);
+    } else {
+      merged[existingIndex] = message;
+    }
+  });
+  return merged;
+}
+
+export default function ConversationalAssessment({ appraisalId, active = true, onBusyChange, onAppraisalChanged, onComplete, onChatGptUnavailable, evidenceBusy = false }: ConversationalAssessmentProps) {
   const theme = useTheme();
   const [isLoading, setIsLoading] = useState(true);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -109,31 +195,83 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
   const [requireSelfRating, setRequireSelfRating] = useState(true);
   const [allowReviewConversation, setAllowReviewConversation] = useState(false);
   const [reviewAutoGenerateAttempted, setReviewAutoGenerateAttempted] = useState(false);
+  const [cycleQuestionProgress, setCycleQuestionProgress] = useState<CycleQuestionProgress | null>(null);
+  const [contextLoaded, setContextLoaded] = useState(false);
+  const [isRestoring, setIsRestoring] = useState(false);
+  const [conversationClosed, setConversationClosed] = useState(false);
+  const [unsentResponse, setUnsentResponse] = useState<{ message: string; question?: string } | null>(null);
+  const [showSavedResponses, setShowSavedResponses] = useState(false);
+  const loadRevision = useRef(0);
+  const messagePending = useRef(false);
+  const savedAnswersFingerprint = useRef<string | null>(null);
+  const savedAssessmentFingerprint = useRef<string | null>(null);
+  const wasActive = useRef(active);
   const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' as 'success' | 'error' });
 
   const findLatestReportInThread = useCallback((thread: Message[] = []) => {
     const reportMessage = [...thread]
       .reverse()
       .find((m) => m.structuredData?.type === 'report' && m.structuredData?.data);
-    return reportMessage?.structuredData?.data || null;
+    return (reportMessage?.structuredData?.data as ReportData | undefined) || null;
+  }, []);
+
+  const applyCycleQuestionProgress = useCallback((data: unknown) => {
+    const next = normalizeCycleQuestionProgress(data);
+    if (next) {
+      savedAnswersFingerprint.current = JSON.stringify(next.responses.map(response => ({
+        key: response.key, value: response.value, skipped: response.skipped === true,
+      })).sort((left, right) => left.key.localeCompare(right.key)));
+      setCycleQuestionProgress(next);
+    }
+    return next;
   }, []);
 
   // Load existing conversation or initialize
-  const loadConversation = useCallback(async () => {
-    setIsLoading(true);
+  const loadConversation = useCallback(async (background = false) => {
+    const revision = ++loadRevision.current;
+    if (!background) setIsLoading(true);
+    else setIsRestoring(true);
     setError(null);
 
     try {
       // Try to get existing conversation context
       const response = await api.get(`/appraisals/${appraisalId}/conversation/context`);
+      if (revision !== loadRevision.current) return;
       const data = response.data.data;
+      setContextLoaded(true);
       setRequireSelfRating(data?.cycle?.settings?.allowSelfRating !== false);
+      const previousAnswers = savedAnswersFingerprint.current;
+      const previousAssessment = savedAssessmentFingerprint.current;
+      const progress = applyCycleQuestionProgress(data);
+      // Ignore save timestamps: inspecting the form must not discard an edited
+      // report or self-rating. Only actual source changes invalidate a draft.
+      savedAssessmentFingerprint.current = JSON.stringify({
+        summary: data.selfAssessment?.overallSummary,
+        rating: data.selfAssessment?.overallSelfRating,
+        competencies: data.selfAssessment?.competencyRatings,
+        okrs: data.selfAssessment?.okrAssessment,
+      });
+      const invalidateReport = background && (
+        (previousAnswers !== null && previousAnswers !== savedAnswersFingerprint.current)
+        || (previousAssessment !== null && previousAssessment !== savedAssessmentFingerprint.current)
+      );
+      const canShowReport = !progress?.currentQuestion && ['review', 'report_generation', 'completed'].includes(data.conversationState?.currentPhase);
+      if (invalidateReport || !canShowReport) {
+        setReport(null);
+        setShowReport(false);
+        setReviewAutoGenerateAttempted(false);
+      }
 
       if (data.conversationState && data.chatThread && data.chatThread.length > 0) {
         // Resume existing conversation
         setConversationState(data.conversationState);
         setMessages(data.chatThread);
-        setOkrSummary(data.okrs?.map((okr: any) => ({
+        setOkrSummary(data.okrs?.map((okr: {
+          _id: string;
+          title?: string;
+          progress?: number;
+          objectives?: OKRSummary['objectives'];
+        }) => ({
           id: okr._id,
           title: okr.title || okr.objectives?.[0]?.title || 'Untitled OKR',
           progress: okr.progress || 0,
@@ -141,7 +279,7 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
         })) || []);
 
         // Check if we should show report
-        if (data.conversationState.currentPhase === 'review' || data.conversationState.currentPhase === 'completed') {
+        if (!background && canShowReport) {
           const latestReport = findLatestReportInThread(data.chatThread || []);
           if (latestReport) {
             setReport(latestReport);
@@ -149,17 +287,32 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
           }
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
+      if (revision !== loadRevision.current) return;
       console.error('Load conversation error:', err);
-      // Not an error - conversation hasn't started yet
+      setError('Your conversation could not be loaded. Try again to resume where you left off.');
     } finally {
-      setIsLoading(false);
+      if (revision === loadRevision.current) {
+        setIsLoading(false);
+        setIsRestoring(false);
+      }
     }
-  }, [appraisalId, findLatestReportInThread]);
+  }, [appraisalId, applyCycleQuestionProgress, findLatestReportInThread]);
 
   useEffect(() => {
     loadConversation();
   }, [loadConversation]);
+
+  useEffect(() => {
+    // Returning from the answer form may introduce saved answers. Reconcile in
+    // place so the current composer survives when the question has not changed.
+    if (active && !wasActive.current) void loadConversation(true);
+    wasActive.current = active;
+  }, [active, loadConversation]);
+
+  useEffect(() => {
+    onBusyChange?.(isLoading || isRestoring || isProcessing || isSubmitting || isRegenerating);
+  }, [isLoading, isRestoring, isProcessing, isSubmitting, isRegenerating, onBusyChange]);
 
   // Start a new conversation
   const startConversation = async () => {
@@ -170,13 +323,24 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
       const response = await api.post(`/appraisals/${appraisalId}/conversation/start`);
       const data = response.data.data;
 
+      if (data.fallback === true || data.aiAvailable === false) {
+        onChatGptUnavailable?.('ChatGPT could not be reached, so the conversation has been locked.');
+        return;
+      }
+
       setConversationState(data.conversationState);
       setMessages(data.chatThread || []);
       setOkrSummary(data.okrSummary || []);
+      applyCycleQuestionProgress(data);
       setSnackbar({ open: true, message: 'Conversation started!', severity: 'success' });
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Start conversation error:', err);
-      setError(err.response?.data?.error || 'Failed to start conversation');
+      const gateMessage = chatGptGateFailure(err);
+      if (gateMessage) {
+        onChatGptUnavailable?.(gateMessage);
+        return;
+      }
+      setError(asApiRequestError(err).response?.data?.error || 'Failed to start conversation');
       setSnackbar({ open: true, message: 'Failed to start conversation', severity: 'error' });
     } finally {
       setIsProcessing(false);
@@ -184,8 +348,15 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
   };
 
   // Send a message
-  const handleSendMessage = async (message: string) => {
+  const handleSendMessage = async (
+    message: string,
+    cycleResponse?: { sectionId: string; questionId: string; value?: CycleQuestionValue; skip?: boolean }
+  ) => {
+    if (messagePending.current || isRestoring || conversationClosed) return false;
+    messagePending.current = true;
+    ++loadRevision.current;
     setIsProcessing(true);
+    setError(null);
     const isReviewPhase = conversationState?.currentPhase === 'review' || conversationState?.currentPhase === 'report_generation';
 
     // If user continues chatting in review mode, invalidate any existing draft until report is regenerated.
@@ -206,29 +377,95 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
     setMessages(prev => [...prev, userMessage]);
 
     try {
-      const response = await api.post(`/appraisals/${appraisalId}/conversation/message`, { message });
+      const response = await api.post(`/appraisals/${appraisalId}/conversation/message`, {
+        message,
+        ...(cycleResponse ? { cycleResponse } : {})
+      });
       const data = response.data.data;
+
+      if (data.fallback === true || data.aiAvailable === false) {
+        onChatGptUnavailable?.('ChatGPT could not be reached, so the conversation has been locked.');
+        setMessages(prev => prev.slice(0, -1));
+        return false;
+      }
 
       // Update with AI response
       setMessages(data.chatThread || []);
       setConversationState(data.conversationState);
+      applyCycleQuestionProgress(data);
 
-      // Check if we should transition to report generation
-      if (data.currentPhase === 'report_generation') {
-        await generateReport();
-      }
-    } catch (err: any) {
+      // Report generation runs after this answer has settled, in the phase
+      // effect below. It must not race the answer write or a recovery notice.
+      return true;
+    } catch (err: unknown) {
       console.error('Send message error:', err);
-      setError(err.response?.data?.error || 'Failed to send message');
-      // Remove optimistic message on error
-      setMessages(prev => prev.slice(0, -1));
+      const gateMessage = chatGptGateFailure(err);
+      if (gateMessage) {
+        onChatGptUnavailable?.(gateMessage);
+        setMessages(prev => prev.slice(0, -1));
+        return false;
+      }
+      const requestError = asApiRequestError(err);
+      const status = Number(requestError.response?.status || 0);
+      const authoritative = requestError.response?.data?.data;
+      const canRecoverFromAuthoritativeState = (status === 409 || status === 422)
+        && authoritative
+        && typeof authoritative === 'object';
+      if (canRecoverFromAuthoritativeState) {
+        applyCycleQuestionProgress(authoritative);
+        const authoritativeState = authoritative.conversationState;
+        const authoritativePhase = authoritative.currentPhase;
+        if (authoritativeState && typeof authoritativeState === 'object') {
+          setConversationState(authoritativeState as ConversationState);
+        } else if (typeof authoritativePhase === 'string') {
+          setConversationState((previous) => previous
+            ? { ...previous, currentPhase: authoritativePhase }
+            : previous);
+        }
+        setMessages((previous) => {
+          const withoutOptimisticMessage = previous.slice(0, -1);
+          return Array.isArray(authoritative.chatThread)
+            ? mergeCanonicalChatThread(withoutOptimisticMessage, authoritative.chatThread)
+            : withoutOptimisticMessage;
+        });
+        if (status === 409) {
+          setUnsentResponse({ message, question: cycleResponse ? cycleQuestionProgress?.currentQuestion?.prompt : undefined });
+          setError(null);
+        }
+        if (authoritative.editable === false) {
+          setConversationClosed(true);
+          void onAppraisalChanged?.().catch(() => {
+            setError('This self-assessment is closed. Reload the page to see its latest status.');
+          });
+        }
+      } else {
+        // Remove the optimistic message while retaining the active question for retry.
+        setMessages(prev => prev.slice(0, -1));
+      }
+      if (!canRecoverFromAuthoritativeState || status !== 409) setError(requestError.response?.data?.error || 'Your answer could not be sent. Your text is still here; try again.');
+      return false;
     } finally {
+      messagePending.current = false;
       setIsProcessing(false);
     }
   };
 
+  const handleSubmitCycleResponse = async (
+    question: CycleQuestionDefinition,
+    value: CycleQuestionValue,
+    skip = false
+  ) => {
+    const message = skip ? `Skipped: ${question.prompt}` : formatCycleQuestionValue(value);
+    await handleSendMessage(message, {
+      sectionId: question.sectionId,
+      questionId: question.questionId,
+      ...(skip ? { skip: true } : { value })
+    });
+  };
+
   // Upload a document
   const handleUploadFile = async (file: File) => {
+    setError('');
     setIsProcessing(true);
 
     const formData = new FormData();
@@ -243,9 +480,14 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
 
       setMessages(data.chatThread || []);
       setSnackbar({ open: true, message: `Document "${file.name}" uploaded and analyzed`, severity: 'success' });
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Upload error:', err);
-      setError(err.response?.data?.error || 'Failed to upload document');
+      const gateMessage = chatGptGateFailure(err);
+      if (gateMessage) {
+        onChatGptUnavailable?.(gateMessage);
+        return;
+      }
+      setError(asApiRequestError(err).response?.data?.error || 'Failed to upload document');
       setSnackbar({ open: true, message: 'Failed to upload document', severity: 'error' });
     } finally {
       setIsProcessing(false);
@@ -254,26 +496,69 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
 
   // Generate report
   const generateReport = useCallback(async () => {
-    if (isRegenerating) return;
+    if (isRegenerating || conversationClosed || messagePending.current || isRestoring) return;
     setIsRegenerating(true);
 
     try {
       const response = await api.post(`/appraisals/${appraisalId}/conversation/generate-report`);
       const data = response.data.data;
 
+      if (data.aiAvailable === false) {
+        onChatGptUnavailable?.('ChatGPT could not generate the report, so the conversation has been locked.');
+        return;
+      }
+
       setReport(data.report);
       setConversationState(data.conversationState);
-      setMessages(prev => [...prev, ...data.chatThread.slice(-2)]);
+      applyCycleQuestionProgress(data);
+      setMessages((previous) => mergeCanonicalChatThread(
+        previous,
+        Array.isArray(data.chatThread) ? data.chatThread : []
+      ));
       setShowReport(true);
       setReviewAutoGenerateAttempted(true);
       setAllowReviewConversation(false);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Generate report error:', err);
-      setError(err.response?.data?.error || 'Failed to generate report');
+      const gateMessage = chatGptGateFailure(err);
+      if (gateMessage) {
+        onChatGptUnavailable?.(gateMessage);
+        return;
+      }
+      setError(asApiRequestError(err).response?.data?.error || 'Failed to generate report');
     } finally {
       setIsRegenerating(false);
     }
-  }, [appraisalId, isRegenerating]);
+  }, [appraisalId, applyCycleQuestionProgress, isRegenerating, isRestoring, conversationClosed, onChatGptUnavailable]);
+
+  const handleEditCycleResponse = async (question: CycleQuestionDefinition, value: CycleQuestionValue) => {
+    if (conversationClosed) return false;
+    setIsRegenerating(true);
+    try {
+      await api.put(`/appraisals/${appraisalId}/custom-responses`, {
+        respondentRole: 'employee',
+        submit: false,
+        responses: [{ sectionId: question.sectionId, questionId: question.questionId, value }]
+      });
+      const contextResponse = await api.get(`/appraisals/${appraisalId}/conversation/context`);
+      const data = contextResponse.data.data;
+      applyCycleQuestionProgress(data);
+      setConversationState(data.conversationState);
+      setMessages(previous => mergeCanonicalChatThread(previous, data.chatThread || []));
+      setSnackbar({ open: true, message: 'Your answer has been updated.', severity: 'success' });
+    } catch (err: unknown) {
+      const requestError = asApiRequestError(err);
+      const message = requestError.response?.data?.error || 'The cycle response could not be updated.';
+      setError(message);
+      setSnackbar({ open: true, message, severity: 'error' });
+      setIsRegenerating(false);
+      return false;
+    }
+
+    setIsRegenerating(false);
+    if (showReport) await generateReport();
+    return true;
+  };
 
   const openReportPreview = useCallback(async () => {
     if (report) {
@@ -291,7 +576,10 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
     const newReport = { ...report };
 
     if (fields.length === 2 && fields[0] === 'overallSummary') {
-      (newReport.overallSummary as any)[fields[1]] = value;
+      const summaryField = fields[1] as keyof ReportData['overallSummary'];
+      if (summaryField in newReport.overallSummary) {
+        newReport.overallSummary = { ...newReport.overallSummary, [summaryField]: value };
+      }
     } else if (field === 'overallSelfRating') {
       const normalized = value?.trim();
       if (!normalized) {
@@ -307,7 +595,7 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
 
   // Submit report
   const handleSubmitReport = async () => {
-    if (!report) return;
+    if (!report || evidenceBusy || conversationClosed) return;
 
     setIsSubmitting(true);
 
@@ -316,9 +604,9 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
       setSnackbar({ open: true, message: 'Self-assessment submitted successfully!', severity: 'success' });
       setConversationState(prev => prev ? { ...prev, currentPhase: 'completed' } : null);
       onComplete?.();
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Submit report error:', err);
-      const errorMessage = err.response?.data?.error || 'Failed to submit report';
+      const errorMessage = asApiRequestError(err).response?.data?.error || 'Failed to submit report';
       setError(errorMessage);
       setSnackbar({ open: true, message: errorMessage, severity: 'error' });
     } finally {
@@ -327,7 +615,7 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
   };
 
   const handleOkrSelect = (index: number) => {
-    if (!conversationState || conversationState.currentOkrIndex === index) return;
+    if (messagePending.current || isRestoring || conversationClosed || !conversationState || conversationState.currentOkrIndex === index) return;
 
     const okr = okrSummary[index];
     if (okr) {
@@ -345,6 +633,7 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
   }, [appraisalId]);
 
   useEffect(() => {
+    if (!active || isRestoring || isProcessing || unsentResponse || conversationClosed || cycleQuestionProgress?.currentQuestion) return;
     const phase = conversationState?.currentPhase;
     if (!phase) return;
 
@@ -364,6 +653,12 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
       generateReport();
     }
   }, [
+    active,
+    isRestoring,
+    isProcessing,
+    unsentResponse,
+    conversationClosed,
+    cycleQuestionProgress?.currentQuestion,
     appraisalId,
     conversationState?.currentPhase,
     report,
@@ -373,12 +668,34 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
     generateReport
   ]);
 
+  const recoveryNotice = unsentResponse && (
+    <Alert severity="info" sx={{ mb: 2 }}>
+      <Typography variant="body2" fontWeight={600}>Your saved progress has been restored. This response has not been saved.</Typography>
+      {unsentResponse.question && <Typography variant="body2" sx={{ mt: 1 }}>{unsentResponse.question}</Typography>}
+      <Typography variant="body2" sx={{ mt: 1, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{unsentResponse.message}</Typography>
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
+        {cycleQuestionProgress && cycleQuestionProgress.responses.length > 0 && (
+          <Button size="small" onClick={() => { setShowReport(false); setShowSavedResponses(previous => !previous); }}>
+            {showSavedResponses ? 'Hide saved answers' : 'Review saved answers'}
+          </Button>
+        )}
+        <Button size="small" color="inherit" onClick={() => setUnsentResponse(null)}>Dismiss unsent response</Button>
+      </Box>
+    </Alert>
+  );
+
   if (isLoading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 400 }}>
         <CircularProgress />
       </Box>
     );
+  }
+
+  if (!contextLoaded && error) {
+    return <Alert severity="warning" action={<Button onClick={() => { void loadConversation(); }}>Try again</Button>}>
+      {error}
+    </Alert>;
   }
 
   // Not started - show start button
@@ -414,6 +731,7 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
   if (showReport && report) {
     return (
       <Box>
+        {recoveryNotice}
         <Button
           variant="outlined"
           onClick={() => setShowReport(false)}
@@ -421,12 +739,20 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
         >
           Back to Conversation
         </Button>
+        {cycleQuestionProgress && cycleQuestionProgress.total > 0 && (
+          <CycleResponsesReview
+            progress={cycleQuestionProgress}
+            busy={isSubmitting || isRegenerating || conversationClosed}
+            onSave={handleEditCycleResponse}
+          />
+        )}
         <ReportPreview
           report={report}
           onEdit={handleEditReport}
           onSubmit={handleSubmitReport}
           onRegenerate={generateReport}
           isSubmitting={isSubmitting}
+          submitDisabled={evidenceBusy || conversationClosed}
           isRegenerating={isRegenerating}
           requireSelfRating={requireSelfRating}
         />
@@ -443,6 +769,10 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
   // Main conversation view
   return (
     <Box>
+      {recoveryNotice}
+      {showSavedResponses && cycleQuestionProgress && (
+        <CycleResponsesReview progress={cycleQuestionProgress} busy={isProcessing || isRegenerating || conversationClosed} onSave={handleEditCycleResponse} />
+      )}
       <Paper
         variant="outlined"
         sx={{
@@ -450,7 +780,7 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
           mb: 2,
           borderRadius: 2.5,
           borderColor: alpha(theme.palette.primary.main, 0.22),
-          backgroundImage: `linear-gradient(145deg, ${alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.16 : 0.08)} 0%, ${alpha(theme.palette.background.paper, 0.86)} 100%)`
+          bgcolor: 'background.paper'
         }}
       >
         <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -484,8 +814,7 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
           overflow: 'hidden',
           border: 1,
           borderColor: 'divider',
-          bgcolor: alpha(theme.palette.background.paper, 0.84),
-          backdropFilter: 'blur(8px)'
+          bgcolor: 'background.paper'
         }}
       >
       {/* Progress Sidebar */}
@@ -508,6 +837,7 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
           okrs={okrSummary}
           extractedData={conversationState?.extractedData || { achievements: [], challenges: [], skills: [], goals: [] }}
           currentOkrIndex={conversationState?.currentOkrIndex || 0}
+          cycleQuestionProgress={cycleQuestionProgress}
           onOkrSelect={handleOkrSelect}
         />
 
@@ -553,10 +883,12 @@ export default function ConversationalAssessment({ appraisalId, onComplete }: Co
           messages={messages}
           onSendMessage={handleSendMessage}
           onUploadFile={handleUploadFile}
-          isLoading={isProcessing}
+          isLoading={isProcessing || isRestoring}
           currentPhase={conversationState?.currentPhase || 'okr_reflection'}
+          cycleQuestionProgress={cycleQuestionProgress}
+          onSubmitCycleResponse={handleSubmitCycleResponse}
           disabled={
-            conversationState?.currentPhase === 'completed'
+            conversationClosed || conversationState?.currentPhase === 'completed'
             || (
               (conversationState?.currentPhase === 'review' || conversationState?.currentPhase === 'report_generation')
               && !allowReviewConversation

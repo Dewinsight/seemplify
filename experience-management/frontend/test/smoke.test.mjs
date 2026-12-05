@@ -47,7 +47,8 @@ test('keeps the Experience personal assistant private, durable, grounded, and hu
     'exact evidence excerpts are frozen before queueing', 'Private to your account within the active space',
     'Human review required', 'connectedConnectionIds', "connection.status === 'connected'",
     'threadConnectionId', 'calendarConnectionId', 'knowledgeBaseIds', 'messagesTruncated', 'confirmDraftDiscard',
-    'Review and send', 'Send this reply?', "confirmation: 'send'", 'Enable replies'
+    'Review and send', 'Send this reply?', "confirmation: 'send'", 'Enable replies',
+    'Go to Hub', '/api/auth/hub'
   ]) assert.match(assistant, new RegExp(feature));
   assert.match(shell, /label: 'Personal assistant'/);
 });
@@ -119,7 +120,8 @@ test('exposes multi-account X listening, human-reviewed replies, cross-source in
   assert.match(social, /planFingerprint: expansionEstimate\.planFingerprint/);
   assert.match(social, /connections\/\$\{connection\.id\}\/queries/);
   assert.match(social, /mentions\/\$\{replyMention\.id\}\/reply-drafts/);
-  for (const feature of ['X accounts', 'Add X account', 'X API credits are depleted', 'Sync latest 50', 'posts saved in this space', 'Estimate &amp; fetch older', 'Fetch older posts from X', 'Payable-post upper bound', 'Latest 50 saved (default)', 'Show {Math.min', 'Listening queries', 'Reply assistant', 'Draft a reply with Terra', 'Draft only', 'Sync history', 'Automatic sync', 'Bearer token', 'Delete X history', 'Platform X settings', 'Remove platform X app', 'waiting_billing']) assert.match(social, new RegExp(feature.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(social, /reply-drafts\/\$\{publishDraft\.id\}\/publish/);
+  for (const feature of ['X accounts', 'Add X account', 'X API credits are depleted', 'Sync latest 50', 'posts saved in this space', 'Estimate &amp; fetch older', 'Fetch older posts from X', 'Payable-post upper bound', 'Latest 50 saved (default)', 'Show {Math.min', 'Listening queries', 'Reply assistant', 'Draft a reply with AI', 'Nothing is posted until you confirm', 'Post this reply on X?', 'Post reply on X', 'Sync history', 'Automatic sync', 'Bearer token', 'Delete X history', 'Platform X settings', 'Remove platform X app', 'waiting_billing']) assert.match(social, new RegExp(feature.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.match(social, /mentionIds: reportMentionIds/);
   assert.doesNotMatch(social, /latest 200 posts/);
   assert.match(social, /Promise\.allSettled/);
@@ -128,11 +130,11 @@ test('exposes multi-account X listening, human-reviewed replies, cross-source in
   assert.match(social, /selectedConnectionId/);
   assert.match(social, /selectedConnectionRef/);
   assert.doesNotMatch(social, /Import pasted text|Choose CSV, JSON or TXT/);
-  for (const endpoint of ['/api/intelligence/sources', '/api/intelligence/reports']) assert.match(intelligence, new RegExp(endpoint.replaceAll('/', '\\/')));
+  for (const endpoint of ['/api/intelligence/sources', '/api/intelligence/reports', '/api/intelligence/deep-runs']) assert.match(intelligence, new RegExp(endpoint.replaceAll('/', '\\/')));
   assert.match(researchChat, /\/api\/intelligence\/chat/);
-  for (const feature of ['Build an analysis', 'Choose 2', 'Source snapshots are captured', 'Survey intelligence', 'Social intelligence', 'Knowledge bases', 'Ask selected sources', 'Run analysis', 'Executive summary', 'Where sources converge', 'Where sources diverge', 'Limitations', 'Ask this analysis']) assert.match(intelligence, new RegExp(feature));
-  assert.match(intelligence, /selectedRefs\.length < 2/);
-  assert.match(intelligence, /current\.length < 12/);
+  for (const feature of ['Build an analysis', 'Choose', 'Source snapshots are captured', 'Survey intelligence', 'Social intelligence', 'Knowledge bases', 'Ask selected sources', 'Run analysis', 'Deep analysis runs', 'Exhaustive', 'Pause', 'Resume', 'Cancel', 'Executive summary', 'Where sources converge', 'Where sources diverge', 'Limitations', 'Ask this analysis']) assert.match(intelligence, new RegExp(feature));
+  assert.match(intelligence, /analysisDepth === 'fast' \? 2 : 1/);
+  assert.match(intelligence, /analysisDepth === 'fast' \? 12 : 50/);
   assert.match(shell, /label: 'Intelligence'/);
   assert.match(journeys, /\/api\/ai\/journeys/);
   assert.match(journeys, /Journey stages/);
@@ -145,6 +147,8 @@ test('publishes public X-aware terms and privacy links at authentication surface
   const authLayout = fs.readFileSync(path.join(source, 'components', 'auth', 'AuthLayout.tsx'), 'utf8');
   for (const phrase of ['X credentials and data', 'Terms of Service', 'Privacy Policy', 'support@seemplify.com']) assert.match(legal, new RegExp(phrase));
   for (const page of [login, signup]) assert.match(page, /AuthLayout/);
+  assert.match(login, /href="\/api\/auth\/hub"/);
+  assert.match(login, />Go to Hub<\/a>/);
   assert.match(authLayout, /\/legal\/terms/);
   assert.match(authLayout, /\/legal\/privacy/);
 });
@@ -323,7 +327,7 @@ test('isolates deployment tests from inherited live service configuration', () =
   const build = deploy.indexOf('& npm.cmd run build', deploymentCall);
   assert.ok(testFunction >= 0 && deploymentCall > testFunction && build > deploymentCall);
 });
-test('refuses an incompatible rollback after the PostgreSQL runtime-v5 upgrade starts', () => {
+test('refuses an incompatible rollback after a PostgreSQL runtime upgrade starts', () => {
   const deploy = fs.readFileSync(path.resolve(source, '..', '..', 'scripts', 'auto-deploy.ps1'), 'utf8');
   const compatibility = JSON.parse(fs.readFileSync(path.resolve(source, '..', '..', 'backend', 'migrations', 'postgres', 'runtime-compatibility.json'), 'utf8'));
   assert.match(deploy, /postgres-runtime-schema-v5-started/);
@@ -333,10 +337,24 @@ test('refuses an incompatible rollback after the PostgreSQL runtime-v5 upgrade s
   assert.doesNotMatch(deploy, /Test-ProjectSupportsPostgresRuntimeVersion \$previousProject 2/);
   assert.match(deploy, /started runtime upgrade/);
   assert.deepEqual(compatibility, {
-    minimumRuntimeSchemaVersion: 7,
-    maximumRuntimeSchemaVersion: 7,
+    minimumRuntimeSchemaVersion: 35,
+    maximumRuntimeSchemaVersion: 35,
     minimumUpgradeSourceRuntimeSchemaVersion: 4
   });
+});
+test('deploys local Nomic only after backup and a verified parallel corpus cutover', () => {
+  const repository = path.resolve(source, '..', '..', '..');
+  const compose = fs.readFileSync(path.join(repository, 'deploy', 'hostinger', 'extended-apps.compose.yml'), 'utf8');
+  const workflow = fs.readFileSync(path.join(repository, '.github', 'workflows', 'deploy-experience-hostinger.yml'), 'utf8');
+  assert.match(compose, /POSTGRES_RUNTIME_SCHEMA_VERSION: "35"/);
+  assert.match(compose, /EXPERIENCE_EMBEDDING_PROVIDER: nomic-node/);
+  assert.doesNotMatch(compose, /AZURE_OPENAI_EMBEDDING_URL/);
+  assert.doesNotMatch(workflow, /secrets\.AZURE_OPENAI_EMBEDDING_API_KEY/);
+  const backup = workflow.indexOf('/usr/local/sbin/seemplify-backup');
+  const stop = workflow.indexOf('stop experience', backup);
+  const migrate = workflow.indexOf('SEEMPLIFY_NOMIC_MIGRATION_ONLY=1', stop);
+  const start = workflow.indexOf('up -d --no-deps --force-recreate experience', migrate);
+  assert.ok(backup >= 0 && stop > backup && migrate > stop && start > migrate);
 });
 test('grants PostgreSQL runtime privileges from the exact active release', () => {
   const manage = fs.readFileSync(path.resolve(source, '..', '..', 'scripts', 'manage.ps1'), 'utf8');
@@ -368,15 +386,42 @@ test('ships capability-scoped platform administration and subscription controls'
   const shell = fs.readFileSync(path.join(source, 'components', 'platform-admin', 'PlatformAdminShell.tsx'), 'utf8');
   const user = fs.readFileSync(path.join(source, 'pages', 'platform-admin', 'UserDetailPage.tsx'), 'utf8');
   const subscriptions = fs.readFileSync(path.join(source, 'pages', 'platform-admin', 'SubscriptionsPage.tsx'), 'utf8');
+  const plans = fs.readFileSync(path.join(source, 'pages', 'platform-admin', 'PlansPage.tsx'), 'utf8');
   const requestDetail = fs.readFileSync(path.join(source, 'pages', 'platform-admin', 'SubscriptionRequestDetailPage.tsx'), 'utf8');
   const analytics = fs.readFileSync(path.join(source, 'pages', 'platform-admin', 'AnalyticsPage.tsx'), 'utf8');
-  for (const capability of ['readUsers', 'readSpaces', 'readSubscriptions', 'readAnalytics', 'readAudit']) assert.match(shell, new RegExp(capability));
+  const users = fs.readFileSync(path.join(source, 'pages', 'platform-admin', 'UsersPage.tsx'), 'utf8');
+  const roles = fs.readFileSync(path.join(source, 'pages', 'platform-admin', 'RolesPage.tsx'), 'utf8');
+  const jobs = fs.readFileSync(path.join(source, 'pages', 'platform-admin', 'JobsPage.tsx'), 'utf8');
+  const activity = fs.readFileSync(path.join(source, 'pages', 'platform-admin', 'ActivityPage.tsx'), 'utf8');
+  const aiDefaults = fs.readFileSync(path.join(source, 'pages', 'platform-admin', 'AiDefaultsPage.tsx'), 'utf8');
+  for (const capability of ['users.read', 'roles.read', 'spaces.read', 'subscriptions.read', 'analytics.read', 'jobs.read', 'activity.read', 'ai_defaults.read', 'audit.read']) assert.match(shell, new RegExp(capability.replace('.', '\\.')));
   assert.match(shell, /routeAllowed/);
   assert.match(app, /\/admin\/subscriptions/);
+  for (const route of ['/admin/roles', '/admin/plans', '/admin/jobs', '/admin/activity', '/admin/ai-defaults']) assert.match(app, new RegExp(route.replaceAll('/', '\\/')));
   assert.match(subscriptions, /\/api\/platform-admin\/subscriptions/);
-  assert.match(user, /Grant role/);
+  assert.match(plans, /\/api\/platform-admin\/plans/);
+  assert.match(plans, /Restore defaults/);
+  assert.match(plans, /Social Listening/);
+  for (const journeyControl of [
+    'Journey AI', 'Journey templates', 'Journey exports', 'Journey metrics', 'Journey portfolio',
+    'Journey collaboration', 'Journey hierarchy', 'Service blueprints', 'Connected journeys',
+    'Customer profiles', 'Actual path analytics',
+    'Journey orchestration', 'Mobile SDKs', 'Journey connectors', 'Accepted events per month',
+    'Event retention days', 'Active mapping rule sets', 'Workflow actions per month'
+  ]) assert.match(plans, new RegExp(journeyControl));
+  assert.match(users, /\/api\/platform-admin\/users/);
+  assert.match(users, /Create and invite user/);
+  assert.match(user, /Assign role/);
   assert.match(user, /Revoke .* role/);
-  assert.match(user, /manageRoles/);
+  assert.match(user, /\/admin-roles/);
+  assert.match(roles, /\/api\/platform-admin\/rbac/);
+  assert.match(roles, /roles\.manage/);
+  assert.match(jobs, /\/api\/platform-admin\/jobs/);
+  assert.match(jobs, /data-testid="platform-admin-jobs"/);
+  assert.match(activity, /\/api\/platform-admin\/activity/);
+  assert.match(activity, /data-testid="platform-admin-activity"/);
+  assert.match(aiDefaults, /\/api\/platform-admin\/ai-defaults/);
+  assert.match(aiDefaults, /ai_defaults\.manage/);
   assert.match(requestDetail, /Use root break-glass approval/);
   assert.match(requestDetail, /breakGlass:/);
   assert.match(analytics, /<Legend/);
@@ -397,7 +442,7 @@ test('ships persistent section tutorials with every referenced lesson image', ()
   const component = fs.readFileSync(path.join(source, 'components', 'tutorials', 'SectionTutorial.tsx'), 'utf8');
   const registry = fs.readFileSync(path.join(source, 'lib', 'tutorials.ts'), 'utf8');
   assert.match(shell, /SectionTutorial/);
-  assert.match(shell, /tutorialForPath\(location\.pathname\)/);
+  assert.match(shell, /tutorialForPath\(routePath\)/);
   assert.match(shell, /max-\[439px\]:sr-only/);
   assert.match(shell, /min-w-0 truncate text-sm font-semibold/);
   for (const feature of ['/api/tutorials/progress', 'Maybe later', 'Previous', 'Next', 'Finish tutorial', 'aria-label="Tutorial"']) {
@@ -417,7 +462,7 @@ test('ships persistent section tutorials with every referenced lesson image', ()
 test('exposes signed knowledge runtime health without adding service mutation controls', () => {
   const workspace = fs.readFileSync(path.join(source, 'pages', 'KnowledgeBaseWorkspacePage.tsx'), 'utf8');
   for (const feature of [
-    '/api/runtime', 'RuntimeWorkspace', 'ArangoDB', 'GTE embedding worker', 'BGE reranker', 'Docling',
+    '/api/runtime', 'RuntimeWorkspace', 'ArangoDB', 'Azure embedding service', 'Azure cosine reranker', 'Docling',
     'Queue and workers', 'Retrieval and indexes', 'Runtime process', 'activeEmbeddingProvider',
     'vectorIndexVersion', 'cpuPercent', 'Refreshes every five seconds'
   ]) assert.match(workspace, new RegExp(feature.replaceAll('/', '\\/')));

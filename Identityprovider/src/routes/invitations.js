@@ -4,7 +4,8 @@ import { OrganizationInvite } from '../models/OrganizationInvite.js'
 import { Account } from '../models/Account.js'
 import { Team } from '../models/Team.js'
 import { emailService } from '../services/emailService.js'
-import { getHubApps } from '../config/hubApps.js'
+import { notifyOrgMemberAdded } from '../services/webhookService.js'
+import { getOrganizationManagedHubApps } from '../config/hubApps.js'
 import {
   APP_ACCESS_MODE_SELECTED,
   buildValidAppIdSet,
@@ -13,15 +14,22 @@ import {
 import {
   requireAuth,
   requireOrganizationMember,
-  requireOrganizationAdmin,
+  requestHasIdentityPermission,
   rateLimit
 } from '../middleware/permissions.js'
+import { authorizationHasPermission, resolveOrganizationAuthorization } from '../services/accessControlService.js'
 import { invalidateClaimsCache } from '../index.js'
 
 const router = express.Router()
 
+async function canManageInvitations(account, organization, member) {
+  const authorization = await resolveOrganizationAuthorization({ account, organization, member })
+  return authorizationHasPermission(authorization, 'identity', 'invitations.manage') ||
+    authorizationHasPermission(authorization, 'identity', 'members.invite')
+}
+
 function getHubAppMetadata() {
-  const apps = getHubApps().map(app => ({
+  const apps = getOrganizationManagedHubApps().map(app => ({
     appId: app.appId,
     name: app.name
   }))
@@ -35,6 +43,24 @@ function getHubAppMetadata() {
 
 function normalizeEmployeeId(value = '') {
   return String(value || '').trim()
+}
+
+async function notifyMembershipActivated(user, organization, invitation) {
+  await notifyOrgMemberAdded(
+    user.sub,
+    organization._id.toString(),
+    {
+      id: organization._id.toString(),
+      name: organization.name,
+      member: {
+        employeeId: invitation.employeeId || user.sub,
+        name: user.profile?.name || user.email,
+        email: user.email,
+        onboardingTemplateId: 'standard'
+      }
+    },
+    invitation.role
+  )
 }
 
 function getEmployeeIdKey(value = '') {
@@ -166,8 +192,8 @@ router.post('/:invitationId/resend',
         m => m.account.toString() === req.user._id.toString() && m.status === 'active'
       )
 
-      if (!member || !['owner', 'admin', 'hr_manager'].includes(member.role)) {
-        return res.status(403).json({ error: 'Admin, owner, or HR manager role required' })
+      if (!member || !await canManageInvitations(req.user, organization, member)) {
+        return res.status(403).json({ error: 'Invitation management permission required' })
       }
 
       // Generate new token
@@ -185,6 +211,10 @@ router.post('/:invitationId/resend',
       try {
         await emailService.sendEmail({
           to: invitation.email,
+          // The token is regenerated for every resend, so this key is stable for
+          // one reminder event without suppressing a later, deliberate resend.
+          idempotencyKey: `organization_invitation_reminder:${invitation._id}:${plainToken.slice(0, 24)}`,
+          tag: 'organization_invitation_reminder',
           subject: `Reminder: You're invited to join ${invitation.organization.name}`,
           html: `
             <h2>Reminder: You've been invited to join ${invitation.organization.name}</h2>
@@ -236,8 +266,8 @@ router.delete('/:invitationId',
         m => m.account.toString() === req.user._id.toString() && m.status === 'active'
       )
 
-      if (!member || !['owner', 'admin', 'hr_manager'].includes(member.role)) {
-        return res.status(403).json({ error: 'Admin, owner, or HR manager role required' })
+      if (!member || !await canManageInvitations(req.user, organization, member)) {
+        return res.status(403).json({ error: 'Invitation management permission required' })
       }
 
       await OrganizationInvite.findByIdAndDelete(req.params.invitationId)
@@ -303,6 +333,8 @@ router.post('/accept/:invitationId',
           await team.addMember(req.user._id, 'member')
         }
       }
+
+      await notifyMembershipActivated(req.user, organization, invitation)
 
       invalidateClaimsCache(req.user.sub)
 
@@ -381,6 +413,8 @@ router.post('/:token/accept',
           await team.addMember(req.user._id, 'member')
         }
       }
+
+      await notifyMembershipActivated(req.user, organization, matchedInvite)
 
       invalidateClaimsCache(req.user.sub)
 
@@ -548,7 +582,8 @@ router.post('/:orgId/invitations',
         body: req.body
       })
 
-      const canInvite = ['owner', 'admin', 'hr_manager'].includes(req.memberRole)
+      const canInvite = requestHasIdentityPermission(req, 'members.invite') ||
+        requestHasIdentityPermission(req, 'invitations.manage')
       if (!canInvite) {
         return res.status(403).json({ error: 'Admin, owner, or HR manager role required' })
       }
@@ -557,7 +592,7 @@ router.post('/:orgId/invitations',
 
       const {
         email,
-        role = 'recruiter',
+        role = 'staff',
         designation: rawDesignation = '',
         employeeId: rawEmployeeId = '',
         department: requestedDepartmentId = null,
@@ -569,10 +604,6 @@ router.post('/:orgId/invitations',
 
       if (!email || !email.includes('@')) {
         return res.status(400).json({ error: 'Valid email is required' })
-      }
-
-      if (!designation) {
-        return res.status(400).json({ error: 'Designation is required' })
       }
 
       if (!teamId) {
@@ -601,12 +632,25 @@ router.post('/:orgId/invitations',
       if (!validRoles.includes(role)) {
         return res.status(400).json({ error: `Invalid role. Must be one of: ${validRoles.join(', ')}` })
       }
+      if (role !== 'staff' && !requestHasIdentityPermission(req, 'roles.assign')) {
+        return res.status(403).json({
+          error: 'Permission to assign organization roles is required.',
+          code: 'ORGANIZATION_PERMISSION_REQUIRED',
+          requiredPermission: 'roles.assign'
+        })
+      }
 
       let appAccess
-      try {
-        appAccess = parseInvitationAppAccess(req.body, appIdSet)
-      } catch (validationError) {
-        return res.status(400).json({ error: validationError.message })
+      if (requestHasIdentityPermission(req, 'apps.assign')) {
+        try {
+          appAccess = parseInvitationAppAccess(req.body, appIdSet)
+        } catch (validationError) {
+          return res.status(400).json({ error: validationError.message })
+        }
+      } else {
+        // Inviting a person does not implicitly grant access to every product.
+        // An apps.assign holder can expand this centrally after the member joins.
+        appAccess = { mode: APP_ACCESS_MODE_SELECTED, appIds: [] }
       }
 
       // Check if user is already a member
@@ -662,12 +706,14 @@ router.post('/:orgId/invitations',
       try {
         await emailService.sendEmail({
           to: normalizedEmail,
+          idempotencyKey: `organization_invitation:${invitation._id}`,
+          tag: 'organization_invitation',
           subject: `You're invited to join ${req.organization.name}`,
           html: `
             <h2>You've been invited to join ${req.organization.name}</h2>
             <p><strong>${req.user.profile?.name || req.user.email}</strong> has invited you to join their organization on AIIN Identity.</p>
             <p><strong>Role:</strong> ${role}</p>
-            <p><strong>Designation:</strong> ${designation}</p>
+            ${designation ? `<p><strong>Designation:</strong> ${designation}</p>` : ''}
             ${employeeId ? `<p><strong>Employee ID:</strong> ${employeeId}</p>` : ''}
             <p><strong>Department:</strong> ${department.name}</p>
             <p><strong>Team:</strong> ${invitedTeam.name}</p>

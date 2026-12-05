@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { config } from './config.js';
 import { publishEvent } from './events.js';
 import { deleteKnowledgeIndex, indexKnowledgeDocument } from './knowledgeClient.js';
+import { sharedAiIdentityForUser } from './sharedAiGateway.js';
 import {
   claimNextKnowledgeJob, completeKnowledgeDelete, completeKnowledgeIndex, failKnowledgeJob,
   getKnowledgeBase, getKnowledgeDocument, knowledgeDocumentSourcePath,
@@ -25,12 +26,19 @@ async function executeKnowledgeJob(job: KnowledgeJobRecord) {
     const document = getKnowledgeDocument(job.documentId, job.knowledgeBaseId, job.spaceId, true);
     if (!document || document.deletedAt) throw new KnowledgeError('Knowledge document not found.', 404, 'KNOWLEDGE_DOCUMENT_NOT_FOUND');
     publishKnowledgeJob(markKnowledgeJobStage(job, 'extracting', 20));
-    const sourcePath = knowledgeDocumentSourcePath(document);
+    const sourcePath = await knowledgeDocumentSourcePath(document);
     publishKnowledgeJob(markKnowledgeJobStage(job, 'indexing', 45));
     const metadata = job.input.metadata && typeof job.input.metadata === 'object' && !Array.isArray(job.input.metadata)
       ? job.input.metadata as Record<string, unknown> : {};
+    // Event visibility and AI attribution are different concerns: public/space
+    // jobs have no private event audience, but they still retain the user who
+    // requested indexing for the shared-AI gateway identity.
+    const requesterUserId = job.requestedBy;
+    if (!requesterUserId) throw new KnowledgeError('Knowledge graph extraction requires an authenticated requester.',
+      409, 'KNOWLEDGE_AI_IDENTITY_REQUIRED', false);
     const result = await indexKnowledgeDocument({
       jobId: job.id, spaceId: job.spaceId, targetVersion: job.targetVersion,
+      aiIdentity: sharedAiIdentityForUser(requesterUserId),
       targetEmbeddingProfiles: embeddingSnapshot.targetEmbeddingProfiles,
       dualWrite: embeddingSnapshot.dualWrite,
       knowledgeBase: {
@@ -80,7 +88,7 @@ export class KnowledgeJobRunner {
     this.stopped = false;
     this.timer = setInterval(() => void this.pump(), config.knowledgeWorkerPollMs);
     this.timer.unref();
-    processKnowledgeFileCleanup();
+    void processKnowledgeFileCleanup();
     void this.pump();
   }
 
@@ -90,7 +98,7 @@ export class KnowledgeJobRunner {
     // available promptly after a crashed worker's lease expires without ever
     // stealing a fresh claim from another replica.
     recoverKnowledgeJobs();
-    processKnowledgeFileCleanup();
+    void processKnowledgeFileCleanup();
     while (this.active < config.knowledgeWorkerConcurrency) {
       const job = claimNextKnowledgeJob(this.ownerId);
       if (!job) return;

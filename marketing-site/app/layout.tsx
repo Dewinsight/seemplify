@@ -1,11 +1,11 @@
 import type { Metadata, Viewport } from 'next'
 import { headers } from 'next/headers'
-import { Inter } from 'next/font/google'
 import './globals.css'
+import './fluid-scale.css'
 import { Providers } from './providers'
 import { akwaIbomConfig, getSiteConfig } from './site-config'
-
-const inter = Inter({ subsets: ['latin'] })
+import { themeInitScript } from '@/lib/theme-sync'
+import AmbientField from '@/components/effects/AmbientField'
 
 export async function generateMetadata(): Promise<Metadata> {
   const h = await headers()
@@ -62,7 +62,7 @@ export async function generateMetadata(): Promise<Metadata> {
           url: config.ogImage,
           width: 1200,
           height: 630,
-          alt: `${config.name} ${config === akwaIbomConfig ? 'HR software' : 'AI software'}`,
+          alt: `${config.name} ${config === akwaIbomConfig ? 'HR software' : 'people operations platform'}`,
         },
       ],
     },
@@ -74,9 +74,9 @@ export async function generateMetadata(): Promise<Metadata> {
     },
     manifest: '/manifest.webmanifest',
     icons: {
-      icon: '/favicon.ico',
-      shortcut: '/favicon.ico',
-      apple: '/favicon.ico',
+      icon: config === akwaIbomConfig ? '/logoakwa.png' : '/favicon.svg',
+      shortcut: config === akwaIbomConfig ? '/logoakwa.png' : '/favicon.svg',
+      apple: config === akwaIbomConfig ? '/logoakwa.png' : '/favicon.svg',
     },
   }
 }
@@ -84,8 +84,11 @@ export async function generateMetadata(): Promise<Metadata> {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  colorScheme: 'light',
-  themeColor: '#f7f7fb',
+  colorScheme: 'light dark',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#efede7' },
+    { media: '(prefers-color-scheme: dark)', color: '#111014' },
+  ],
 }
 
 export default function RootLayout({
@@ -94,8 +97,12 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="en" className="scroll-smooth">
-      <body className={`${inter.className} antialiased`}>
+    <html lang="en" className="scroll-smooth" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
+      <body>
+        <AmbientField />
         <Providers>{children}</Providers>
       </body>
     </html>

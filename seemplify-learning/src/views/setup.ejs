@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html>
+<html lang="en" data-learning-ui>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Workspace Setup - Seemplify Learning</title>
+  <title><%= title || `Workspace Setup - ${brandLearningName || 'Seemplify Learning'}` %></title>
   <style><%- include('../public/css/idp-theme.css') %></style>
   <link rel="stylesheet" href="/css/main.css">
-  <script src="/js/theme.js?v=2"></script>
+  <script src="/js/theme.js?v=3"></script>
   <style>
     .setup-shell {
       max-width: 1180px;
@@ -83,11 +83,14 @@
       flex-wrap: wrap;
     }
   </style>
+  <link rel="icon" type="image/svg+xml" href="<%= typeof brandKey === 'string' && brandKey === 'aiin' ? '/images/aiin_logo.png' : '/images/seemplify-favicon.svg' %>">
+  <link rel="stylesheet" href="/css/seemplify-brand.css?v=20260811-1">
+  <%- include('./partials/experience-ui-head') %>
 </head>
-<body>
+<body class="learning-app">
   <%- include('partials/nav', { activePage: 'setup', user }) %>
 
-  <main class="setup-shell">
+  <main id="main-content" class="setup-shell">
     <% if (error) { %>
       <div class="alert alert-error"><%= error %></div>
     <% } %>
@@ -97,7 +100,7 @@
 
     <section class="setup-card">
       <h2>Workspace Overview</h2>
-      <p>Manage organizations, members, and team hierarchy for Seemplify Learning.</p>
+      <p>Manage organizations, members, and team hierarchy for <%= brandLearningName || 'Seemplify Learning' %>.</p>
       <div class="setup-inline">
         <span class="lms-chip">Organizations: <%= (organizations || []).length %></span>
         <span class="lms-chip">Members: <%= (members || []).length %></span>

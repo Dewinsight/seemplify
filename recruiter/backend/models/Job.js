@@ -1,6 +1,13 @@
 const mongoose = require('mongoose');
 
 const JobSchema = new mongoose.Schema({
+  workflowType: {
+    type: String,
+    enum: ['recruitment', 'employee-assessment'],
+    default: 'recruitment',
+    immutable: true,
+    index: true,
+  },
   title: {
     type: String,
     required: [true, 'Job title is required'],
@@ -485,7 +492,7 @@ const JobSchema = new mongoose.Schema({
   candidateApplyLimit: {
     type: Number,
     min: 0,
-    default: 0 // 0 means no limit
+    default: 0 // 0 is fail-closed until a funded public application pool is configured
   },
   reservedCredits: {
     type: Number,

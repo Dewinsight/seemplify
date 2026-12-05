@@ -4,6 +4,7 @@
  */
 
 const Interview = require('../models/Interview');
+const { appendInterviewSystemNote } = require('../utils/interviewSystemNotes');
 const Job = require('../models/Job');
 const User = require('../models/User');
 
@@ -70,15 +71,8 @@ class InterviewStatusService {
         interview.missedAt = new Date();
         
         // Add system note explaining the automatic status change
-        if (!interview.notes || !Array.isArray(interview.notes)) {
-          interview.notes = [];
-        }
-        
-        interview.notes.push({
-          note: `Interview automatically marked as missed after ${daysPast} days. Original schedule: ${interview.scheduledAt.toLocaleDateString()} at ${interview.scheduledAt.toLocaleTimeString()}`,
-          addedBy: 'system',
-          addedAt: new Date()
-        });
+        appendInterviewSystemNote(interview,
+          `Interview automatically marked as missed after ${daysPast} days. Original schedule: ${interview.scheduledAt.toLocaleDateString()} at ${interview.scheduledAt.toLocaleTimeString()}`);
 
         await interview.save();
         updatedInterviews.push({

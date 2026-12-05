@@ -1,389 +1,205 @@
-const GROQ_PROVIDER = 'groq';
-const GROQ_BASE_URL = 'https://api.groq.com/openai/v1';
-const GROQ_120B = 'openai/gpt-oss-120b';
-const GROQ_20B = 'openai/gpt-oss-20b';
-const LOCAL_PROVIDER = 'local-ollama';
-const LOCAL_MANAGED_MODEL = 'managed-local-gpu';
-const LOCAL_CV_MODEL = LOCAL_MANAGED_MODEL;
-const TERRA_PROVIDER = 'local-codex';
-const TERRA_MODEL = 'gpt-5.6-terra';
-const CLAUDE_PROVIDER = 'local-claude';
-const CLAUDE_SONNET_MODEL = 'sonnet';
-const DEFAULT_LOCAL_FAILOVER = Object.freeze({
-  enabled: true,
-  intervalMinutes: 30,
-  active: false,
-  status: 'unknown',
-  checkedAt: null,
-  failedAt: null,
-  recoveredAt: null,
-  reason: null,
-  engine: null,
-  model: null
-});
+'use strict';
 
-const DEFAULT_MODELS = Object.freeze([
-  {
-    id: GROQ_120B,
-    provider: GROQ_PROVIDER,
-    label: 'GPT-OSS 120B',
-    capabilities: ['text', 'reasoning', 'json_object', 'json_schema', 'tools', 'streaming'],
-    pricing: { inputPerMillionUsd: 0.15, cachedInputPerMillionUsd: 0.075, outputPerMillionUsd: 0.60 },
-    documentedLimits: { rpm: 30, rpd: 1000, tpm: 8000, tpd: 200000 },
-    contextWindow: 131072,
-    maxOutputTokens: 65536,
-    enabled: true
-  },
-  {
-    id: GROQ_20B,
-    provider: GROQ_PROVIDER,
-    label: 'GPT-OSS 20B',
-    capabilities: ['text', 'reasoning', 'json_object', 'json_schema', 'tools', 'streaming'],
-    pricing: { inputPerMillionUsd: 0.075, cachedInputPerMillionUsd: 0.037, outputPerMillionUsd: 0.30 },
-    documentedLimits: { rpm: 30, rpd: 1000, tpm: 8000, tpd: 200000 },
-    contextWindow: 131072,
-    maxOutputTokens: 65536,
-    enabled: true
-  },
-  {
-    id: LOCAL_CV_MODEL,
-    provider: LOCAL_PROVIDER,
-    label: 'Managed local / local-cloud',
-    capabilities: ['text', 'reasoning', 'json_object', 'json_schema', 'tools', 'streaming'],
-    pricing: { inputPerMillionUsd: 0, cachedInputPerMillionUsd: 0, outputPerMillionUsd: 0 },
-    documentedLimits: { concurrency: 128 },
-    contextWindow: 32768,
-    maxOutputTokens: 12288,
-    available: true,
-    enabled: true,
-    localOnly: true,
-    managed: true
-  },
-  {
-    id: TERRA_MODEL,
-    provider: TERRA_PROVIDER,
-    label: 'Terra (Codex local-cloud)',
-    capabilities: ['text', 'reasoning', 'json_object', 'json_schema', 'tools', 'streaming'],
-    pricing: { inputPerMillionUsd: 0, cachedInputPerMillionUsd: 0, outputPerMillionUsd: 0 },
-    documentedLimits: { concurrency: 32 },
-    contextWindow: 131072,
-    maxOutputTokens: 65536,
-    available: true,
-    enabled: true,
-    localCloud: true,
-    managed: true
-  },
-  {
-    id: CLAUDE_SONNET_MODEL,
-    provider: CLAUDE_PROVIDER,
-    label: 'Claude Sonnet (Claude Code local-cloud)',
-    capabilities: ['text', 'reasoning', 'json_object', 'json_schema', 'tools', 'streaming'],
-    pricing: { inputPerMillionUsd: 0, cachedInputPerMillionUsd: 0, outputPerMillionUsd: 0 },
-    documentedLimits: { concurrency: 32 },
-    contextWindow: 200000,
-    maxOutputTokens: 64000,
-    available: true,
-    enabled: true,
-    localCloud: true,
-    managed: true
-  }
+const CHATGPT_PROVIDER = 'chatgpt-connect';
+const CHATGPT_MODEL = 'chatgpt-connected-account';
+const CHATGPT_DEFAULT_CODEX_MODEL = 'gpt-5.6-sol';
+const LOCAL_PROVIDER = 'local-inference';
+const LOCAL_MODEL = 'control-center-selected-model';
+
+const activities = {
+  'recruiter.general': ['Recruiter AI - general', 'Recruiter', 'medium'],
+  'candidate.cv_parse': ['Candidate CV parsing', 'Candidates', 'medium'],
+  'candidate.insights': ['Candidate insights', 'Candidates', 'medium'],
+  'job.description': ['Job description generation', 'Jobs', 'high'],
+  'job.requirements': ['Job requirements generation', 'Jobs', 'medium'],
+  'job.normalize': ['Job field normalization', 'Jobs', 'medium'],
+  'matching.analysis': ['Candidate matching analysis', 'Matching', 'high'],
+  'matching.report': ['Candidate matching report', 'Matching', 'high'],
+  'assistant.chat': ['Recruiter assistant', 'Assistant', 'medium'],
+  'assistant.tool_selection': ['Assistant tool selection', 'Assistant', 'medium'],
+  'assistant.memory': ['Assistant memory classification', 'Assistant', 'medium'],
+  'assistant.title': ['Assistant chat title', 'Assistant', 'low'],
+  'assistant.job_extract': ['Assistant job extraction', 'Assistant', 'medium'],
+  'analytics.candidates': ['Candidate analytics', 'Analytics', 'medium'],
+  'analytics.jobs': ['Job analytics', 'Analytics', 'medium'],
+  'analytics.hiring': ['Hiring analytics', 'Analytics', 'medium'],
+  'report.analysis': ['Report analysis', 'Analytics', 'medium'],
+  'interview.questions': ['Interview question generation', 'Interviews', 'medium'],
+  'interview.bias': ['Interview bias analysis', 'Interviews', 'medium'],
+  'interview.analysis': ['Interview analysis', 'Interviews', 'high'],
+  'interview.summary': ['Interview summary', 'Interviews', 'medium'],
+  'interview.team_feedback': ['Interview team feedback', 'Interviews', 'medium'],
+  'ai_interview.chat.introduction': ['AI Interview introduction', 'AI Interview', 'low'],
+  'ai_interview.chat.clarification': ['AI Interview clarification', 'AI Interview', 'low'],
+  'ai_interview.chat.acknowledgement': ['AI Interview acknowledgement', 'AI Interview', 'low'],
+  'ai_interview.question_generation': ['AI Interview question generation', 'AI Interview', 'medium'],
+  'ai_interview.cv_parse': ['AI Interview CV parsing', 'AI Interview', 'medium'],
+  'ai_interview.scoring': ['AI Interview scoring', 'AI Interview', 'high'],
+  'performance.general': ['Performance general', 'Performance', 'low', 'performance'],
+  'performance.self_assessment.chat': ['Self-assessment chat', 'Self assessment', 'medium', 'performance'],
+  'performance.self_assessment.report': ['Self-assessment report', 'Self assessment', 'high', 'performance'],
+  'performance.self_assessment.coach': ['Self-assessment coaching', 'Self assessment', 'medium', 'performance'],
+  'performance.document.analysis': ['Performance document analysis', 'Documents', 'high', 'performance'],
+  'performance.manager_review.assist': ['Manager review assistance', 'Manager reviews', 'high', 'performance'],
+  'performance.review.bias': ['Review bias analysis', 'Manager reviews', 'high', 'performance'],
+  'performance.development_plan.suggest': ['Development plan suggestions', 'Development', 'medium', 'performance'],
+  'performance.okr.generate': ['OKR generation', 'Goals and OKRs', 'medium', 'performance'],
+  'performance.feedback.analyze': ['Feedback analysis', 'Feedback', 'medium', 'performance'],
+  'performance.team.insights': ['Team performance insights', 'Team insights', 'high', 'performance'],
+  'performance.meeting.analysis': ['Performance meeting analysis', 'Meetings', 'high', 'performance'],
+  'performance.competency.analysis': ['Role and competency evidence analysis', 'Competency assessments', 'high', 'performance'],
+  'performance.appraisal.chat': ['Appraisal assistant', 'Appraisals', 'medium', 'performance'],
+  'performance.calibration.insights': ['Calibration insights', 'Calibration', 'high', 'performance'],
+  'performance.support_plan.draft': ['Support-plan drafting', 'Support plans', 'high', 'performance'],
+  'performance.talent.evidence_brief': ['Talent evidence brief', 'Talent', 'high', 'performance'],
+  'messaging.chat': ['Messaging AI chat', 'Messaging', 'medium', 'messaging'],
+  'messaging.workspace': ['Messaging notes and pages', 'Messaging', 'medium', 'messaging'],
+  'experience.general': ['Experience general', 'Experience', 'medium', 'experience'],
+  'experience.survey.generate': ['Survey generation', 'Experience', 'medium', 'experience'],
+  'experience.survey.improve': ['Survey quality review', 'Experience', 'medium', 'experience'],
+  'experience.survey.translate': ['Survey translation', 'Experience', 'medium', 'experience'],
+  'experience.response.analyze': ['Response analysis', 'Experience', 'medium', 'experience'],
+  'experience.insights.generate': ['Insight generation', 'Experience', 'high', 'experience'],
+  'experience.analyst.chat': ['Experience analyst chat', 'Experience', 'medium', 'experience'],
+  'experience.report.generate': ['Experience executive report', 'Experience', 'high', 'experience'],
+  'experience.intelligence.synthesize': ['Cross-source intelligence', 'Experience', 'high', 'experience'],
+  'experience.intelligence.deep_analysis': ['Deep corpus analysis', 'Experience', 'high', 'experience'],
+  'experience.social.analyze': ['Social listening analysis', 'Experience', 'high', 'experience'],
+  'experience.social.report': ['Social intelligence report', 'Experience', 'high', 'experience'],
+  'experience.social.reply_draft': ['Social reply draft', 'Experience', 'medium', 'experience'],
+  'experience.journey.generate': ['Journey generation', 'Experience', 'high', 'experience'],
+  'experience.journey.optimize': ['Journey optimization', 'Experience', 'high', 'experience'],
+  'experience.assistant.email_summary': ['Assistant email summary', 'Experience', 'medium', 'experience'],
+  'experience.assistant.email_draft': ['Assistant email draft', 'Experience', 'medium', 'experience'],
+  'experience.assistant.knowledge_answer': ['Assistant knowledge answer', 'Experience', 'high', 'experience'],
+  'experience.assistant.work_product': ['Assistant work product', 'Experience', 'high', 'experience'],
+  'experience.knowledge.answer': ['Knowledge and research answer', 'Experience', 'high', 'experience'],
+  'experience.knowledge.graph_extract': ['Knowledge graph extraction', 'Experience', 'high', 'experience']
+};
+
+const ACTIVITY_DEFINITIONS = Object.freeze(Object.fromEntries(
+  Object.entries(activities).map(([id, [label, group, reasoningEffort, app = 'recruiter']]) => [id, {
+    label, group, app, reasoningEffort, provider: CHATGPT_PROVIDER, model: CHATGPT_MODEL
+  }])
+));
+
+const CANDIDATE_INTERVIEW_ACTIVITIES = Object.freeze([
+  'ai_interview.chat.introduction',
+  'ai_interview.chat.clarification',
+  'ai_interview.chat.acknowledgement',
+  'ai_interview.scoring'
 ]);
 
-function experienceActivity(label, reasoningEffort = 'medium') {
-  return {
-    label,
-    group: 'Experience Management',
-    model: TERRA_MODEL,
-    provider: TERRA_PROVIDER,
-    reasoningEffort,
-    defaultLocal: true,
-    lockedProvider: true,
-    failoverPolicy: 'wait_local'
-  };
-}
-
-function crmActivity(label, reasoningEffort = 'medium') {
-  return {
-    label,
-    group: 'Xplorer CRM',
-    model: CLAUDE_SONNET_MODEL,
-    provider: CLAUDE_PROVIDER,
-    reasoningEffort,
-    defaultLocal: true,
-    lockedProvider: true,
-    failoverPolicy: 'wait_local'
-  };
-}
-
-const ACTIVITY_DEFINITIONS = Object.freeze({
-  'recruiter.general': { label: 'Recruiter AI - general', group: 'Recruiter', model: GROQ_120B, reasoningEffort: 'medium' },
-  'candidate.cv_parse': {
-    label: 'Candidate CV parsing',
-    group: 'Candidates',
-    model: LOCAL_CV_MODEL,
-    provider: LOCAL_PROVIDER,
-    reasoningEffort: 'medium',
-    defaultLocal: true,
-    lockedProvider: true,
-    failoverPolicy: 'wait_local'
-  },
-  'candidate.insights': { label: 'Candidate insights', group: 'Candidates', model: GROQ_120B, reasoningEffort: 'medium' },
-  'job.description': { label: 'Job description generation', group: 'Jobs', model: GROQ_120B, reasoningEffort: 'medium' },
-  'job.requirements': { label: 'Job requirements generation', group: 'Jobs', model: GROQ_120B, reasoningEffort: 'medium' },
-  'job.normalize': { label: 'Job field normalization', group: 'Jobs', model: GROQ_120B, reasoningEffort: 'medium' },
-  'matching.analysis': { label: 'Candidate matching analysis', group: 'Matching', model: GROQ_120B, reasoningEffort: 'high' },
-  'matching.report': { label: 'Candidate matching report', group: 'Matching', model: GROQ_120B, reasoningEffort: 'high' },
-  'assistant.chat': { label: 'Recruiter assistant', group: 'Assistant', model: GROQ_120B, reasoningEffort: 'medium' },
-  'assistant.tool_selection': { label: 'Assistant tool selection', group: 'Assistant', model: GROQ_120B, reasoningEffort: 'medium' },
-  'assistant.memory': { label: 'Assistant memory classification', group: 'Assistant', model: GROQ_120B, reasoningEffort: 'medium' },
-  'assistant.title': { label: 'Assistant chat title', group: 'Assistant', model: GROQ_120B, reasoningEffort: 'medium' },
-  'assistant.job_extract': { label: 'Assistant job extraction', group: 'Assistant', model: GROQ_120B, reasoningEffort: 'medium' },
-  'analytics.candidates': { label: 'Candidate analytics', group: 'Analytics', model: GROQ_120B, reasoningEffort: 'medium' },
-  'analytics.jobs': { label: 'Job analytics', group: 'Analytics', model: GROQ_120B, reasoningEffort: 'medium' },
-  'analytics.hiring': { label: 'Hiring analytics', group: 'Analytics', model: GROQ_120B, reasoningEffort: 'medium' },
-  'report.analysis': { label: 'Report analysis', group: 'Analytics', model: GROQ_120B, reasoningEffort: 'medium' },
-  'experience.survey_generation': {
-    label: 'Experience survey generation',
-    group: 'Experience Management',
-    model: TERRA_MODEL,
-    provider: TERRA_PROVIDER,
-    reasoningEffort: 'medium',
-    defaultLocal: true,
-    lockedProvider: true,
-    failoverPolicy: 'wait_local'
-  },
-  'experience.response_analysis': {
-    label: 'Experience response analysis',
-    group: 'Experience Management',
-    model: TERRA_MODEL,
-    provider: TERRA_PROVIDER,
-    reasoningEffort: 'medium',
-    defaultLocal: true,
-    lockedProvider: true,
-    failoverPolicy: 'wait_local'
-  },
-  'experience.insight_generation': {
-    label: 'Experience insight generation',
-    group: 'Experience Management',
-    model: TERRA_MODEL,
-    provider: TERRA_PROVIDER,
-    reasoningEffort: 'high',
-    defaultLocal: true,
-    lockedProvider: true,
-    failoverPolicy: 'wait_local'
-  },
-  'experience.analyst_chat': {
-    label: 'Experience analyst chat',
-    group: 'Experience Management',
-    model: TERRA_MODEL,
-    provider: TERRA_PROVIDER,
-    reasoningEffort: 'medium',
-    defaultLocal: true,
-    lockedProvider: true,
-    failoverPolicy: 'wait_local'
-  },
-  'experience.report_generation': {
-    label: 'Experience report generation',
-    group: 'Experience Management',
-    model: TERRA_MODEL,
-    provider: TERRA_PROVIDER,
-    reasoningEffort: 'high',
-    defaultLocal: true,
-    lockedProvider: true,
-    failoverPolicy: 'wait_local'
-  },
-  'experience.translation': {
-    label: 'Experience survey translation',
-    group: 'Experience Management',
-    model: TERRA_MODEL,
-    provider: TERRA_PROVIDER,
-    reasoningEffort: 'medium',
-    defaultLocal: true,
-    lockedProvider: true,
-    failoverPolicy: 'wait_local'
-  },
-  'experience.social_listening': {
-    label: 'Experience social listening',
-    group: 'Experience Management',
-    model: TERRA_MODEL,
-    provider: TERRA_PROVIDER,
-    reasoningEffort: 'high',
-    defaultLocal: true,
-    lockedProvider: true,
-    failoverPolicy: 'wait_local'
-  },
-  'experience.journey_mapping': {
-    label: 'Experience journey mapping',
-    group: 'Experience Management',
-    model: TERRA_MODEL,
-    provider: TERRA_PROVIDER,
-    reasoningEffort: 'high',
-    defaultLocal: true,
-    lockedProvider: true,
-    failoverPolicy: 'wait_local'
-  },
-  'experience.knowledge_answer': experienceActivity('Experience knowledge answer', 'high'),
-  'experience.knowledge_graph_extract': experienceActivity('Experience knowledge graph extraction', 'high'),
-  'experience.social_reply_draft': experienceActivity('Experience social reply draft'),
-  'experience.cross_source_intelligence': experienceActivity('Experience cross-source intelligence', 'high'),
-  'experience.assistant.email_summarise': experienceActivity('Experience assistant email summarisation'),
-  'experience.assistant.email_draft': experienceActivity('Experience assistant email draft'),
-  'experience.assistant.document_summarise': experienceActivity('Experience assistant document summarisation'),
-  'experience.assistant.document_compare': experienceActivity('Experience assistant document comparison', 'high'),
-  'experience.assistant.meeting_prepare': experienceActivity('Experience assistant meeting preparation', 'high'),
-  'experience.assistant.meeting_minutes': experienceActivity('Experience assistant meeting minutes'),
-  'experience.assistant.action_extract': experienceActivity('Experience assistant action extraction'),
-  'experience.assistant.knowledge_answer': experienceActivity('Experience assistant knowledge answer', 'high'),
-  'experience.assistant.executive_brief': experienceActivity('Experience assistant executive brief', 'high'),
-  'experience.assistant.correspondence_draft': experienceActivity('Experience assistant correspondence draft'),
-  'experience.assistant.work_product': experienceActivity('Experience assistant work product', 'high'),
-  'knowledge.ask': crmActivity('CRM knowledge answer', 'high'),
-  'knowledge.source_ingestion': crmActivity('CRM knowledge source ingestion'),
-  'knowledge.draft_generation': crmActivity('CRM knowledge draft generation', 'high'),
-  'inbox.classification': crmActivity('CRM inbox classification', 'low'),
-  'case.recommendation': crmActivity('CRM case recommendation', 'high'),
-  'ai.advisory': crmActivity('CRM AI advisory', 'high'),
-  'ai.copilot': crmActivity('CRM AI copilot', 'high'),
-  'summarization': crmActivity('CRM summarization'),
-  'action.classification': crmActivity('CRM action classification', 'low'),
-  'ai.interview.reasoning': crmActivity('CRM interview reasoning', 'high'),
-  'ai.interview.chat': crmActivity('CRM interview chat'),
-  'interview.questions': {
-    label: 'Interview question generation',
-    group: 'Interviews',
-    model: LOCAL_MANAGED_MODEL,
-    provider: LOCAL_PROVIDER,
-    reasoningEffort: 'medium',
-    defaultLocal: true,
-    failoverPolicy: 'groq_immediate'
-  },
-  'interview.bias': { label: 'Interview bias analysis', group: 'Interviews', model: GROQ_120B, reasoningEffort: 'medium' },
-  'interview.analysis': { label: 'Interview analysis', group: 'Interviews', model: GROQ_120B, reasoningEffort: 'high' },
-  'interview.summary': { label: 'Interview summary', group: 'Interviews', model: GROQ_120B, reasoningEffort: 'medium' },
-  'interview.team_feedback': { label: 'Interview team feedback', group: 'Interviews', model: GROQ_120B, reasoningEffort: 'medium' },
-  'ai_interview.chat.introduction': { label: 'AI Interview introduction', group: 'AI Interview', model: GROQ_20B, reasoningEffort: 'low' },
-  'ai_interview.chat.clarification': { label: 'AI Interview clarification', group: 'AI Interview', model: GROQ_20B, reasoningEffort: 'low' },
-  'ai_interview.chat.acknowledgement': { label: 'AI Interview acknowledgement', group: 'AI Interview', model: GROQ_20B, reasoningEffort: 'low' },
-  'ai_interview.question_generation': {
-    label: 'AI Interview question generation',
-    group: 'AI Interview',
-    model: LOCAL_MANAGED_MODEL,
-    provider: LOCAL_PROVIDER,
-    reasoningEffort: 'medium',
-    defaultLocal: true,
-    failoverPolicy: 'groq_immediate'
-  },
-  'ai_interview.cv_parse': {
-    label: 'AI Interview CV parsing',
-    group: 'AI Interview',
-    model: LOCAL_CV_MODEL,
-    provider: LOCAL_PROVIDER,
-    reasoningEffort: 'medium',
-    defaultLocal: true,
-    lockedProvider: true,
-    failoverPolicy: 'wait_local'
-  },
-  'ai_interview.scoring': { label: 'AI Interview scoring', group: 'AI Interview', model: GROQ_120B, reasoningEffort: 'high' }
-});
-
-function failoverPolicyForRoute(activity, provider) {
-  if (ACTIVITY_DEFINITIONS[activity]?.lockedProvider === true) return 'wait_local';
-  return isManagedLocalProvider(provider) ? 'groq_immediate' : 'none';
-}
-
-function isManagedLocalProvider(provider) {
-  return ['local-codex', 'local-claude', 'local-ollama', 'local-vllm'].includes(String(provider || '').trim().toLowerCase());
-}
+const DEFAULT_MODELS = Object.freeze([{
+  id: CHATGPT_MODEL,
+  provider: CHATGPT_PROVIDER,
+  label: 'ChatGPT connected account',
+  capabilities: ['text', 'reasoning', 'json_object', 'json_schema', 'tools', 'streaming'],
+  pricing: { inputPerMillionUsd: 0, cachedInputPerMillionUsd: 0, outputPerMillionUsd: 0 },
+  contextWindow: 131072,
+  maxOutputTokens: 65536,
+  available: true,
+  enabled: true,
+  userOwned: true
+}, {
+  id: LOCAL_MODEL,
+  provider: LOCAL_PROVIDER,
+  label: 'Local inference (Control Center selection)',
+  capabilities: ['text', 'reasoning', 'json_object', 'json_schema', 'tools', 'streaming'],
+  pricing: { inputPerMillionUsd: 0, cachedInputPerMillionUsd: 0, outputPerMillionUsd: 0 },
+  contextWindow: 131072,
+  maxOutputTokens: 65536,
+  available: true,
+  enabled: true,
+  managed: true
+}]);
 
 const DEFAULT_ROUTES = Object.freeze(Object.entries(ACTIVITY_DEFINITIONS).map(([activity, definition]) => ({
   activity,
-  provider: definition.provider || GROQ_PROVIDER,
-  model: definition.model,
+  provider: CHATGPT_PROVIDER,
+  model: CHATGPT_MODEL,
+  codexModel: CHATGPT_DEFAULT_CODEX_MODEL,
   reasoningEffort: definition.reasoningEffort,
-  lockedProvider: definition.lockedProvider === true,
-  failoverPolicy: failoverPolicyForRoute(activity, definition.provider || GROQ_PROVIDER),
+  failoverPolicy: 'chatgpt_required',
   enabled: true,
-  routeVersion: 1
+  routeVersion: 2
 })));
+
+const DEFAULT_RUNTIME_POLICY = Object.freeze({
+  localEnabled: true,
+  chatgptEnabled: true,
+  chatgptRequired: false,
+  defaultRuntime: 'local'
+});
 
 const DEFAULT_ALERT_SETTINGS = Object.freeze({
   enabled: true,
   recipients: [],
   dailyRemainingPercent: [25, 10, 0],
-  monthlySpendPercent: [75, 90, 100],
-  monthlyBudgetUsd: null,
   sustainedRateLimitCount: 3,
   sustainedRateLimitWindowMinutes: 5
 });
 
-const DEFAULT_ROLLOUT_SETTINGS = Object.freeze({
-  groqPercent: 100,
-  azureBaselineEnabled: false,
-  samplingSalt: 'groq-gpt-oss-v1'
-});
-
-function localProviderLabel(provider, model) {
-  const normalizedProvider = String(provider || '').trim().toLowerCase();
-  const normalizedModel = String(model || '').trim();
-  if (normalizedProvider === 'local-codex') {
-    return normalizedModel.toLowerCase() === 'gpt-5.6-terra'
-      ? 'Terra (Codex local-cloud)'
-      : normalizedModel
-        ? `Codex local-cloud: ${normalizedModel}`
-        : 'Codex local-cloud';
-  }
-  if (normalizedProvider === 'local-claude') {
-    return normalizedModel
-      ? `Claude Code local-cloud: ${normalizedModel}`
-      : 'Claude Code local-cloud';
-  }
-  if (normalizedProvider === 'local-ollama') {
-    return !normalizedModel || normalizedModel === LOCAL_MANAGED_MODEL
-      ? 'Managed local runtime'
-      : `Ollama local GPU: ${normalizedModel}`;
-  }
-  if (normalizedProvider === 'local-vllm') {
-    return normalizedModel
-      ? `vLLM local GPU: ${normalizedModel}`
-      : 'vLLM local GPU';
-  }
-  return normalizedModel || normalizedProvider || 'Unknown provider';
+function normalizeRuntimePolicy(value) {
+  const candidate = value && typeof value === 'object' ? value : {};
+  const localEnabled = candidate.localEnabled !== false;
+  const chatgptEnabled = candidate.chatgptEnabled !== false;
+  const requested = ['local', 'chatgpt'].includes(candidate.defaultRuntime)
+    ? candidate.defaultRuntime : DEFAULT_RUNTIME_POLICY.defaultRuntime;
+  const defaultRuntime = requested === 'local' && !localEnabled && chatgptEnabled
+    ? 'chatgpt'
+    : requested === 'chatgpt' && !chatgptEnabled && localEnabled
+      ? 'local'
+      : requested;
+  return {
+    localEnabled,
+    chatgptEnabled,
+    chatgptRequired: chatgptEnabled && !localEnabled,
+    defaultRuntime
+  };
 }
 
 function createDefaultRuntimeSettings() {
   return {
     key: 'global',
     providerEnabled: true,
-    models: DEFAULT_MODELS.map((model) => ({ ...model })),
-    routes: DEFAULT_ROUTES.map((route) => ({ ...route })),
-    quotaGroups: [{ id: 'groq-primary', label: 'Groq primary organization', enabled: true }],
+    models: DEFAULT_MODELS.map((item) => ({ ...item })),
+    routes: DEFAULT_ROUTES.map((item) => ({ ...item })),
+    quotaGroups: [],
+    runtimePolicy: { ...DEFAULT_RUNTIME_POLICY },
+    runtimePolicyVersion: 1,
     alerts: { ...DEFAULT_ALERT_SETTINGS },
-    localFailover: { ...DEFAULT_LOCAL_FAILOVER },
-    rollout: { ...DEFAULT_ROLLOUT_SETTINGS },
-    version: 1
+    version: 2
   };
 }
 
+function failoverPolicyForRoute(_activity, provider) {
+  return provider === LOCAL_PROVIDER ? 'local_required' : 'chatgpt_required';
+}
+function isCandidateInterviewActivity(activity) { return CANDIDATE_INTERVIEW_ACTIVITIES.includes(String(activity || '')); }
+function isChatgptPinnedActivity(activity) { return Boolean(ACTIVITY_DEFINITIONS[activity]); }
+function isGatewayProvider(provider) { return [CHATGPT_PROVIDER, LOCAL_PROVIDER].includes(String(provider || '')); }
+function isUserOwnedProvider(provider) { return String(provider || '') === CHATGPT_PROVIDER; }
+function isLocalProvider(provider) { return String(provider || '') === LOCAL_PROVIDER; }
+
 module.exports = {
   ACTIVITY_DEFINITIONS,
-  CLAUDE_PROVIDER,
-  CLAUDE_SONNET_MODEL,
+  CANDIDATE_INTERVIEW_ACTIVITIES,
+  CHATGPT_DEFAULT_CODEX_MODEL,
+  CHATGPT_MODEL,
+  CHATGPT_PROVIDER,
+  LOCAL_MODEL,
+  LOCAL_PROVIDER,
   DEFAULT_ALERT_SETTINGS,
-  DEFAULT_LOCAL_FAILOVER,
-  DEFAULT_ROLLOUT_SETTINGS,
   DEFAULT_MODELS,
   DEFAULT_ROUTES,
-  GROQ_20B,
-  GROQ_120B,
-  GROQ_BASE_URL,
-  GROQ_PROVIDER,
-  LOCAL_CV_MODEL,
-  LOCAL_MANAGED_MODEL,
-  LOCAL_PROVIDER,
-  TERRA_MODEL,
-  TERRA_PROVIDER,
+  DEFAULT_RUNTIME_POLICY,
   createDefaultRuntimeSettings,
   failoverPolicyForRoute,
-  isManagedLocalProvider,
-  localProviderLabel
+  isCandidateInterviewActivity,
+  isChatgptPinnedActivity,
+  isGatewayProvider,
+  isLocalProvider,
+  isUserOwnedProvider,
+  normalizeRuntimePolicy
 };

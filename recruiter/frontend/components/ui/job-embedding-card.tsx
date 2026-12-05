@@ -1,5 +1,6 @@
 "use client"
 
+import { useJobWorkspace } from "@/hooks/use-job-workspace";
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 
@@ -133,6 +134,7 @@ interface MatchingCandidate {
 const TOP_K_OPTIONS = [10, 25, 50, 100, 250, 500, 1000, 2000, 5000]
 
 export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds = [], shortlistCandidateIds = [] }: JobEmbeddingCardProps) {
+  const workspace = useJobWorkspace();
   const router = useRouter()
   const { isFeatureEnabled } = useFeatureFlags()
   const candidateEnrichmentEnabled = isFeatureEnabled('candidateEnrichment')
@@ -152,7 +154,8 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
   
   // Large-scale matching state
   const [topK, setTopK] = useState(10)
-  const [matchMode, setMatchMode] = useState<'full-analysis' | 'vector-ranked'>('full-analysis')
+  const [analysisMode, setAnalysisMode] = useState<'quick' | 'deep'>('quick')
+  const [matchMode, setMatchMode] = useState<'quick-ranking' | 'deep-analysis'>('quick-ranking')
   const [loadingExplanations, setLoadingExplanations] = useState<Set<string>>(new Set())
   const [lazyExplanations, setLazyExplanations] = useState<Record<string, any>>({})
   const [enrichCount, setEnrichCount] = useState(50)
@@ -184,7 +187,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
     } else {
       newExpanded.add(candidateId)
 
-      // Lazy-load explanation when missing (vector-ranked, or full-analysis rows without embedded explanation)
+      // Quick results load a deep explanation only when the recruiter asks.
       const match = matchingCandidates.find(m => m.candidateId === candidateId)
       if (!match?.explanation && !lazyExplanations[candidateId]) {
         setLoadingExplanations(prev => new Set(prev).add(candidateId))
@@ -252,7 +255,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
 
       setSelectedCandidates(new Set())
       toast({
-        title: "Candidates added to shortlist",
+        title: workspace.copy("Candidates added to shortlist"),
         description: `${result.addedCount} added, ${result.skippedCount} skipped.`,
       })
 
@@ -262,7 +265,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
     } catch (error: any) {
       toast({
         title: "Bulk add failed",
-        description: error.message || "Failed to bulk add candidates to shortlist",
+        description: error.message || workspace.copy("Failed to bulk add candidates to shortlist"),
         variant: "destructive",
       })
     } finally {
@@ -295,8 +298,9 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
     }
   }
 
-  const fetchMatchingCandidates = async (requestedTopK?: number) => {
+  const fetchMatchingCandidates = async (requestedTopK?: number, requestedMode?: 'quick' | 'deep') => {
     const k = requestedTopK ?? topK
+    const mode = requestedMode ?? analysisMode
     try {
       setLoadingMatches(true)
       setLazyExplanations({})
@@ -306,9 +310,9 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
       setEnrichmentStatus(null)
       setEnrichmentEstimate(null)
       setEnrichmentStarting(false)
-      const response = await jobEmbeddingService.getMatchingCandidates(jobId, k)
+      const response = await jobEmbeddingService.getMatchingCandidates(jobId, k, mode)
       setMatchingCandidates(response.matches || [])
-      setMatchMode(response.mode || (k > 100 ? 'vector-ranked' : 'full-analysis'))
+      setMatchMode(response.mode || (mode === 'deep' ? 'deep-analysis' : 'quick-ranking'))
       
       setFromCache(response.fromCache || false)
       setCacheAge(response.cacheAge || null)
@@ -320,7 +324,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
       console.error('Error fetching matching candidates:', error)
       const isCreditError = handleCreditError(error)
       if (!isCreditError) {
-        toast({ title: "Error", description: error.message || "Failed to fetch matching candidates", variant: "destructive" })
+        toast({ title: "Error", description: error.message || workspace.copy("Failed to fetch matching candidates"), variant: "destructive" })
       }
     } finally {
       setLoadingMatches(false)
@@ -361,7 +365,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
       
       toast({
         title: "Success",
-        description: "Job embedding created successfully",
+        description: workspace.copy("Job embedding created successfully"),
       })
       
       // Refresh status and fetch matches
@@ -400,7 +404,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
       })
       
       toast({
-        title: "Candidate Added to Shortlist",
+        title: workspace.copy("Candidate Added to Shortlist"),
         description: `${candidateName} has been added to the shortlist`,
       })
 
@@ -411,11 +415,11 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
     } catch (error: any) {
       let errorMessage = error.message
       if (error.message.includes('already in shortlist')) {
-        errorMessage = `${candidateName} is already in the shortlist for this job`
+        errorMessage = ("" + (candidateName) + workspace.copy(" is already in the shortlist for this job"))
       }
       
       toast({
-        title: "Failed to Add Candidate",
+        title: workspace.copy("Failed to Add Candidate"),
         description: errorMessage,
         variant: "destructive",
       })
@@ -468,7 +472,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
   }, [jobId])
 
   useEffect(() => {
-    if (matchMode !== 'vector-ranked' || matchingCandidates.length === 0) return
+    if (matchMode !== 'quick-ranking' || matchingCandidates.length === 0) return
     if (!enrichOptions.length) return
     if (!enrichOptions.includes(enrichCount)) {
       setEnrichCount(enrichOptions[0])
@@ -477,7 +481,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
 
   useEffect(() => {
     const loadEstimate = async () => {
-      if (!candidateEnrichmentEnabled || matchMode !== 'vector-ranked' || matchingCandidates.length === 0) {
+      if (!candidateEnrichmentEnabled || matchMode !== 'quick-ranking' || matchingCandidates.length === 0 || topK <= 100) {
         setEnrichmentEstimate(null)
         return
       }
@@ -495,7 +499,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
     }
 
     loadEstimate()
-  }, [candidateEnrichmentEnabled, jobId, matchMode, matchingCandidates.length, selectedEnrichCount])
+  }, [candidateEnrichmentEnabled, jobId, matchMode, matchingCandidates.length, selectedEnrichCount, topK])
 
   useEffect(() => {
     if (candidateEnrichmentEnabled) return
@@ -522,7 +526,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
 
           if (rankedMatches.length > 0) {
             setMatchingCandidates(rankedMatches)
-            setMatchMode('full-analysis')
+            setMatchMode('deep-analysis')
             setLazyExplanations({})
             setExpandedCandidates(new Set())
           }
@@ -532,14 +536,14 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
           setEnrichmentStatus(null)
           toast({
             title: "Enrichment complete",
-            description: `Ranked ${status.enrichCount} candidates with AI enrichment.`,
+            description: ("Ranked " + (status.enrichCount) + workspace.copy(" candidates with AI enrichment.")),
           })
         } else if (status.state === 'failed') {
           setEnrichmentId(null)
           setEnrichmentStarting(false)
           toast({
             title: "Enrichment failed",
-            description: status.errors?.[0]?.error || "Failed to enrich and rank candidates.",
+            description: status.errors?.[0]?.error || workspace.copy("Failed to enrich and rank candidates."),
             variant: "destructive",
           })
         }
@@ -561,7 +565,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
       setEnrichmentStatus(null)
       toast({
         title: "Enrichment started",
-        description: `Analyzing top ${selectedEnrichCount} candidates in the background.`,
+        description: ("Analyzing top " + (selectedEnrichCount) + workspace.copy(" candidates in the background.")),
       })
     } catch (error: any) {
       setEnrichmentStarting(false)
@@ -610,7 +614,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
         <CardDescription className="text-purple-100">
           {matchingCandidates.length > 0 && matchingCandidates[0]?.explanation?.gptEnhanced 
             ? "Advanced LLM analysis with contextual insights and interview recommendations"
-            : "Find the best candidates using AI-powered semantic matching"
+            : workspace.copy("Find the best candidates using AI-powered semantic matching")
           }
         </CardDescription>
       </CardHeader>
@@ -692,28 +696,49 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
             <div className="flex flex-col sm:flex-row sm:items-center gap-3">
               <div className="flex items-center gap-2 flex-1">
                 <Users className="h-5 w-5 text-purple-600" />
-                <h3 className="font-semibold text-lg text-gray-900 dark:text-gray-100">Top Matching Candidates</h3>
+                <h3 className="font-semibold text-lg text-gray-900 dark:text-gray-100">{workspace.copy("Top Matching Candidates")}</h3>
                 <Badge variant="secondary">{matchingCandidates.length} found</Badge>
-                {matchMode === 'vector-ranked' && (
-                  <Badge variant="outline" className="text-xs bg-amber-50 text-amber-700 border-amber-200">
-                    <Zap className="h-3 w-3 mr-1" />Vector Ranked
-                  </Badge>
-                )}
+                <Badge variant="outline" className="text-xs">
+                  {matchMode === 'deep-analysis' ? (
+                    <><Brain className="h-3 w-3 mr-1" />Deep analysis</>
+                  ) : (
+                    <><Zap className="h-3 w-3 mr-1" />Quick ranking</>
+                  )}
+                </Badge>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor={`matching-mode-${jobId}`} className="text-xs text-muted-foreground whitespace-nowrap">
+                  Analysis:
+                </label>
+                <select
+                  id={`matching-mode-${jobId}`}
+                  value={analysisMode}
+                  onChange={(event) => {
+                    const nextMode = event.target.value === 'deep' ? 'deep' : 'quick'
+                    const nextTopK = nextMode === 'deep' && topK > 100 ? 100 : topK
+                    setAnalysisMode(nextMode)
+                    if (nextTopK !== topK) setTopK(nextTopK)
+                    fetchMatchingCandidates(nextTopK, nextMode)
+                  }}
+                  disabled={loadingMatches || enrichmentStarting || isEnrichmentProcessing}
+                  className="h-8 rounded-md border border-input bg-background px-2 text-xs ring-offset-background focus:outline-none focus:ring-1 focus:ring-ring"
+                >
+                  <option value="quick">Quick ranking</option>
+                  <option value="deep">Deep analysis (slower)</option>
+                </select>
                 <span className="text-xs text-muted-foreground whitespace-nowrap">Show top:</span>
                 <select
                   value={topK}
                   onChange={(e) => {
                     const val = parseInt(e.target.value)
                     setTopK(val)
-                    fetchMatchingCandidates(val)
+                    fetchMatchingCandidates(val, analysisMode)
                   }}
                   disabled={loadingMatches || enrichmentStarting || isEnrichmentProcessing}
                   className="h-8 rounded-md border border-input bg-background px-2 text-xs ring-offset-background focus:outline-none focus:ring-1 focus:ring-ring"
                 >
-                  {TOP_K_OPTIONS.map(n => (
-                    <option key={n} value={n}>{n.toLocaleString()} candidates</option>
+                  {TOP_K_OPTIONS.filter(n => analysisMode === 'quick' || n <= 100).map(n => (
+                    <option key={n} value={n}>{n.toLocaleString()} {workspace.copy(" candidates")}</option>
                   ))}
                 </select>
               </div>
@@ -721,7 +746,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
             {selectedCandidates.size > 0 && (
               <div className="rounded-lg border border-green-200 dark:border-green-800 bg-green-50/80 dark:bg-green-950/20 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="text-xs text-green-800 dark:text-green-300">
-                  {selectedCandidates.size} analysed candidate{selectedCandidates.size !== 1 ? 's' : ''} selected
+                  {selectedCandidates.size} {workspace.copy(" analysed candidate")}{selectedCandidates.size !== 1 ? 's' : ''} selected
                 </div>
                 <div className="flex items-center gap-2">
                   <Button
@@ -760,11 +785,11 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                 </div>
               </div>
             )}
-            {candidateEnrichmentEnabled && matchMode === 'vector-ranked' && matchingCandidates.length > 0 && (
+            {candidateEnrichmentEnabled && matchMode === 'quick-ranking' && topK > 100 && matchingCandidates.length > 0 && (
               <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/30 p-3 space-y-3">
                 <div className="text-xs text-amber-700 dark:text-amber-400 flex items-start gap-2">
                   <Brain className="h-4 w-4 shrink-0 mt-0.5" />
-                  <span>Large-scale mode is vector-ranked. Enrich selected candidates with GPT for higher-accuracy ranking and full match analysis.</span>
+                  <span>{workspace.copy("Large quick rankings can be enriched in the background for deeper candidate analysis.")}</span>
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:items-end gap-3">
@@ -794,7 +819,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                       <>
                         <div>
                           <strong>{enrichmentEstimate.batchCount}</strong> batch{enrichmentEstimate.batchCount !== 1 ? 'es' : ''} (up to{' '}
-                          <strong>{enrichmentEstimate.batchSize}</strong> candidates each) ×{' '}
+                          <strong>{enrichmentEstimate.batchSize}</strong> {workspace.copy(" candidates each) ×")}{' '}
                           <strong>{enrichmentEstimate.costPerBatch}</strong> credit{enrichmentEstimate.costPerBatch !== 1 ? 's' : ''} per batch ={' '}
                           <strong>{enrichmentEstimate.totalCredits}</strong> credits total.
                         </div>
@@ -813,8 +838,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                         </div>
                         {!enrichmentEstimate.hasEnoughCredits && enrichmentEstimate.totalCredits > 0 && (
                           <div className="text-amber-700 dark:text-amber-400 font-medium">
-                            Not enough credits for this run. Add credits or choose fewer candidates.
-                          </div>
+                            {workspace.copy(" Not enough credits for this run. Add credits or choose fewer candidates. ")}</div>
                         )}
                         {enrichmentEstimate.totalCredits === 0 && (
                           <div className="text-emerald-700 dark:text-emerald-400">
@@ -1076,6 +1100,13 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                                     variant="ghost"
                                     size="sm"
                                     type="button"
+                                    aria-label={
+                                      isLoadingExplanation
+                                        ? `Analyzing match for ${match.candidate.name}`
+                                        : isExpanded
+                                          ? `Hide match explanation for ${match.candidate.name}`
+                                          : `Explain match for ${match.candidate.name}`
+                                    }
                                     disabled={isLoadingExplanation}
                                     onClick={(e) => {
                                       e.preventDefault()
@@ -1115,7 +1146,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                       {isExpanded && isLoadingExplanation && (
                         <div className="border-t border-gray-200 dark:border-slate-600 bg-gray-50 dark:bg-slate-700 p-8 flex flex-col items-center gap-3">
                           <Loader2 className="h-6 w-6 animate-spin text-blue-500" />
-                          <p className="text-sm text-muted-foreground">Generating AI analysis for this candidate...</p>
+                          <p className="text-sm text-muted-foreground">{workspace.copy("Generating AI analysis for this candidate...")}</p>
                         </div>
                       )}
                       {/* Expanded explanation */}
@@ -1126,10 +1157,9 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                             <div>
                               <h5 className="font-medium text-green-800 dark:text-green-300 mb-2 flex items-center gap-2">
                                 <ThumbsUp className="h-4 w-4" />
-                                Why This Candidate Matches
-                              </h5>
+                                {workspace.copy(" Why This Candidate Matches ")}</h5>
                               <div className="grid gap-2">
-                                {explanation.reasons.map((reason, idx) => (
+                                {explanation.reasons.map((reason: string, idx: number) => (
                                   <div key={idx} className="flex items-start gap-2 p-2 rounded bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-700">
                                     <CheckCircle className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" />
                                     <span className="text-sm text-green-800 dark:text-green-300">{reason}</span>
@@ -1150,7 +1180,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                               <div>
                                 <p className="text-xs text-gray-600 dark:text-gray-300 mb-1">Matched Skills:</p>
                                 <div className="flex flex-wrap gap-1">
-                                  {explanation.skillsMatch.matchedSkills.map((skill, idx) => (
+                                  {explanation.skillsMatch.matchedSkills.map((skill: string, idx: number) => (
                                     <Badge key={idx} className="text-xs bg-green-100 text-green-800 border-green-200">
                                       {skill}
                                     </Badge>
@@ -1163,7 +1193,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                               <div>
                                 <p className="text-xs text-gray-600 dark:text-gray-300 mb-1">Additional Skills:</p>
                                 <div className="flex flex-wrap gap-1">
-                                  {explanation.skillsMatch.bonusSkills.map((skill, idx) => (
+                                  {explanation.skillsMatch.bonusSkills.map((skill: string, idx: number) => (
                                     <Badge key={idx} variant="outline" className="text-xs bg-blue-50 text-blue-700 border-blue-200">
                                       {skill}
                                     </Badge>
@@ -1176,7 +1206,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                               <div>
                                 <p className="text-xs text-gray-600 dark:text-gray-300 mb-1">Missing Skills:</p>
                                 <div className="flex flex-wrap gap-1">
-                                  {explanation.skillsMatch.missingSkills.map((skill, idx) => (
+                                  {explanation.skillsMatch.missingSkills.map((skill: string, idx: number) => (
                                     <Badge key={idx} variant="destructive" className="text-xs">
                                       {skill}
                                     </Badge>
@@ -1240,7 +1270,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                                 <div>
                                   <p className="text-xs text-gray-600 dark:text-gray-300 mb-1">AI-Identified Strengths:</p>
                                   <div className="space-y-1">
-                                    {explanation.aiInsights.strengths.slice(0, 3).map((strength, idx) => (
+                                    {explanation.aiInsights.strengths.slice(0, 3).map((strength: string, idx: number) => (
                                       <div key={idx} className="flex items-start gap-2 text-xs">
                                         <CheckCircle className="h-3 w-3 text-green-600 mt-0.5 flex-shrink-0" />
                                         <span className="text-gray-700 dark:text-gray-300">{strength}</span>
@@ -1258,7 +1288,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                               <div className="bg-blue-50 dark:bg-blue-900/20 p-2 sm:p-3 rounded border border-blue-200 dark:border-blue-700">
                                 <h6 className="font-medium text-blue-800 dark:text-blue-300 text-xs mb-1">Industry Match</h6>
                                 <div className="flex flex-wrap gap-1">
-                                  {explanation.industryMatch.matchedIndustries.map((industry, idx) => (
+                                  {explanation.industryMatch.matchedIndustries.map((industry: string, idx: number) => (
                                     <Badge key={idx} variant="outline" className="text-xs bg-blue-100 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 border-blue-300 dark:border-blue-600">
                                       {industry}
                                     </Badge>
@@ -1413,7 +1443,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                                     💬 AI-Suggested Interview Questions
                                   </h6>
                                   <div className="space-y-2">
-                                    {explanation.gptEnhanced.interviewFocus.map((question, idx) => (
+                                    {explanation.gptEnhanced.interviewFocus.map((question: string, idx: number) => (
                                       <div key={idx} className="flex items-start gap-2 text-xs">
                                         <div className="w-4 h-4 rounded-full bg-purple-500 text-white flex items-center justify-center text-xs font-bold mt-0.5">
                                           {idx + 1}
@@ -1435,7 +1465,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                                 Areas to Consider
                               </h5>
                               <div className="grid gap-2">
-                                {explanation.concerns.map((concern, idx) => (
+                                {explanation.concerns.map((concern: string, idx: number) => (
                                   <div key={idx} className="flex items-start gap-2 p-2 rounded bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700">
                                     <AlertTriangle className="h-4 w-4 text-amber-600 mt-0.5 flex-shrink-0" />
                                     <span className="text-sm text-amber-800 dark:text-amber-300">{concern}</span>
@@ -1453,8 +1483,8 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
             ) : (
               <div className="text-center py-8 text-gray-500 dark:text-gray-400">
                 <Users className="h-12 w-12 mx-auto mb-3 text-gray-300 dark:text-gray-600" />
-                <p>No matching candidates found</p>
-                <p className="text-sm">Try creating more candidate embeddings</p>
+                <p>{workspace.copy("No matching candidates found")}</p>
+                <p className="text-sm">{workspace.copy("Try creating more candidate embeddings")}</p>
               </div>
             )}
           </div>

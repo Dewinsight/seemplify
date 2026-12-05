@@ -10,7 +10,36 @@ export interface AuthSession {
   authenticated: boolean; email: string | null; user: SessionUser | null;
   emailVerified: boolean; onboardingRequired: boolean; profile: UserProfile | null;
   permissions?: { platformAdmin: boolean; rootPlatformAdmin: boolean; platformRoles: Array<'superadmin' | 'support' | 'billing_approver' | 'analyst'> };
+  productPermissions?: string[] | null;
   spaces: SpaceSummary[]; activeSpace: SpaceSummary | null; pendingSpaceInvitations: PendingSpaceInvitation[];
+  subscription?: {
+    planCode: 'starter' | 'team' | 'enterprise'; planName: string;
+    features: SubscriptionFeatures;
+    limits: SubscriptionLimits;
+    status: 'active' | 'suspended' | 'cancelled' | null;
+    source: 'managed' | 'managed_fallback' | 'legacy_grandfathered';
+  } | null;
+}
+export interface SubscriptionFeatures {
+  surveys: boolean; campaigns: boolean; agreements: boolean; serviceRecovery: boolean;
+  socialListening: boolean; knowledgeBases: boolean; terra: boolean;
+  journeyDesign: boolean; journeyAi: boolean; journeyPersonas: boolean; journeyEvidence: boolean;
+  journeyTemplates: boolean; journeyExports: boolean; journeyMetrics: boolean; journeyRichCards: boolean; journeySavedViews: boolean;
+  journeyPortfolio: boolean; journeyCollaboration: boolean;
+  journeyHierarchy: boolean; journeyBlueprints: boolean; journeyConnected: boolean;
+  journeyProfiles: boolean; journeyActualPaths: boolean; journeyOrchestration: boolean;
+  mobileSdks: boolean; journeyConnectors: boolean;
+}
+export interface SubscriptionLimits {
+  seats: number; activeSurveys: number; monthlyAiActions: number; knowledgeStorageBytes: number;
+  journeyMaps: number; journeyPersonas: number;
+  journeyTemplates: number; journeyShares: number; eventSources: number; monthlyTrackedEvents: number;
+  retainedProfiles: number; eventRetentionDays: number; activeJourneyRuleSets: number;
+  activeJourneyOrchestrations: number; monthlyOrchestrationActions: number; schemaDefinitions: number;
+  webhookDestinations: number; monthlyJourneyExports: number; journeyMetricDefinitions: number;
+  journeyMetricBindings: number; journeyMetricSegments: number; monthlyJourneyMetricImports: number;
+  journeyMetricAlertDefinitions: number;
+  journeyChannels: number; journeyTouchpoints: number; journeyCardAssets: number; journeyCardAssetBytes: number; journeySavedViews: number;
 }
 export interface SpaceSession { spaces: SpaceSummary[]; activeSpace: SpaceSummary }
 export interface PendingSpaceInvitation {
@@ -58,7 +87,8 @@ export interface AiJobKnowledgeContext {
   createdAt: string;
 }
 export interface AiJobRetry { eligible: boolean; reason: string | null }
-export interface AiJob { id: string; kind: string; surveyId: string | null; responseId: string | null; state: 'queued' | 'processing' | 'completed' | 'failed'; stage: string; progress: number; attempt: number; input: Record<string, any>; result: any; error: string | null; retryAt: string | null; createdAt: string; startedAt: string | null; completedAt: string | null; updatedAt: string; retry?: AiJobRetry | null; knowledgeContext?: AiJobKnowledgeContext | null }
+export interface AiJobRuntime { source: 'provider_result' | 'job_result' | 'job_snapshot' | 'legacy_default'; status: 'actual' | 'planned' | 'unknown'; provider: string | null; providerLabel: string | null; model: string | null; reasoningEffort: string | null; actionId: string | null }
+export interface AiJob { id: string; kind: string; surveyId: string | null; responseId: string | null; state: 'queued' | 'processing' | 'completed' | 'failed'; stage: string; progress: number; attempt: number; input: Record<string, any>; result: any; runtime: AiJobRuntime; error: string | null; retryAt: string | null; createdAt: string; startedAt: string | null; completedAt: string | null; updatedAt: string; retry?: AiJobRetry | null; knowledgeContext?: AiJobKnowledgeContext | null }
 export interface Template { id: string; name: string; description: string; purpose: Survey['purpose']; primaryMetric: Survey['primaryMetric']; audience: string; questions: Partial<Question>[] }
 export interface SurveyDetail { survey: Survey; collectors: Collector[]; insights: { id: string; kind: string; payload: any; createdAt: string }[] }
 export interface SocialMention { id: string; source: 'x' | 'google_play' | 'app_store' | 'review' | 'forum' | 'other'; externalId?: string | null; xConnectionId?: string | null; ingestionKind?: 'account_post' | 'mention' | 'search' | null; author: string; content: string; url: string; language: string; publishedAt: string; metadata: Record<string, any>; analysis: any; createdAt: string }
@@ -97,6 +127,7 @@ export interface XExpansionEstimate {
 }
 export interface XConnection {
   id: string; status: string; authType: 'oauth1' | 'oauth2'; scopes: string[]; tokenExpiresAt: string | null;
+  canPublishReplies?: boolean; publishBlockedReason?: string | null;
   account: null | { id: string; username: string | null; name: string | null; profileImageUrl: string | null };
   autoSync: boolean; syncIntervalMinutes: number; nextSyncAt: string | null; lastSyncAt: string | null; lastSuccessAt: string | null; lastError: string | null;
   cursors?: { latestPostId: string | null; latestMentionId: string | null; oldestPostId: string | null; oldestMentionId: string | null };
@@ -114,7 +145,8 @@ export interface XIntegrationStatus {
   counts: { collected: number; accountPosts: number; mentions: number; searchResults: number; analyzed: number };
   aggregateCounts: { collected: number; accountPosts: number; mentions: number; searchResults: number; analyzed: number };
 }
-export interface SocialReplyDraft { id: string; mentionId: string; connectionId: string | null; tone: string; instructions: string; state: 'queued' | 'ready' | 'edited' | 'archived' | 'failed'; generatedContent: string; content: string; rationale: string; safetyFlags: string[]; runtime: any; aiJobId: string; error: string | null; createdAt: string; completedAt: string | null; updatedAt: string }
+export interface SocialReplyDraftPublication { tweetId: string; url: string; postedBy: string; postedAt: string }
+export interface SocialReplyDraft { id: string; mentionId: string; connectionId: string | null; tone: string; instructions: string; state: 'queued' | 'ready' | 'edited' | 'archived' | 'failed' | 'publishing' | 'published' | 'publish_failed' | 'publish_unknown'; generatedContent: string; content: string; rationale: string; safetyFlags: string[]; runtime: any; aiJobId: string; error: string | null; publication?: SocialReplyDraftPublication | null; createdAt: string; completedAt: string | null; updatedAt: string }
 export interface SocialIntelligenceObservationWindow {
   periodStart: string | null; periodEnd: string | null; asOf: string | null; postCount: number;
   breakdown: { accountPosts: number; mentions: number; searchResults: number; unclassified: number };
@@ -130,6 +162,18 @@ export interface IntelligenceSource {
   available?: boolean; disabledReason?: string; knowledgeBaseId?: string; documentCount?: number; terraContextEnabled?: boolean;
 }
 export interface IntelligenceReport { id: string; title: string; objective: string; sourceRefs: { survey: string[]; social: string[] }; knowledgeBaseIds: string[]; state: 'queued' | 'completed' | 'failed'; result: any; runtime: any; aiJobId: string; error: string | null; createdAt: string; completedAt: string | null; updatedAt: string }
+export type DeepAnalysisMode = 'deep' | 'exhaustive';
+export type DeepAnalysisState = 'queued' | 'processing' | 'paused' | 'completed' | 'failed' | 'cancelled';
+export interface DeepAnalysisRun {
+  id: string; title: string; objective: string; mode: DeepAnalysisMode; state: DeepAnalysisState; stage: string; progress: number;
+  sourceRefs: string[]; knowledgeBaseIds: string[]; manifest: Record<string, any>;
+  estimate: { estimatedInputTokens?: number; mapPartitions?: number; graphPartitions?: number; reductionPartitions?: number; specialistPartitions?: number;
+    estimatedCalls?: number; estimatedDurationSeconds?: number; estimatedDurationRangeSeconds?: number[] };
+  result: any; runtime: any; error: string | null; totalPartitions: number; completedPartitions: number; failedPartitions: number;
+  partitions?: Array<{ id: string; ordinal: number; level: number; kind: string; state: string; tokenEstimate: number; error: string | null }>;
+  evidence?: Array<{ id: string; kind: string; statement: string; confidence: number; citations: Array<{ sourceRef: string; excerpt: string }> }>;
+  createdAt: string; startedAt: string | null; completedAt: string | null; updatedAt: string;
+}
 export interface ResearchChatCitation {
   sourceRef: string; title: string; kind: 'survey' | 'social' | 'knowledge' | 'intelligence'; excerpt: string;
   knowledgeBaseId?: string; documentId?: string; documentName?: string; page?: number | null; section?: string | null;
@@ -191,19 +235,18 @@ export interface AssistantRuntime {
   latencyMs?: number; queueWaitMs?: number;
 }
 export interface AssistantRun {
-  id: string; jobId: string; kind: AssistantRunKind; state: 'queued' | 'processing' | 'completed' | 'failed';
+  id: string; jobId: string | null; kind: AssistantRunKind; state: 'queued' | 'processing' | 'completed' | 'failed';
   stage: string; progress: number; attempt?: number; connectionId?: string | null; subjectRef?: string | null; sourceRefs?: string[];
   knowledgeBaseIds?: string[]; documentType?: AssistantDocumentType | null; title?: string | null;
   output?: AssistantOutput | null; runtime?: AssistantRuntime | null; draft?: AssistantDraft | null;
   generatedDraft?: Pick<AssistantDraft, 'subject' | 'body'> | null; advisoryOnly?: boolean; externalDispatched?: boolean;
-  delivery?: { sentAt: string; messageId?: string | null; recipients: string[]; mode: 'reply' | 'reply_all' } | null;
+  delivery?: { sentAt: string; messageId?: string | null; recipients: string[]; mode: 'reply' | 'reply_all' | 'compose' } | null;
   error: string | null; createdAt: string; startedAt?: string | null; completedAt: string | null; updatedAt: string;
 }
 export interface AssistantOverview {
   configured: boolean; callbackUrl?: string; configurationError?: string | null; connections: AssistantConnection[];
   worker?: { running: boolean; active: number; queued: number; concurrency: number };
   ai?: { ready: boolean; providerLabel?: string; model?: string; error?: string | null };
-  terra?: { ready: boolean; providerLabel?: string; model?: string; error?: string | null };
 }
 export type AssistantActionStatus = 'open' | 'in_progress' | 'completed' | 'cancelled';
 export type AssistantActionPriority = 'low' | 'normal' | 'high' | 'urgent';
@@ -232,7 +275,7 @@ export interface KnowledgeBase {
   id: string; name: string; description: string; privacy: KnowledgeBasePrivacy; terraContextEnabled: boolean;
   state: KnowledgeBaseState; documentCount: number; readyDocumentCount: number; chunkCount: number;
   entityCount: number; relationshipCount: number; storageBytes: number; createdBy?: string | null;
-  embeddingProfile?: { provider: 'qwen-tei' | 'gte-node'; model: string; revision: string; dtype: string; dimensions: number; vectorIndexVersion: string };
+  embeddingProfile?: { provider: 'azure-openai' | 'qwen-tei' | 'gte-node'; model: string; revision: string; dtype: string; dimensions: number; vectorIndexVersion: string };
   createdAt: string; updatedAt: string; lastIndexedAt: string | null;
 }
 export type KnowledgeDocumentState = 'queued' | 'extracting' | 'indexing' | 'chunking' | 'embedding' | 'ready' | 'failed' | 'deleting' | 'deleted';

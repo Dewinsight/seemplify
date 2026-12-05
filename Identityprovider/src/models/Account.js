@@ -1,5 +1,18 @@
 import mongoose from 'mongoose'
 
+const HubAppPinPreferenceSchema = new mongoose.Schema({
+  pinnedAppIds: {
+    type: [String],
+    default: []
+  },
+  updatedAt: {
+    type: Date,
+    default: Date.now
+  }
+}, {
+  _id: false
+})
+
 const AccountSchema = new mongoose.Schema({
   sub: { type: String, unique: true, index: true },
   email: { type: String, unique: true, lowercase: true },
@@ -8,6 +21,13 @@ const AccountSchema = new mongoose.Schema({
   profile: {
     name: String,
     preferred_username: String,
+    // Canonical cross-product avatar. Only `picture` is exposed to clients;
+    // provider metadata remains private so storage objects can be replaced.
+    picture: String,
+    pictureStorageProvider: { type: String, enum: ['cloudinary', 'azure-blob'] },
+    pictureStorageKey: String,
+    pictureStorageContainer: String,
+    pictureStorageResourceType: String,
     // Extended personal information for employee self-service
     personalInfo: {
       dateOfBirth: Date,
@@ -34,40 +54,25 @@ const AccountSchema = new mongoose.Schema({
     },
     // Tax information
     taxInfo: {
-      w4Allowances: Number,
-      additionalWithholding: Number,
+      taxId: String,
       filingStatus: {
         type: String,
         enum: ['single', 'married_jointly', 'married_separately', 'head_of_household', 'widow']
       },
+      w4Allowances: { type: Number, default: 0 },
+      additionalWithholding: { type: Number, default: 0 },
+      multipleJobs: { type: Boolean, default: false },
       lastUpdated: Date
     },
-    // Banking information for direct deposit
-    banking: {
-      accounts: [{
-        accountType: {
-          type: String,
-          enum: ['checking', 'savings']
-        },
-        bankName: String,
-        routingNumber: String, // Should be encrypted in production
-        accountNumber: String, // Should be encrypted in production  
-        percentage: { type: Number, default: 100, min: 0, max: 100 },
-        isActive: { type: Boolean, default: true }
-      }]
-    },
-    // Dependents and beneficiaries
-    dependents: [{
-      name: String,
-      relationship: {
-        type: String,
-        enum: ['spouse', 'child', 'parent', 'sibling', 'other']
-      },
-      dateOfBirth: Date,
-      ssn: String, // Should be encrypted in production
-      isBeneficiary: { type: Boolean, default: false },
-      beneficiaryPercentage: { type: Number, min: 0, max: 100 }
-    }]
+    completionReminders: {
+      lastSentAt: Date,
+      sendCount: { type: Number, default: 0 },
+      lastCompletedAt: Date,
+      lastMissingSteps: {
+        type: [String],
+        default: []
+      }
+    }
   },
   // Password reset fields
   resetPasswordToken: { type: String },
@@ -92,7 +97,12 @@ const AccountSchema = new mongoose.Schema({
         device: String,
         version: String
       }
-    }]
+    }],
+
+    // Central sign-out advances this timestamp before the OIDC session is
+    // destroyed. Downstream embedded products bind their own sessions to the
+    // originating Identity session iat and revalidate it against this value.
+    sessionInvalidBefore: Date
   },
 
   // Organization memberships
@@ -106,6 +116,9 @@ const AccountSchema = new mongoose.Schema({
       enum: ['owner', 'admin', 'hr_manager', 'recruiter', 'interviewer', 'staff']
     },
     department: {
+      type: mongoose.Schema.Types.ObjectId
+    },
+    branch: {
       type: mongoose.Schema.Types.ObjectId
     },
     appAccess: {
@@ -133,6 +146,16 @@ const AccountSchema = new mongoose.Schema({
   currentOrganization: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'AiinOrganization'
+  },
+
+  // Personal hub preferences, isolated by organization. A present entry with
+  // an empty pinnedAppIds array intentionally means "no pinned apps".
+  hubPreferences: {
+    pinnedAppsByOrganization: {
+      type: Map,
+      of: HubAppPinPreferenceSchema,
+      default: () => new Map()
+    }
   },
 
   // Team memberships across organizations
@@ -177,6 +200,14 @@ const AccountSchema = new mongoose.Schema({
   isSuperAdmin: {
     type: Boolean,
     default: false
+  },
+
+  // Incremented whenever a role policy or member assignment affecting this
+  // account changes. It is part of the OIDC claims-cache key so policy changes
+  // invalidate safely across multiple IdP processes.
+  authorizationRevision: {
+    type: Number,
+    default: 0
   },
 
   // =====================================================
@@ -337,123 +368,13 @@ const AccountSchema = new mongoose.Schema({
     }
   },
 
-  // =====================================================
-  // EMPLOYEE PROFILE - HR Information
-  // =====================================================
-  profile: {
-    // Basic profile info
-    name: { type: String },
-    preferred_username: { type: String },
+  createdAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now }
+})
 
-    // Extended personal information
-    personalInfo: {
-      dateOfBirth: Date,
-      mailingAddress: {
-        street: String,
-        street2: String,
-        city: String,
-        state: String,
-        zipCode: String,
-        country: { type: String, default: 'USA' }
-      },
-      phoneNumbers: {
-        mobile: String,
-        home: String,
-        work: String
-      },
-      emergencyContacts: [{
-        name: String,
-        relationship: String,
-        phone: String,
-        email: String
-      }]
-    },
-
-    // Tax withholding information
-    taxInfo: {
-      filingStatus: {
-        type: String,
-        enum: ['single', 'married_jointly', 'married_separately', 'head_of_household']
-      },
-      w4Allowances: { type: Number, default: 0 },
-      additionalWithholding: { type: Number, default: 0 },
-      multipleJobs: { type: Boolean, default: false },
-      lastUpdated: Date
-    },
-
-    // International banking information
-    banking: {
-      // Primary country for banking (determines which fields are required)
-      country: {
-        type: String,
-        enum: ['USA', 'UK', 'EU', 'Nigeria', 'Ghana', 'Kenya', 'South Africa', 'Other'],
-        default: 'USA'
-      },
-
-      accounts: [{
-        // USA-specific fields
-        routingNumber: String,  // 9 digits for USA (ABA RTN)
-
-        // UK-specific fields
-        sortCode: String,  // 6 digits for UK (XX-XX-XX)
-
-        // EU-specific fields
-        iban: String,  // International Bank Account Number (up to 34 chars)
-        bicSwift: String,  // BIC/SWIFT code (8 or 11 chars)
-
-        // Nigeria-specific fields
-        bankCode: String,  // 3-digit bank code for Nigeria
-
-        // Common fields (all countries)
-        bankName: String,
-        accountNumber: String,  // Encrypted
-        accountType: {
-          type: String,
-          enum: ['checking', 'savings', 'current', 'salary'], // checking/savings = USA, current/salary = UK/Nigeria
-          default: 'checking'
-        },
-          accountHolderName: String,
-          percentage: { type: Number, default: 100 },  // For split deposits
-          isActive: { type: Boolean, default: true },
-          country: String,  // Store country per account
-          createdAt: { type: Date, default: Date.now },
-          updatedAt: Date
-        }]
-      },
-
-    // Dependents and beneficiaries
-    dependents: [{
-      name: String,
-      relationship: {
-        type: String,
-        enum: ['spouse', 'child', 'parent', 'sibling', 'other']
-      },
-      dateOfBirth: Date,
-      ssn: String,  // Encrypted - for tax purposes
-      isBeneficiary: { type: Boolean, default: false },
-      beneficiaryPercentage: { type: Number, default: 0 }
-    }],
-    dependentsDeclaration: {
-      status: {
-        type: String,
-        enum: ['pending', 'none', 'provided'],
-        default: 'pending'
-      },
-      confirmedAt: Date,
-      lastUpdated: Date
-    },
-    completionReminders: {
-      lastSentAt: Date,
-      sendCount: { type: Number, default: 0 },
-      lastCompletedAt: Date,
-      lastMissingSteps: {
-        type: [String],
-        default: []
-      }
-    }
-  },
-
-  createdAt: { type: Date, default: Date.now }
+AccountSchema.pre('save', function(next) {
+  this.updatedAt = new Date()
+  next()
 })
 
 // Indexes for organization and team lookups

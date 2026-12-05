@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html>
+<html lang="en" data-learning-ui>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><%= title %></title>
   <style><%- include('../public/css/idp-theme.css') %></style>
   <link rel="stylesheet" href="/css/main.css">
-  <script src="/js/theme.js?v=2"></script>
+  <script src="/js/theme.js?v=3"></script>
   <style>
     .auth-wrap {
       max-width: 600px;
@@ -120,8 +120,11 @@
       }
     }
   </style>
+  <link rel="icon" type="image/svg+xml" href="<%= typeof brandKey === 'string' && brandKey === 'aiin' ? '/images/aiin_logo.png' : '/images/seemplify-favicon.svg' %>">
+  <link rel="stylesheet" href="/css/seemplify-brand.css?v=20260811-1">
+  <%- include('./partials/experience-ui-head') %>
 </head>
-<body>
+<body class="learning-app">
   <% const selectedIntent = typeof intent === 'string' ? intent : 'learn' %>
   <% const selectedOrgName = typeof organizationName === 'string' ? organizationName : '' %>
   <% const hasInviteToken = typeof inviteToken === 'string' && inviteToken.trim().length > 0 %>
@@ -130,6 +133,7 @@
   <% const adminInviteActive = hasAdminInviteToken && !adminInviteExpired && typeof adminInviteEmail === 'string' && adminInviteEmail.trim().length > 0 %>
   <% const forcedInviteIntent = inviteActive || adminInviteActive ? 'learn' : selectedIntent %>
   <div class="auth-wrap">
+    <a href="/" class="auth-brand"><%- include('./partials/brand-lockup', { brandKey, brandLearningName }) %></a>
     <div class="auth-card">
       <h1 class="auth-title"><%= `Create ${brandLearningName || 'Seemplify Learning'} Account` %></h1>
       <p class="auth-subtitle">

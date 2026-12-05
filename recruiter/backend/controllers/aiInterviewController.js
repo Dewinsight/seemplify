@@ -13,6 +13,12 @@ const aiInterviewEmailService = require('../services/aiInterviewEmailService');
 const aiInterviewVoiceLiveService = require('../services/aiInterviewVoiceLiveService');
 const azureSpeechTtsService = require('../services/azureSpeechTtsService');
 const aiInterviewCostService = require('../services/aiInterviewCostService');
+const interviewCodexAccountService = require('../services/aiRuntime/interviewCodexAccountService');
+const {
+  getRecruiterPublicPath,
+  verifyRecruiterPublicToken
+} = require('../services/aiInterviewPublicLinkService');
+const { runWithAIRequestContext } = require('../services/aiRuntime/requestContext');
 const { decodeHtmlEntities } = require('../utils/htmlDecode');
 
 const AI_INTERVIEW_ACTION = 'aiInterviewCandidate';
@@ -75,6 +81,13 @@ function createLegacyPublicLinkValue() {
 function getSessionCandidateName(session) {
   const snapshot = session.candidateSnapshot || {};
   return snapshot.name || `${snapshot.firstName || ''} ${snapshot.lastName || ''}`.trim() || snapshot.email || 'Candidate';
+}
+
+function buildRecruiterSession(session) {
+  const item = typeof session?.toObject === 'function' ? session.toObject() : { ...session };
+  delete item.tokenHash;
+  item.publicInterviewPath = getRecruiterPublicPath(item._id);
+  return item;
 }
 
 function buildScoringSummary(sessions = []) {
@@ -241,6 +254,21 @@ function isApprovedAssistantSpeech(session, content) {
   });
 }
 
+function toPublicMessage(message, interview) {
+  const questionIndex = message.questionIndex == null ? null : Number(message.questionIndex);
+  const canonicalQuestion = message.messageType === 'question' && questionIndex != null
+    ? interview?.questionSnapshots?.[questionIndex]?.question
+    : '';
+  return {
+    _id: message._id,
+    role: message.role,
+    content: canonicalQuestion || message.content,
+    questionIndex: message.questionIndex,
+    messageType: message.messageType,
+    createdAt: message.createdAt
+  };
+}
+
 function buildPublicState(session, interview) {
   const currentQuestion = interview.questionSnapshots[session.currentQuestionIndex];
   return {
@@ -253,7 +281,7 @@ function buildPublicState(session, interview) {
       completedAt: session.completedAt,
       questionDeadlineAt: session.questionDeadlineAt,
       totalDeadlineAt: session.totalDeadlineAt,
-      messages: session.messages || [],
+      messages: (session.messages || []).map((message) => toPublicMessage(message, interview)),
       answers: (session.answers || []).map((answer) => ({
         questionIndex: answer.questionIndex,
         status: answer.status,
@@ -400,12 +428,12 @@ async function advanceQuestion(session, interview, mode = 'answered') {
   session.lastActivityAt = now;
   session.messages.push({
     role: 'ai',
-    content: `Confirmed. We are moving to question ${nextIndex + 1} of ${interview.questionSnapshots.length}.`,
+    content: `All right. Let's move to question ${nextIndex + 1} of ${interview.questionSnapshots.length}.`,
     questionIndex: nextIndex,
     messageType: 'transition'
   });
 
-  const intro = await aiInterviewerService.introduceQuestion({
+  const speechContent = await aiInterviewerService.prepareQuestionSpeech({
     interview,
     session,
     question: nextQuestion,
@@ -414,7 +442,8 @@ async function advanceQuestion(session, interview, mode = 'answered') {
 
   session.messages.push({
     role: 'ai',
-    content: intro,
+    content: nextQuestion.question,
+    speechContent,
     questionIndex: nextIndex,
     messageType: 'question'
   });
@@ -435,6 +464,10 @@ async function enforceDeadlines(session, interview) {
     session.status = 'expired';
     session.lastActivityAt = now;
     await session.save();
+    await interviewCodexAccountService.disconnect(session, {
+      terminal: true,
+      reason: 'interview_expired'
+    }).catch((error) => console.warn('Expired interview credential cleanup failed:', error.message));
     await syncInterviewStats(interview._id);
     return session;
   }
@@ -457,12 +490,18 @@ async function enforceDeadlines(session, interview) {
 
 async function findPublicSession(token) {
   const tokenHash = hashPublicToken(token);
-  return AIInterviewSession.findOne({ tokenHash })
+  let sessionQuery = AIInterviewSession.findOne({ tokenHash });
+  const recruiterSessionId = verifyRecruiterPublicToken(token);
+  if (recruiterSessionId) {
+    sessionQuery = AIInterviewSession.findById(recruiterSessionId);
+  }
+
+  return sessionQuery
     .populate({
       path: 'aiInterview',
       populate: [
         { path: 'job', select: 'title description organization' },
-        { path: 'organization', select: 'name' }
+        { path: 'organization', select: 'name idpOrganizationId' }
       ]
     })
     .populate('job', 'title description')
@@ -470,6 +509,8 @@ async function findPublicSession(token) {
 }
 
 exports.getAIInterviewOptions = async (req, res) => {
+  const options = aiInterviewCostService.getOptionsPayload();
+
   try {
     const organizationId = getOrganizationId(req);
     const estimate = await aiInterviewCostService.buildAIInterviewEstimate({
@@ -481,7 +522,7 @@ exports.getAIInterviewOptions = async (req, res) => {
 
     res.json({
       success: true,
-      ...aiInterviewCostService.getOptionsPayload(),
+      ...options,
       currency: {
         displayCurrency: estimate.displayValue?.currency || 'USD',
         supportedCurrencies: estimate.supportedCurrencies,
@@ -491,8 +532,20 @@ exports.getAIInterviewOptions = async (req, res) => {
       creditRate: estimate.creditRate
     });
   } catch (error) {
-    console.error('AI interview options error:', error);
-    res.status(500).json({ error: 'SERVER_ERROR', message: error.message });
+    console.warn('AI interview pricing metadata unavailable; returning interviewer options with fallback pricing:', error.message);
+    const creditRate = await aiInterviewCostService.getReferenceCreditRate();
+    res.json({
+      success: true,
+      ...options,
+      currency: {
+        displayCurrency: 'USD',
+        supportedCurrencies: ['USD'],
+        rateSource: 'fallback',
+        rateAsOf: null
+      },
+      creditRate,
+      pricingMetadataUnavailable: true
+    });
   }
 };
 
@@ -524,7 +577,8 @@ exports.previewAIInterviewVoice = async (req, res) => {
 
     const speech = await azureSpeechTtsService.synthesize(text, {
       voice: voice.voiceId,
-      language: voice.language
+      language: voice.language,
+      messageType: 'preview'
     });
 
     res.set({
@@ -790,7 +844,7 @@ exports.createAIInterview = async (req, res) => {
       success: true,
       message: 'AI interview scheduled successfully',
       aiInterview,
-      sessions,
+      sessions: sessions.map(buildRecruiterSession),
       creditPreview: {
         perCandidateCost,
         totalRequired,
@@ -864,7 +918,11 @@ exports.getAIInterview = async (req, res) => {
     const aiInterviewObject = aiInterview.toObject();
     aiInterviewObject.scoringSummary = buildScoringSummary(sessions);
 
-    res.json({ success: true, aiInterview: aiInterviewObject, sessions });
+    res.json({
+      success: true,
+      aiInterview: aiInterviewObject,
+      sessions: sessions.map(buildRecruiterSession)
+    });
   } catch (error) {
     console.error('Get AI interview error:', error);
     res.status(500).json({ error: 'SERVER_ERROR', message: error.message });
@@ -888,7 +946,7 @@ exports.getAIInterviewSession = async (req, res) => {
       return res.status(404).json({ error: 'NOT_FOUND', message: 'AI interview session not found' });
     }
 
-    res.json({ success: true, session });
+    res.json({ success: true, session: buildRecruiterSession(session) });
   } catch (error) {
     console.error('Get AI interview session error:', error);
     res.status(500).json({ error: 'SERVER_ERROR', message: error.message });
@@ -919,6 +977,10 @@ exports.cancelAIInterview = async (req, res) => {
     }, {
       $set: { status: 'cancelled' }
     });
+
+    await interviewCodexAccountService.disconnectInterview(id, {
+      reason: 'interview_cancelled'
+    }).catch((error) => console.warn('Cancelled interview credential cleanup failed:', error.message));
 
     await syncInterviewStats(id);
     res.json({ success: true, message: 'AI interview cancelled' });
@@ -967,6 +1029,118 @@ exports.resendAIInterviewSessions = async (req, res) => {
   } catch (error) {
     console.error('Resend AI interview sessions error:', error);
     res.status(500).json({ error: 'SERVER_ERROR', message: error.message });
+  }
+};
+
+/**
+ * Live interview turns run on the candidate's own ChatGPT account, so the
+ * session is put on the AI request context and the runtime resolves the
+ * candidate's subject from it. A candidate is not a platform user, so there is
+ * no actor to infer this from.
+ */
+function withCandidateRuntime(session, run) {
+  const organization = session?.aiInterview?.organization;
+  const localOrganizationId = organization?._id || session?.organization || organization;
+  return runWithAIRequestContext({
+    sourceApp: 'recruiter-ai-interview',
+    interviewSessionId: String(session?._id || ''),
+    organizationId: organization?.idpOrganizationId || localOrganizationId || undefined,
+    localOrganizationId: localOrganizationId || undefined,
+    organizationName: organization?.name,
+    actorName: 'Interview candidate',
+    interviewId: String(session?.aiInterview?._id || session?.aiInterview || '')
+  }, run);
+}
+
+/**
+ * A candidate's own ChatGPT connection for this interview. Authenticated by
+ * the interview link alone — the candidate has no platform account — so every
+ * handler resolves the session from the token and never trusts a body field.
+ */
+exports.getPublicChatgptAccount = async (req, res) => {
+  try {
+    const session = await findPublicSession(req.params.token);
+    if (!session) return res.status(404).json({ error: 'NOT_FOUND', message: 'Interview link not found' });
+    const account = await interviewCodexAccountService.readAccount(session);
+    return res.json({ account: account.toPublicJSON() });
+  } catch (error) {
+    return res.status(error.statusCode || 503).json({
+      error: error.code || 'CHATGPT_STATUS_FAILED',
+      message: error.message || 'The ChatGPT connection could not be checked'
+    });
+  }
+};
+
+exports.startPublicChatgptLogin = async (req, res) => {
+  try {
+    const session = await findPublicSession(req.params.token);
+    if (!session) return res.status(404).json({ error: 'NOT_FOUND', message: 'Interview link not found' });
+    if (TERMINAL_SESSION_STATUSES.has(session.status)) {
+      return res.status(409).json({
+        error: 'INTERVIEW_ALREADY_ENDED',
+        message: 'This interview has ended, so its ChatGPT connection cannot be reopened.'
+      });
+    }
+    const { login, account } = await interviewCodexAccountService.startLogin(session);
+    return res.json({ login, account: account.toPublicJSON() });
+  } catch (error) {
+    // A candidate cannot ask anyone for help, so a throttled sign-in has to
+    // say how long the wait is rather than just failing.
+    const retryAfterSeconds = Number(error.retryAfterSeconds) || 0;
+    if (retryAfterSeconds > 0) res.set('Retry-After', String(retryAfterSeconds));
+    return res.status(error.statusCode || 503).json({
+      error: error.code || 'CHATGPT_LOGIN_FAILED',
+      message: error.message || 'ChatGPT sign-in could not be started',
+      ...(retryAfterSeconds > 0 ? { retryAfterSeconds } : {})
+    });
+  }
+};
+
+exports.cancelPublicChatgptLogin = async (req, res) => {
+  try {
+    const session = await findPublicSession(req.params.token);
+    if (!session) return res.status(404).json({ error: 'NOT_FOUND', message: 'Interview link not found' });
+    const account = await interviewCodexAccountService.cancelLogin(session);
+    return res.json({ account: account.toPublicJSON() });
+  } catch (error) {
+    return res.status(error.statusCode || 503).json({
+      error: error.code || 'CHATGPT_CANCEL_FAILED',
+      message: error.message || 'The pending sign-in could not be cancelled'
+    });
+  }
+};
+
+exports.setPublicChatgptConsent = async (req, res) => {
+  try {
+    const session = await findPublicSession(req.params.token);
+    if (!session) return res.status(404).json({ error: 'NOT_FOUND', message: 'Interview link not found' });
+    if (req.body?.acknowledged === true && TERMINAL_SESSION_STATUSES.has(session.status)) {
+      return res.status(409).json({
+        error: 'INTERVIEW_ALREADY_ENDED',
+        message: 'This interview has ended, so data sharing cannot be enabled again.'
+      });
+    }
+    const account = await interviewCodexAccountService.setConsent(session, req.body?.acknowledged === true);
+    return res.json({ account: account.toPublicJSON() });
+  } catch (error) {
+    return res.status(error.statusCode || 503).json({
+      error: error.code || 'CHATGPT_CONSENT_FAILED',
+      message: error.message || 'Your choice could not be saved'
+    });
+  }
+};
+
+exports.disconnectPublicChatgpt = async (req, res) => {
+  try {
+    const session = await findPublicSession(req.params.token);
+    if (!session) return res.status(404).json({ error: 'NOT_FOUND', message: 'Interview link not found' });
+    const account = await interviewCodexAccountService.disconnect(session);
+    return res.json({ account: account.toPublicJSON() });
+  } catch (error) {
+    return res.status(error.statusCode || 503).json({
+      error: error.code || 'CHATGPT_DISCONNECT_FAILED',
+      message: error.message || 'The ChatGPT account could not be disconnected'
+    });
   }
 };
 
@@ -1086,10 +1260,6 @@ exports.startPublicInterview = async (req, res) => {
       return res.json({ success: true, ...buildPublicState(session, interview) });
     }
 
-    if (!['sent', 'opened', 'in_progress'].includes(session.status)) {
-      return res.status(400).json({ error: 'NOT_READY', message: 'This interview link is not ready to start' });
-    }
-
     if (session.status !== 'in_progress') {
       const now = new Date();
       const firstQuestion = interview.questionSnapshots[0];
@@ -1100,14 +1270,15 @@ exports.startPublicInterview = async (req, res) => {
       session.questionStartedAt = now;
       session.questionDeadlineAt = addMinutes(now, getQuestionLimitMinutes(interview, firstQuestion));
       session.totalDeadlineAt = addMinutes(now, interview.timers?.totalMinutes || 60);
+      const greetingName = String(session.candidateSnapshot?.firstName || '').trim();
       session.messages.push({
         role: 'ai',
-        content: `Hello ${session.candidateSnapshot?.firstName || ''}. Thanks for joining this AI interview. There are ${interview.questionSnapshots.length} questions, and I will guide you through them one at a time.`,
+        content: `${greetingName ? `Hello, ${greetingName}.` : 'Hello.'} Thanks for joining me. We have ${interview.questionSnapshots.length} questions, and we'll take them one at a time.`,
         questionIndex: null,
         messageType: 'greeting'
       });
 
-      const intro = await aiInterviewerService.introduceQuestion({
+      const speechContent = await aiInterviewerService.prepareQuestionSpeech({
         interview,
         session,
         question: firstQuestion,
@@ -1116,7 +1287,8 @@ exports.startPublicInterview = async (req, res) => {
 
       session.messages.push({
         role: 'ai',
-        content: intro,
+        content: firstQuestion.question,
+        speechContent,
         questionIndex: 0,
         messageType: 'question'
       });
@@ -1366,6 +1538,12 @@ exports.recordPublicProctoringEvent = async (req, res) => {
     });
     session.lastActivityAt = now;
     await session.save();
+    if (action === 'terminated') {
+      await interviewCodexAccountService.disconnect(session, {
+        terminal: true,
+        reason: 'proctor_terminated'
+      }).catch((error) => console.warn('Terminated interview credential cleanup failed:', error.message));
+    }
     await syncInterviewStats(interview._id);
 
     res.json({
@@ -1399,12 +1577,14 @@ exports.synthesizePublicSpeech = async (req, res) => {
     // matching can never reject a legitimate playback request.
     const rawMessageId = req.body?.messageId ? String(req.body.messageId).trim() : '';
     let content = '';
+    let messageType = 'default';
     if (rawMessageId) {
       const message = session.messages.id(rawMessageId);
       if (!message || message.role !== 'ai') {
         return res.status(404).json({ error: 'MESSAGE_NOT_FOUND', message: 'Interview message not found' });
       }
-      content = normalizeTranscriptText(message.content || '');
+      content = normalizeTranscriptText(message.speechContent || message.content || '');
+      messageType = message.messageType || 'default';
     }
 
     // Fallback: accept raw text and approve it against the stored AI messages.
@@ -1433,7 +1613,8 @@ exports.synthesizePublicSpeech = async (req, res) => {
 
     const speech = await azureSpeechTtsService.synthesize(content, {
       voice: interview.voice?.voiceId,
-      language: interview.voice?.language
+      language: interview.voice?.language,
+      messageType
     });
     console.log('[ai-interview/speech] synthesized', {
       contentType: speech.contentType,

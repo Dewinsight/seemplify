@@ -16,7 +16,6 @@ import {
     Loader2,
     UserPlus,
     AlertCircle,
-    CheckCircle2,
     FolderOpen,
     X
 } from 'lucide-react';
@@ -48,6 +47,16 @@ type IdpMember = {
     onboardingStatus?: string;
     onboardingStatusSource?: string;
     onboardingLatestAssignmentId?: string | null;
+    peopleTransition?: {
+        subjectId: string;
+        status: string;
+        processType?: string | null;
+        transitionId?: string | null;
+        activeTransitionCount?: number;
+        pendingTaskCount?: number;
+        dueAt?: string | null;
+        deepLink?: string;
+    } | null;
 };
 
 type EmployeeRow = {
@@ -60,14 +69,18 @@ type EmployeeIssue = 'onboarding' | 'profile' | 'setup' | null;
 const AUTO_EXCLUSION_REASONS = [
     'Automatically excluded from payroll until onboarding is completed.',
     'Automatically excluded from payroll until a payroll profile is created.',
+    'Automatically excluded from payroll until payroll configuration is prepared.',
     'Automatically excluded from payroll until payroll setup is completed.',
 ];
+const AUTOMATIC_PAYROLL_SETUP_PREFIX = 'Automatic payroll setup:';
+const MANUAL_PAYROLL_EXCLUSION_REASON = 'Excluded from payroll run by payroll admin.';
+const PREVIEW_ONLY_PAYROLL_SETUP_REASON = 'Automatic payroll setup: The selected country tax pack is preview only.';
 
 function getIdpBaseUrl(): string {
     return resolveIdpUrl();
 }
 
-function buildIdpWorkspaceUrl(organizationId: string, path: 'members' | 'onboarding'): string {
+function buildIdpWorkspaceUrl(organizationId: string, path: 'members'): string {
     const baseUrl = getIdpBaseUrl();
     if (!organizationId) return baseUrl;
     return `${baseUrl}/organizations/${organizationId}/${path}`;
@@ -105,8 +118,10 @@ function resolveDepartmentName(row: EmployeeRow): string {
 }
 
 function resolveOnboardingStatus(row: EmployeeRow): string {
-    const memberStatus = String(row.member?.onboardingStatus || '').trim().toLowerCase();
-    if (memberStatus) return memberStatus;
+    const transition = row.member?.peopleTransition;
+    if (transition?.processType === 'onboarding' && transition.status) {
+        return String(transition.status).trim().toLowerCase();
+    }
     return row.profile ? 'completed' : 'not_started';
 }
 
@@ -117,7 +132,23 @@ function formatOnboardingStatus(status: string): string {
 }
 
 function isOnboardingComplete(row: EmployeeRow): boolean {
-    return resolveOnboardingStatus(row) === 'completed';
+    return ['completed', 'provisioned'].includes(resolveOnboardingStatus(row));
+}
+
+function hasActiveOnboardingTransition(row: EmployeeRow): boolean {
+    const transition = row.member?.peopleTransition;
+    return transition?.processType === 'onboarding'
+        && !['completed', 'cancelled', 'provisioned', 'not_started'].includes(String(transition.status || '').toLowerCase());
+}
+
+function getPeopleTransitionUrl(row: EmployeeRow): string {
+    return String(row.member?.peopleTransition?.deepLink || '').trim();
+}
+
+function getManualPayrollSetupUrl(row: EmployeeRow): string {
+    return row.profile
+        ? `/admin/employees/${row.userId}`
+        : `/admin/employees/configure/${row.userId}`;
 }
 
 function getEmployeeName(row: EmployeeRow): string {
@@ -158,7 +189,7 @@ function shouldForceExcludeFromPayroll(row: EmployeeRow): boolean {
 function getResolveIssueLabel(row: EmployeeRow): string {
     const issue = getPrimaryEmployeeIssue(row);
     if (issue === 'onboarding') return 'Resolve Onboarding';
-    if (issue === 'profile') return 'Create Payroll Profile';
+    if (issue === 'profile') return 'Configure Payroll';
     if (issue === 'setup') return 'Resolve Setup';
     return 'View';
 }
@@ -169,7 +200,7 @@ function getAutoExclusionReason(row: EmployeeRow): string {
         return 'Automatically excluded from payroll until onboarding is completed.';
     }
     if (issue === 'profile') {
-        return 'Automatically excluded from payroll until a payroll profile is created.';
+        return 'Automatically excluded from payroll until payroll configuration is prepared.';
     }
     if (issue === 'setup') {
         return 'Automatically excluded from payroll until payroll setup is completed.';
@@ -179,6 +210,32 @@ function getAutoExclusionReason(row: EmployeeRow): string {
 
 function isAutoExclusionReason(reason: string): boolean {
     return AUTO_EXCLUSION_REASONS.includes(String(reason || '').trim());
+}
+
+function isPreviewOnlyPayrollSetupReason(reason: string): boolean {
+    return String(reason || '').trim() === PREVIEW_ONLY_PAYROLL_SETUP_REASON;
+}
+
+function isManuallyExcludedFromPayroll(row: EmployeeRow): boolean {
+    const flags = row.profile?.payrollFlags || {};
+    if (flags.excludeFromNextRun === true) return true;
+    return flags.excludeFromNextRun === undefined
+        && flags.includeInNextRun === false
+        && String(flags.reviewReason || '').trim() === MANUAL_PAYROLL_EXCLUSION_REASON;
+}
+
+function getAutomaticPayrollExclusionReason(row: EmployeeRow): string {
+    const flags = row.profile?.payrollFlags || {};
+    const reason = String(flags.reviewReason || '').trim();
+    if (isPreviewOnlyPayrollSetupReason(reason)) return '';
+    if (flags.includeInNextRun === false
+        && !isManuallyExcludedFromPayroll(row)
+        && (flags.requiresReview === true
+            || isAutoExclusionReason(reason)
+            || reason.startsWith(AUTOMATIC_PAYROLL_SETUP_PREFIX))) {
+        return reason || 'Complete the required payroll setup before including this employee.';
+    }
+    return '';
 }
 
 export default function EmployeesPage() {
@@ -250,6 +307,9 @@ export default function EmployeesPage() {
                 } else if (idpPayload?.syncAvailable === false) {
                     notices.push(String(idpPayload?.syncError || 'Identity Provider member sync is unavailable right now.'));
                 }
+                if (idpPayload?.transitionSyncAvailable === false) {
+                    notices.push(String(idpPayload?.transitionSyncError || 'Recruiter People Transitions sync is unavailable right now.'));
+                }
 
                 if (profilesResult.status !== 'fulfilled') {
                     notices.push('Payroll profile sync is unavailable right now. Employees without a loaded payroll profile will appear as needing setup.');
@@ -280,13 +340,19 @@ export default function EmployeesPage() {
                     .filter((row) => !!row.userId);
 
                 const seen = new Set(rows.map((row) => row.userId));
-                profiles.forEach((profile) => {
-                    const userId = String(profile?.userId || '').trim();
-                    if (userId && !seen.has(userId)) {
-                        rows.push({ userId, profile });
-                        seen.add(userId);
-                    }
-                });
+                // IDP is the employee directory. Only use profile-only rows as
+                // a temporary read-only fallback when the IDP roster itself is
+                // unavailable; never present a stale payroll overlay as a new
+                // employee while the authoritative roster is healthy.
+                if (idpResult.status !== 'fulfilled' || idpPayload?.syncAvailable === false) {
+                    profiles.forEach((profile) => {
+                        const userId = String(profile?.userId || '').trim();
+                        if (userId && !seen.has(userId)) {
+                            rows.push({ userId, profile });
+                            seen.add(userId);
+                        }
+                    });
+                }
 
                 rows.sort((left, right) => getEmployeeName(left).localeCompare(getEmployeeName(right)));
 
@@ -321,11 +387,6 @@ export default function EmployeesPage() {
 
         fetchEmployees();
     }, [router]);
-
-    const onboardingWorkspaceUrl = useMemo(
-        () => buildIdpWorkspaceUrl(idpOrganizationId, 'onboarding'),
-        [idpOrganizationId]
-    );
 
     const peopleStructureUrl = useMemo(
         () => buildIdpWorkspaceUrl(idpOrganizationId, 'members'),
@@ -450,6 +511,7 @@ export default function EmployeesPage() {
                     payrollFlags: {
                         ...(currentRow.profile.payrollFlags || {}),
                         includeInNextRun: false,
+                        excludeFromNextRun: false,
                         requiresReview: true,
                         reviewReason: getAutoExclusionReason(currentRow),
                     }
@@ -464,6 +526,7 @@ export default function EmployeesPage() {
                         payrollFlags: {
                             ...(row.profile?.payrollFlags || {}),
                             includeInNextRun: false,
+                            excludeFromNextRun: false,
                             requiresReview: true,
                             reviewReason: getAutoExclusionReason(row),
                         }
@@ -481,9 +544,11 @@ export default function EmployeesPage() {
         const candidates = employees.filter((row) => {
             if (!row.profile) return false;
             if (shouldForceExcludeFromPayroll(row)) return false;
+            if (isManuallyExcludedFromPayroll(row)) return false;
             if (row.profile?.payrollFlags?.includeInNextRun !== false) return false;
             if (row.profile?.payrollFlags?.requiresReview !== true) return false;
-            if (!isAutoExclusionReason(row.profile?.payrollFlags?.reviewReason || '')) return false;
+            const reviewReason = row.profile?.payrollFlags?.reviewReason || '';
+            if (!isAutoExclusionReason(reviewReason) && !isPreviewOnlyPayrollSetupReason(reviewReason)) return false;
             if (autoIncludingUsers.includes(row.userId)) return false;
             return true;
         });
@@ -503,6 +568,7 @@ export default function EmployeesPage() {
                     payrollFlags: {
                         ...(currentRow.profile.payrollFlags || {}),
                         includeInNextRun: true,
+                        excludeFromNextRun: false,
                         requiresReview: false,
                         reviewReason: '',
                     }
@@ -517,6 +583,7 @@ export default function EmployeesPage() {
                         payrollFlags: {
                             ...(row.profile?.payrollFlags || {}),
                             includeInNextRun: true,
+                            excludeFromNextRun: false,
                             requiresReview: false,
                             reviewReason: '',
                         }
@@ -536,8 +603,9 @@ export default function EmployeesPage() {
         const nextFlags = {
             ...(row.profile?.payrollFlags || {}),
             includeInNextRun: !excluded,
-            requiresReview: excluded,
-            reviewReason: excluded ? 'Excluded from payroll run by payroll admin.' : '',
+            excludeFromNextRun: excluded,
+            requiresReview: false,
+            reviewReason: excluded ? MANUAL_PAYROLL_EXCLUSION_REASON : '',
         };
 
         setExcludeBusyUserId(row.userId);
@@ -550,9 +618,19 @@ export default function EmployeesPage() {
         }));
 
         try {
-            await api.put(`/payroll/profiles/${row.userId}`, {
+            const response = await api.put(`/payroll/profiles/${row.userId}`, {
                 payrollFlags: nextFlags,
             });
+            const savedProfile = response.data?.profile || response.data;
+            if (savedProfile?.payrollFlags) {
+                updateEmployeeRow(row.userId, (currentRow) => ({
+                    ...currentRow,
+                    profile: {
+                        ...(currentRow.profile || {}),
+                        ...savedProfile,
+                    },
+                }));
+            }
         } catch (error: any) {
             updateEmployeeRow(row.userId, (currentRow) => ({
                 ...currentRow,
@@ -628,14 +706,25 @@ export default function EmployeesPage() {
 
         const memberId = getMemberAccountId(row);
         if (!memberId) return;
-        const isReminder = resolveOnboardingStatus(row) === 'pending';
+        const isReminder = hasActiveOnboardingTransition(row);
 
         setOnboardingActionBusy(true);
         try {
+            let createdTransition: any = null;
             if (isReminder) {
                 await api.post(`/payroll/idp/onboarding/members/${memberId}/reminder`);
             } else {
-                await api.post('/payroll/idp/onboarding/assign', { memberId });
+                const result = await api.post('/payroll/idp/onboarding/assign', {
+                    memberId,
+                    email: row.member.email,
+                    name: row.member.name,
+                    employeeId: row.member.employeeId,
+                    designation: row.member.designation,
+                    departmentId: row.member.departmentId,
+                    departmentName: row.member.departmentName,
+                    role: row.member.role,
+                });
+                createdTransition = result.data;
             }
 
             if (!isReminder) {
@@ -643,8 +732,16 @@ export default function EmployeesPage() {
                     ...currentRow,
                     member: currentRow.member ? {
                         ...currentRow.member,
-                        onboardingStatus: 'pending',
-                        onboardingStatusSource: 'assignment',
+                        peopleTransition: {
+                            subjectId: memberId,
+                            status: String(createdTransition?.status || 'pending'),
+                            processType: 'onboarding',
+                            transitionId: createdTransition?.transitionId || null,
+                            activeTransitionCount: 1,
+                            pendingTaskCount: 1,
+                            dueAt: null,
+                            deepLink: createdTransition?.deepLink || '',
+                        }
                     } : currentRow.member
                 }));
             }
@@ -653,37 +750,6 @@ export default function EmployeesPage() {
             }
         } catch (error: any) {
             alert(error?.response?.data?.error || error?.message || (isReminder ? 'Failed to send onboarding reminder' : 'Failed to assign onboarding'));
-        } finally {
-            setOnboardingActionBusy(false);
-        }
-    };
-
-    const handleMarkOnboarded = async (targetRow: EmployeeRow | null = null) => {
-        const row = targetRow || resolutionRow || activeOnboardingRow;
-        if (!row || !row.member) return;
-
-        const memberId = getMemberAccountId(row);
-        if (!memberId) return;
-
-        setOnboardingActionBusy(true);
-        try {
-            await api.patch(`/payroll/idp/onboarding/members/${memberId}/status`, {
-                status: 'completed'
-            });
-
-            updateEmployeeRow(row.userId, (currentRow) => ({
-                ...currentRow,
-                member: currentRow.member ? {
-                    ...currentRow.member,
-                    onboardingStatus: 'completed',
-                    onboardingStatusSource: 'manual',
-                } : currentRow.member
-            }));
-            if (resolutionUserId === row.userId) {
-                setResolutionUserId('');
-            }
-        } catch (error: any) {
-            alert(error?.response?.data?.error || error?.message || 'Failed to mark employee as onboarded');
         } finally {
             setOnboardingActionBusy(false);
         }
@@ -740,7 +806,7 @@ export default function EmployeesPage() {
                                     {getEmployeeName(activeOnboardingRow)}{resolveEmployeeId(activeOnboardingRow) ? ` • ${resolveEmployeeId(activeOnboardingRow)}` : ''}{getEmployeeEmail(activeOnboardingRow) ? ` • ${getEmployeeEmail(activeOnboardingRow)}` : ''}
                                 </p>
                                 <p className="text-sm text-zinc-300">
-                                    This employee is available in payroll but is not fully onboarded yet. Send them into the document workspace onboarding flow, or mark them as onboarded if HR already completed that process manually.
+                                    This employee is available in Payroll but is not fully onboarded. Request the required details through Recruiter People Transitions, or enter the payroll details manually.
                                 </p>
                             </div>
                             <div className="mt-5 grid gap-3 sm:grid-cols-2">
@@ -751,25 +817,23 @@ export default function EmployeesPage() {
                                     className="inline-flex items-center justify-center gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/15 px-4 py-3 text-sm font-medium text-amber-300 transition hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-60"
                                 >
                                     {onboardingActionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderOpen className="h-4 w-4" />}
-                                    Send Onboarding
+                                    {hasActiveOnboardingTransition(activeOnboardingRow) ? 'Send Reminder' : 'Request Details'}
                                 </button>
-                                <button
-                                    type="button"
-                                    onClick={() => { void handleMarkOnboarded(); }}
-                                    disabled={onboardingActionBusy}
+                                <Link
+                                    href={getManualPayrollSetupUrl(activeOnboardingRow)}
                                     className="inline-flex items-center justify-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/15 px-4 py-3 text-sm font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-60"
                                 >
-                                    {onboardingActionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                                    Mark As Onboarded
-                                </button>
+                                    <UserPlus className="h-4 w-4" />
+                                    Enter Manually
+                                </Link>
                                 <a
-                                    href={`${onboardingWorkspaceUrl}?workflow=onboarding`}
+                                    href={getPeopleTransitionUrl(activeOnboardingRow) || peopleStructureUrl}
                                     target="_blank"
                                     rel="noreferrer"
                                     className="inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-900"
                                 >
                                     <FolderOpen className="h-4 w-4" />
-                                    Open Document Workspace
+                                    Open People Transition
                                 </a>
                                 <button
                                     type="button"
@@ -910,9 +974,9 @@ export default function EmployeesPage() {
             )}
 
             {resolutionRow && resolutionIssue && (
-                <div className="fixed inset-0 z-50 bg-zinc-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className="w-full max-w-2xl rounded-3xl border border-amber-500/20 bg-zinc-900/95 shadow-2xl shadow-black/40">
-                        <div className="flex items-start justify-between gap-4 border-b border-zinc-800/80 px-6 py-5">
+                <div className="payroll-dialog-shell" role="presentation">
+                    <div className="payroll-dialog max-w-2xl" role="dialog" aria-modal="true" aria-labelledby="employee-resolution-title">
+                        <div className="payroll-dialog-header flex items-start justify-between gap-4 px-6 py-5">
                             <div>
                                 <div className="flex flex-wrap items-center gap-2 mb-2">
                                     <span className="inline-flex items-center rounded-full border border-amber-500/20 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300">
@@ -926,8 +990,8 @@ export default function EmployeesPage() {
                                         {formatOnboardingStatus(resolveOnboardingStatus(resolutionRow))}
                                     </span>
                                 </div>
-                                <h2 className="text-xl font-semibold text-white">{getEmployeeName(resolutionRow)}</h2>
-                                <p className="mt-1 text-sm text-zinc-400">
+                                <h2 id="employee-resolution-title" className="payroll-dialog-title text-xl font-semibold">{getEmployeeName(resolutionRow)}</h2>
+                                <p className="payroll-dialog-copy mt-1 text-sm">
                                     {resolveEmployeeId(resolutionRow) ? `${resolveEmployeeId(resolutionRow)} • ` : ''}
                                     {getEmployeeEmail(resolutionRow) || 'No email available'}
                                 </p>
@@ -935,36 +999,36 @@ export default function EmployeesPage() {
                             <button
                                 type="button"
                                 onClick={() => setResolutionUserId('')}
-                                className="rounded-full border border-zinc-700 p-2 text-zinc-400 transition hover:border-zinc-500 hover:text-white"
+                                className="payroll-dialog-close"
                                 aria-label="Close resolution prompt"
                             >
                                 <X className="h-4 w-4" />
                             </button>
                         </div>
                         <div className="px-6 py-5 space-y-4">
-                            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
+                            <div className="payroll-dialog-section p-4">
                                 {resolutionIssue === 'onboarding' && (
                                     <>
-                                        <p className="mb-2 text-sm font-medium text-zinc-200">This user is not fully onboarded.</p>
-                                        <p className="text-sm text-zinc-300">
-                                            {resolveOnboardingStatus(resolutionRow) === 'pending'
-                                                ? 'Their onboarding flow is already in progress, but it is still pending. You can send a reminder, or mark them as onboarded if HR completed the process outside the workflow.'
-                                                : 'They have not started onboarding yet. Create onboarding for them now, or mark them as onboarded if HR completed it manually.'}
+                                        <p className="payroll-dialog-title mb-2 text-sm font-medium">This user is not fully onboarded.</p>
+                                        <p className="payroll-dialog-copy text-sm">
+                                            {hasActiveOnboardingTransition(resolutionRow)
+                                                ? 'Their Recruiter People Transition is in progress. You can send a reminder, open the transition for HR review, or complete payroll setup manually.'
+                                                : 'Request their required details through Recruiter People Transitions, or enter and verify the same information manually in Payroll.'}
                                         </p>
                                     </>
                                 )}
                                 {resolutionIssue === 'profile' && (
                                     <>
-                                        <p className="mb-2 text-sm font-medium text-zinc-200">Payroll profile not created yet.</p>
-                                        <p className="text-sm text-zinc-300">
-                                            Onboarding is complete, but this employee does not have a payroll profile yet. Create the payroll profile before they can be included in a payroll run.
+                                        <p className="payroll-dialog-title mb-2 text-sm font-medium">Payroll configuration is not set up yet.</p>
+                                        <p className="payroll-dialog-copy text-sm">
+                                            This employee already comes from the Identity Provider. Load their identity into Payroll, then configure salary, tax, banking and legal-employer details before including them in a run.
                                         </p>
                                     </>
                                 )}
                                 {resolutionIssue === 'setup' && (
                                     <>
-                                        <p className="mb-2 text-sm font-medium text-zinc-200">Payroll setup is incomplete.</p>
-                                        <p className="text-sm text-zinc-300">
+                                        <p className="payroll-dialog-title mb-2 text-sm font-medium">Payroll setup is incomplete.</p>
+                                        <p className="payroll-dialog-copy text-sm">
                                             This employee has a payroll profile, but the required setup is incomplete. Finish salary and payroll configuration before including them in payroll.
                                         </p>
                                     </>
@@ -978,57 +1042,57 @@ export default function EmployeesPage() {
                                             type="button"
                                             onClick={() => handleSendOnboarding(resolutionRow)}
                                             disabled={onboardingActionBusy}
-                                            className="inline-flex items-center justify-center gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/15 px-4 py-3 text-sm font-medium text-amber-300 transition hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+                                            className="payroll-button-primary"
                                         >
                                             {onboardingActionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderOpen className="h-4 w-4" />}
-                                            {resolveOnboardingStatus(resolutionRow) === 'pending' ? 'Send Reminder' : 'Create Onboarding'}
+                                            {hasActiveOnboardingTransition(resolutionRow) ? 'Send Reminder' : 'Request Details'}
                                         </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => handleMarkOnboarded(resolutionRow)}
-                                            disabled={onboardingActionBusy}
-                                            className="inline-flex items-center justify-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/15 px-4 py-3 text-sm font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+                                        <Link
+                                            href={getManualPayrollSetupUrl(resolutionRow)}
+                                            className="payroll-button-secondary"
                                         >
-                                            {onboardingActionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                                            Mark As Onboarded
-                                        </button>
+                                            <UserPlus className="h-4 w-4" />
+                                            Enter Manually
+                                        </Link>
                                     </>
                                 )}
 
                                 {resolutionIssue === 'profile' && (
                                     <Link
-                                        href={`/admin/employees/onboard/${resolutionRow.userId}`}
-                                        className="inline-flex items-center justify-center gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/15 px-4 py-3 text-sm font-medium text-amber-300 transition hover:bg-amber-500/20"
+                                        href={`/admin/employees/configure/${resolutionRow.userId}`}
+                                        className="payroll-button-primary"
                                     >
                                         <UserPlus className="h-4 w-4" />
-                                        Create Payroll Profile
+                                        Configure Payroll
                                     </Link>
                                 )}
 
                                 {resolutionIssue === 'setup' && (
                                     <Link
                                         href={`/admin/employees/${resolutionRow.userId}`}
-                                        className="inline-flex items-center justify-center gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/15 px-4 py-3 text-sm font-medium text-amber-300 transition hover:bg-amber-500/20"
+                                        className="payroll-button-primary"
                                     >
                                         <ChevronRight className="h-4 w-4" />
                                         Open Payroll Setup
                                     </Link>
                                 )}
 
-                                <a
-                                    href={`${onboardingWorkspaceUrl}?workflow=onboarding`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-900"
-                                >
-                                    <FolderOpen className="h-4 w-4" />
-                                    Open Document Workspace
-                                </a>
+                                {getPeopleTransitionUrl(resolutionRow) && (
+                                    <a
+                                        href={getPeopleTransitionUrl(resolutionRow)}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="payroll-button-secondary"
+                                    >
+                                        <FolderOpen className="h-4 w-4" />
+                                        Open People Transition
+                                    </a>
+                                )}
 
                                 <button
                                     type="button"
                                     onClick={() => setResolutionUserId('')}
-                                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm font-medium text-zinc-300 transition hover:border-zinc-500 hover:text-white"
+                                    className="payroll-button-secondary"
                                 >
                                     Close
                                 </button>
@@ -1090,7 +1154,10 @@ export default function EmployeesPage() {
                     const member = row.member;
                     const hasProfile = !!employee;
                     const onboardingStatus = resolveOnboardingStatus(row);
-                    const onboardingComplete = onboardingStatus === 'completed';
+                    const onboardingComplete = isOnboardingComplete(row);
+                    const transitionType = String(member?.peopleTransition?.processType || '').toLowerCase();
+                    const hasActivePayrollCloseout = ['exit', 'retirement'].includes(transitionType)
+                        && !['completed', 'cancelled'].includes(String(member?.peopleTransition?.status || '').toLowerCase());
                     const missingPayrollProfile = needsPayrollProfile(row);
                     const needsSetup = needsPayrollSetup(row);
                     const resolveIssueLabel = getResolveIssueLabel(row);
@@ -1101,8 +1168,10 @@ export default function EmployeesPage() {
                     const totalAllowances = Number(employee?.totalAllowances || 0);
                     const grossMonthlySalary = Number(employee?.grossMonthlySalary || (Number(employee?.basicSalary || 0) + totalAllowances));
                     const holdPayment = !!employee?.payrollFlags?.holdPayment;
-                    const forceExcluded = shouldForceExcludeFromPayroll(row);
-                    const excludedForRun = forceExcluded || employee?.payrollFlags?.includeInNextRun === false;
+                    const automaticExclusionReason = getAutomaticPayrollExclusionReason(row);
+                    const forceExcluded = shouldForceExcludeFromPayroll(row) || !!automaticExclusionReason;
+                    const manuallyExcluded = isManuallyExcludedFromPayroll(row);
+                    const excludedForRun = forceExcluded || manuallyExcluded;
                     const excludeToggleDisabled = !hasProfile || forceExcluded || excludeBusyUserId === row.userId || autoExcludingUsers.includes(row.userId);
 
                     return (
@@ -1137,7 +1206,7 @@ export default function EmployeesPage() {
                                     {onboardingComplete && missingPayrollProfile && (
                                         <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/20">
                                             <UserPlus className="w-3 h-3" />
-                                            Payroll Profile Needed
+                                            Payroll Setup Needed
                                         </span>
                                     )}
                                     {onboardingComplete && !missingPayrollProfile && needsSetup && (
@@ -1149,6 +1218,12 @@ export default function EmployeesPage() {
                                     {holdPayment && (
                                         <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-red-500/10 text-red-400 border border-red-500/20">
                                             Hold Payment
+                                        </span>
+                                    )}
+                                    {hasActivePayrollCloseout && (
+                                        <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-red-500/10 text-red-300 border border-red-500/20">
+                                            <AlertCircle className="w-3 h-3" />
+                                            {formatOnboardingStatus(transitionType)} Pending
                                         </span>
                                     )}
                                 </div>
@@ -1225,10 +1300,10 @@ export default function EmployeesPage() {
                                             excludedForRun ? 'text-amber-200/80' : 'text-zinc-500'
                                         }`}>
                                             {forceExcluded
-                                                ? getAutoExclusionReason(row)
-                                                : (employee?.payrollFlags?.includeInNextRun === false
+                                                ? (automaticExclusionReason || getAutoExclusionReason(row))
+                                                : (manuallyExcluded
                                                     ? 'This employee is manually excluded from the next payroll run.'
-                                                    : 'This employee is currently included in the next payroll run.')}
+                                                    : 'This employee is included in the next payroll run.')}
                                         </span>
                                     </span>
                                 </label>
@@ -1242,25 +1317,14 @@ export default function EmployeesPage() {
                                         {employee?.isActive !== false ? 'Active' : 'Inactive'}
                                     </span>
                                     {!onboardingComplete ? (
-                                        <div className="flex flex-wrap items-center justify-end gap-2">
-                                            <button
-                                                type="button"
-                                                onClick={() => handleMarkOnboarded(row)}
-                                                disabled={onboardingActionBusy}
-                                                className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/20 transition-colors disabled:cursor-not-allowed disabled:opacity-60"
-                                            >
-                                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                                Mark Onboarded
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => openResolutionModal(row)}
-                                                className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30 hover:bg-amber-500/30 transition-colors"
-                                            >
-                                                {resolveIssueLabel}
-                                                <ChevronRight className="w-3.5 h-3.5" />
-                                            </button>
-                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => openResolutionModal(row)}
+                                            className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30 hover:bg-amber-500/30 transition-colors"
+                                        >
+                                            {resolveIssueLabel}
+                                            <ChevronRight className="w-3.5 h-3.5" />
+                                        </button>
                                     ) : missingPayrollProfile ? (
                                         <button
                                             type="button"
@@ -1279,6 +1343,16 @@ export default function EmployeesPage() {
                                             {resolveIssueLabel}
                                             <ChevronRight className="w-3.5 h-3.5" />
                                         </button>
+                                    ) : hasActivePayrollCloseout && getPeopleTransitionUrl(row) ? (
+                                        <a
+                                            href={getPeopleTransitionUrl(row)}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg bg-red-500/10 text-red-300 border border-red-500/20 hover:bg-red-500/15 transition-colors"
+                                        >
+                                            Open {formatOnboardingStatus(transitionType)}
+                                            <ChevronRight className="w-3.5 h-3.5" />
+                                        </a>
                                     ) : (
                                         <Link
                                             href={`/admin/employees/${row.userId}`}

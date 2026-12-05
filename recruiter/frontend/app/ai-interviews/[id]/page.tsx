@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  ExternalLink,
   FileText,
   Loader2,
   Mail,
@@ -42,6 +43,16 @@ function formatDate(value?: string) {
   return new Date(value).toLocaleString();
 }
 
+function resolvePublicInterviewUrl(path?: string) {
+  if (!path) return "";
+  if (typeof window === "undefined") return path;
+  try {
+    return new URL(path, window.location.origin).toString();
+  } catch {
+    return path;
+  }
+}
+
 function formatCurrencyValue(amount?: number | null, currency = "USD") {
   if (typeof amount !== "number" || Number.isNaN(amount)) return "-";
   try {
@@ -62,7 +73,7 @@ function statusColor(status: string) {
     case "in_progress":
     case "opened":
     case "sent":
-      return "bg-blue-100 text-blue-800";
+      return "bg-violet-100 text-violet-800";
     case "credit_blocked":
     case "credit_error":
     case "email_failed":
@@ -161,9 +172,9 @@ function scoreBand(score: number | null) {
   if (score >= 70) {
     return {
       label: "Strong review",
-      className: "border-blue-200 bg-blue-50 text-blue-700",
-      barClassName: "bg-blue-500",
-      dotClassName: "bg-blue-500"
+      className: "border-violet-200 bg-violet-50 text-violet-700",
+      barClassName: "bg-violet-500",
+      dotClassName: "bg-violet-500"
     };
   }
   if (score >= 55) {
@@ -224,6 +235,7 @@ export default function AIInterviewDetailPage() {
     () => sessions.find((session) => session._id === selectedSessionId) || sessions[0],
     [sessions, selectedSessionId]
   );
+  const selectedInterviewUrl = resolvePublicInterviewUrl(selectedSession?.publicInterviewPath);
   const rankedSessions = useMemo(() => {
     return sessions
       .filter((session) => getSessionScore(session) !== null)
@@ -379,6 +391,16 @@ export default function AIInterviewDetailPage() {
     }
   };
 
+  const copyInterviewLink = async () => {
+    if (!selectedInterviewUrl) return;
+    try {
+      await navigator.clipboard.writeText(selectedInterviewUrl);
+      toast.success("Interview link copied");
+    } catch {
+      toast.error("Unable to copy the interview link");
+    }
+  };
+
   if (loading && !aiInterview) {
     return (
       <div className="container py-8">
@@ -401,9 +423,9 @@ export default function AIInterviewDetailPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="container max-w-screen-2xl py-6 space-y-6">
-        <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+    <div className="ai-interview-detail min-h-screen bg-slate-50">
+      <div className="ai-interview-detail__inner container max-w-screen-2xl space-y-6 py-6">
+        <header className="ai-interview-detail__header flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div className="space-y-2">
             <Button variant="ghost" size="sm" asChild className="px-0">
               <Link href="/ai-interviews">
@@ -431,9 +453,9 @@ export default function AIInterviewDetailPage() {
               </Button>
             )}
           </div>
-        </div>
+        </header>
 
-        <div className="grid gap-4 md:grid-cols-5">
+        <div className="ai-interview-detail__metrics grid gap-4 md:grid-cols-5">
           <Card>
             <CardContent className="p-4">
               <div className="text-sm text-muted-foreground">Status</div>
@@ -469,7 +491,7 @@ export default function AIInterviewDetailPage() {
           </Card>
         </div>
 
-        <Card>
+        <Card className="ai-interview-detail__schedule">
           <CardContent className="grid gap-3 p-5 text-sm md:grid-cols-5">
             <div>
               <div className="text-muted-foreground">Send time</div>
@@ -504,8 +526,8 @@ export default function AIInterviewDetailPage() {
           </CardContent>
         </Card>
 
-        <div className="grid gap-6 xl:grid-cols-[420px_minmax(0,1fr)]">
-          <Card className="overflow-hidden border-0 bg-white shadow-sm">
+        <div className="ai-interview-detail__review-grid grid gap-6 xl:grid-cols-[420px_minmax(0,1fr)]">
+          <Card className="ai-interview-detail__sessions overflow-hidden border-0 bg-white shadow-sm">
             <CardHeader className="border-b bg-white">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -564,6 +586,12 @@ export default function AIInterviewDetailPage() {
                                 <CheckCircle2 className="h-3 w-3" />
                                 {answeredCount(session)} answers
                               </span>
+                              {session.publicInterviewPath && (
+                                <span className="flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1">
+                                  <ExternalLink className="h-3 w-3" />
+                                  Link available
+                                </span>
+                              )}
                               {score !== null && (
                                 <span className="flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 font-semibold text-slate-950">
                                   <Star className="h-3 w-3 text-amber-500" />
@@ -606,7 +634,7 @@ export default function AIInterviewDetailPage() {
           </Card>
 
           {selectedSession ? (
-            <Tabs defaultValue="transcript" className="space-y-4">
+            <Tabs defaultValue="transcript" className="ai-interview-detail__candidate space-y-4">
               <Card className="overflow-hidden border-0 bg-white shadow-sm">
                 <CardContent className="p-0">
                   <div className="grid gap-0 lg:grid-cols-[minmax(0,1fr)_260px]">
@@ -672,6 +700,40 @@ export default function AIInterviewDetailPage() {
                       )}
                     </div>
                   </div>
+                  {selectedInterviewUrl && (
+                    <div className="border-t border-slate-200 bg-white px-5 py-4">
+                      <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                            Candidate interview link
+                          </div>
+                          <a
+                            href={selectedInterviewUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="mt-1 block truncate rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700 underline decoration-slate-300 underline-offset-2 hover:text-slate-950"
+                          >
+                            {selectedInterviewUrl}
+                          </a>
+                        </div>
+                        <div className="flex shrink-0 gap-2">
+                          <Button type="button" variant="outline" onClick={copyInterviewLink}>
+                            <Copy className="mr-2 h-4 w-4" />
+                            Copy link
+                          </Button>
+                          <Button asChild className="bg-slate-950 text-white hover:bg-slate-800">
+                            <a href={selectedInterviewUrl} target="_blank" rel="noreferrer">
+                              Open interview
+                              <ExternalLink className="ml-2 h-4 w-4" />
+                            </a>
+                          </Button>
+                        </div>
+                      </div>
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        This link opens the candidate experience. Anyone with the link can access this interview.
+                      </p>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
               <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -690,8 +752,8 @@ export default function AIInterviewDetailPage() {
               </div>
 
               <TabsContent value="transcript">
-                <Card className="overflow-hidden border-0 bg-white shadow-sm">
-                  <CardHeader className="space-y-4 border-b bg-gradient-to-br from-slate-50 to-white">
+                <Card className="ai-interview-transcript-panel overflow-hidden border-0 bg-white shadow-sm">
+                  <CardHeader className="ai-interview-transcript-panel__header space-y-4 border-b bg-gradient-to-br from-slate-50 to-white">
                     <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                       <div>
                         <CardTitle className="flex items-center gap-2 text-base">
@@ -721,7 +783,7 @@ export default function AIInterviewDetailPage() {
                         { label: "Interviewer", value: transcriptStats.aiCount },
                         { label: "Stages", value: transcriptStats.questionCount || (transcriptStats.total ? 1 : 0) }
                       ].map((item) => (
-                        <div key={item.label} className="rounded-xl border bg-white px-3 py-2">
+                        <div key={item.label} className="ai-interview-transcript-panel__stat rounded-xl border bg-white px-3 py-2">
                           <div className="text-xs text-muted-foreground">{item.label}</div>
                           <div className="mt-1 text-lg font-semibold text-slate-950">{item.value}</div>
                         </div>
@@ -737,7 +799,7 @@ export default function AIInterviewDetailPage() {
                       />
                     </div>
                   </CardHeader>
-                  <CardContent className="space-y-4 p-4 sm:p-5">
+                  <CardContent className="ai-interview-transcript-panel__body space-y-4 p-4 sm:p-5">
                     {transcriptGroups.length ? (
                       transcriptGroups.map((group) => (
                         <section key={group.key} className="overflow-hidden rounded-2xl border bg-slate-50/70">
@@ -778,7 +840,7 @@ export default function AIInterviewDetailPage() {
                                         ? "border bg-white text-slate-700"
                                         : "rounded-bl-md border bg-white text-slate-900"
                                   }`}>
-                                    <div className={`mb-1 flex flex-wrap items-center gap-2 text-xs ${isCandidate ? "text-slate-300" : "text-muted-foreground"}`}>
+                                    <div className={`mb-1 flex flex-wrap items-center gap-2 text-xs ${isCandidate ? "text-white" : "text-muted-foreground"}`}>
                                       <span className={`h-1.5 w-1.5 rounded-full ${isCandidate ? "bg-white/70" : isSystem ? "bg-slate-400" : "bg-blue-500"}`} />
                                       <span className="font-medium">{transcriptRoleLabel(message.role)}</span>
                                       {message.messageType && <span className="capitalize">{message.messageType.replace(/_/g, " ")}</span>}

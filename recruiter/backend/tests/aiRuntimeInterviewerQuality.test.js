@@ -5,8 +5,10 @@ const {
   assessAcknowledgement,
   assessClarification,
   assessIntroduction,
+  assessSpeechRendition,
   repairInstruction
 } = require('../services/aiInterviewerResponseQuality');
+const aiInterviewerService = require('../services/aiInterviewerService');
 
 const question = 'A Kubernetes release doubles checkout latency. How would you diagnose the incident, decide whether to roll back, and validate recovery?';
 
@@ -47,6 +49,104 @@ test('live clarification quality rejects answer leakage and generic restatement'
     { question, candidateMessage: 'Can you rephrase that?' }
   );
   assert.equal(broadRephrase.passed, true);
+
+  const broadExplanation = assessClarification(
+    'The question presents a release that caused a production slowdown. Explain how you would investigate the cause, decide whether to reverse the release, and verify that the service recovered.',
+    { question, candidateMessage: 'Can you explain that? Explain the question a bit more for me please.' }
+  );
+  assert.equal(broadExplanation.passed, true);
+});
+
+test('clarification model failures fall back without blocking the candidate turn', async (t) => {
+  const originalComplete = aiInterviewerService.completeWithQualityGate;
+  t.after(() => { aiInterviewerService.completeWithQualityGate = originalComplete; });
+  aiInterviewerService.completeWithQualityGate = async () => {
+    const error = new Error('semantic quality failure');
+    error.code = 'AI_RESPONSE_QUALITY_FAILED';
+    throw error;
+  };
+
+  const fallback = await aiInterviewerService.clarifyQuestion({
+    interview: {
+      title: 'Platform interview',
+      questionSnapshots: [{ question }],
+      timers: { perQuestionMinutes: 10 },
+      guidelines: 'Answer in your own words.'
+    },
+    session: { candidateSnapshot: { name: 'Candidate' }, messages: [] },
+    question: { question, timeLimit: 10 },
+    questionNumber: 1,
+    candidateMessage: 'Can you explain that? Explain the question a bit more for me please.'
+  });
+
+  assert.match(fallback, /restate the question without changing what it assesses/i);
+  assert.match(fallback, /Kubernetes release doubles checkout latency/i);
+  assert.doesNotMatch(fallback, /ideal answer|scoring criteria|rubric/i);
+});
+
+test('speech rendition quality preserves an intelligent canonical question without adding another ask', () => {
+  assert.equal(assessSpeechRendition(
+    'A Kubernetes release doubles checkout latency. How would you diagnose the incident, decide whether to roll back, and validate recovery?',
+    question
+  ).passed, true);
+
+  const simplified = assessSpeechRendition(
+    'Tell me how you handle incidents, and what is your greatest strength?',
+    question
+  );
+  assert.equal(simplified.passed, false);
+  assert.ok(simplified.issues.some((issue) => /preserve the original question/i.test(issue)));
+});
+
+test('live clarification quality permits interview-process and memory questions', () => {
+  const progress = assessClarification(
+    'There are three questions remaining after this one. We are currently on question two.',
+    { question, candidateMessage: 'How many questions are left?' }
+  );
+  assert.equal(progress.passed, true);
+
+  const remembered = assessClarification(
+    'Earlier, you said the rollback threshold should use checkout latency. I can clarify how that term applies here, but I cannot choose the answer for you.',
+    { question, candidateMessage: 'What did I say earlier?' }
+  );
+  assert.equal(remembered.passed, true);
+  assert.equal(aiInterviewerService.isLikelyClarification('Please remind me what I said earlier'), true);
+  assert.equal(aiInterviewerService.isLikelyClarification('Earlier in my career, I led a deployment migration.'), false);
+});
+
+test('interviewer conversation history preserves a short session and avoids duplicating the latest turn', () => {
+  const session = {
+    messages: [
+      { role: 'ai', content: 'Welcome to the interview.' },
+      { role: 'candidate', content: 'Could you explain rollback threshold?' },
+      { role: 'ai', content: 'It is the signal used to reverse a release.' },
+      { role: 'candidate', content: 'What did you say about that signal?' }
+    ]
+  };
+
+  assert.deepEqual(
+    aiInterviewerService.buildConversationHistory(session, {
+      excludeLatestCandidateMessage: 'What did you say about that signal?'
+    }),
+    [
+      { role: 'assistant', content: 'Welcome to the interview.' },
+      { role: 'user', content: 'Could you explain rollback threshold?' },
+      { role: 'assistant', content: 'It is the signal used to reverse a release.' }
+    ]
+  );
+});
+
+test('interviewer conversation history remains bounded while retaining the newest context', () => {
+  const messages = Array.from({ length: 50 }, (_, index) => ({
+    role: index % 2 ? 'candidate' : 'ai',
+    content: `turn-${index} ${'context '.repeat(500)}`
+  }));
+  const history = aiInterviewerService.buildConversationHistory({ messages });
+
+  assert.ok(history.length <= 32);
+  assert.ok(history.reduce((sum, item) => sum + item.content.length, 0) <= 12000);
+  assert.match(history.at(-1).content, /turn-49/);
+  assert.doesNotMatch(history[0].content, /turn-0/);
 });
 
 test('live acknowledgement quality stays neutral and never asks another question', () => {

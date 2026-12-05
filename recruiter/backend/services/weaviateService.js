@@ -1,4 +1,5 @@
 const weaviate = require('weaviate-ts-client');
+const { getEmbeddingRuntimeConfig } = require('../config/embeddingRuntimeConfig');
 const { mongoIdToUuid } = require('../utils/uuidHelper');
 
 class WeaviateService {
@@ -7,8 +8,8 @@ class WeaviateService {
       // Local dev: "weaviate" hostname only resolves inside Docker; use server IP instead
       let host = process.env.WEAVIATE_HOST || 'localhost:8080';
       if (process.env.NODE_ENV === 'development' && (host.startsWith('weaviate') || host === 'weaviate')) {
-        host = '4.180.153.209:8080';
-        console.log('🔧 Weaviate: using server IP for local dev (weaviate hostname not resolvable)');
+        host = 'localhost:8080';
+        console.log('🔧 Weaviate: using the local forwarded port for development');
       }
       this.client = weaviate.default.client({
         scheme: process.env.WEAVIATE_SCHEME || 'http',
@@ -24,6 +25,13 @@ class WeaviateService {
     }
   }
   
+  get candidateClass() { return getEmbeddingRuntimeConfig().candidateClass || 'Candidate'; }
+  get jobClass() { return getEmbeddingRuntimeConfig().jobClass || 'Job'; }
+  validateVector(vector) {
+    const config = getEmbeddingRuntimeConfig();
+    if (config.provider === 'nomic-node' && (!Array.isArray(vector) || vector.length !== config.dimensions || vector.some(value => !Number.isFinite(value)))) throw new Error('Embedding vector does not match the active Nomic profile.');
+  }
+
   /**
    * Convert MongoDB ID to UUID for Weaviate
    */
@@ -35,6 +43,7 @@ class WeaviateService {
    * Store candidate embedding in Weaviate (with upsert support)
    */
   async storeCandidateEmbedding(candidateId, embedding, metadata) {
+    this.validateVector(embedding);
     if (!this.client) throw new Error('Weaviate client not initialized');
     
     const uuid = this._toUuid(candidateId);
@@ -50,21 +59,28 @@ class WeaviateService {
       resumeText: (metadata.resumeText || '').substring(0, 50000),
       coverLetter: (metadata.coverLetter || '').substring(0, 10000),
       skills: Array.isArray(metadata.skills) ? metadata.skills : [],
-      totalYearsExperience: metadata.totalYearsExperience || 0,
-      jobHistory: JSON.stringify(metadata.jobHistory || []),
-      education: JSON.stringify(metadata.education || []),
+      totalYearsExperience: Number(metadata.totalYearsExp ?? metadata.totalYearsExperience ?? 0) || 0,
+      jobHistory: typeof metadata.jobHistory_summary === 'string'
+        ? metadata.jobHistory_summary
+        : JSON.stringify(metadata.jobHistory || []),
+      education: typeof metadata.educationHistory_summary === 'string'
+        ? metadata.educationHistory_summary
+        : JSON.stringify(metadata.education || []),
       aiSummary: metadata.aiSummary || '',
-      strengths: Array.isArray(metadata.strengths) ? metadata.strengths : [],
+      strengths: Array.isArray(metadata.aiStrengths)
+        ? metadata.aiStrengths
+        : (Array.isArray(metadata.strengths) ? metadata.strengths : []),
       updatedAt: new Date().toISOString(),
       isActive: true,
-      fullMetadata: JSON.stringify(metadata), // NO SIZE LIMIT!
+      fullMetadata: JSON.stringify(metadata),
+      ...(getEmbeddingRuntimeConfig().provider === 'nomic-node' ? { embeddingProfile: getEmbeddingRuntimeConfig().vectorIndexVersion, embeddingSourceHash: metadata.embeddingSourceHash || '' } : {}), // NO SIZE LIMIT!
     };
     
     try {
       // Try to create first
       await this.client.data
         .creator()
-        .withClassName('Candidate')
+        .withClassName(this.candidateClass)
         .withId(uuid)
         .withVector(embedding)
         .withProperties({
@@ -82,13 +98,13 @@ class WeaviateService {
           // Delete and recreate (Weaviate doesn't support true upsert with vector update)
           await this.client.data
             .deleter()
-            .withClassName('Candidate')
+            .withClassName(this.candidateClass)
             .withId(uuid)
             .do();
           
           await this.client.data
             .creator()
-            .withClassName('Candidate')
+            .withClassName(this.candidateClass)
             .withId(uuid)
             .withVector(embedding)
             .withProperties({
@@ -118,7 +134,7 @@ class WeaviateService {
     try {
       let query = this.client.graphql
         .get()
-        .withClassName('Candidate')
+        .withClassName(this.candidateClass)
         .withNearVector({ vector: queryEmbedding })
         .withLimit(topK)
         .withFields('candidateId organizationId firstName lastName email position skills totalYearsExperience aiSummary strengths location _additional { distance certainty }');
@@ -134,12 +150,33 @@ class WeaviateService {
 
       const result = await query.do();
       
-      const candidates = result.data?.Get?.Candidate || [];
+      const candidates = result.data?.Get?.[this.candidateClass] || [];
       console.log(`🔍 Found ${candidates.length} candidates in Weaviate ${organizationId ? `for org ${organizationId}` : 'globally'}`);
       
       return candidates;
     } catch (error) {
       console.error('❌ Error searching candidates in Weaviate:', error.message);
+      throw error;
+    }
+  }
+
+  /**
+   * Fetch an already-generated job vector so quick matching does not pay for
+   * the same embedding again on every cache miss.
+   */
+  async getJobVector(jobId) {
+    if (!this.client) throw new Error('Weaviate client not initialized');
+
+    try {
+      const result = await this.client.data
+        .getterById()
+        .withClassName(this.jobClass)
+        .withId(this._toUuid(jobId))
+        .withVector()
+        .do();
+      return Array.isArray(result?.vector) && result.vector.length ? result.vector : null;
+    } catch (error) {
+      if (error.message?.includes('not found')) return null;
       throw error;
     }
   }
@@ -153,7 +190,7 @@ class WeaviateService {
     try {
       let query = this.client.graphql
         .get()
-        .withClassName('Candidate')
+        .withClassName(this.candidateClass)
         .withHybrid({
           query: queryText,
           vector: queryEmbedding,
@@ -172,7 +209,7 @@ class WeaviateService {
 
       const result = await query.do();
       
-      const candidates = result.data?.Get?.Candidate || [];
+      const candidates = result.data?.Get?.[this.candidateClass] || [];
       console.log(`🔍 Hybrid search found ${candidates.length} candidates`);
       
       return candidates;
@@ -192,7 +229,7 @@ class WeaviateService {
       const uuid = this._toUuid(candidateId);
       const result = await this.client.data
         .getterById()
-        .withClassName('Candidate')
+        .withClassName(this.candidateClass)
         .withId(uuid)
         .do();
       
@@ -210,34 +247,25 @@ class WeaviateService {
    * Delete candidate from Weaviate
    */
   async deleteCandidate(candidateId) {
+    return this.deleteFromAllProfiles(candidateId, ['Candidate', 'RecruiterCandidateNomicV1']);
+  }
+
+  async deleteFromAllProfiles(entityId, classes) {
     if (!this.client) throw new Error('Weaviate client not initialized');
-    
-    try {
-      const uuid = this._toUuid(candidateId);
-      
-      await this.client.data
-        .deleter()
-        .withClassName('Candidate')
-        .withId(uuid)
-        .do();
-      
-      console.log(`✅ Deleted candidate ${candidateId} from Weaviate`);
-      return true;
-    } catch (error) {
-      // Don't throw if not found - just log
-      if (error.message && error.message.includes('not found')) {
-        console.log(`ℹ️ Candidate ${candidateId} not found in Weaviate (already deleted)`);
-        return true;
-      }
-      console.error(`❌ Error deleting candidate from Weaviate: ${error.message}`);
-      throw error;
+    const schema = await this.client.schema.getter().do();
+    const present = new Set(schema.classes.map(item => item.class));
+    for (const className of classes.filter(name => present.has(name))) {
+      try { await this.client.data.deleter().withClassName(className).withId(this._toUuid(entityId)).do(); }
+      catch (error) { if (!/not found|404/i.test(error.message || '')) throw error; }
     }
+    return true;
   }
 
   /**
    * Store job embedding in Weaviate (with upsert support)
    */
   async storeJobEmbedding(jobId, embedding, metadata) {
+    this.validateVector(embedding);
     if (!this.client) throw new Error('Weaviate client not initialized');
     
     const uuid = this._toUuid(jobId);
@@ -245,14 +273,16 @@ class WeaviateService {
       jobId: jobId, // Keep original MongoDB ID for reference
       organizationId: metadata.organizationId || '',
       title: metadata.title || '',
-      department: metadata.department || '',
+      department: String(metadata.department || ''),
       location: metadata.location || '',
-      type: metadata.type || '',
+      type: metadata.type || metadata.jobType || '',
       level: metadata.level || '',
       description: (metadata.description || '').substring(0, 20000),
       requirements: (metadata.requirements || '').substring(0, 10000),
       responsibilities: (metadata.responsibilities || '').substring(0, 10000),
-      requiredSkills: Array.isArray(metadata.requiredSkills) ? metadata.requiredSkills : [],
+      requiredSkills: Array.isArray(metadata.requiredSkills)
+        ? metadata.requiredSkills
+        : (Array.isArray(metadata.skills) ? metadata.skills : []),
       preferredSkills: Array.isArray(metadata.preferredSkills) ? metadata.preferredSkills : [],
       salaryMin: metadata.salaryMin || 0,
       salaryMax: metadata.salaryMax || 0,
@@ -261,13 +291,14 @@ class WeaviateService {
       isActive: true,
       status: metadata.status || 'active',
       fullMetadata: JSON.stringify(metadata),
+      ...(getEmbeddingRuntimeConfig().provider === 'nomic-node' ? { embeddingProfile: getEmbeddingRuntimeConfig().vectorIndexVersion, embeddingSourceHash: metadata.embeddingSourceHash || '' } : {}),
     };
     
     try {
       // Try to create first
       await this.client.data
         .creator()
-        .withClassName('Job')
+        .withClassName(this.jobClass)
         .withId(uuid)
         .withVector(embedding)
         .withProperties({
@@ -285,13 +316,13 @@ class WeaviateService {
           // Delete and recreate (Weaviate doesn't support true upsert with vector update)
           await this.client.data
             .deleter()
-            .withClassName('Job')
+            .withClassName(this.jobClass)
             .withId(uuid)
             .do();
           
           await this.client.data
             .creator()
-            .withClassName('Job')
+            .withClassName(this.jobClass)
             .withId(uuid)
             .withVector(embedding)
             .withProperties({
@@ -321,7 +352,7 @@ class WeaviateService {
     try {
       let query = this.client.graphql
         .get()
-        .withClassName('Job')
+        .withClassName(this.jobClass)
         .withNearVector({ vector: queryEmbedding })
         .withLimit(topK)
         .withFields('jobId organizationId title department location requiredSkills _additional { distance certainty }');
@@ -336,7 +367,7 @@ class WeaviateService {
 
       const result = await query.do();
       
-      const jobs = result.data?.Get?.Job || [];
+      const jobs = result.data?.Get?.[this.jobClass] || [];
       console.log(`🔍 Found ${jobs.length} jobs in Weaviate`);
       
       return jobs;
@@ -356,7 +387,7 @@ class WeaviateService {
       const uuid = this._toUuid(jobId);
       const result = await this.client.data
         .getterById()
-        .withClassName('Job')
+        .withClassName(this.jobClass)
         .withId(uuid)
         .do();
       
@@ -373,23 +404,7 @@ class WeaviateService {
    * Delete job from Weaviate
    */
   async deleteJob(jobId) {
-    if (!this.client) throw new Error('Weaviate client not initialized');
-    
-    try {
-      const uuid = this._toUuid(jobId);
-      
-      await this.client.data
-        .deleter()
-        .withClassName('Job')
-        .withId(uuid)
-        .do();
-      
-      console.log(`✅ Deleted job ${jobId} from Weaviate`);
-      return true;
-    } catch (error) {
-      console.error(`❌ Error deleting job from Weaviate: ${error.message}`);
-      throw error;
-    }
+    return this.deleteFromAllProfiles(jobId, ['Job', 'RecruiterJobNomicV1']);
   }
 
   /**
@@ -401,19 +416,19 @@ class WeaviateService {
     try {
       const candidateStats = await this.client.graphql
         .aggregate()
-        .withClassName('Candidate')
+        .withClassName(this.candidateClass)
         .withFields('meta { count }')
         .do();
 
       const jobStats = await this.client.graphql
         .aggregate()
-        .withClassName('Job')
+        .withClassName(this.jobClass)
         .withFields('meta { count }')
         .do();
 
       return {
-        candidates: candidateStats.data?.Aggregate?.Candidate?.[0]?.meta?.count || 0,
-        jobs: jobStats.data?.Aggregate?.Job?.[0]?.meta?.count || 0,
+        candidates: candidateStats.data?.Aggregate?.[this.candidateClass]?.[0]?.meta?.count || 0,
+        jobs: jobStats.data?.Aggregate?.[this.jobClass]?.[0]?.meta?.count || 0,
       };
     } catch (error) {
       console.error('Error getting Weaviate stats:', error.message);
@@ -438,17 +453,19 @@ class WeaviateService {
         try {
           const result = await this.client.data
             .getterById()
-            .withClassName('Candidate')
+            .withClassName(this.candidateClass)
             .withId(uuid)
             .withVector()
             .do();
           
           if (result) {
             // Normalize to embeddingService match shape
+            const fullMetadata = this._safeJsonParse(result.properties.fullMetadata) || {};
             results.push({
               id: result.properties.candidateId, // Original MongoDB ID
               values: result.vector,
               metadata: {
+                ...fullMetadata,
                 candidateId: result.properties.candidateId,
                 organizationId: result.properties.organizationId,
                 firstName: result.properties.firstName,
@@ -494,8 +511,9 @@ class WeaviateService {
       let batcher = this.client.batch.objectsBatcher();
       
       for (const candidate of candidates) {
+        this.validateVector(candidate.vector);
         batcher = batcher.withObject({
-          class: 'Candidate',
+          class: this.candidateClass,
           id: candidate.id,
           vector: candidate.vector,
           properties: candidate.properties,

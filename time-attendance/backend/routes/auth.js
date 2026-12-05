@@ -8,6 +8,7 @@ const {
     generatePKCE,
 } = require('../config/oidc');
 const { verifySubscriptionAccess, getSubscriptionRequiredUrl } = require('../services/idpSubscriptionService');
+const { getEffectiveAccess } = require('../services/attendanceAccessService');
 
 // Store PKCE verifiers temporarily (in production, use Redis or similar)
 const pkceStore = new Map();
@@ -43,9 +44,9 @@ router.get('/oidc/start', (req, res) => {
             additionalParams.hub_token = hub_token;
         }
 
-        // If it's NOT IdP initiated (e.g. manual login), force login prompt
-        // If it IS IdP initiated (has hub_token), we might want prompt='none' or let IDP decide
-        if (!hub_token && !idp_initiated) {
+        // Reuse the central IdP session for normal direct and hub entry. Only
+        // explicit account-switch/re-auth flows should force credentials.
+        if (req.query.force_login === 'true') {
             additionalParams.prompt = 'login';
         }
 
@@ -60,7 +61,8 @@ router.get('/oidc/start', (req, res) => {
         res.redirect(url);
     } catch (error) {
         console.error('OIDC Start error:', error);
-        res.status(500).json({ error: 'Failed to initiate OIDC login' });
+        const issuerUrl = process.env.IDP_ISSUER_URL || 'https://auth.seemplifyai.com';
+        return res.redirect(`${issuerUrl}/sso/recovery?app=time-attendance&error=server_error&reason=${encodeURIComponent('The app could not contact the identity service')}`);
     }
 });
 
@@ -219,6 +221,20 @@ router.get('/me', async (req, res) => {
             currentOrganization = userinfo.organizations[0];
         }
 
+        const attendanceAccess = currentOrganization?.id
+            ? await getEffectiveAccess({
+                organizationId: currentOrganization.id,
+                user: {
+                    id: userinfo.sub,
+                    email: userinfo.email,
+                    name: userinfo.name,
+                    organizations: userinfo.organizations || [],
+                    teams: userinfo.teams || [],
+                    currentOrganization,
+                },
+            })
+            : null;
+
         res.json({
             user: {
                 id: userinfo.sub,
@@ -229,6 +245,7 @@ router.get('/me', async (req, res) => {
             },
             currentOrganization,
             currentOrganizationId: currentOrganization?.id,
+            attendanceAccess,
         });
     } catch (error) {
         console.error('Get user error:', error);
@@ -238,6 +255,7 @@ router.get('/me', async (req, res) => {
 
 // Logout
 router.post('/logout', (req, res) => {
+    res.set('Cache-Control', 'no-store');
     if (req.session) {
         req.session.destroy((err) => {
             if (err) {

@@ -1,14 +1,71 @@
 import express from 'express';
+import multer from 'multer';
 import { Account } from '../models/Account.js';
 import CrossModuleApiService from '../../services/CrossModuleApiService.js';
 import { getProfileCompletionForAccount } from '../utils/profileCompletion.js';
-import {
-    getPayrollBankAccountTypes,
-    getPayrollBankJurisdiction,
-    normalizePayrollBankCountry,
-} from '../config/payrollBankJurisdictions.js';
+import { validatePersonalProfile } from '../utils/personalProfileValidation.js';
+import { deleteFromCloudinary, uploadBufferToCloudinary } from '../services/cloudinaryService.js';
+import { sendWebhook } from '../services/webhookService.js';
 
 const router = express.Router();
+
+const PROFILE_PICTURE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const profilePictureUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+    fileFilter: (_req, file, callback) => {
+        if (PROFILE_PICTURE_TYPES.has(String(file.mimetype || '').toLowerCase())) return callback(null, true);
+        const error = new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'picture');
+        error.message = 'Only JPEG, PNG, and WebP profile pictures are supported.';
+        return callback(error);
+    }
+});
+
+export function hasSupportedProfilePictureSignature(file) {
+    const buffer = file?.buffer;
+    if (!Buffer.isBuffer(buffer) || buffer.length < 12) return false;
+    if (file.mimetype === 'image/jpeg') return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    if (file.mimetype === 'image/png') return buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    if (file.mimetype === 'image/webp') {
+        return buffer.subarray(0, 4).toString('ascii') === 'RIFF'
+            && buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+    }
+    return false;
+}
+
+function parseProfilePicture(req, res, next) {
+    profilePictureUpload.single('picture')(req, res, (error) => {
+        if (!error) return next();
+        if (error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'The profile picture must be smaller than 5 MB.' });
+        if (error instanceof multer.MulterError) return res.status(400).json({ error: error.message || 'The profile picture could not be read.' });
+        return next(error);
+    });
+}
+
+function ownedPictureAsset(profile = {}) {
+    if (!profile.pictureStorageKey) return null;
+    return {
+        publicId: profile.pictureStorageKey,
+        storageKey: profile.pictureStorageKey,
+        storageProvider: profile.pictureStorageProvider,
+        storageContainer: profile.pictureStorageContainer,
+        resourceType: profile.pictureStorageResourceType || 'image'
+    };
+}
+
+function publishProfilePictureChange(account) {
+    const organizationIds = (account.organizations || [])
+        .filter((membership) => membership.isActive !== false)
+        .map((membership) => membership.organization?._id?.toString?.() || membership.organization?.toString?.())
+        .filter(Boolean);
+    return Promise.allSettled(organizationIds.map((organizationId) => sendWebhook('organization.member.updated', {
+        organizationId,
+        idpSubject: account.sub,
+        email: account.email,
+        picture: account.profile?.picture || null,
+        change: 'profile.picture'
+    })));
+}
 
 // Middleware to ensure user is authenticated
 function ensureAuthenticated(req, res, next) {
@@ -25,6 +82,80 @@ function resolveOrganizationId(req, account) {
         || null;
 }
 
+router.post('/api/profile/picture', ensureAuthenticated, parseProfilePicture, async (req, res) => {
+    let uploaded = null;
+    try {
+        if (!req.file) return res.status(400).json({ error: 'Choose a profile picture to upload.' });
+        if (!hasSupportedProfilePictureSignature(req.file)) {
+            return res.status(400).json({ error: 'The selected file is not a valid JPEG, PNG, or WebP image.' });
+        }
+        const account = await Account.findOne({ sub: req.session.accountId });
+        if (!account) return res.status(404).json({ error: 'Account not found' });
+
+        uploaded = await uploadBufferToCloudinary({
+            buffer: req.file.buffer,
+            filename: `avatar-${account.sub}-${Date.now()}.jpg`,
+            folder: `identity-provider/profile-pictures/${account.sub}`,
+            resourceType: 'image',
+            mimeType: req.file.mimetype
+        });
+        const previousAsset = ownedPictureAsset(account.profile || {});
+        account.profile = account.profile || {};
+        account.profile.picture = uploaded.secure_url;
+        account.profile.pictureStorageProvider = uploaded.storageProvider;
+        account.profile.pictureStorageKey = uploaded.storageKey || uploaded.public_id;
+        account.profile.pictureStorageContainer = uploaded.storageContainer || null;
+        account.profile.pictureStorageResourceType = uploaded.resource_type || 'image';
+        account.markModified('profile');
+        await account.save();
+        await publishProfilePictureChange(account);
+
+        if (previousAsset && previousAsset.storageKey !== account.profile.pictureStorageKey) {
+            deleteFromCloudinary(previousAsset).catch((error) => console.error('Previous profile picture cleanup failed:', error));
+        }
+        return res.json({ success: true, picture: account.profile.picture });
+    } catch (error) {
+        if (uploaded?.storageKey || uploaded?.public_id) {
+            await deleteFromCloudinary({
+                publicId: uploaded.public_id,
+                storageKey: uploaded.storageKey,
+                storageProvider: uploaded.storageProvider,
+                storageContainer: uploaded.storageContainer,
+                resourceType: uploaded.resource_type || 'image'
+            }).catch(() => undefined);
+        }
+        console.error('Profile picture upload error:', error);
+        const status = error?.message === 'Managed file storage is unavailable' ? 503 : 500;
+        return res.status(status).json({
+            error: status === 503
+                ? 'Profile picture storage is temporarily unavailable. Please try again shortly.'
+                : 'The profile picture could not be uploaded. Please try again.'
+        });
+    }
+});
+
+router.delete('/api/profile/picture', ensureAuthenticated, async (req, res) => {
+    try {
+        const account = await Account.findOne({ sub: req.session.accountId });
+        if (!account) return res.status(404).json({ error: 'Account not found' });
+        const previousAsset = ownedPictureAsset(account.profile || {});
+        account.profile = account.profile || {};
+        account.profile.picture = undefined;
+        account.profile.pictureStorageProvider = undefined;
+        account.profile.pictureStorageKey = undefined;
+        account.profile.pictureStorageContainer = undefined;
+        account.profile.pictureStorageResourceType = undefined;
+        account.markModified('profile');
+        await account.save();
+        await publishProfilePictureChange(account);
+        if (previousAsset) deleteFromCloudinary(previousAsset).catch((error) => console.error('Profile picture cleanup failed:', error));
+        return res.json({ success: true, picture: null });
+    } catch (error) {
+        console.error('Profile picture removal error:', error);
+        return res.status(500).json({ error: 'The profile picture could not be removed.' });
+    }
+});
+
 async function updateCompletionTracking(req, account) {
     const completion = await getProfileCompletionForAccount(account, {
         organizationId: resolveOrganizationId(req, account)
@@ -40,144 +171,6 @@ async function updateCompletionTracking(req, account) {
     }
 
     return completion;
-}
-
-function normalizeText(value) {
-    return String(value || '').trim();
-}
-
-function normalizeOptionalNumber(value, fallback = 100) {
-    const parsed = Number.parseInt(value, 10);
-    return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function isSalaryAccount(account = {}) {
-    return normalizeText(account.accountType).toLowerCase() === 'salary';
-}
-
-function normalizeDigits(value) {
-    return normalizeText(value).replace(/\D+/g, '');
-}
-
-function normalizeIban(value) {
-    return normalizeText(value).replace(/\s+/g, '').toUpperCase();
-}
-
-function normalizeSwift(value) {
-    return normalizeText(value).replace(/\s+/g, '').toUpperCase();
-}
-
-function normalizeSortCode(value) {
-    const digits = normalizeDigits(value);
-    if (digits.length === 6) {
-        return `${digits.slice(0, 2)}-${digits.slice(2, 4)}-${digits.slice(4, 6)}`;
-    }
-    return normalizeText(value);
-}
-
-function normalizeBankAccount(country, account = {}) {
-    const normalizedCountry = normalizePayrollBankCountry(account.country || country || 'Other');
-    const jurisdiction = getPayrollBankJurisdiction(normalizedCountry);
-    const accountTypes = getPayrollBankAccountTypes(normalizedCountry);
-    const normalizedAccountType = normalizeText(account.accountType);
-    const accountType = accountTypes.some((item) => item.value === normalizedAccountType)
-        ? normalizedAccountType
-        : (accountTypes[0]?.value || 'current');
-
-    return {
-        country: normalizedCountry,
-        bankName: normalizeText(account.bankName),
-        accountHolderName: normalizeText(account.accountHolderName),
-        accountNumber: jurisdiction.requiresAccountNumber && normalizedCountry === 'Nigeria'
-            ? normalizeDigits(account.accountNumber)
-            : normalizeText(account.accountNumber),
-        routingNumber: normalizeDigits(account.routingNumber),
-        sortCode: normalizeSortCode(account.sortCode),
-        iban: normalizeIban(account.iban),
-        bicSwift: normalizeSwift(account.bicSwift),
-        bankCode: normalizedCountry === 'Nigeria'
-            ? normalizeDigits(account.bankCode)
-            : normalizeText(account.bankCode).toUpperCase(),
-        accountType,
-        percentage: normalizeOptionalNumber(account.percentage, 100),
-        isActive: account.isActive !== false,
-        updatedAt: new Date()
-    };
-}
-
-function validateBankAccount(account = {}) {
-    const jurisdiction = getPayrollBankJurisdiction(account.country);
-
-    if (!normalizeText(account.bankName)) {
-        return 'Bank name is required';
-    }
-
-    if (jurisdiction.requiresAccountNumber && !normalizeText(account.accountNumber)) {
-        return `${jurisdiction.accountNumberLabel || 'Account number'} is required`;
-    }
-
-    if (jurisdiction.requiresIban && !normalizeText(account.iban)) {
-        return 'IBAN is required for this country';
-    }
-
-    if (jurisdiction.localField?.required) {
-        const localValue = normalizeText(account[jurisdiction.localField.key]);
-        if (!localValue) {
-            return `${jurisdiction.localField.label} is required`;
-        }
-    }
-
-    if (account.iban && !/^[A-Z0-9]{15,34}$/.test(account.iban)) {
-        return 'IBAN must be 15 to 34 alphanumeric characters';
-    }
-
-    if (account.bicSwift && !/^[A-Z0-9]{8}([A-Z0-9]{3})?$/.test(account.bicSwift)) {
-        return 'SWIFT / BIC code must be 8 or 11 letters or numbers';
-    }
-
-    switch (account.country) {
-        case 'USA':
-            if (!/^\d{9}$/.test(account.routingNumber || '')) {
-                return 'Routing number must be exactly 9 digits';
-            }
-            break;
-        case 'UK':
-            if (!/^\d{2}-\d{2}-\d{2}$/.test(account.sortCode || '')) {
-                return 'Sort code must be in format XX-XX-XX';
-            }
-            if (account.accountNumber && !/^\d{8}$/.test(account.accountNumber)) {
-                return 'UK account numbers must be exactly 8 digits';
-            }
-            break;
-        case 'Nigeria':
-            if (!/^\d{3}$/.test(account.bankCode || '')) {
-                return 'Bank code must be exactly 3 digits';
-            }
-            if (!/^\d{10}$/.test(account.accountNumber || '')) {
-                return 'Nigerian account numbers must be exactly 10 digits';
-            }
-            break;
-        case 'South Africa':
-            if (account.bankCode && !/^\d{6}$/.test(account.bankCode)) {
-                return 'South African branch codes must be 6 digits';
-            }
-            break;
-        case 'Ghana':
-        case 'Kenya':
-            if (account.bankCode && !/^[A-Z0-9-]{3,12}$/i.test(account.bankCode)) {
-                return `${jurisdiction.localField?.label || 'Bank code'} must be 3 to 12 letters, numbers, or hyphens`;
-            }
-            break;
-        default:
-            break;
-    }
-
-    const allowedAccountTypes = getPayrollBankAccountTypes(account.country);
-    if (!allowedAccountTypes.some((item) => item.value === account.accountType)) {
-        return 'Account type is invalid for the selected country';
-    }
-
-    return null;
 }
 
 /**
@@ -252,7 +245,14 @@ router.put('/api/profile', ensureAuthenticated, async (req, res) => {
 router.put('/api/profile/personal', ensureAuthenticated, async (req, res) => {
     try {
         const userId = req.session.accountId;
-        const { dateOfBirth, mailingAddress, phoneNumbers, emergencyContacts } = req.body;
+        const validation = validatePersonalProfile(req.body);
+        if (!validation.valid) {
+            return res.status(422).json({
+                error: 'Check the highlighted fields and try again.',
+                code: 'PERSONAL_PROFILE_VALIDATION_FAILED',
+                fieldErrors: validation.fieldErrors
+            });
+        }
 
         const account = await Account.findOne({ sub: userId });
         if (!account) {
@@ -260,14 +260,7 @@ router.put('/api/profile/personal', ensureAuthenticated, async (req, res) => {
         }
 
         account.profile = account.profile || {};
-        account.profile.personalInfo = account.profile.personalInfo || {};
-
-        if (dateOfBirth !== undefined) {
-            account.profile.personalInfo.dateOfBirth = dateOfBirth ? new Date(dateOfBirth) : null;
-        }
-        if (mailingAddress) account.profile.personalInfo.mailingAddress = mailingAddress;
-        if (phoneNumbers) account.profile.personalInfo.phoneNumbers = phoneNumbers;
-        if (emergencyContacts) account.profile.personalInfo.emergencyContacts = emergencyContacts;
+        account.profile.personalInfo = validation.value;
 
         const completion = await updateCompletionTracking(req, account);
         account.markModified('profile');
@@ -276,189 +269,11 @@ router.put('/api/profile/personal', ensureAuthenticated, async (req, res) => {
         res.json({
             success: true,
             message: 'Personal information updated successfully',
-            profileCompletion: completion,
-            nextStep: completion.nextIncompleteStep
+            profileCompletion: completion
         });
     } catch (error) {
         console.error('Personal info update error:', error);
         res.status(500).json({ error: 'Failed to update personal information' });
-    }
-});
-
-/**
- * PUT /api/profile/banking
- * Update banking/direct deposit information (International support)
- */
-router.put('/api/profile/banking', ensureAuthenticated, async (req, res) => {
-    try {
-        const userId = req.session.accountId;
-        const orgId = req.session.currentOrganization;
-        const { country, account: bankAccount, accountIndex } = req.body;
-
-        const userAccount = await Account.findOne({ sub: userId });
-        if (!userAccount) {
-            return res.status(404).json({ error: 'Account not found' });
-        }
-
-        if (!bankAccount || typeof bankAccount !== 'object') {
-            return res.status(400).json({ error: 'Bank account details are required' });
-        }
-
-        userAccount.profile = userAccount.profile || {};
-        userAccount.profile.banking = userAccount.profile.banking || { country: country, accounts: [] };
-        userAccount.profile.banking.accounts = Array.isArray(userAccount.profile.banking.accounts)
-            ? userAccount.profile.banking.accounts
-            : [];
-
-        const hasAccountIndex = accountIndex !== undefined && accountIndex !== null && `${accountIndex}` !== '';
-        const parsedAccountIndex = hasAccountIndex ? Number.parseInt(accountIndex, 10) : null;
-
-        if (hasAccountIndex && (!Number.isInteger(parsedAccountIndex) || parsedAccountIndex < 0 || parsedAccountIndex >= userAccount.profile.banking.accounts.length)) {
-            return res.status(400).json({ error: 'Invalid account selected for editing' });
-        }
-
-        const normalizedAccount = normalizeBankAccount(country, bankAccount);
-        const validationError = validateBankAccount(normalizedAccount);
-        if (validationError) {
-            return res.status(400).json({ error: validationError });
-        }
-
-        const existingSalaryIndex = userAccount.profile.banking.accounts.findIndex((existingAccount, index) => {
-            if (existingAccount?.isActive === false) {
-                return false;
-            }
-            if (hasAccountIndex && index === parsedAccountIndex) {
-                return false;
-            }
-            return isSalaryAccount(existingAccount);
-        });
-
-        const editingExistingSalaryAccount = hasAccountIndex && isSalaryAccount(userAccount.profile.banking.accounts[parsedAccountIndex]);
-        if (isSalaryAccount(normalizedAccount) && existingSalaryIndex !== -1 && !editingExistingSalaryAccount) {
-            return res.status(400).json({
-                error: 'Only one salary account is allowed. Edit the existing salary account instead.'
-            });
-        }
-
-        // Update primary banking country if provided
-        if (normalizedAccount.country) {
-            userAccount.profile.banking.country = normalizedAccount.country;
-        }
-
-        let message = 'Banking information updated successfully! Payroll has been notified.';
-        if (hasAccountIndex) {
-            const existingAccount = userAccount.profile.banking.accounts[parsedAccountIndex];
-            existingAccount.country = normalizedAccount.country;
-            existingAccount.bankName = normalizedAccount.bankName;
-            existingAccount.accountHolderName = normalizedAccount.accountHolderName;
-            existingAccount.accountNumber = normalizedAccount.accountNumber;
-            existingAccount.routingNumber = normalizedAccount.routingNumber;
-            existingAccount.sortCode = normalizedAccount.sortCode;
-            existingAccount.iban = normalizedAccount.iban;
-            existingAccount.bicSwift = normalizedAccount.bicSwift;
-            existingAccount.bankCode = normalizedAccount.bankCode;
-            existingAccount.accountType = normalizedAccount.accountType;
-            existingAccount.percentage = normalizedAccount.percentage;
-            existingAccount.isActive = normalizedAccount.isActive;
-            existingAccount.updatedAt = new Date();
-            if (!existingAccount.createdAt) {
-                existingAccount.createdAt = new Date();
-            }
-            message = 'Payment account updated successfully! Payroll has been notified.';
-        } else {
-            userAccount.profile.banking.accounts.push({
-                ...normalizedAccount,
-                createdAt: new Date()
-            });
-            message = 'Payment account added successfully! Payroll has been notified.';
-        }
-
-        const completion = await updateCompletionTracking(req, userAccount);
-        userAccount.markModified('profile');
-        await userAccount.save();
-
-        // TODO: Send webhook to Payroll module with updated banking info
-        // Payload should include country-specific fields for payment processing
-        console.log('📤 Banking info updated, should notify Payroll module with:', {
-            employeeId: userId,
-            organizationId: orgId,
-            country: bankAccount.country,
-            bankingMethod: userAccount.profile.banking.country,
-            accountsCount: userAccount.profile.banking.accounts.length
-        });
-
-        res.json({
-            success: true,
-            message,
-            profileCompletion: completion,
-            nextStep: completion.nextIncompleteStep
-        });
-    } catch (error) {
-        console.error('Banking info update error:', error);
-        res.status(500).json({ error: 'Failed to update banking information' });
-    }
-});
-
-/**
- * PUT /api/profile/dependents
- * Add a dependent
- */
-router.put('/api/profile/dependents', ensureAuthenticated, async (req, res) => {
-    try {
-        const userId = req.session.accountId;
-        const { dependent, hasDependents } = req.body;
-
-        const account = await Account.findOne({ sub: userId });
-        if (!account) {
-            return res.status(404).json({ error: 'Account not found' });
-        }
-
-        account.profile = account.profile || {};
-        account.profile.dependents = account.profile.dependents || [];
-        account.profile.dependentsDeclaration = account.profile.dependentsDeclaration || {};
-
-        if (hasDependents === false || hasDependents === 'false') {
-            account.profile.dependentsDeclaration = {
-                status: 'none',
-                confirmedAt: new Date(),
-                lastUpdated: new Date()
-            };
-            const completion = await updateCompletionTracking(req, account);
-            account.markModified('profile');
-            await account.save();
-
-            return res.json({
-                success: true,
-                message: 'Dependents marked as complete',
-                profileCompletion: completion,
-                nextStep: completion.nextIncompleteStep
-            });
-        }
-
-        if (!dependent || typeof dependent !== 'object') {
-            return res.status(400).json({ error: 'Dependent details are required' });
-        }
-
-        account.profile.dependents.push(dependent);
-        account.profile.dependentsDeclaration = {
-            status: 'provided',
-            confirmedAt: new Date(),
-            lastUpdated: new Date()
-        };
-
-        const completion = await updateCompletionTracking(req, account);
-        account.markModified('profile');
-        await account.save();
-
-        res.json({
-            success: true,
-            message: 'Dependent added successfully',
-            profileCompletion: completion,
-            nextStep: completion.nextIncompleteStep
-        });
-    } catch (error) {
-        console.error('Dependent add error:', error);
-        res.status(500).json({ error: 'Failed to add dependent' });
     }
 });
 

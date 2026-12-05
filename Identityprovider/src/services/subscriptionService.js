@@ -12,17 +12,9 @@ import {
   DEFAULT_TRIAL_PLAN_SLUG,
   LEGACY_DEFAULT_TRIAL_PLAN_SLUG
 } from '../config/defaultTrialPlan.js'
+import { createEmptyPlanFeatures } from '../config/planFeatures.js'
 
-const EMPTY_EFFECTIVE_FEATURES = Object.freeze({
-  recruiter: false,
-  leaveManagement: false,
-  payrollManagement: false,
-  performanceManagement: false,
-  timeAttendance: false,
-  outlineDocs: false,
-  aiChat: false,
-  lms: false
-})
+const EMPTY_EFFECTIVE_FEATURES = Object.freeze(createEmptyPlanFeatures())
 
 const EMPTY_EFFECTIVE_LIMITS = Object.freeze({
   maxMembers: 0,
@@ -406,7 +398,29 @@ class SubscriptionService {
    * Get subscription for organization
    */
   async getSubscriptionForOrg(organizationId) {
-    return Subscription.findActiveForOrg(organizationId)
+    const subscription = await Subscription.findActiveForOrg(organizationId)
+
+    // Repair records created by the former extension behaviour, which moved an
+    // expired subscription's end date into the future without reactivating it.
+    // This makes the fix effective for already-renewed organizations as soon as
+    // their subscription is read, without granting access to cancelled or
+    // suspended subscriptions.
+    if (
+      subscription?.status === 'expired' &&
+      subscription.endDate &&
+      new Date(subscription.endDate).getTime() >= Date.now()
+    ) {
+      subscription.status = 'active'
+      subscription.accessRemovalEmailSent = false
+      await subscription.save()
+
+      const organization = await Organization.findById(organizationId)
+      if (organization) {
+        await organization.updateSubscriptionCache(subscription)
+      }
+    }
+
+    return subscription
   }
 
   /**
@@ -716,7 +730,7 @@ class SubscriptionService {
    * Check if organization can access an app
    */
   async canAccessApp(organizationId, appKey) {
-    const subscription = await Subscription.findActiveForOrg(organizationId)
+    const subscription = await this.getSubscriptionForOrg(organizationId)
     if (!hasActiveSubscriptionAccess(subscription)) return false
 
     return subscription.canAccessApp(appKey)
@@ -726,7 +740,7 @@ class SubscriptionService {
    * Check if organization can add more members
    */
   async canAddMembers(organizationId, currentMemberCount) {
-    const subscription = await Subscription.findActiveForOrg(organizationId)
+    const subscription = await this.getSubscriptionForOrg(organizationId)
     if (!hasActiveSubscriptionAccess(subscription)) return false
 
     return subscription.canAddMembers(currentMemberCount)
@@ -736,7 +750,7 @@ class SubscriptionService {
    * Get organization's effective features
    */
   async getEffectiveFeatures(organizationId) {
-    const subscription = await Subscription.findActiveForOrg(organizationId)
+    const subscription = await this.getSubscriptionForOrg(organizationId)
     if (!hasActiveSubscriptionAccess(subscription)) {
       return cloneEmptyEffectiveFeatures()
     }
@@ -748,7 +762,7 @@ class SubscriptionService {
    * Get organization's effective limits
    */
   async getEffectiveLimits(organizationId) {
-    const subscription = await Subscription.findActiveForOrg(organizationId)
+    const subscription = await this.getSubscriptionForOrg(organizationId)
     if (!hasActiveSubscriptionAccess(subscription)) {
       return cloneEmptyEffectiveLimits()
     }
@@ -787,9 +801,16 @@ class SubscriptionService {
    */
   async processGracePeriodEnd() {
     const pastGrace = await Subscription.findPastGracePeriod()
+    let processed = 0
 
     for (const subscription of pastGrace) {
       const organization = await Organization.findById(subscription.organization)
+      // Deleted organizations can leave historical subscriptions behind.
+      // Preserve those records without blocking cleanup for existing tenants.
+      if (!organization) {
+        console.warn('[SUBSCRIPTION] Skipped grace-period cleanup for a missing organization')
+        continue
+      }
       await organization.updateSubscriptionCache(null) // Clear subscription
 
       // Send final access removal notification
@@ -798,9 +819,10 @@ class SubscriptionService {
       // Mark email as sent to prevent duplicate notifications
       subscription.accessRemovalEmailSent = true
       await subscription.save()
+      processed += 1
     }
 
-    return pastGrace.length
+    return processed
   }
 
   /**

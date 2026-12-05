@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { ORGANIZATION_MEMBERSHIP_ROLES } = require('../utils/organizationRoles');
 
 const OrganizationSchema = new mongoose.Schema({
   name: {
@@ -210,8 +211,7 @@ const OrganizationSchema = new mongoose.Schema({
     },
     role: {
       type: String,
-      // Note: 'member' and 'staff' added for IdP compatibility
-      enum: ['owner', 'admin', 'hr_manager', 'recruiter', 'interviewer', 'employee', 'member', 'staff'],
+      enum: ORGANIZATION_MEMBERSHIP_ROLES,
       default: 'member'
     },
     joinedAt: {
@@ -232,6 +232,29 @@ const OrganizationSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+  erasureState: {
+    type: String,
+    enum: ['active', 'tombstoned'],
+    default: 'active',
+    select: false,
+    index: true
+  },
+  erasureToken: { type: String, select: false },
+  erasureRequestedAt: { type: Date, select: false },
+  erasureLastError: { type: String, select: false },
+  // Durable cross-collection write fence. Organization deletion tombstones
+  // this document first (blocking new leases) and cannot hard-delete it until
+  // every live writer either releases or its bounded lease expires.
+  cvWriteLeases: {
+    type: [{
+      token: { type: String, required: true },
+      kind: { type: String, required: true },
+      acquiredAt: { type: Date, required: true },
+      expiresAt: { type: Date, required: true }
+    }],
+    default: [],
+    select: false
+  },
   createdAt: {
     type: Date,
     default: Date.now
@@ -247,6 +270,8 @@ OrganizationSchema.index({ name: 'text' });
 OrganizationSchema.index({ owner: 1 });
 OrganizationSchema.index({ 'members.user': 1 });
 OrganizationSchema.index({ isActive: 1 });
+OrganizationSchema.index({ erasureState: 1, erasureRequestedAt: 1 });
+OrganizationSchema.index({ erasureState: 1, _id: 1 });
 OrganizationSchema.index({ createdAt: -1 });
 
 // Pre-save middleware to update timestamp

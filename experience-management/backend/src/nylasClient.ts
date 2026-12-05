@@ -1,5 +1,6 @@
 import { config } from './config.js';
 import { normalizeEmailDraftHtml } from './emailDraftHtml.js';
+import { resolveNylasPlatformConfiguration, type NylasPlatformConfiguration } from './nylasPlatformConfiguration.js';
 
 export type NylasProvider = 'google' | 'microsoft';
 
@@ -39,36 +40,40 @@ const defaultScopes: Record<NylasProvider, readonly string[]> = {
   microsoft: ['offline_access', 'openid', 'profile', 'User.Read', 'Mail.Read', 'Mail.ReadWrite', 'Mail.Send', 'Calendars.Read']
 };
 
-export function nylasRedirectUri() {
-  return config.nylasRedirectUri || `${config.publicUrl}/api/integrations/nylas/callback`;
+export async function nylasRedirectUri(configuration?: NylasPlatformConfiguration | null) {
+  const runtime = configuration === undefined ? await resolveNylasPlatformConfiguration() : configuration;
+  return runtime?.redirectUri || `${config.publicUrl}/api/integrations/nylas/callback`;
 }
 
-export function configuredNylasScopes(provider: NylasProvider) {
+export function configuredNylasScopes(provider: NylasProvider, configuration?: NylasPlatformConfiguration | null) {
   const allowed = new Map(safeScopes[provider].map((scope) => [scope.toLocaleLowerCase('en-US'), scope]));
-  const requested = config.nylasConnectScopes
+  const requested = (configuration?.connectScopes || config.nylasConnectScopes)
     .map((scope) => allowed.get(scope.toLocaleLowerCase('en-US')))
     .filter((scope): scope is string => Boolean(scope));
   return [...new Set([...defaultScopes[provider], ...requested])];
 }
 
-export function nylasConfigured() {
-  return Boolean(config.nylasClientId && config.nylasApiKey);
+export async function nylasConfigured() {
+  const runtime = await resolveNylasPlatformConfiguration();
+  return Boolean(runtime?.clientId && runtime?.apiKey);
 }
 
-function requireConfiguration() {
-  if (!nylasConfigured()) throw new NylasError('Nylas is not configured.', 503, 'NYLAS_NOT_CONFIGURED', true);
+async function requireConfiguration() {
+  const runtime = await resolveNylasPlatformConfiguration();
+  if (!runtime?.clientId || !runtime.apiKey) throw new NylasError('Nylas is not configured in Seemplify Identity.', 503, 'NYLAS_NOT_CONFIGURED', true);
+  return runtime;
 }
 
-export function createNylasAuthorizeUrl(provider: NylasProvider, state: string) {
-  requireConfiguration();
-  const url = new URL(`${config.nylasApiUri}/v3/connect/auth`);
-  url.searchParams.set('client_id', config.nylasClientId);
-  url.searchParams.set('redirect_uri', nylasRedirectUri());
+export async function createNylasAuthorizeUrl(provider: NylasProvider, state: string) {
+  const runtime = await requireConfiguration();
+  const url = new URL(`${runtime.apiUri}/v3/connect/auth`);
+  url.searchParams.set('client_id', runtime.clientId);
+  url.searchParams.set('redirect_uri', await nylasRedirectUri(runtime));
   url.searchParams.set('response_type', 'code');
   url.searchParams.set('access_type', 'online');
   url.searchParams.set('provider', provider);
   url.searchParams.set('state', state);
-  url.searchParams.set('scope', configuredNylasScopes(provider).join(' '));
+  url.searchParams.set('scope', configuredNylasScopes(provider, runtime).join(' '));
   return url.toString();
 }
 
@@ -93,12 +98,14 @@ async function boundedJson(response: Response, maximumBytes = 4 * 1024 * 1024) {
 }
 
 async function nylasRequest(path: string, init: RequestInit, maximumBytes?: number) {
-  requireConfiguration();
+  const runtime = await requireConfiguration();
   let response: Response;
   try {
-    response = await fetch(`${config.nylasApiUri}${path}`, {
+    const headers = new Headers(init.headers);
+    if (headers.has('authorization')) headers.set('authorization', `Bearer ${runtime.apiKey}`);
+    response = await fetch(`${runtime.apiUri}${path}`, {
       ...init,
-      headers: { accept: 'application/json', ...(init.headers || {}) },
+      headers: { accept: 'application/json', ...Object.fromEntries(headers.entries()) },
       signal: AbortSignal.timeout(config.nylasRequestTimeoutMs)
     });
   } catch {
@@ -108,10 +115,14 @@ async function nylasRequest(path: string, init: RequestInit, maximumBytes?: numb
   if (!response.ok) {
     const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
     const authorizationFailed = response.status === 401 || response.status === 403;
+    const grantCapacityReached = isGrantCapacityPayload(payload);
     throw new NylasError(
-      retryable ? 'Nylas is temporarily unavailable.' : 'Nylas rejected the request.',
-      retryable ? 503 : authorizationFailed ? 409 : response.status,
-      authorizationFailed ? 'NYLAS_AUTHORIZATION_FAILED' : 'NYLAS_REQUEST_FAILED',
+      retryable ? 'Nylas is temporarily unavailable.'
+        : grantCapacityReached ? 'The Nylas grant capacity has been reached.'
+          : 'Nylas rejected the request.',
+      retryable ? 503 : grantCapacityReached || authorizationFailed ? 409 : response.status,
+      grantCapacityReached ? 'NYLAS_GRANT_CAPACITY_REACHED'
+        : authorizationFailed ? 'NYLAS_AUTHORIZATION_FAILED' : 'NYLAS_REQUEST_FAILED',
       retryable
     );
   }
@@ -120,17 +131,71 @@ async function nylasRequest(path: string, init: RequestInit, maximumBytes?: numb
 
 function payloadData(value: any) { return value?.data ?? value ?? {}; }
 
+function isGrantCapacityPayload(payload: any) {
+  const error = payload?.error;
+  const text = [
+    typeof error === 'string' ? error : '',
+    error?.type,
+    error?.message,
+    error?.event_code,
+    error?.error_code,
+    error?.provider_error?.error?.message,
+    payload?.error_description,
+    payload?.message
+  ].filter(Boolean).join(' ').toLocaleLowerCase('en-US');
+  return /maximum number of grants|grant(?:s)?\s+(?:limit|capacity).*(?:reached|exceeded|full)|(?:reached|exceeded)\s+(?:the\s+)?(?:maximum\s+)?(?:number of\s+)?grants|too many grants/u.test(text);
+}
+
+export function isNylasGrantCapacityError(error: unknown): error is NylasError {
+  return error instanceof NylasError && error.code === 'NYLAS_GRANT_CAPACITY_REACHED';
+}
+
+export async function removeOldestNylasGrant() {
+  const query = new URLSearchParams({ limit: '1', offset: '0', sort_by: 'created_at', order_by: 'asc' });
+  const payload = await nylasRequest(`/v3/grants?${query}`, {
+    method: 'GET', headers: { authorization: 'Bearer managed-platform-key' }
+  }, 256 * 1024);
+  const data = payloadData(payload);
+  const grants = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [];
+  const oldest = grants[0];
+  const grantId = cleanText(oldest?.id || oldest?.grant_id || oldest?.grantId, 500);
+  if (!grantId) {
+    throw new NylasError('Nylas reported full grant capacity but returned no grant to remove.', 409, 'NYLAS_GRANT_ROTATION_EMPTY');
+  }
+  await revokeNylasGrant(grantId);
+  return {
+    grantId,
+    provider: cleanText(oldest?.provider, 80) || null,
+    createdAt: isoTimestamp(oldest?.created_at) || null
+  };
+}
+
+export async function exchangeNylasCodeWithOldestGrantRotation(
+  code: string,
+  expectedProvider: NylasProvider,
+  onGrantRemoved?: (grant: Awaited<ReturnType<typeof removeOldestNylasGrant>>) => void | Promise<void>
+) {
+  try {
+    return await exchangeNylasCode(code, expectedProvider);
+  } catch (error) {
+    if (!isNylasGrantCapacityError(error)) throw error;
+    const removed = await removeOldestNylasGrant();
+    await onGrantRemoved?.(removed);
+    return exchangeNylasCode(code, expectedProvider);
+  }
+}
+
 export async function exchangeNylasCode(code: string, expectedProvider: NylasProvider) {
+  const runtime = await requireConfiguration();
   const payload = await nylasRequest('/v3/connect/token', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      client_id: config.nylasClientId,
-      client_secret: config.nylasApiKey,
+      client_id: runtime.clientId,
+      client_secret: runtime.apiKey,
       grant_type: 'authorization_code',
-      redirect_uri: nylasRedirectUri(),
-      code,
-      code_verifier: 'nylas'
+      redirect_uri: await nylasRedirectUri(runtime),
+      code
     })
   });
   const grant = payloadData(payload);
@@ -147,7 +212,7 @@ export async function exchangeNylasCode(code: string, expectedProvider: NylasPro
     }));
     email = cleanText(detail.email || detail.email_address || '', 254);
   }
-  return { grantId, email, provider: expectedProvider, scopes: configuredNylasScopes(expectedProvider) };
+  return { grantId, email, provider: expectedProvider, scopes: configuredNylasScopes(expectedProvider, runtime) };
 }
 
 export async function revokeNylasGrant(grantId: string) {
@@ -507,6 +572,57 @@ export interface NylasReplyRecipient {
   email: string;
 }
 
+function normalizeNylasRecipients(values: NylasReplyRecipient[] = []) {
+  const seen = new Set<string>();
+  return values
+    .map((value) => ({
+      email: cleanText(value.email, 254).toLocaleLowerCase('en-US'),
+      ...(cleanText(value.name, 200) ? { name: cleanText(value.name, 200) } : {})
+    }))
+    .filter((value) => {
+      if (!value.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(value.email) || seen.has(value.email)) return false;
+      seen.add(value.email); return true;
+    });
+}
+
+export async function sendNylasMessage(grantId: string, input: {
+  to: NylasReplyRecipient[];
+  cc?: NylasReplyRecipient[];
+  bcc?: NylasReplyRecipient[];
+  subject: string;
+  body: string;
+  idempotencyKey: string;
+}) {
+  const subject = cleanText(input.subject, 500);
+  const body = normalizeEmailDraftHtml(input.body);
+  const to = normalizeNylasRecipients(input.to);
+  const cc = normalizeNylasRecipients(input.cc);
+  const bcc = normalizeNylasRecipients(input.bcc);
+  if (!subject || !body || !to.length || to.length + cc.length + bcc.length > 50) {
+    throw new NylasError('The email is missing a recipient, subject, or body.', 400, 'NYLAS_MESSAGE_INVALID');
+  }
+  const payload = await nylasRequest(
+    `/v3/grants/${encodeURIComponent(grantId)}/messages/send?fields=include_basic_headers`,
+    {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${config.nylasApiKey}`,
+        'content-type': 'application/json',
+        'idempotency-key': cleanText(input.idempotencyKey, 256)
+      },
+      body: JSON.stringify({
+        to, ...(cc.length ? { cc } : {}), ...(bcc.length ? { bcc } : {}),
+        subject, body, is_plaintext: false
+      })
+    },
+    512 * 1024
+  );
+  const message = payloadData(payload);
+  const id = cleanText(message?.id || message?.message_id, 300);
+  if (!id) throw new NylasError('Nylas accepted the email but returned no message identifier.', 502, 'NYLAS_MESSAGE_RESPONSE_INVALID');
+  return { id, threadId: cleanText(message?.thread_id, 300) || null };
+}
+
 export async function sendNylasReply(grantId: string, input: {
   replyToMessageId: string;
   to: NylasReplyRecipient[];
@@ -518,14 +634,8 @@ export async function sendNylasReply(grantId: string, input: {
   const replyToMessageId = cleanText(input.replyToMessageId, 300);
   const subject = cleanText(input.subject, 500);
   const body = normalizeEmailDraftHtml(input.body);
-  const normalizeRecipients = (values: NylasReplyRecipient[] = []) => values
-    .map((value) => ({
-      email: cleanText(value.email, 254).toLocaleLowerCase('en-US'),
-      ...(cleanText(value.name, 200) ? { name: cleanText(value.name, 200) } : {})
-    }))
-    .filter((value) => value.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(value.email));
-  const to = normalizeRecipients(input.to);
-  const cc = normalizeRecipients(input.cc);
+  const to = normalizeNylasRecipients(input.to);
+  const cc = normalizeNylasRecipients(input.cc);
   if (!replyToMessageId || !subject || !body || !to.length) {
     throw new NylasError('The reply is missing a recipient, subject, body, or source message.', 400, 'NYLAS_REPLY_INVALID');
   }

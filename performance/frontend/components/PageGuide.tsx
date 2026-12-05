@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Box,
   Button,
@@ -59,6 +59,19 @@ const FALLBACK_GUIDE: Omit<GuideDefinition, 'matcher'> = {
 };
 
 const PAGE_GUIDES: GuideDefinition[] = [
+  {
+    key: 'competency', matcher: /^\/competency(?:\/|$)/, title: 'Competency assessments',
+    summary: 'Use published role expectations, retained evidence and human judgement to complete a fair assessment.',
+    purpose: 'HR prepares versioned roles, framework levels and scoring rules. Eligible reviewers assess each person against the selected occupational role. Employees can submit permitted evidence and view their published results; assessor drafts stay private.',
+    steps: [
+      'Administrators: enable the area, publish framework or strategy definitions, map role expectations, then publish a competency cycle.',
+      'In Start appraisal, select people and eligible reviewers, then enable role comparison and choose the exact cycle and role versions.',
+      'In the assessment workspace, link evidence or submit structured oral findings. Record observed levels or measures and explain each finding.',
+      'Check completion and the score breakdown. Choose the final classification yourself, then finalise to publish the restricted report.'
+    ],
+    success: ['The report identifies the role and source versions, evidence, submitted reviewer feedback, final human classification and dates.', 'Reopening creates an editable revision while preserving the previous final report.'],
+    tips: ['AI and recorded calls are optional. Manual assessment works without either integration.', 'Assessment roles describe work expectations; they do not change identity or app permissions.', 'Private evidence and source transcripts remain subject to current access, consent and retention.']
+  },
   {
     key: 'login',
     matcher: /^\/login$/,
@@ -119,6 +132,61 @@ const PAGE_GUIDES: GuideDefinition[] = [
     ]
   },
   {
+    key: 'support-plans',
+    matcher: /^\/support-plans$/,
+    title: 'Support Plans',
+    summary: 'Use this page to create, review, acknowledge, and track a fair support plan.',
+    purpose: 'Support plans make expectations and the help provided by the organization explicit. Managers draft, HR reviews, employees respond, and both sides record progress.',
+    steps: [
+      'Open the plan that is waiting for your role or create a draft for an authorized direct report.',
+      'Review measurable objectives, review dates, and organization support commitments.',
+      'Complete the action shown for your role and use check-ins while the plan is active.'
+    ],
+    success: ['Every participant can see the current state and next action.', 'The plan has a complete, auditable decision and progress history.'],
+    tips: ['Support plans do not calculate appraisal ratings.', 'AI drafting is optional and every suggestion requires human review.']
+  },
+  {
+    key: 'recognition',
+    matcher: /^\/recognition$/,
+    title: 'Recognition',
+    summary: 'Thank a colleague for a specific contribution and choose the right audience.',
+    purpose: 'Recognition reinforces valued contributions without turning appreciation into a performance score.',
+    steps: ['Search for a colleague in your active organization.', 'Describe the contribution and its impact.', 'Choose organization, team, or private visibility before sending.'],
+    success: ['The recipient receives recognition through the secure action centre.', 'The message is visible only to the selected audience.']
+  },
+  {
+    key: 'project-feedback',
+    matcher: /^\/project-feedback$/,
+    title: 'Project Feedback',
+    summary: 'Create a project membership record and request feedback between project participants.',
+    purpose: 'This page gives project leads a governed way to request feedback from people who worked together, including cross-functional work.',
+    steps: ['Open or create the project and confirm its participants.', 'Choose the project member receiving feedback and a different member as reviewer.', 'Set a due date and send the request.'],
+    success: ['Only a project lead can create a request.', 'Both subject and reviewer are verified project members.']
+  },
+  {
+    key: 'coaching',
+    matcher: /^\/coaching$/,
+    title: 'Manager Coaching',
+    summary: 'Use this queue to keep manager follow-ups consistent across the team.',
+    purpose: 'The coaching workspace highlights missed practices and open workflow items without scoring or ranking employees.',
+    steps: ['Filter by employee or priority.', 'Open the underlying goal, check-in, 1:1, feedback, or support-plan record.', 'Complete the work in its source page, then refresh the queue.'],
+    success: ['Manager-owned follow-ups are visible in one place.', 'Coverage definitions explain exactly how each signal is calculated.']
+  },
+  {
+    key: 'talent-planning',
+    matcher: /^\/talent$/,
+    title: 'Talent Planning',
+    summary: 'Use finalized appraisal evidence to run a governed talent review and maintain succession coverage.',
+    purpose: 'Managers propose potential and readiness for their own reports, HR calibrates the proposals, and HR maintains critical-role succession slates. The system records who made every decision.',
+    steps: [
+      'Choose a talent review and complete any assessment waiting in your scope.',
+      'Use the frozen appraisal evidence and add a clear rationale for potential and readiness.',
+      'HR moves the review into calibration, resolves proposals, and closes the review when decisions are complete.'
+    ],
+    success: ['Every talent decision has a named reviewer and audit trail.', 'Succession gaps are visible without an automated promotion or replacement decision.'],
+    tips: ['AI evidence briefs summarize source records only.', 'Explainable signals use workflow age; they do not score employees.']
+  },
+  {
     key: 'okr-alignment',
     matcher: /^\/okrs\/alignment$/,
     title: 'OKR Alignment',
@@ -138,12 +206,12 @@ const PAGE_GUIDES: GuideDefinition[] = [
     key: 'appraisals',
     matcher: /^\/appraisals$/,
     title: 'Appraisals',
-    summary: 'This page shows your appraisal work items and their current stage.',
-    purpose: 'Use this page to find active appraisals, see what stage each one is in, and open the exact workflow step waiting on you.',
+    summary: 'Continue current appraisals or find past results across all cycles.',
+    purpose: 'Use Current for work waiting on you and History & results for completed appraisals, final ratings and reports. Managers and HR can use Start appraisal to begin staff reviews.',
     steps: [
-      'Review the status of each appraisal and identify which one needs action now.',
-      'Open the appraisal that is pending on you.',
-      'Complete the assigned stage instead of trying to do everything from the list view.'
+      'Use Start appraisal to choose staff and an existing cycle or a one-off review.',
+      'Use Current to open the next task waiting on you.',
+      'Use History & results to search past reviews, open a result report, download CSV or print.'
     ],
     success: [
       'You know which appraisal is waiting on you.',
@@ -153,6 +221,24 @@ const PAGE_GUIDES: GuideDefinition[] = [
       'Employees usually start with self-assessment.',
       'Managers only move when employee submissions are ready for review.'
     ]
+  },
+  {
+    key: 'appraisal-start',
+    matcher: /^\/appraisals\/start$/,
+    title: 'Start appraisal',
+    summary: 'Choose staff, review details, then confirm the launch.',
+    purpose: 'Managers start reviews for their staff. HR and admins can start reviews across their organization. Reporting relationships come from Seemplify Identity.',
+    steps: ['Choose eligible staff and check the assigned reviewer.', 'Use an existing cycle or name a one-off review and set response deadlines.', 'Confirm the participant list. Starting notifies employees to complete their self-assessment.'],
+    success: ['The launch results show started, existing and blocked appraisals separately.']
+  },
+  {
+    key: 'appraisal-result',
+    matcher: /^\/appraisals\/[^/]+\/report$/,
+    title: 'Appraisal result report',
+    summary: 'Read the published outcome of a completed appraisal.',
+    purpose: 'See the assessment period, reviewer, final rating and shared summaries. Download CSV or use Print to save a PDF through your browser.',
+    steps: ['Check the assessment period and final rating.', 'Read the employee and manager summaries.', 'Download or print the report, or return to History & results.'],
+    success: ['You can find and retain the published result of the review.']
   },
   {
     key: 'appraisal-detail',
@@ -244,16 +330,17 @@ const PAGE_GUIDES: GuideDefinition[] = [
   {
     key: 'goal-setting',
     matcher: /^\/appraisals\/[^/]+\/goal-setting$/,
-    title: 'Goal Setting',
-    summary: 'Use this page when a cycle includes a goal alignment stage before review work begins.',
-    purpose: 'Goal setting establishes what will be evaluated later. It is only relevant when the cycle has this stage enabled.',
+    title: 'Appraisal Goals',
+    summary: 'Review the locked goal evidence captured automatically for this appraisal.',
+    purpose: 'This page explains which approved individual goals were captured at the appraisal cutoff. It is read-only so later goal changes cannot rewrite historical performance evidence.',
     steps: [
-      'Review the goals linked to this appraisal.',
-      'Clarify or confirm the objectives that will be measured.',
-      'Save the agreed goal set so later assessment is based on the same expectations.'
+      'Review the captured goals, versions, and cutoff achievement.',
+      'Use the Goals workspace only when you need to manage the live goal outside this appraisal.',
+      'Continue to self-assessment when you are ready; there is nothing to save on this page.'
     ],
     success: [
-      'Goals are clear, shared, and ready for the rest of the cycle.'
+      'You understand the goal evidence that will support this review.',
+      'The appraisal remains based on an immutable historical snapshot.'
     ]
   },
   {
@@ -274,11 +361,11 @@ const PAGE_GUIDES: GuideDefinition[] = [
   {
     key: 'team',
     matcher: /^\/team$/,
-    title: 'My Team',
-    summary: 'Use this page as the manager home for direct-report visibility and action.',
-    purpose: 'This page gives managers a quick picture of who is on the team and where attention is needed across reviews, OKRs, and feedback.',
+    title: 'People & teams',
+    summary: 'Admin shows the organization. Manager shows the teams you lead and their subteams.',
+    purpose: 'Browse people within your current workspace, filter by team, and set up appraisals with an explicitly selected reviewer.',
     steps: [
-      'Scan the team list and summary information first.',
+      'Check the workspace and team filter before using the summary.',
       'Open a team member when you need detailed context.',
       'Move into team appraisals, OKRs, feedback, or reviews depending on the task.'
     ],
@@ -441,16 +528,16 @@ const PAGE_GUIDES: GuideDefinition[] = [
   {
     key: 'review-detail',
     matcher: /^\/reviews\/[^/]+$/,
-    title: 'Review Detail',
-    summary: 'Use this page to inspect or complete one review in detail.',
-    purpose: 'This is the detailed record for a single review item, including its content, status, and next action.',
+    title: 'Historical review',
+    summary: 'Read a retained review from the earlier review system.',
+    purpose: 'This historical record is read-only. New reviews and their results are managed in Appraisals.',
     steps: [
-      'Review the full record before changing anything.',
-      'Update or complete the review content as required.',
-      'Save or submit so the record reflects the latest state.'
+      'Read the recorded self evaluation, manager evaluation and available peer feedback.',
+      'Use Retry if the historical record could not be loaded.',
+      'Return to appraisal history or current appraisals to continue current work.'
     ],
     success: [
-      'The review is accurate, complete, and ready for the next person.'
+      'The retained review can be read without changing its original content.'
     ]
   },
   {
@@ -485,6 +572,22 @@ const PAGE_GUIDES: GuideDefinition[] = [
     ]
   },
   {
+    key: 'admin-cycle-create',
+    matcher: /^\/admin\/appraisal-cycles\/new$/,
+    title: 'Create Review Cycle',
+    summary: 'Set the review period, customize the review design, choose employees, and confirm the launch in four steps.',
+    purpose: 'This flow starts a review without exposing internal workflow configuration. Targets are maintained before the review; employees then complete an AI-guided reflection before the line-manager review and discussion.',
+    steps: [
+      'Name the cycle and choose the performance period it covers.',
+      'Choose employees who have an assigned line manager.',
+      'Review the people and settings, then launch the cycle.'
+    ],
+    success: [
+      'Every selected employee receives a self-assessment work item.',
+      'Line managers join after their employees submit.'
+    ]
+  },
+  {
     key: 'admin-cycle-detail',
     matcher: /^\/admin\/appraisal-cycles\/[^/]+$/,
     title: 'Cycle Detail',
@@ -506,7 +609,7 @@ const PAGE_GUIDES: GuideDefinition[] = [
     summary: 'Use this page to define a cycle and, for new cycles, launch it immediately with selected participants.',
     purpose: 'This page is where the new end-to-end cycle flow lives. For new cycles, define the setup, choose eligible participants, and create the cycle once so it becomes active immediately.',
     steps: [
-      'Set the basic cycle details and phase dates first.',
+      'Review the basic cycle details and phase dates.',
       'If this is a new cycle, choose the participants who should be included right here.',
       'Create and launch once; editing an existing cycle should only be used for configuration updates.'
     ],
@@ -610,46 +713,54 @@ export default function PageGuide({ pathnameOverride, showBanner = true }: { pat
   const pathname = pathnameOverride || livePathname || '';
   const guide = useMemo(() => resolveGuide(pathname), [pathname]);
 
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [bannerVisible, setBannerVisible] = useState(showBanner);
-
-  useEffect(() => {
-    setDrawerOpen(false);
-    setBannerVisible(showBanner);
-  }, [guide.key, showBanner]);
+  const [drawerState, setDrawerState] = useState({ guideKey: '', open: false });
+  const [dismissedGuideKey, setDismissedGuideKey] = useState<string | null>(null);
+  const drawerOpen = drawerState.guideKey === guide.key && drawerState.open;
+  const bannerVisible = showBanner && dismissedGuideKey !== guide.key;
+  const inlineMobileGuide = ['appraisals', 'appraisal-start', 'appraisal-result'].includes(guide.key);
+  const openDrawer = () => setDrawerState({ guideKey: guide.key, open: true });
+  const closeDrawer = () => setDrawerState({ guideKey: guide.key, open: false });
 
   return (
     <>
       {showBanner && bannerVisible && (
         <Paper
+          data-testid="page-guide-banner"
           elevation={0}
           sx={{
-            mb: 3,
-            p: 2,
-            borderRadius: 3,
+            display: { xs: 'none', sm: 'block' },
+            mb: 2,
+            px: 1.5,
+            py: 1,
+            borderRadius: 2,
             border: '1px solid',
             borderColor: 'divider',
-            background: 'linear-gradient(135deg, rgba(20,184,166,0.08) 0%, rgba(14,165,233,0.08) 100%)'
+            bgcolor: 'background.paper'
           }}
         >
-          <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} justifyContent="space-between" alignItems={{ xs: 'flex-start', md: 'center' }}>
-            <Box>
-              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
-                <Chip size="small" color="info" icon={<HelpOutline />} label="Page Guide" />
-                <Typography variant="subtitle1" fontWeight={700}>{guide.title}</Typography>
-              </Stack>
-              <Typography variant="body2" color="text.secondary">
+          <Stack direction="row" spacing={1.5} justifyContent="space-between" alignItems="center" sx={{ minHeight: 38 }}>
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0, flex: 1 }}>
+              <HelpOutline color="primary" sx={{ fontSize: 19, flexShrink: 0 }} />
+              <Typography variant="body2" fontWeight={700} whiteSpace="nowrap">
+                {guide.title} guide
+              </Typography>
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                noWrap
+                sx={{ display: { sm: 'none', md: 'block' }, minWidth: 0 }}
+              >
                 {guide.summary}
               </Typography>
-            </Box>
-            <Stack direction="row" spacing={1} alignItems="center">
-              <Button variant="contained" onClick={() => setDrawerOpen(true)}>
-                Open Guide
+            </Stack>
+            <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flexShrink: 0 }}>
+              <Button size="small" variant="text" onClick={openDrawer}>
+                Open guide
               </Button>
-              <Button component={Link} href="/tutorial" variant="outlined" startIcon={<MenuBookOutlined />}>
-                Full Tutorial
+              <Button component={Link} href="/tutorial" size="small" variant="text" startIcon={<MenuBookOutlined />}>
+                Tutorial
               </Button>
-              <IconButton size="small" onClick={() => setBannerVisible(false)} aria-label="Hide page guide banner">
+              <IconButton size="small" onClick={() => setDismissedGuideKey(guide.key)} aria-label="Hide page guide banner">
                 <Close fontSize="small" />
               </IconButton>
             </Stack>
@@ -658,31 +769,34 @@ export default function PageGuide({ pathnameOverride, showBanner = true }: { pat
       )}
 
       <Button
-        variant="contained"
+        variant="outlined"
         color="info"
         startIcon={<HelpOutline />}
-        onClick={() => setDrawerOpen(true)}
+        onClick={openDrawer}
         sx={{
-          position: 'fixed',
-          right: 24,
-          bottom: 24,
+          display: { xs: 'inline-flex', sm: showBanner && bannerVisible ? 'none' : 'inline-flex' },
+          position: { xs: inlineMobileGuide ? 'static' : 'fixed', sm: 'fixed' },
+          mb: { xs: inlineMobileGuide ? 2 : 0, sm: 0 },
+          right: 'max(16px, env(safe-area-inset-right))',
+          bottom: 'max(16px, env(safe-area-inset-bottom))',
           zIndex: 1200,
-          borderRadius: 999,
-          px: 2.25,
-          boxShadow: 6
+          borderRadius: 2,
+          px: 2,
+          bgcolor: 'background.paper',
+          boxShadow: 1
         }}
       >
         Guide
       </Button>
 
-      <Drawer anchor="right" open={drawerOpen} onClose={() => setDrawerOpen(false)}>
+      <Drawer anchor="right" open={drawerOpen} onClose={closeDrawer}>
         <Box sx={{ width: { xs: '100vw', sm: 420 }, maxWidth: '100vw', p: 3 }}>
           <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
             <Box>
-              <Typography variant="overline" color="text.secondary">Context Help</Typography>
-              <Typography variant="h5" fontWeight={800}>{guide.title}</Typography>
+              <Typography variant="body2" color="text.secondary">Page guide</Typography>
+              <Typography variant="h5" fontWeight={700}>{guide.title}</Typography>
             </Box>
-            <IconButton onClick={() => setDrawerOpen(false)} aria-label="Close guide">
+            <IconButton onClick={closeDrawer} aria-label="Close guide">
               <Close />
             </IconButton>
           </Stack>
@@ -691,7 +805,7 @@ export default function PageGuide({ pathnameOverride, showBanner = true }: { pat
             {guide.summary}
           </Typography>
 
-          <Paper variant="outlined" sx={{ p: 2, borderRadius: 3, mb: 2 }}>
+          <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, mb: 2 }}>
             <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>
               What This Page Is For
             </Typography>
@@ -700,7 +814,7 @@ export default function PageGuide({ pathnameOverride, showBanner = true }: { pat
             </Typography>
           </Paper>
 
-          <Paper variant="outlined" sx={{ p: 2, borderRadius: 3, mb: 2 }}>
+          <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, mb: 2 }}>
             <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>
               How To Use It
             </Typography>
@@ -716,7 +830,7 @@ export default function PageGuide({ pathnameOverride, showBanner = true }: { pat
             </List>
           </Paper>
 
-          <Paper variant="outlined" sx={{ p: 2, borderRadius: 3, mb: 2 }}>
+          <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, mb: 2 }}>
             <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>
               What Success Looks Like
             </Typography>
@@ -732,7 +846,7 @@ export default function PageGuide({ pathnameOverride, showBanner = true }: { pat
             </List>
           </Paper>
           {guide.tips && guide.tips.length > 0 && (
-            <Paper variant="outlined" sx={{ p: 2, borderRadius: 3, mb: 2 }}>
+            <Paper variant="outlined" sx={{ p: 2, borderRadius: 2, mb: 2 }}>
               <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>
                 Practical Tips
               </Typography>

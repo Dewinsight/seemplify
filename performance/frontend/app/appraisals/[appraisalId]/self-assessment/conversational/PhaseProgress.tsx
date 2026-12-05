@@ -2,13 +2,14 @@
 
 import {
   Box, Typography, Stepper, Step, StepLabel, Paper,
-  LinearProgress, Chip, Card, CardContent
+  LinearProgress, Chip, Card, CardContent, CardActionArea
 } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import {
   Flag, Star, TrendingUp, EmojiObjects, Assignment,
-  CheckCircle, RadioButtonUnchecked, PlayCircle, Description
+  CheckCircle, RadioButtonUnchecked, PlayCircle, Description, QuestionAnswer
 } from '@mui/icons-material';
+import type { CycleQuestionProgress } from './CycleQuestionFlow';
 
 interface OKRSummary {
   id: string;
@@ -38,6 +39,7 @@ interface PhaseProgressProps {
   okrs: OKRSummary[];
   extractedData: ExtractedData;
   currentOkrIndex: number;
+  cycleQuestionProgress?: CycleQuestionProgress | null;
   onPhaseClick?: (phaseId: string) => void;
 }
 
@@ -47,6 +49,7 @@ const PHASES = [
   { id: 'challenges', label: 'Challenges', icon: <Assignment /> },
   { id: 'learnings', label: 'Learnings', icon: <EmojiObjects /> },
   { id: 'future_goals', label: 'Future Goals', icon: <Star /> },
+  { id: 'cycle_questions', label: 'Cycle Questions', icon: <QuestionAnswer /> },
   { id: 'report_generation', label: 'Report Generation', icon: <Description /> },
   { id: 'completed', label: 'Complete', icon: <CheckCircle /> }
 ];
@@ -54,7 +57,6 @@ const PHASES = [
 const OKRCard = ({ okr, isActive, onClick }: { okr: OKRSummary; isActive: boolean; onClick: () => void }) => (
   <Card
     variant="outlined"
-    onClick={onClick}
     sx={{
       mb: 1,
       cursor: 'pointer',
@@ -62,15 +64,15 @@ const OKRCard = ({ okr, isActive, onClick }: { okr: OKRSummary; isActive: boolea
       borderColor: isActive ? 'primary.main' : 'divider',
       bgcolor: isActive ? 'primary.lighter' : 'background.paper',
       borderRadius: 2.5,
-      transition: 'all 0.2s',
-      boxShadow: isActive ? 3 : 0,
+      transition: 'border-color 160ms ease, background-color 160ms ease',
+      boxShadow: 'none',
       '&:hover': {
         borderColor: 'primary.main',
-        bgcolor: isActive ? 'primary.lighter' : 'action.hover',
-        transform: 'translateY(-1px)'
+        bgcolor: isActive ? 'primary.lighter' : 'action.hover'
       }
     }}
   >
+    <CardActionArea onClick={onClick} aria-label={`Reflect on ${okr.title}`} aria-pressed={isActive}>
     <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
       <Typography variant="subtitle2" fontWeight={600} noWrap>
         {okr.title}
@@ -87,6 +89,7 @@ const OKRCard = ({ okr, isActive, onClick }: { okr: OKRSummary; isActive: boolea
         </Typography>
       </Box>
     </CardContent>
+    </CardActionArea>
   </Card>
 );
 
@@ -158,11 +161,21 @@ export default function PhaseProgress({
   okrs,
   extractedData,
   currentOkrIndex,
+  cycleQuestionProgress,
   onOkrSelect,
   onPhaseClick
 }: PhaseProgressProps & { onOkrSelect?: (index: number) => void }) {
   const theme = useTheme();
+  const phases = cycleQuestionProgress?.total
+    ? PHASES.filter((phase) => (
+      phase.id === 'cycle_questions'
+      || phase.id === 'report_generation'
+      || phase.id === 'completed'
+      || (phase.id === 'okr_reflection' && okrs.length > 0)
+    ))
+    : PHASES.filter((phase) => phase.id !== 'cycle_questions');
   const getStepStatus = (phaseId: string) => {
+    if (phaseId === 'cycle_questions' && cycleQuestionProgress?.complete) return 'completed';
     if (completedPhases.includes(phaseId)) return 'completed';
     if (currentPhase === phaseId) return 'active';
     return 'pending';
@@ -176,8 +189,8 @@ export default function PhaseProgress({
   };
 
   const handlePhaseClick = (phaseId: string) => {
-    const currentIndex = PHASES.findIndex(p => p.id === currentPhase);
-    const targetIndex = PHASES.findIndex(p => p.id === phaseId);
+    const currentIndex = phases.findIndex(p => p.id === currentPhase);
+    const targetIndex = phases.findIndex(p => p.id === phaseId);
 
     // Only allow advancing forward or clicking current/completed phases
     if (targetIndex > currentIndex && !completedPhases.includes(phaseId)) {
@@ -194,7 +207,7 @@ export default function PhaseProgress({
           mb: 2,
           borderRadius: 2.5,
           borderColor: alpha(theme.palette.primary.main, 0.25),
-          backgroundImage: `linear-gradient(145deg, ${alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.15 : 0.08)} 0%, ${alpha(theme.palette.background.paper, 0.8)} 100%)`
+          bgcolor: 'background.paper'
         }}
       >
         <Typography variant="overline" color="text.secondary">
@@ -215,7 +228,7 @@ export default function PhaseProgress({
           }
         }}
       >
-        {PHASES.map((phase) => {
+        {phases.map((phase) => {
           const status = getStepStatus(phase.id);
           const isClickable = status !== 'pending' || onPhaseClick;
 
@@ -238,7 +251,14 @@ export default function PhaseProgress({
                   my: 0.2
                 }}
               >
-                {phase.label}
+                <Box>
+                  <Typography component="span" variant="body2">{phase.label}</Typography>
+                  {phase.id === 'cycle_questions' && cycleQuestionProgress && (
+                    <Typography component="span" variant="caption" color="text.secondary" display="block">
+                      {cycleQuestionProgress.answered + cycleQuestionProgress.skipped} of {cycleQuestionProgress.total} completed
+                    </Typography>
+                  )}
+                </Box>
               </StepLabel>
             </Step>
           );

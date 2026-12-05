@@ -191,30 +191,96 @@
       "token_endpoint_auth_method": "client_secret_basic"
     },
     {
-      "client_id": "zulip",
-      "client_secret": "zulip-seemplify-secret-2026",
+      "client_id": "messaging",
+      "client_secret": "messaging-development-secret",
       "redirect_uri_patterns": [
-        "https://auth.chat.seemplifyai.com/complete/oidc/",
-        "https://*.chat.seemplifyai.com/complete/oidc/",
-        "https://chat.seemplifyai.com/complete/oidc/",
-        "https://chat.seemplifyai.com/complete/saml/",
-        "https://chat-dev.seemplifyai.com/complete/oidc/",
-        "http://localhost/complete/oidc/",
-        "https://auth.seemplifyai.com",
-        "https://auth-dev.seemplifyai.com"
+        "http://localhost:3333/api/auth/oidc/callback",
+        "http://localhost:5009/api/auth/oidc/callback",
+        "http://localhost:8080/api/auth/oidc/callback",
+        "http://127.0.0.1:3333/api/auth/oidc/callback",
+        "https://api-workspace.seemplifyai.com/api/auth/oidc/callback",
+        "https://api-messaging.seemplifyai.com/api/auth/oidc/callback",
+        "https://api-messaging-dev.seemplifyai.com/api/auth/oidc/callback"
       ],
       "allowed_origins": [
-        "https://auth.chat.seemplifyai.com",
-        "https://*.chat.seemplifyai.com",
-        "https://chat.seemplifyai.com",
-        "https://chat-dev.seemplifyai.com",
-        "http://localhost",
+        "http://localhost:3333",
+        "http://localhost:4200",
+        "http://localhost:4300",
+        "http://127.0.0.1:3333",
+        "https://workspace.seemplifyai.com",
+        "https://api-workspace.seemplifyai.com",
+        "https://messaging.seemplifyai.com",
+        "https://api-messaging.seemplifyai.com",
+        "https://messaging-dev.seemplifyai.com",
+        "https://api-messaging-dev.seemplifyai.com",
         "https://auth.seemplifyai.com",
         "https://auth-dev.seemplifyai.com"
       ],
-      "response_types": ["code"],
-      "grant_types": ["authorization_code", "refresh_token"],
-      "token_endpoint_auth_method": "client_secret_post"
+      "response_types": [
+        "code"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "token_endpoint_auth_method": "client_secret_basic"
+    },
+    {
+      "client_id": "messaging-local",
+      "redirect_uri_patterns": [
+        "http://localhost:3333/api/auth/oidc/callback",
+        "http://127.0.0.1:3333/api/auth/oidc/callback"
+      ],
+      "allowed_origins": [
+        "http://localhost:3333",
+        "http://localhost:4200",
+        "http://127.0.0.1:3333",
+        "http://127.0.0.1:4200"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "token_endpoint_auth_method": "none"
+    },
+    {
+      "client_id": "community",
+      "client_secret": "community-development-secret",
+      "redirect_uri_patterns": [
+        "http://localhost:3333/api/auth/oidc/community/callback",
+        "http://localhost:5009/api/auth/oidc/community/callback",
+        "http://localhost:8080/api/auth/oidc/community/callback",
+        "http://127.0.0.1:3333/api/auth/oidc/community/callback",
+        "https://api-workspace.seemplifyai.com/api/auth/oidc/community/callback",
+        "https://api-messaging.seemplifyai.com/api/auth/oidc/community/callback",
+        "https://api-messaging-dev.seemplifyai.com/api/auth/oidc/community/callback"
+      ],
+      "allowed_origins": [
+        "http://localhost:3333",
+        "http://localhost:4200",
+        "http://localhost:4300",
+        "http://127.0.0.1:3333",
+        "https://community.seemplifyai.com",
+        "https://workspace.seemplifyai.com",
+        "https://api-workspace.seemplifyai.com",
+        "https://messaging.seemplifyai.com",
+        "https://api-messaging.seemplifyai.com",
+        "https://messaging-dev.seemplifyai.com",
+        "https://api-messaging-dev.seemplifyai.com",
+        "https://auth.seemplifyai.com",
+        "https://auth-dev.seemplifyai.com"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "token_endpoint_auth_method": "client_secret_basic"
     },
     {
       "client_id": "time-attendance",
@@ -250,6 +316,104 @@
         "refresh_token"
       ],
       "token_endpoint_auth_method": "client_secret_basic"
+    },
+    {
+      "client_id": "seemplify-learning",
+      "client_secret": "seemplify-learning-secret",
+      "redirect_uri_patterns": [
+        "http://localhost:5012/auth/seemplify/callback",
+        "http://127.0.0.1:5012/auth/seemplify/callback",
+        "https://learning.seemplifyai.com/auth/seemplify/callback",
+        "https://learning-dev.seemplifyai.com/auth/seemplify/callback"
+      ],
+      "allowed_origins": [
+        "http://localhost:5012",
+        "http://127.0.0.1:5012",
+        "https://learning.seemplifyai.com",
+        "https://learning-dev.seemplifyai.com",
+        "https://auth.seemplifyai.com",
+        "https://auth-dev.seemplifyai.com"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "token_endpoint_auth_method": "client_secret_basic"
+    },
+    {
+      "client_id": "approver",
+      "client_secret": "approver-development-secret",
+      "redirect_uri_patterns": [
+        "http://localhost:5000/api/auth/oidc/callback",
+        "http://127.0.0.1:5000/api/auth/oidc/callback",
+        "https://approver.seemplifyai.com/api/auth/oidc/callback",
+        "https://approver-dev.seemplifyai.com/api/auth/oidc/callback"
+      ],
+      "allowed_origins": [
+        "http://localhost:5000",
+        "http://localhost:5173",
+        "http://127.0.0.1:5000",
+        "https://approver.seemplifyai.com",
+        "https://approver-dev.seemplifyai.com",
+        "https://auth.seemplifyai.com",
+        "https://auth-dev.seemplifyai.com"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "token_endpoint_auth_method": "client_secret_basic"
+    },
+    {
+      "client_id": "experience-management",
+      "client_secret": "experience-management-development-secret",
+      "redirect_uri_patterns": [
+        "http://localhost:5410/api/auth/oidc/callback",
+        "http://127.0.0.1:5410/api/auth/oidc/callback",
+        "https://experience.seemplifyai.com/api/auth/oidc/callback",
+        "https://experience-dev.seemplifyai.com/api/auth/oidc/callback"
+      ],
+      "allowed_origins": [
+        "http://localhost:5410",
+        "http://127.0.0.1:5410",
+        "https://experience.seemplifyai.com",
+        "https://experience-dev.seemplifyai.com",
+        "https://auth.seemplifyai.com",
+        "https://auth-dev.seemplifyai.com"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "grant_types": [
+        "authorization_code",
+        "refresh_token"
+      ],
+      "token_endpoint_auth_method": "client_secret_basic"
+    },
+    {
+      "client_id": "lms",
+      "redirect_uris": [
+        "https://lms.seemplifyai.com/api/method/lms.lms.production_auth.callback"
+      ],
+      "redirect_uri_patterns": [
+        "https://lms.seemplifyai.com/api/method/lms.lms.production_auth.callback"
+      ],
+      "allowed_origins": [
+        "https://lms.seemplifyai.com"
+      ],
+      "response_types": [
+        "code"
+      ],
+      "grant_types": [
+        "authorization_code"
+      ],
+      "token_endpoint_auth_method": "client_secret_post"
     }
   ]
 }

@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const { Issuer, generators } = require('openid-client');
 const { requireAuth } = require('../middleware/rbac');
 const { verifySubscriptionAccess, getSubscriptionRequiredUrl } = require('../services/idpSubscriptionService');
+const { getPayrollOidcClientConfig, getPayrollFrontendUrl } = require('../config/identityProvider');
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -64,24 +65,25 @@ router.get('/oidc/start', async (req, res) => {
     });
 
     // Validate required environment variables
-    const issuerUrl = process.env.IDP_ISSUER_URL || process.env.OIDC_ISSUER_URL;
+    const oidcConfig = getPayrollOidcClientConfig();
+    const issuerUrl = oidcConfig.issuerUrl;
     if (!issuerUrl) {
       return res.status(500).json({ error: 'IDP_ISSUER_URL not configured' });
     }
 
-    const clientId = process.env.OIDC_CLIENT_ID;
-    const clientSecret = process.env.OIDC_CLIENT_SECRET;
+    const clientId = oidcConfig.clientId;
+    const clientSecret = oidcConfig.clientSecret;
     if (!clientId || !clientSecret) {
       return res.status(500).json({ error: 'OIDC client credentials not configured' });
     }
 
-    const redirectUri = process.env.OIDC_REDIRECT_URI;
+    const redirectUri = oidcConfig.redirectUri;
     if (!redirectUri) {
       return res.status(500).json({ error: 'OIDC_REDIRECT_URI not configured' });
     }
 
     // Get returnTo from query parameter or headers
-    const returnTo = req.query.returnTo || req.headers['referer'] || process.env.FRONTEND_URL || 'http://localhost:5007';
+    const returnTo = req.query.returnTo || req.headers['referer'] || getPayrollFrontendUrl();
 
     // Use cached issuer to avoid expensive discovery on every request
     const issuer = await getCachedIssuer(issuerUrl);
@@ -118,8 +120,9 @@ router.get('/oidc/start', async (req, res) => {
       secure: isProduction,
     });
 
-    // For IdP-initiated SSO (from hub), don't force login - use existing session
-    const promptValue = isIdpInitiated ? undefined : 'login';
+    // Reuse the central IdP session for direct app entry as well as hub entry.
+    // Only explicit account-switch/re-auth flows should force credentials.
+    const promptValue = req.query.force_login === 'true' ? 'login' : undefined;
 
     console.log('🔐 Payroll OIDC Auth Parameters:', {
       idp_initiated: isIdpInitiated,
@@ -151,7 +154,8 @@ router.get('/oidc/start', async (req, res) => {
     res.redirect(url);
   } catch (e) {
     console.error('Payroll OIDC start error:', e);
-    res.status(500).json({ error: 'OIDC start failed', message: e.message });
+    const issuerUrl = process.env.IDP_ISSUER_URL || process.env.OIDC_ISSUER || 'https://auth.seemplifyai.com';
+    return res.redirect(`${issuerUrl}/sso/recovery?app=payroll-management&error=server_error&reason=${encodeURIComponent('The app could not contact the identity service')}`);
   }
 });
 
@@ -163,7 +167,7 @@ router.get('/oidc/callback', async (req, res) => {
     hasError: !!req.query.error
   });
 
-  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5007';
+  const frontendUrl = getPayrollFrontendUrl();
 
   // Handle errors from IdP
   if (req.query.error) {
@@ -173,18 +177,19 @@ router.get('/oidc/callback', async (req, res) => {
 
   try {
     // Validate required environment variables
-    const issuerUrl = process.env.IDP_ISSUER_URL || process.env.OIDC_ISSUER_URL;
+    const oidcConfig = getPayrollOidcClientConfig();
+    const issuerUrl = oidcConfig.issuerUrl;
     if (!issuerUrl) {
       return res.status(500).json({ error: 'IDP_ISSUER_URL not configured' });
     }
 
-    const clientId = process.env.OIDC_CLIENT_ID;
-    const clientSecret = process.env.OIDC_CLIENT_SECRET;
+    const clientId = oidcConfig.clientId;
+    const clientSecret = oidcConfig.clientSecret;
     if (!clientId || !clientSecret) {
       return res.status(500).json({ error: 'OIDC client credentials not configured' });
     }
 
-    const redirectUri = process.env.OIDC_REDIRECT_URI;
+    const redirectUri = oidcConfig.redirectUri;
 
     // Get state from cookie
     const stateCookie = req.cookies.oidc_state;
@@ -262,6 +267,7 @@ router.get('/oidc/callback', async (req, res) => {
 
       if (!subscriptionCheck.allowed) {
         console.log('❌ Subscription access denied for payroll-management:', subscriptionCheck.reason);
+        const deniedOrganizationId = req.session.currentOrganizationId;
         // Clear session since we're not allowing access
         req.session.destroy((err) => {
           if (err) console.error('Session destroy error:', err);
@@ -269,7 +275,7 @@ router.get('/oidc/callback', async (req, res) => {
         // Redirect to IDP subscription required page
         const subscriptionUrl = getSubscriptionRequiredUrl(
           'payroll-management',
-          req.session.currentOrganizationId,
+          deniedOrganizationId,
           subscriptionCheck.reason
         );
         return res.redirect(subscriptionUrl);
@@ -345,6 +351,7 @@ router.get('/session', (req, res) => {
 // Logout
 router.post('/logout', (req, res) => {
   try {
+    res.set('Cache-Control', 'no-store');
     req.session.destroy((err) => {
       if (err) {
         console.error('Session destroy error:', err);
@@ -400,7 +407,7 @@ router.post('/switch-organization', requireAuth, async (req, res) => {
         error: 'This organization does not have access to Payroll Management',
         code: 'SUBSCRIPTION_REQUIRED',
         reason: subscriptionCheck.reason,
-        subscribeUrl: subscriptionCheck.subscribeUrl || `${process.env.IDP_ISSUER_URL || 'http://localhost:4000'}/plans`
+        subscribeUrl: subscriptionCheck.subscribeUrl || `${getPayrollOidcClientConfig().issuerUrl}/plans`
       });
     }
     console.log('✅ Subscription access verified for payroll-management');

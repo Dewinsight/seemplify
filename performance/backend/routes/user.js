@@ -2,17 +2,25 @@ const express = require('express');
 const router = express.Router();
 const User = require('../models/User');
 const OKR = require('../models/OKR');
-const { PerformanceReview } = require('../models/PerformanceReview');
+const Appraisal = require('../models/Appraisal');
 const Feedback = require('../models/Feedback');
+const { countReportableFeedback, feedbackHidesSender } = require('../services/feedbackPrivacyService');
+const DevelopmentPlan = require('../models/DevelopmentPlan');
+const OneOnOne = require('../models/OneOnOne');
 const {
   requireAuth,
-  getCurrentTeam
+  getCurrentTeam,
+  hasPermission
 } = require('../middleware/rbac');
 const { verifySubscriptionAccess } = require('../services/idpSubscriptionService');
 const {
   resolveAppraisalAccessScope,
   isAppraisalManagerRole
 } = require('../services/appraisalAccessService');
+const { loadPerformanceDirectory } = require('../services/performanceDirectoryService');
+const { loadPerformanceColleagues } = require('../services/performanceColleagueDirectoryService');
+const { getOrganizationFeatureState } = require('../services/organizationFeatureService');
+const { filterPerformanceOrganizations, toOrganizationId } = require('../services/performanceOrganizationAccess');
 
 function normalizeEmail(value) {
   if (!value || typeof value !== 'string') return null;
@@ -88,6 +96,36 @@ function sortEmployeesForAppraisalSelection(employees = []) {
   });
 }
 
+async function getScopedEmployee(req, requestedUserId) {
+  const target = String(requestedUserId || '').trim();
+  if (!target) return null;
+  const actorId = String(req.session?.user?.id || req.session?.user?.sub || '').trim();
+  const actorEmail = normalizeEmail(req.session?.user?.email);
+  if (target === actorId || normalizeEmail(target) === actorEmail) {
+    return {
+      userId: actorId || target,
+      email: req.session?.user?.email,
+      name: req.session?.user?.name || req.session?.user?.displayName || req.session?.user?.email,
+      jobTitle: req.session?.user?.title,
+      department: req.session?.user?.department,
+      teamName: req.currentTeam?.name,
+      isSelf: true
+    };
+  }
+
+  const scope = await resolveAppraisalAccessScope(req, { includeSelf: true });
+  if (!scope.canManageAppraisals) return null;
+  return (scope.organizationUsers || scope.directReports || []).find((employee) => (
+    String(employee.userId || '') === target
+      || normalizeEmail(employee.email) === normalizeEmail(target)
+  )) || null;
+}
+
+function canonicalGoalProgress(goal) {
+  const value = goal?.scoring?.progress ?? goal?.progress;
+  return Number.isFinite(Number(value)) ? Math.max(0, Math.min(100, Number(value))) : 0;
+}
+
 /**
  * GET /api/user/context - Get comprehensive user context
  * Returns all necessary info for frontend role-based rendering
@@ -108,6 +146,11 @@ router.get('/context', requireAuth, async (req, res) => {
     const directReportIds = directReports.map(r => r.userId).filter(Boolean);
     const managedTeams = appraisalScope?.managedTeams || req.managedTeams;
     const currentOrganization = req.currentOrganization;
+    const organizationId = resolveOrganizationId(req);
+    if (!organizationId) {
+      return res.status(403).json({ success: false, error: 'Select an organization before loading performance context' });
+    }
+    const organizationFeatureState = await getOrganizationFeatureState(organizationId);
 
     // Get teams from IDP session FIRST (freshest data), then fallback to DB cache
     // Priority: session.idpTeams > session.teams > userinfo.teams > DB cache
@@ -120,11 +163,12 @@ router.get('/context', requireAuth, async (req, res) => {
 
     // Get summary counts for dashboard
     const [okrCount, reviewCount, feedbackCount] = await Promise.all([
-      OKR.countDocuments({ ownerId: userId }),
-      PerformanceReview.countDocuments({
-        $or: [{ userId: userId }, { managerId: userId }]
+      OKR.countDocuments({ organizationId: String(organizationId), ownerId: userId }),
+      Appraisal.countDocuments({
+        organizationId: String(organizationId),
+        $or: [{ 'employee.userId': userId }, { 'manager.userId': userId }]
       }),
-      Feedback.countDocuments({ receiverId: userId })
+      countReportableFeedback({ organizationId: String(organizationId), receiverId: userId, deletedAt: null })
     ]);
 
     // Get pending items for managers
@@ -132,15 +176,16 @@ router.get('/context', requireAuth, async (req, res) => {
     let directReportOkrsBehind = 0;
 
     if (isManagerRole) {
-      pendingReviews = await PerformanceReview.countDocuments({
-        managerId: userId,
-        'selfEvaluation.submittedAt': { $exists: true },
-        'managerEvaluation.submittedAt': { $exists: false }
+      pendingReviews = await Appraisal.countDocuments({
+        organizationId: String(organizationId),
+        'manager.userId': userId,
+        status: { $in: ['self_assessment_submitted', 'manager_review_pending', 'manager_review_in_progress'] }
       });
 
       // OKRs from direct reports that are behind
       if (directReportIds.length > 0) {
         const directReportOkrs = await OKR.find({
+          organizationId: String(organizationId),
           ownerId: { $in: directReportIds },
           status: 'active'
         });
@@ -174,7 +219,8 @@ router.get('/context', requireAuth, async (req, res) => {
         // Role and permissions
         role: {
           name: role,
-          displayName: formatRoleName(role),
+          displayName: role === 'hr_admin' ? ({ owner: 'Organization Owner', admin: 'Organization Admin', hr_manager: 'HR Manager' }[appraisalScope?.organizationRole] || 'HR Administrator') : formatRoleName(role),
+          organizationRole: appraisalScope?.organizationRole || null,
           isManager: isManagerRole,
           isHRAdmin: role === 'hr_admin',
           isTeamLead: role === 'team_lead' || role === 'line_manager' || role === 'hr_admin'
@@ -266,6 +312,8 @@ router.get('/context', requireAuth, async (req, res) => {
 
         // Feature flags based on role
         features: {
+          ...organizationFeatureState.features,
+          canRequestFeedback: hasPermission(role, 'feedback:request', sessionUser),
           canCreateTeamOkr: role === 'line_manager' || role === 'hr_admin',
           canCreateOrgOkr: role === 'hr_admin',
           canConductReviews: isManagerRole,
@@ -278,7 +326,7 @@ router.get('/context', requireAuth, async (req, res) => {
     });
   } catch (error) {
     console.error('Error fetching user context:', error);
-    res.status(500).json({ success: false, error: 'Failed to fetch user context' });
+    res.status(error.status || 500).json({ success: false, error: error.status ? error.message : 'Failed to fetch user context' });
   }
 });
 
@@ -407,8 +455,9 @@ router.get('/all-employees', requireAuth, async (req, res) => {
       });
     }
 
-    // Get all users in the organization (using cached idpTeams for org membership)
-    const users = await User.find({
+    // Current Identity membership wins over historical local workspace preferences.
+    const directory = await loadPerformanceDirectory(req);
+    const users = await User.find(directory ? { idpSub: { $in: directory.members.map(member => member.userId) } } : {
       $or: [
         { currentOrganizationId: currentOrgId },
         { 'idpTeams.organizationId': currentOrgId }
@@ -418,8 +467,8 @@ router.get('/all-employees', requireAuth, async (req, res) => {
     // Map users with their manager info from teams
     const employees = sortEmployeesForAppraisalSelection(users.map((u) => {
       // Find user's team info to get manager
-      const userTeams = Array.isArray(u.idpTeams) ? u.idpTeams : [];
-      const primaryTeam = userTeams.find((t) => t?.organizationId === currentOrgId) || userTeams[0];
+      const userTeams = (Array.isArray(u.idpTeams) ? u.idpTeams : []).filter(team => String(team.organizationId) === String(currentOrgId));
+      const primaryTeam = userTeams[0];
 
       return decorateEmployeeForAppraisalSelection({
         userId: getPreferredUserId(u),
@@ -452,8 +501,9 @@ router.get('/all-employees', requireAuth, async (req, res) => {
       data: employees
     });
   } catch (error) {
-    console.error('Error fetching all employees:', error);
-    res.status(500).json({ success: false, error: 'Failed to fetch employees' });
+    const status = [401, 403, 503].includes(error.status) ? error.status : 500;
+    console.error('Error fetching all employees: request failed');
+    res.status(status).json({ success: false, error: status === 500 ? 'Failed to fetch employees' : error.message });
   }
 });
 
@@ -463,35 +513,55 @@ router.get('/all-employees', requireAuth, async (req, res) => {
 router.get('/search', requireAuth, async (req, res) => {
   try {
     const { q, limit = 10 } = req.query;
+    const search = typeof q === 'string' ? q.trim().slice(0, 120) : '';
+    const currentOrgId = resolveOrganizationId(req);
 
-    if (!q || q.length < 2) {
+    if (search.length < 2) {
       return res.json({ success: true, data: [] });
     }
+    if (!currentOrgId) return res.status(403).json({ success: false, error: 'Select an organization before searching for colleagues' });
 
-    // Search by email or display name
+    // Colleague discovery is a minimal collaboration directory, separate from
+    // the stricter appraisal/assessor roster. It never grants review authority.
+    const directory = await loadPerformanceColleagues(req, { q: search, limit });
+    if (directory) {
+      const needle = search.toLowerCase();
+      const data = directory.members.filter(member => `${member.name} ${member.email}`.toLowerCase().includes(needle))
+        .slice(0, Math.min(25, Math.max(1, parseInt(limit, 10) || 10)))
+        .map(member => ({ id: member.userId, email: member.email, name: member.name, title: member.jobTitle }));
+      return res.json({ success: true, data });
+    }
+    // Isolated service fixtures may use the local directory. Treat search as text.
+    const literal = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const users = await User.find({
-      $or: [
-        { email: { $regex: q, $options: 'i' } },
-        { 'profile.displayName': { $regex: q, $options: 'i' } },
-        { 'profile.firstName': { $regex: q, $options: 'i' } },
-        { 'profile.lastName': { $regex: q, $options: 'i' } }
+      $and: [
+        { $or: [{ 'idpTeams.organizationId': currentOrgId }, { organizationMemberships: { $elemMatch: { organization: currentOrgId, isActive: true } } }] },
+        { $or: [
+          { email: { $regex: literal, $options: 'i' } },
+          { 'profile.displayName': { $regex: literal, $options: 'i' } },
+          { 'profile.firstName': { $regex: literal, $options: 'i' } },
+          { 'profile.lastName': { $regex: literal, $options: 'i' } }
+        ] }
       ]
     })
-      .select('email profile')
-      .limit(parseInt(limit));
+      .select('idpSub email profile idpTeams')
+      .limit(Math.min(25, Math.max(1, parseInt(limit, 10) || 10)));
 
     res.json({
       success: true,
       data: users.map(u => ({
-        id: u._id?.toString(),
+        id: getPreferredUserId(u),
         email: u.email,
         name: u.profile?.displayName || `${u.profile?.firstName || ''} ${u.profile?.lastName || ''}`.trim() || u.email,
-        title: u.profile?.title
+        title: u.profile?.title,
+        teamId: u.idpTeams?.find(team => team.organizationId === currentOrgId)?.id,
+        teamName: u.idpTeams?.find(team => team.organizationId === currentOrgId)?.name
       }))
     });
   } catch (error) {
-    console.error('Error searching users:', error);
-    res.status(500).json({ success: false, error: 'Failed to search users' });
+    const status = [401, 403, 503].includes(error.status) ? error.status : 500;
+    console.error('Error searching users: request failed');
+    res.status(status).json({ success: false, error: status === 500 ? 'Failed to search users' : error.message });
   }
 });
 
@@ -563,32 +633,18 @@ router.post('/switch-organization', requireAuth, async (req, res) => {
     }
 
     // Get organizations from IDP session (NEVER from local database)
-    let organizations = sessionUser.organizations || sessionUser.userinfo?.organizations || [];
-
-    // Fallback: Extract from teams if no organizations
-    if (organizations.length === 0) {
-      const teams = sessionUser.teams || sessionUser.userinfo?.teams || [];
-      const orgMap = new Map();
-      teams.forEach(t => {
-        if (t.organizationId && !orgMap.has(t.organizationId)) {
-          orgMap.set(t.organizationId, {
-            id: t.organizationId,
-            name: t.organizationName || 'Organization'
-          });
-        }
-      });
-      organizations = Array.from(orgMap.values());
-    }
-
-    // Verify user has access to this organization (from IDP data)
-    const selectedOrg = organizations.find(org =>
-      (org.id || org._id || org.organizationId) === organizationId
+    const organizations = filterPerformanceOrganizations(
+      sessionUser.organizations || sessionUser.userinfo?.organizations || []
     );
 
-    if (!selectedOrg && organizations.length > 0) {
+    // Verify user has access to this organization (from IDP data)
+    const selectedOrg = organizations.find(org => toOrganizationId(org) === String(organizationId));
+
+    if (!selectedOrg) {
       return res.status(403).json({
         success: false,
-        error: 'You do not have access to this organization'
+        error: 'This organization has not granted access to Performance Management',
+        code: 'PERFORMANCE_APP_ACCESS_DENIED'
       });
     }
 
@@ -846,7 +902,7 @@ router.get('/employees-for-appraisal', requireAuth, async (req, res) => {
 
     // Fallback for managers: if scope mapping is empty, try resolving direct reports from
     // current IDP claims + locally synced users (matched by idpSub).
-    if (!scope.isHrPlus && uniqueEmployees.length === 0) {
+    if (!scope.directory && !scope.isHrPlus && uniqueEmployees.length === 0) {
       const effectiveOrgId = scope.organizationId || req.currentOrganization?.id || req.session?.currentOrganizationId;
       const claimDirectReportIds = new Set((req.directReports || []).filter(Boolean).map(String));
       const teams = sessionUser?.idpTeams || sessionUser?.teams || sessionUser?.userinfo?.teams || [];
@@ -969,8 +1025,9 @@ router.get('/employees-for-appraisal', requireAuth, async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Error fetching employees for appraisal:', error);
-    res.status(500).json({ success: false, error: 'Failed to fetch employees' });
+    const status = [401, 403, 503].includes(error.status) ? error.status : 500;
+    console.error('Error fetching employees for appraisal: request failed');
+    res.status(status).json({ success: false, error: status === 500 ? 'Failed to fetch employees' : error.message });
   }
 });
 
@@ -996,7 +1053,7 @@ router.get('/my-team-members', requireAuth, async (req, res) => {
       });
     }
 
-    const scope = await resolveAppraisalAccessScope(req);
+    const scope = await resolveAppraisalAccessScope(req, { includeSelf: true });
     let directReports = (scope.directReports || []).map((member) => ({
       id: member.userId,
       userId: member.userId,
@@ -1007,12 +1064,16 @@ router.get('/my-team-members', requireAuth, async (req, res) => {
       teamId: member.teamId,
       teamName: member.teamName,
       teamRole: member.teamRole || 'member',
+      teamIds: member.teamIds,
+      teams: member.teams,
+      organizationRole: member.organizationRole,
+      isSelf: member.isSelf,
       isAlsoManager: !!member.isManager,
       directReportCount: 0,
       source: 'organization-cache'
     }));
 
-    if (directReports.length === 0) {
+    if (!scope.directory && directReports.length === 0) {
       const effectiveOrgId = scope.organizationId || req.currentOrganization?.id || req.session?.currentOrganizationId;
       const claimDirectReportIds = new Set((req.directReports || []).filter(Boolean).map(String));
       const teams = sessionUser?.idpTeams || sessionUser?.teams || sessionUser?.userinfo?.teams || [];
@@ -1078,11 +1139,14 @@ router.get('/my-team-members', requireAuth, async (req, res) => {
       isManager: true,
       managerId: sessionUser.id || sessionUser.sub,
       managerName: sessionUser.name,
+      scope: scope.directoryScope,
+      organizationRole: scope.organizationRole,
       teams: (scope.managedTeams || []).map(t => ({
         id: t.id,
         name: t.name,
         role: t.role,
-        memberCount: directReports.filter((member) => member.teamId === t.id).length
+        parentTeamId: t.parentTeamId,
+        memberCount: directReports.filter((member) => (member.teamIds || [member.teamId]).includes(t.id)).length
       })),
       directReports: directReports,
       totalDirectReports: directReports.length
@@ -1094,7 +1158,7 @@ router.get('/my-team-members', requireAuth, async (req, res) => {
     });
   } catch (error) {
     console.error('Error fetching team members:', error);
-    res.status(500).json({ success: false, error: 'Failed to fetch team members' });
+    res.status(error.status || 500).json({ success: false, error: error.status ? error.message : 'Failed to fetch team members' });
   }
 });
 
@@ -1291,6 +1355,196 @@ router.get('/current-team', requireAuth, async (req, res) => {
       success: false,
       error: 'Failed to fetch current team'
     });
+  }
+});
+
+/**
+ * Manager-facing employee cards. These routes intentionally live after every
+ * static `/user/*` route so an employee identifier can never shadow them.
+ */
+router.get('/:userId/profile', requireAuth, async (req, res) => {
+  try {
+    const organizationId = resolveOrganizationId(req);
+    if (!organizationId) {
+      return res.status(403).json({ success: false, error: 'Select an organization before viewing a team member' });
+    }
+    const employee = await getScopedEmployee(req, req.params.userId);
+    if (!employee) return res.status(403).json({ success: false, error: 'You cannot view this team member' });
+    return res.json({
+      success: true,
+      data: {
+        userId: employee.userId,
+        name: employee.name,
+        email: employee.email,
+        title: employee.jobTitle || employee.title || 'Team Member',
+        department: employee.departmentName || employee.department || employee.teamName || '',
+        teamId: employee.teamId,
+        teamName: employee.teamName,
+        managerId: employee.managerId,
+        managerName: employee.managerName
+      }
+    });
+  } catch (error) {
+    console.error('Team member profile error:', error);
+    return res.status(500).json({ success: false, error: 'Failed to load team member profile' });
+  }
+});
+
+router.get('/:userId/stats', requireAuth, async (req, res) => {
+  try {
+    const organizationId = resolveOrganizationId(req);
+    if (!organizationId) {
+      return res.status(403).json({ success: false, error: 'Select an organization before viewing team statistics' });
+    }
+    const employee = await getScopedEmployee(req, req.params.userId);
+    if (!employee) return res.status(403).json({ success: false, error: 'You cannot view this team member' });
+    const employeeId = String(employee.userId);
+    const actorId = String(req.session?.user?.id || req.session?.user?.sub || '');
+    const meetingScope = req.userRole === 'hr_admin'
+      ? { employeeId }
+      : { employeeId, managerId: actorId };
+    const [goals, pendingAppraisals, completedAppraisals, latestMeeting, feedbackCount, activeAppraisal] = await Promise.all([
+      OKR.find({
+        organizationId: String(organizationId),
+        ownerId: employeeId,
+        status: { $in: ['pending', 'active', 'closed'] }
+      }).select('progress scoring.progress').lean(),
+      Appraisal.countDocuments({
+        organizationId: String(organizationId),
+        'employee.userId': employeeId,
+        status: { $nin: ['employee_acknowledged', 'completed', 'cancelled'] }
+      }),
+      Appraisal.find({
+        organizationId: String(organizationId),
+        'employee.userId': employeeId,
+        status: { $in: ['employee_acknowledged', 'completed'] },
+        'finalRating.overall': { $type: 'number' }
+      }).select('finalRating.overall').sort({ updatedAt: -1 }).limit(5).lean(),
+      OneOnOne.findOne({ organizationId: String(organizationId), ...meetingScope, status: 'completed' })
+        .sort({ scheduledDate: -1 }).select('scheduledDate employeeMood.score').lean(),
+      Feedback.countDocuments({
+        organizationId: String(organizationId),
+        receiverId: employeeId,
+        deletedAt: null,
+        visibility: { $in: ['public', 'manager-only'] },
+        anonymity: { $ne: 'anonymous' }
+      }),
+      Appraisal.exists({
+        organizationId: String(organizationId),
+        'employee.userId': employeeId,
+        status: { $nin: ['employee_acknowledged', 'completed', 'cancelled'] }
+      })
+    ]);
+    const okrProgress = goals.length
+      ? Math.round(goals.reduce((total, goal) => total + canonicalGoalProgress(goal), 0) / goals.length)
+      : 0;
+    const ratings = completedAppraisals.map((item) => Number(item.finalRating?.overall)).filter(Number.isFinite);
+    return res.json({
+      success: true,
+      data: {
+        okrProgress,
+        pendingAppraisals,
+        last1on1Date: latestMeeting?.scheduledDate || null,
+        averageScore: ratings.length ? ratings.reduce((sum, value) => sum + value, 0) / ratings.length : null,
+        feedbackCount,
+        hasActiveAppraisal: Boolean(activeAppraisal),
+        moodTrend: 'unknown'
+      }
+    });
+  } catch (error) {
+    console.error('Team member statistics error:', error);
+    return res.status(500).json({ success: false, error: 'Failed to load team member statistics' });
+  }
+});
+
+router.get('/:userId/performance-summary', requireAuth, async (req, res) => {
+  try {
+    const organizationId = resolveOrganizationId(req);
+    if (!organizationId) {
+      return res.status(403).json({ success: false, error: 'Select an organization before viewing performance' });
+    }
+    const employee = await getScopedEmployee(req, req.params.userId);
+    if (!employee) return res.status(403).json({ success: false, error: 'You cannot view this team member' });
+    const employeeId = String(employee.userId);
+    const actorId = String(req.session?.user?.id || req.session?.user?.sub || '');
+    const meetingScope = req.userRole === 'hr_admin'
+      ? { employeeId }
+      : { employeeId, managerId: actorId };
+    const [appraisals, goals, feedback, meetings, developmentPlan] = await Promise.all([
+      Appraisal.find({ organizationId: String(organizationId), 'employee.userId': employeeId })
+        .select('cycleId status selfAssessment.submittedAt finalRating discussion.employeeAcknowledgedAt updatedAt')
+        .populate('cycleId', 'name periodStart periodEnd')
+        .sort({ updatedAt: -1 }).limit(10).lean(),
+      OKR.find({
+        organizationId: String(organizationId),
+        ownerId: employeeId,
+        status: { $in: ['pending', 'active', 'closed'] }
+      }).select('title objectives.title status lifecycle.state progress scoring.progress updatedAt').sort({ updatedAt: -1 }).limit(20).lean(),
+      Feedback.find({
+        organizationId: String(organizationId),
+        receiverId: employeeId,
+        deletedAt: null,
+        visibility: { $in: ['public', 'manager-only'] },
+        anonymity: { $ne: 'anonymous' }
+      }).select('senderId senderInfo receiverId anonymity type content createdAt').sort({ createdAt: -1 }).limit(20).lean(),
+      OneOnOne.find({ organizationId: String(organizationId), ...meetingScope })
+        .select('scheduledDate status sharedNotes aiScoring.employee.overallScore').sort({ scheduledDate: -1 }).limit(20).lean(),
+      DevelopmentPlan.findOne({
+        organizationId: String(organizationId),
+        userId: employeeId,
+        status: { $in: ['draft', 'active'] }
+      }).select('title status targetDate overallProgress milestones activities careerGoals').sort({ updatedAt: -1 }).lean()
+    ]);
+
+    const active = appraisals.find((item) => !['employee_acknowledged', 'completed', 'cancelled'].includes(item.status));
+    const history = appraisals
+      .filter((item) => ['employee_acknowledged', 'completed'].includes(item.status) && Number.isFinite(Number(item.finalRating?.overall)))
+      .map((item) => ({
+        period: item.cycleId?.name || 'Completed appraisal',
+        rating: Number(item.finalRating.overall),
+        label: item.finalRating?.ratingLabel || 'Final rating'
+      }));
+    return res.json({
+      success: true,
+      data: {
+        currentAppraisal: active ? {
+          _id: active._id,
+          cycleName: active.cycleId?.name,
+          status: active.status,
+          selfAssessment: active.selfAssessment
+        } : null,
+        historicalRatings: history,
+        okrs: goals.map((goal) => ({
+          id: goal._id,
+          title: goal.title || goal.objectives?.[0]?.title || 'Untitled goal',
+          progress: canonicalGoalProgress(goal),
+          status: goal.lifecycle?.state || goal.status
+        })),
+        feedbackReceived: feedback.map((item) => ({
+          from: feedbackHidesSender(item, actorId, req.userRole) ? 'Anonymous' : item.senderInfo?.name || 'Colleague',
+          ...(!feedbackHidesSender(item, actorId, req.userRole) ? { date: item.createdAt } : {}),
+          type: item.type,
+          summary: item.content
+        })),
+        oneOnOnes: meetings.map((meeting) => ({
+          date: meeting.scheduledDate,
+          status: meeting.status,
+          summary: meeting.sharedNotes,
+          aiScore: meeting.aiScoring?.employee?.overallScore
+        })),
+        developmentPlan,
+        achievements: goals
+          .filter((goal) => (goal.lifecycle?.state || goal.status) === 'closed')
+          .map((goal) => ({
+            title: goal.title || goal.objectives?.[0]?.title || 'Completed goal',
+            date: goal.updatedAt,
+            type: 'goal'
+          }))
+      }
+    });
+  } catch (error) {
+    console.error('Team member performance summary error:', error);
+    return res.status(500).json({ success: false, error: 'Failed to load team member performance' });
   }
 });
 

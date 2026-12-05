@@ -1,0 +1,12 @@
+{
+  "headline": "Role-aware assessment is live. Actual personal AI and report history passed.",
+  "releaseLabel": "LIVE - 3095926a VERIFIED",
+  "mongo": "199 / 199 final-main CI integration checks passed",
+  "pure": "25 / 25 targeted checks passed",
+  "idp": "42 / 42 focused checks; schema 5 verified live",
+  "browser": "106 first attempt +1 retry; real-API29/29 without retries",
+  "providers": "Actual personal AI passed; new external calls pending",
+  "release": "3095926a live;13 Core services verified healthy",
+  "revision": "3095926a live:13 Core revisions/18 models/32 indexes verified. Actual personal AI gpt-5.6-terra and unchanged v1/history plus v2 PDFs passed. Human rating/outcome preserved; prior AI/call settings restored off. Production wizard preflight only; full linked launch local. New calls, client pilot and production restore pending.",
+  "backup": "16 isolated checks; live service lock/timer verified"
+}

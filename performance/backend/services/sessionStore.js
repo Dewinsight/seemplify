@@ -8,11 +8,36 @@
  * - Update session data directly when possible
  */
 
-const session = require('express-session')
-const MongoStore = require('connect-mongo')
-
 // Get the session store instance (shared with main app)
 let sessionStore = null
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * connect-mongo stores the Express session payload as a JSON string by
+ * default. Include both the decoded-object shape (for compatible/custom
+ * stores) and the serialized shape used in production.
+ */
+function buildSessionIdentityFilter(userId) {
+  const normalizedUserId = String(userId || '').trim()
+  if (!normalizedUserId) return null
+
+  const escapedUserId = escapeRegExp(normalizedUserId)
+  const serializedIdentity = new RegExp(
+    `"(?:sub|id)"\\s*:\\s*"${escapedUserId}"`
+  )
+
+  return {
+    $or: [
+      { 'session.user.sub': normalizedUserId },
+      { 'session.user.id': normalizedUserId },
+      { 'session.passport.user.sub': normalizedUserId },
+      { session: { $regex: serializedIdentity } },
+    ],
+  }
+}
 
 /**
  * Initialize session store connection
@@ -34,39 +59,70 @@ function getMongoClient() {
   return sessionStore
 }
 
+function requireMongoClient() {
+  const store = getMongoClient()
+  if (!store) throw new Error('Performance session store is not initialized')
+  return store
+}
+
+async function requireSessionCollection(store) {
+  // connect-mongo 5 exposes collectionP. The older/custom store shapes are
+  // retained for adapters, but production must use its real collection.
+  const collection = await (store.collectionP || store.collectionPromise || store.collection)
+  if (!collection) throw new Error('Performance session collection is unavailable')
+  return collection
+}
+
+async function markSessionClaims(userId, changes) {
+  const identityFilter = buildSessionIdentityFilter(userId)
+  if (!identityFilter) return 0
+  const collection = await requireSessionCollection(requireMongoClient())
+  const sessions = await collection.find(identityFilter).toArray()
+  let modified = 0
+  for (const row of sessions) {
+    // connect-mongo serializes sessions by default. Dot updates against that
+    // string fail, and replacing without a predicate can overwrite a logout
+    // or a concurrent request. Preserve the storage shape and compare value.
+    const serialized = typeof row.session === 'string'
+    const original = serialized ? JSON.parse(row.session) : row.session
+    if (!original || typeof original !== 'object' || Array.isArray(original)) {
+      throw new Error('Performance session payload is invalid')
+    }
+    const next = { ...original, claimsNeedRefresh: true, ...changes }
+    const result = await collection.updateOne(
+      { _id: row._id, session: row.session },
+      { $set: { session: serialized ? JSON.stringify(next) : next } }
+    )
+    if (!result.matchedCount) {
+      throw new Error('Performance session changed during claims refresh; retry the webhook')
+    }
+    modified += result.modifiedCount
+  }
+  return modified
+}
+
 /**
  * Invalidate all sessions for a user
  * Used when user is removed from team/org
  */
 async function invalidateUserSessions(userId) {
-  const store = getMongoClient()
-  if (!store) return 0
+  const store = requireMongoClient()
+
+  const identityFilter = buildSessionIdentityFilter(userId)
+  if (!identityFilter) return 0
 
   try {
     // Access the underlying MongoDB collection
-    const collection = store.collectionPromise
-      ? await store.collectionPromise
-      : store.collection
-
-    if (!collection) {
-      console.warn('⚠️ Could not access session collection')
-      return 0
-    }
+    const collection = await requireSessionCollection(store)
 
     // Find and delete all sessions for this user
-    const result = await collection.deleteMany({
-      $or: [
-        { 'session.user.sub': userId },
-        { 'session.user.id': userId },
-        { 'session.passport.user.sub': userId },
-      ],
-    })
+    const result = await collection.deleteMany(identityFilter)
 
     console.log(`🔒 Invalidated ${result.deletedCount} sessions for user ${userId}`)
     return result.deletedCount
   } catch (error) {
     console.error(`❌ Failed to invalidate sessions for user ${userId}:`, error)
-    return 0
+    throw error
   }
 }
 
@@ -75,117 +131,15 @@ async function invalidateUserSessions(userId) {
  * Used when user is added to a team
  */
 async function updateUserTeamClaims(userId, newTeamData) {
-  const store = getMongoClient()
-  if (!store) return 0
-
-  try {
-    const collection = store.collectionPromise
-      ? await store.collectionPromise
-      : store.collection
-
-    if (!collection) return 0
-
-    // Mark sessions as needing claims refresh
-    const result = await collection.updateMany(
-      {
-        $or: [
-          { 'session.user.sub': userId },
-          { 'session.user.id': userId },
-          { 'session.passport.user.sub': userId },
-        ],
-      },
-      {
-        $set: {
-          'session.claimsNeedRefresh': true,
-          'session.pendingTeamUpdate': newTeamData,
-        },
-      }
-    )
-
-    console.log(`🔄 Marked ${result.modifiedCount} sessions for claims refresh (user ${userId})`)
-    return result.modifiedCount
-  } catch (error) {
-    console.error(`❌ Failed to update team claims for user ${userId}:`, error)
-    return 0
-  }
+  return markSessionClaims(userId, { pendingTeamUpdate: newTeamData })
 }
 
-/**
- * Update organization claims in user's session
- * Used when user is added to an organization
- */
 async function updateUserOrgClaims(userId, newOrgData) {
-  const store = getMongoClient()
-  if (!store) return 0
-
-  try {
-    const collection = store.collectionPromise
-      ? await store.collectionPromise
-      : store.collection
-
-    if (!collection) return 0
-
-    // Mark sessions as needing claims refresh
-    const result = await collection.updateMany(
-      {
-        $or: [
-          { 'session.user.sub': userId },
-          { 'session.user.id': userId },
-          { 'session.passport.user.sub': userId },
-        ],
-      },
-      {
-        $set: {
-          'session.claimsNeedRefresh': true,
-          'session.pendingOrgUpdate': newOrgData,
-        },
-      }
-    )
-
-    console.log(`🔄 Marked ${result.modifiedCount} sessions for org claims refresh (user ${userId})`)
-    return result.modifiedCount
-  } catch (error) {
-    console.error(`❌ Failed to update org claims for user ${userId}:`, error)
-    return 0
-  }
+  return markSessionClaims(userId, { pendingOrgUpdate: newOrgData })
 }
 
-/**
- * Refresh claims for a user (mark as needing refresh)
- * Used when team role changes
- */
 async function refreshUserClaims(userId) {
-  const store = getMongoClient()
-  if (!store) return 0
-
-  try {
-    const collection = store.collectionPromise
-      ? await store.collectionPromise
-      : store.collection
-
-    if (!collection) return 0
-
-    const result = await collection.updateMany(
-      {
-        $or: [
-          { 'session.user.sub': userId },
-          { 'session.user.id': userId },
-          { 'session.passport.user.sub': userId },
-        ],
-      },
-      {
-        $set: {
-          'session.claimsNeedRefresh': true,
-        },
-      }
-    )
-
-    console.log(`🔄 Marked ${result.modifiedCount} sessions for refresh (user ${userId})`)
-    return result.modifiedCount
-  } catch (error) {
-    console.error(`❌ Failed to mark claims for refresh (user ${userId}):`, error)
-    return 0
-  }
+  return markSessionClaims(userId, {})
 }
 
 /**
@@ -196,19 +150,10 @@ async function getUserSessionCount(userId) {
   if (!store) return 0
 
   try {
-    const collection = store.collectionPromise
-      ? await store.collectionPromise
-      : store.collection
-
-    if (!collection) return 0
-
-    const count = await collection.countDocuments({
-      $or: [
-        { 'session.user.sub': userId },
-        { 'session.user.id': userId },
-        { 'session.passport.user.sub': userId },
-      ],
-    })
+    const identityFilter = buildSessionIdentityFilter(userId)
+    if (!identityFilter) return 0
+    const collection = await requireSessionCollection(store)
+    const count = await collection.countDocuments(identityFilter)
 
     return count
   } catch (error) {
@@ -219,6 +164,7 @@ async function getUserSessionCount(userId) {
 
 module.exports = {
   initSessionStore,
+  buildSessionIdentityFilter,
   invalidateUserSessions,
   updateUserTeamClaims,
   updateUserOrgClaims,

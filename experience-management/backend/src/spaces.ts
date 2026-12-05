@@ -27,6 +27,14 @@ export type SpaceContext = SpaceSummary & {
   userId: string;
 };
 
+export type IdpOrganizationClaim = {
+  id: string;
+  name: string;
+  role?: string | null;
+  permissions?: string[] | null;
+  authorizationRevision?: number | null;
+};
+
 export class SpaceError extends Error {
   status: number;
   code: string;
@@ -86,6 +94,116 @@ function personalSpaceName(name: string) {
   return `${firstName}'s space`;
 }
 
+function idpSpaceSlug(organizationId: string) {
+  const encoded = Buffer.from(organizationId, 'utf8').toString('base64url');
+  if (!encoded || encoded.length > 44) {
+    throw new SpaceError('The identity provider returned an unsupported organization identifier.', 400,
+      'IDP_ORGANIZATION_ID_INVALID');
+  }
+  return `idp-${encoded}`;
+}
+
+export function idpOrganizationIdForSpace(spaceId: string | null | undefined) {
+  if (!spaceId) return null;
+  const row = db.prepare('SELECT slug FROM spaces WHERE id=?').get(spaceId) as { slug?: string } | undefined;
+  const slug = String(row?.slug || '');
+  if (!slug.startsWith('idp-')) return null;
+  try {
+    const decoded = Buffer.from(slug.slice(4), 'base64url').toString('utf8').trim();
+    return decoded || null;
+  } catch { return null; }
+}
+
+function idpSpaceRole(value: unknown, permissions: string[] | null | undefined): SpaceRole {
+  const role = String(value || '').trim().toLowerCase();
+  if (Array.isArray(permissions)) {
+    if (!permissions.includes('spaces.manage')) return 'member';
+    return role === 'owner' ? 'owner' : 'admin';
+  }
+  if (role === 'owner') return 'owner';
+  if (role === 'admin') return 'admin';
+  return 'member';
+}
+
+/**
+ * Mirrors IdP organization membership without making Experience the identity
+ * authority. Product-local spaces remain untouched; only the `idp-*` namespace
+ * is added, updated, or removed by this synchronization boundary.
+ */
+export function syncIdpOrganizationsForUser(input: {
+  user: { id: string; name: string };
+  organizations: IdpOrganizationClaim[];
+  currentOrganizationId?: string | null;
+}) {
+  const now = new Date().toISOString();
+  const entitled = input.organizations.map((organization) => ({
+    id: String(organization.id || '').trim(),
+    name: cleanSpaceName(organization.name, 'Seemplify organization'),
+    permissions: Array.isArray(organization.permissions)
+      ? [...new Set(organization.permissions.map(String).map((value) => value.trim()).filter(Boolean))].sort()
+      : null,
+    authorizationRevision: Number.isFinite(Number(organization.authorizationRevision))
+      ? Number(organization.authorizationRevision)
+      : null,
+    role: idpSpaceRole(organization.role, organization.permissions)
+  })).filter((organization) => organization.id);
+  if (!entitled.length) {
+    throw new SpaceError('No Experience Management organization was supplied by the identity provider.', 403,
+      'EXPERIENCE_ACCESS_DENIED');
+  }
+
+  const selectedIds = new Set(entitled.map((organization) => organization.id));
+  const localByOrganization = new Map<string, string>();
+  db.transaction(() => {
+    for (const organization of entitled) {
+      const slug = idpSpaceSlug(organization.id);
+      let row = db.prepare('SELECT id FROM spaces WHERE slug=?').get(slug) as { id: string } | undefined;
+      if (!row) {
+        const id = crypto.randomUUID();
+        db.prepare(`INSERT INTO spaces (id,name,slug,created_by_user_id,personal_for_user_id,created_at,updated_at)
+          VALUES (?,?,?,?,NULL,?,?)`).run(id, organization.name, slug, input.user.id, now, now);
+        ensureDefaultSubscriptionForSpace(id, input.user.id);
+        row = { id };
+      } else {
+        db.prepare('UPDATE spaces SET name=?,updated_at=? WHERE id=?').run(organization.name, now, row.id);
+      }
+      db.prepare(`INSERT INTO space_memberships (space_id,user_id,role,joined_at,updated_at)
+        VALUES (?,?,?,?,?)
+        ON CONFLICT(space_id,user_id) DO UPDATE SET role=excluded.role,updated_at=excluded.updated_at`)
+        .run(row.id, input.user.id, organization.role, now, now);
+      if (organization.permissions === null) {
+        db.prepare('DELETE FROM idp_space_authorizations WHERE space_id=? AND user_id=?').run(row.id, input.user.id);
+      } else {
+        db.prepare(`INSERT INTO idp_space_authorizations
+          (space_id,user_id,permissions_json,authorization_revision,updated_at) VALUES (?,?,?,?,?)
+          ON CONFLICT(space_id,user_id) DO UPDATE SET permissions_json=excluded.permissions_json,
+            authorization_revision=excluded.authorization_revision,updated_at=excluded.updated_at`)
+          .run(row.id, input.user.id, JSON.stringify(organization.permissions), organization.authorizationRevision, now);
+      }
+      localByOrganization.set(organization.id, row.id);
+    }
+
+    const managedMemberships = db.prepare(`SELECT membership.space_id,space.slug FROM space_memberships membership
+      JOIN spaces space ON space.id=membership.space_id
+      WHERE membership.user_id=? AND space.slug LIKE 'idp-%'`).all(input.user.id) as Array<{ space_id: string; slug: string }>;
+    for (const membership of managedMemberships) {
+      let organizationId = '';
+      try { organizationId = Buffer.from(membership.slug.slice(4), 'base64url').toString('utf8'); } catch { /* remove invalid managed link */ }
+      if (!selectedIds.has(organizationId)) {
+        db.prepare('DELETE FROM space_memberships WHERE space_id=? AND user_id=?').run(membership.space_id, input.user.id);
+      }
+    }
+
+    const activeSpaceId = localByOrganization.get(String(input.currentOrganizationId || '').trim())
+      || localByOrganization.values().next().value;
+    db.prepare('UPDATE users SET active_space_id=?,updated_at=? WHERE id=?').run(activeSpaceId, now, input.user.id);
+  })();
+
+  const activeSpaceId = localByOrganization.get(String(input.currentOrganizationId || '').trim())
+    || localByOrganization.values().next().value || null;
+  return { activeSpaceId, localByOrganization };
+}
+
 function createSpaceRecord(userId: string, name: string, personalForUserId: string | null) {
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
@@ -124,6 +242,15 @@ function createSpaceSchema() {
       PRIMARY KEY(space_id,user_id)
     );
     CREATE INDEX IF NOT EXISTS space_memberships_user ON space_memberships(user_id,joined_at);
+    CREATE TABLE IF NOT EXISTS idp_space_authorizations (
+      space_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      permissions_json TEXT NOT NULL DEFAULT '[]',
+      authorization_revision INTEGER,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY(space_id,user_id),
+      FOREIGN KEY(space_id,user_id) REFERENCES space_memberships(space_id,user_id) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS space_invitations (
       id TEXT PRIMARY KEY,
       space_id TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
@@ -159,6 +286,11 @@ function createSpaceSchema() {
       question_id TEXT REFERENCES questions(id) ON DELETE SET NULL,
       response_id TEXT REFERENCES responses(id) ON DELETE CASCADE,
       stored_filename TEXT NOT NULL UNIQUE,
+      storage_provider TEXT NOT NULL DEFAULT 'local',
+      storage_key TEXT,
+      storage_container TEXT,
+      storage_resource_type TEXT,
+      storage_url TEXT,
       original_name TEXT NOT NULL,
       mime_type TEXT NOT NULL,
       size INTEGER NOT NULL,
@@ -174,6 +306,12 @@ function createSpaceSchema() {
 
   const userColumns = columns('users');
   if (!userColumns.has('active_space_id')) db.exec('ALTER TABLE users ADD COLUMN active_space_id TEXT');
+  const uploadColumns = columns('uploads');
+  if (!uploadColumns.has('storage_provider')) db.exec("ALTER TABLE uploads ADD COLUMN storage_provider TEXT NOT NULL DEFAULT 'local'");
+  if (!uploadColumns.has('storage_key')) db.exec('ALTER TABLE uploads ADD COLUMN storage_key TEXT');
+  if (!uploadColumns.has('storage_container')) db.exec('ALTER TABLE uploads ADD COLUMN storage_container TEXT');
+  if (!uploadColumns.has('storage_resource_type')) db.exec('ALTER TABLE uploads ADD COLUMN storage_resource_type TEXT');
+  if (!uploadColumns.has('storage_url')) db.exec('ALTER TABLE uploads ADD COLUMN storage_url TEXT');
   for (const table of spaceColumnTables) {
     if (!columns(table).has('space_id')) db.exec(`ALTER TABLE ${table} ADD COLUMN space_id TEXT REFERENCES spaces(id) ON DELETE CASCADE`);
   }
@@ -181,11 +319,11 @@ function createSpaceSchema() {
   if (!columns('email_suppressions').has('space_id')) {
     db.exec('ALTER TABLE email_suppressions ADD COLUMN space_id TEXT REFERENCES spaces(id) ON DELETE CASCADE');
   }
-  const uploadColumns = columns('uploads');
-  if (!uploadColumns.has('question_id')) db.exec('ALTER TABLE uploads ADD COLUMN question_id TEXT REFERENCES questions(id) ON DELETE SET NULL');
-  if (!uploadColumns.has('response_id')) db.exec('ALTER TABLE uploads ADD COLUMN response_id TEXT REFERENCES responses(id) ON DELETE CASCADE');
-  if (!uploadColumns.has('expires_at')) db.exec('ALTER TABLE uploads ADD COLUMN expires_at TEXT');
-  if (!uploadColumns.has('claimed_at')) db.exec('ALTER TABLE uploads ADD COLUMN claimed_at TEXT');
+  const uploadLifecycleColumns = columns('uploads');
+  if (!uploadLifecycleColumns.has('question_id')) db.exec('ALTER TABLE uploads ADD COLUMN question_id TEXT REFERENCES questions(id) ON DELETE SET NULL');
+  if (!uploadLifecycleColumns.has('response_id')) db.exec('ALTER TABLE uploads ADD COLUMN response_id TEXT REFERENCES responses(id) ON DELETE CASCADE');
+  if (!uploadLifecycleColumns.has('expires_at')) db.exec('ALTER TABLE uploads ADD COLUMN expires_at TEXT');
+  if (!uploadLifecycleColumns.has('claimed_at')) db.exec('ALTER TABLE uploads ADD COLUMN claimed_at TEXT');
   if (!columns('intelligence_reports').has('knowledge_refs_json')) {
     db.exec("ALTER TABLE intelligence_reports ADD COLUMN knowledge_refs_json TEXT NOT NULL DEFAULT '[]'");
   }
@@ -718,6 +856,34 @@ function initializeSpaces() {
 
 if (db.provider === 'sqlite') initializeSpaces();
 
+/** Null means the session predates centralized product permissions. An empty
+ * set is an authoritative IdP denial and must never fall back to a local role. */
+export function idpPermissionsForSpaceUser(spaceId: string, userId: string): ReadonlySet<string> | null {
+  const row = db.prepare('SELECT permissions_json FROM idp_space_authorizations WHERE space_id=? AND user_id=?')
+    .get(spaceId, userId) as { permissions_json?: string } | undefined;
+  if (!row) return null;
+  try {
+    const parsed = JSON.parse(String(row.permissions_json || '[]'));
+    return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function idpHasSpacePermission(spaceId: string, userId: string, permission: string) {
+  const permissions = idpPermissionsForSpaceUser(spaceId, userId);
+  return permissions === null ? null : permissions.has(permission);
+}
+
+export function spaceRoleOrIdpPermission(
+  space: Pick<SpaceContext, 'id' | 'userId' | 'role'>,
+  permission: string,
+  legacyRoles: readonly SpaceRole[] = ['owner', 'admin']
+) {
+  const decision = idpHasSpacePermission(space.id, space.userId, permission);
+  return decision === null ? legacyRoles.includes(space.role) : decision;
+}
+
 export function ensureDefaultSpaceForUser(user: { id: string; name: string }, requestedName?: unknown) {
   return db.transaction(() => {
     let id = defaultSpaceIdForUser(user.id);
@@ -770,6 +936,14 @@ function requestedFeature(request: Request): SubscriptionFeature | null {
   if (path.includes('/esign')) return 'agreements';
   if (path.includes('/campaigns')) return 'campaigns';
   if (path.includes('/tickets')) return 'serviceRecovery';
+  // Journey design is its own entitlement so manual mapping survives an AI-free
+  // plan. The legacy `/journeys` routes keep their historic AI-runtime gate
+  // until every client has moved to the Map 2.0 surfaces.
+  if (path.includes('/journey-personas')) return 'journeyPersonas';
+  if (path.includes('/journey-evidence')) return 'journeyEvidence';
+  if (path.includes('/journey-maps')) return 'journeyDesign';
+  if (path.includes('/assistant') || path.includes('/intelligence') || path.includes('/journeys')
+    || path.includes('/ai-provider')) return 'terra';
   if (path.includes('/ai/') || path.endsWith('/ai') || path.includes('/runtime')) return 'terra';
   if (path.includes('/surveys') || path.includes('/collectors') || path.includes('/responses')) return 'surveys';
   return null;

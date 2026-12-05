@@ -1,5 +1,13 @@
 const axios = require('axios');
+const crypto = require('node:crypto');
+const { generateNomicEmbedding, embeddingSourceHash } = require('./nomicEmbeddingClient');
 const rankingService = require('./rankingService');
+const { requireEmbeddingRuntimeConfig } = require('../config/embeddingRuntimeConfig');
+const {
+  MATCHING_CANDIDATE_PROJECTION,
+  assessSkillEvidence,
+  mergeProfileIntoMatch
+} = require('./candidateMatchingProfileService');
 
 class EmbeddingService {
   constructor() {
@@ -13,6 +21,30 @@ class EmbeddingService {
       console.error('❌ weaviateService failed to load:', err.message);
       throw new Error('Weaviate is required. Set WEAVIATE_HOST, WEAVIATE_SCHEME, and WEAVIATE_API_KEY.');
     }
+  }
+
+  /**
+   * Replace lossy vector-store metadata with the current analyzed candidate
+   * profile from MongoDB. Vector search remains the retrieval stage; scoring
+   * and explanations use the authoritative profile.
+   */
+  async hydrateMatchesWithCurrentProfiles(matches, organizationId) {
+    if (!Array.isArray(matches) || matches.length === 0) return [];
+    const Candidate = require('../models/Candidate');
+    const candidateIds = matches.map((match) => match.candidateId || match.id).filter(Boolean);
+    const candidates = await Candidate.find({
+      _id: { $in: candidateIds },
+      organization: organizationId,
+      publicApplicationCommitState: { $nin: ['provisional', 'committing'] },
+      deletionState: { $ne: 'tombstoned' }
+    }).select(MATCHING_CANDIDATE_PROJECTION).lean();
+    const byId = new Map(candidates.map((candidate) => [String(candidate._id), candidate]));
+    return matches
+      .map((match) => {
+        const candidate = byId.get(String(match.candidateId || match.id));
+        return candidate ? mergeProfileIntoMatch(match, candidate) : null;
+      })
+      .filter(Boolean);
   }
 
   /**
@@ -431,7 +463,7 @@ class EmbeddingService {
     const result = parts.filter(part => part && part.trim()).join('\n');
     
     console.log(`📝 Enhanced embedding text created for candidate (${result.length} characters):`, 
-      result.substring(0, 200) + '...');
+      { characters: result.length });
     
     return result;
   }
@@ -439,20 +471,26 @@ class EmbeddingService {
   /**
    * Generate embedding using Azure OpenAI with built-in retry
    */
-  async generateEmbedding(text) {
+  async generateEmbedding(text, { purpose = 'document' } = {}) {
     const RetryHelper = require('../utils/retryHelper');
+    const embeddingConfig = requireEmbeddingRuntimeConfig();
+    if (embeddingConfig.provider === 'nomic-node') return generateNomicEmbedding(text, { purpose, config: embeddingConfig });
+    // Azure rejects inputs above the model's 8,192-token ceiling. A character
+    // cap leaves ample room for non-ASCII and token-dense CV content while
+    // retaining the structured, highest-value fields at the start.
+    const embeddingInput = String(text || '').slice(0, 24_000);
     
     const generateOperation = async () => {
       const response = await axios.post(
-        process.env.azure_openai_embedding_url,
+        embeddingConfig.url,
         {
-          input: text,
-          model: process.env.azure_openai_embedding_model?.trim() || 'text-embedding-3-large'
+          input: embeddingInput,
+          model: embeddingConfig.model
         },
         {
           headers: {
             'Content-Type': 'application/json',
-            'api-key': process.env.azure_openai_embedding_key
+            'api-key': embeddingConfig.apiKey
           },
           timeout: 30000 // 30 second timeout
         }
@@ -743,6 +781,7 @@ class EmbeddingService {
         vectorStore: 'weaviate',
       });
 
+      metadata.embeddingSourceHash = requireEmbeddingRuntimeConfig().provider === 'nomic-node' ? embeddingSourceHash(embeddingText) : crypto.createHash('sha256').update(embeddingText).digest('hex');
       // Store in vector database
       await this.storeEmbedding(candidate._id.toString(), embedding, metadata, this.candidateIndexName);
       
@@ -868,9 +907,18 @@ class EmbeddingService {
    * @param {number} topK - Number of top matches to return
    * @param {string} organizationId - Organization ID to filter candidates by
    */
-  async searchSimilarCandidates(queryText, topK = 10, organizationId = null) {
+  async searchSimilarCandidates(queryText, topK = 10, organizationId = null, options = {}) {
     try {
-      const queryEmbedding = await this.generateEmbedding(queryText);
+      let queryEmbedding = options.queryEmbedding;
+      if (!queryEmbedding && options.jobId) {
+        queryEmbedding = await this.weaviateService.getJobVector(options.jobId);
+        if (queryEmbedding) {
+          console.log(`⚡ Reusing stored job vector for ${options.jobId}`);
+        }
+      }
+      if (!queryEmbedding) {
+        queryEmbedding = await this.generateEmbedding(queryText, { purpose: 'query' });
+      }
 
       console.log(`🔀 Searching candidates via Weaviate (topK=${topK})...`);
       const weaviateResults = await this.weaviateService.searchSimilarCandidates(queryEmbedding, organizationId, topK);
@@ -1021,18 +1069,27 @@ class EmbeddingService {
       const metadata = {
         type: 'job',
         jobId: job._id.toString(),
+        organizationId: job.organization?.toString() || job.organization || '',
         title: job.title || '',
         department: job.department || '',
         location: job.location || '',
         jobType: job.type || '',
+        description: job.description || '',
+        requirements: job.requirements || '',
+        responsibilities: job.responsibilities || '',
         level: job.level || '',
         experience: job.experience || '',
         education: job.education || '',
         skills: Array.isArray(job.skills) ? job.skills : (job.skills ? job.skills.split(',').map(s => s.trim()) : []),
+        requiredSkills: Array.isArray(job.skills) ? job.skills : (job.skills ? job.skills.split(',').map(s => s.trim()) : []),
         remote: job.remote || false,
-        status: job.status || ''
+        status: job.status || '',
+        salaryMin: job.salary?.min || 0,
+        salaryMax: job.salary?.max || 0,
+        salaryCurrency: job.salary?.currency || 'USD'
       };
 
+      metadata.embeddingSourceHash = requireEmbeddingRuntimeConfig().provider === 'nomic-node' ? embeddingSourceHash(embeddingText) : crypto.createHash('sha256').update(embeddingText).digest('hex');
       await this.storeEmbedding(job._id.toString(), embedding, metadata, this.jobIndexName);
       
       console.log(`Successfully created embedding for job: ${job._id}`);
@@ -1052,15 +1109,23 @@ class EmbeddingService {
   async findMatchingCandidatesForJob(job, topK = 10, options = {}) {
     try {
       const aiMatchCacheService = require('./aiMatchCacheService');
+      const { vectorMatchingIdentity } = require('./matchingCacheIdentityService');
       const startTime = Date.now();
+      const requestedTopK = Math.min(Math.max(Number.parseInt(topK, 10) || 10, 1), 5000);
+      const cacheIdentity = vectorMatchingIdentity(job);
       
       // Check cache first unless explicitly skipped
       if (!options.skipCache) {
-        const cached = await aiMatchCacheService.getCachedBulkMatch(job._id);
+        const cached = await aiMatchCacheService.getCachedBulkMatch(job._id, {
+          topK: requestedTopK,
+          identity: cacheIdentity
+        });
         if (cached) {
           console.log(`⚡ Cache hit! Returning cached matches for job ${job._id} (${cached.cacheAgeMinutes} minutes old)`);
+          const organizationId = job.organization?.toString() || job.organization;
+          const hydrated = await this.hydrateMatchesWithCurrentProfiles(cached.data, organizationId);
           return {
-            matches: cached.data,
+            matches: rankingService.rerankQuickCandidates(hydrated, job).slice(0, requestedTopK),
             fromCache: true,
             cacheAge: cached.cacheAge,
             cacheAgeMinutes: cached.cacheAgeMinutes,
@@ -1082,30 +1147,28 @@ class EmbeddingService {
       const organizationId = job.organization?.toString() || job.organization;
       
       if (!organizationId) {
-        console.warn('⚠️ No organization ID found for job, searching all candidates');
+        throw new Error('Organization context is required for candidate matching');
       }
 
-      // Search for similar candidates within the same organization
-      const matches = await this.searchSimilarCandidates(jobText, topK, organizationId);
+      // Retrieve a slightly wider semantic pool, then use a deterministic
+      // constraint-aware reranker. This keeps quick mode fast while improving
+      // exact skill and experience alignment.
+      const retrievalTopK = requestedTopK < 100
+        ? Math.min(5000, Math.max(50, requestedTopK * 3))
+        : requestedTopK;
+      const matches = await this.searchSimilarCandidates(jobText, retrievalTopK, organizationId, {
+        jobId: job.isEmbedded ? job._id.toString() : null
+      });
       
       console.log(`🔍 Found ${matches.length} matching candidates for job ${job._id}`);
       
       // Format results with similarity scores and full metadata
-      const formattedMatches = matches.map((match, index) => {
-        console.log(`Match ${index + 1}: Candidate ${match.metadata.candidateId} with score ${match.score}`);
-        console.log(`Metadata available:`, {
-          totalYearsExp: match.metadata.totalYearsExp,
-          companiesCount: match.metadata.companiesWorkedAt?.length || 0,
-          hasAIAnalysis: match.metadata.hasAIAnalysis,
-          dataCompleteness: match.metadata.dataCompleteness
-        });
-        
-        return {
+      const formattedMatches = matches.map((match) => ({
         candidateId: match.metadata.candidateId,
         similarity: match.score,
-          // Include full metadata for explanation generation
-          metadata: match.metadata,
-          // Keep candidate info for backward compatibility
+        // Include full metadata for explanation generation
+        metadata: match.metadata,
+        // Keep candidate info for backward compatibility
         candidate: {
           name: `${match.metadata.firstName} ${match.metadata.lastName}`.trim(),
           position: match.metadata.position,
@@ -1115,25 +1178,33 @@ class EmbeddingService {
           email: match.metadata.email,
           phone: match.metadata.phone
         }
-        };
-      });
+      }));
+      const hydratedMatches = await this.hydrateMatchesWithCurrentProfiles(formattedMatches, organizationId);
+      const rankedMatches = rankingService
+        .rerankQuickCandidates(hydratedMatches, job)
+        .slice(0, requestedTopK);
 
       // Cache the results (fire and forget - don't block response)
       const generationTime = Date.now() - startTime;
-      aiMatchCacheService.setCachedBulkMatch(job._id, formattedMatches, {
-        candidateCount: formattedMatches.length,
+      aiMatchCacheService.setCachedBulkMatch(job._id, rankedMatches, {
+        candidateCount: rankedMatches.length,
+        requestedTopK,
+        exhausted: matches.length < requestedTopK,
         generationTime,
-        modelUsed: 'text-embedding-ada-002',
+        modelUsed: cacheIdentity.model,
+        identity: cacheIdentity,
         version: 1
       }).catch(err => console.error('Failed to cache matches:', err));
 
       return {
-        matches: formattedMatches,
+        matches: rankedMatches,
         fromCache: false,
         generationTime,
         metadata: {
-          candidateCount: formattedMatches.length,
-          modelUsed: 'text-embedding-ada-002'
+          candidateCount: rankedMatches.length,
+          requestedTopK,
+          modelUsed: cacheIdentity.model,
+          cacheIdentity
         }
       };
     } catch (error) {
@@ -1186,6 +1257,7 @@ class EmbeddingService {
         // Convert matches to candidate objects for GPT analysis
         const candidatesForAnalysis = matches.map(match => {
           const candidateSkills = this.parseSkills(match.metadata?.skills);
+          const profile = match.metadata?._matchingProfile;
           return {
             _id: match.candidateId,
             id: match.candidateId,
@@ -1196,7 +1268,11 @@ class EmbeddingService {
             currentRole: match.metadata?.currentPosition || '',
             education: match.metadata?.education || '',
             bio: match.metadata?.aiSummary || '',
-            score: match.similarity // Include vector similarity score
+            profileText: profile?.profileText || '',
+            matchingProfile: profile,
+            matchingSignals: match.quickSignals || null,
+            deterministicScore: match.relevanceScore,
+            score: match.vectorSimilarity ?? match.similarity
           };
         });
 
@@ -1209,6 +1285,8 @@ class EmbeddingService {
         // Format results for backward compatibility with existing frontend
         const formattedResults = gptResults.map(result => {
           const originalMatch = matches.find(m => m.candidateId === (result.candidate._id || result.candidate.id));
+          const requiredSkills = this.parseSkills(job.skills);
+          const requiredExperienceYears = this.extractYearsFromExperience(String(job.experience || ''));
           
           return {
             candidateId: result.candidate._id || result.candidate.id,
@@ -1224,14 +1302,14 @@ class EmbeddingService {
                 missingSkills: result.gptAnalysis.skillGaps || [],
                 bonusSkills: result.gptAnalysis.transferableSkills || [],
                 matchPercentage: result.gptAnalysis.skillMatchPercentage || 0,
-                totalRequired: (job.skills || []).length,
+                totalRequired: requiredSkills.length,
                 totalMatched: result.gptAnalysis.technicalStrengths?.length || 0
               },
               experienceMatch: {
                 isMatch: result.gptAnalysis.experienceFit >= 6,
-                required: job.experience || 0,
+                required: requiredExperienceYears,
                 candidate: result.candidate.experience || 0,
-                difference: (result.candidate.experience || 0) - (job.experience || 0),
+                difference: (result.candidate.experience || 0) - requiredExperienceYears,
                 category: result.gptAnalysis.experienceFit >= 8 ? 'Strong' : result.gptAnalysis.experienceFit >= 6 ? 'Good' : 'Below'
               },
               locationMatch: {
@@ -1241,16 +1319,16 @@ class EmbeddingService {
                 candidate: result.candidate.location || ''
               },
               industryMatch: {
-                hasRelevantIndustry: result.gptAnalysis.skillMatchPercentage > 50,
-                matchedIndustries: [],
-                allIndustries: [],
+                hasRelevantIndustry: (originalMatch?.metadata?.industryExp || []).length > 0,
+                matchedIndustries: originalMatch?.metadata?.industryExp || [],
+                allIndustries: originalMatch?.metadata?.industryExp || [],
                 relevanceScore: result.gptAnalysis.skillMatchPercentage
               },
               leadershipMatch: {
                 requiresLeadership: (job.level || '').toLowerCase().includes('senior') || (job.level || '').toLowerCase().includes('lead'),
-                hasLeadership: result.gptAnalysis.experienceFit >= 7,
-                isMatch: true,
-                gap: false
+                hasLeadership: Boolean(originalMatch?.metadata?.hasLeadershipExp),
+                isMatch: Boolean(originalMatch?.metadata?.hasLeadershipExp) || !(job.level || '').toLowerCase().match(/senior|lead|head/),
+                gap: !originalMatch?.metadata?.hasLeadershipExp && Boolean((job.level || '').toLowerCase().match(/senior|lead|head/))
               },
               aiInsights: {
                 hasAIAnalysis: true,
@@ -1261,25 +1339,35 @@ class EmbeddingService {
                 flagsCount: result.gptAnalysis.skillGaps?.length || 0
               },
               careerFit: {
-                totalYearsExp: result.candidate.experience || 0,
-                hasCareerProgression: result.gptAnalysis.growthPotential >= 7,
-                hasAchievements: result.gptAnalysis.culturalAlignment >= 7,
-                companiesWorkedAt: 1,
-                positionsHeld: 1,
-                avgTenureYears: result.candidate.experience || 0,
-                stabilityScore: result.gptAnalysis.culturalAlignment >= 7 ? 'High' : 'Medium',
+                totalYearsExp: originalMatch?.metadata?.totalYearsExp || result.candidate.experience || 0,
+                hasCareerProgression: Boolean(originalMatch?.metadata?.careerProgression),
+                hasAchievements: (originalMatch?.metadata?.keyAchievements || []).length > 0,
+                companiesWorkedAt: (originalMatch?.metadata?.companiesWorkedAt || []).length,
+                positionsHeld: (originalMatch?.metadata?.positionsHeld || []).length,
+                avgTenureYears: (originalMatch?.metadata?.companiesWorkedAt || []).length
+                  ? Math.round(((originalMatch?.metadata?.totalYearsExp || 0) / originalMatch.metadata.companiesWorkedAt.length) * 10) / 10
+                  : 0,
+                stabilityScore: (originalMatch?.metadata?.companiesWorkedAt || []).length
+                  && ((originalMatch?.metadata?.totalYearsExp || 0) / originalMatch.metadata.companiesWorkedAt.length) > 2
+                  ? 'High'
+                  : 'Medium',
                 progressionIndicators: {
-                  multiplePositions: true,
-                  multipleCompanies: true,
-                  documentedGrowth: result.gptAnalysis.growthPotential >= 7
+                  multiplePositions: (originalMatch?.metadata?.positionsHeld || []).length > 1,
+                  multipleCompanies: (originalMatch?.metadata?.companiesWorkedAt || []).length > 1,
+                  documentedGrowth: Boolean(originalMatch?.metadata?.careerProgression)
                 }
               },
               matchStrength: this.categorizeMatchStrength(result.relevanceScore),
               overallScore: Math.round(result.relevanceScore * 100),
               dataQuality: {
-                completeness: 90, // GPT provides rich analysis
-                hasDetailedHistory: true,
-                hasAIAnalysis: true,
+                completeness: [
+                  originalMatch?.metadata?.hasDetailedWorkHistory,
+                  originalMatch?.metadata?.hasAIAnalysis,
+                  (originalMatch?.metadata?.skills || []).length > 0,
+                  (originalMatch?.metadata?.positionsHeld || []).length > 0
+                ].filter(Boolean).length * 25,
+                hasDetailedHistory: Boolean(originalMatch?.metadata?.hasDetailedWorkHistory),
+                hasAIAnalysis: Boolean(originalMatch?.metadata?.hasAIAnalysis),
                 hasCoverLetter: false
               },
               
@@ -1408,6 +1496,9 @@ class EmbeddingService {
       
       if (gptAnalysisService.isEnabled) {
         console.log(`🧠 Using ${gptAnalysisService.modelName || 'LLM'} enhanced analysis for ranking shortlist...`);
+
+        const jobText = this.createJobEmbeddingText(job);
+        const queryEmbedding = await this.generateEmbedding(jobText);
         
         const candidatesForAnalysis = candidateRecords.map(record => {
           const candidateSkills = this.parseSkills(record.metadata?.skills);
@@ -1421,7 +1512,7 @@ class EmbeddingService {
             currentRole: record.metadata?.currentPosition || '',
             education: record.metadata?.education || '',
             bio: record.metadata?.aiSummary || '',
-            score: this.calculateCosineSimilarity(job.embedding, record.values)
+            score: this.calculateCosineSimilarity(queryEmbedding, record.values)
           };
         });
 
@@ -1534,12 +1625,12 @@ class EmbeddingService {
       });
       
       const metadata = candidateMatch?.metadata || {};
-      const similarity = candidateMatch?.similarity || 0;
+      const similarity = candidateMatch?.vectorSimilarity ?? candidateMatch?.similarity ?? 0;
       
       // Enhanced skills analysis using job skills and candidate technologies
       const jobSkills = this.parseSkills(job?.skills);
       const candidateSkills = this.parseSkills(metadata.skills);
-      const candidateTechnologies = metadata.technologiesUsed || [];
+      const candidateTechnologies = this.parseSkills(metadata.technologiesUsed);
       
       console.log('📊 Skills Analysis:');
       console.log('- Job Skills:', jobSkills);
@@ -1547,11 +1638,24 @@ class EmbeddingService {
       console.log('- Candidate Technologies:', candidateTechnologies);
       
       // Combine skills and technologies for comprehensive analysis
-      const allCandidateSkills = [...candidateSkills, ...candidateTechnologies];
-      const skillsAnalysis = await this.analyzeSkillsMatch(jobSkills, allCandidateSkills);
+      const profile = metadata._matchingProfile || {
+        skills: [...candidateSkills, ...candidateTechnologies],
+        evidenceItems: [...candidateSkills, ...candidateTechnologies]
+      };
+      const groundedSkills = assessSkillEvidence(jobSkills, profile);
+      const matchedEvidence = new Set(Object.values(groundedSkills.evidenceBySkill || {}).map((item) => String(item).toLowerCase()));
+      const skillsAnalysis = {
+        ...groundedSkills,
+        bonusSkills: [...candidateSkills, ...candidateTechnologies]
+          .filter((skill) => !matchedEvidence.has(String(skill).toLowerCase()))
+          .slice(0, 5)
+      };
       
       // Enhanced experience analysis
-      const experienceAnalysis = this.analyzeExperienceMatch(job?.experience, metadata.experience);
+      const experienceAnalysis = this.analyzeExperienceMatch(
+        job?.experience,
+        metadata.totalYearsExp ?? metadata.experience
+      );
       
       // Location analysis - check multiple possible location fields
       const candidateLocation = metadata.location || candidateMatch.candidate?.location || '';
@@ -1611,20 +1715,69 @@ class EmbeddingService {
     } catch (error) {
       console.error('❌ Error generating match explanation:', error);
       console.error('Stack trace:', error.stack);
-      // Return a fallback explanation
+      // Preserve authoritative profile evidence even if a secondary analyzer
+      // fails. An internal explanation error must never turn a rich candidate
+      // into a fabricated zero-data profile.
+      const metadata = candidateMatch?.metadata || {};
+      const candidateSkills = this.parseSkills(metadata.skills);
+      const profile = metadata._matchingProfile || {
+        skills: candidateSkills,
+        evidenceItems: candidateSkills
+      };
+      const skillsMatch = assessSkillEvidence(this.parseSkills(job?.skills), profile);
+      const candidateYears = this.extractYearsFromExperience(metadata.totalYearsExp ?? metadata.experience);
+      const requiredYears = this.extractYearsFromExperience(job?.experience);
+      const companies = Array.isArray(metadata.companiesWorkedAt) ? metadata.companiesWorkedAt : [];
+      const positions = Array.isArray(metadata.positionsHeld) ? metadata.positionsHeld : [];
+      const completeness = Number(metadata.dataCompleteness) || [
+        metadata.hasDetailedWorkHistory,
+        metadata.hasAIAnalysis,
+        candidateSkills.length > 0,
+        positions.length > 0
+      ].filter(Boolean).length * 25;
+      const similarity = candidateMatch?.vectorSimilarity ?? candidateMatch?.similarity ?? 0;
       return {
-        skillsMatch: { matchedSkills: [], missingSkills: [], bonusSkills: [], matchPercentage: 0, totalRequired: 0, totalMatched: 0 },
-        experienceMatch: { isMatch: false, required: 0, candidate: 0, difference: 0, category: 'Unknown' },
-        locationMatch: { isMatch: false, type: 'Unknown', job: '', candidate: '' },
-        industryMatch: { hasRelevantIndustry: false, matchedIndustries: [], allIndustries: [], relevanceScore: 0 },
-        leadershipMatch: { requiresLeadership: false, hasLeadership: false, isMatch: true, gap: false },
-        aiInsights: { hasAIAnalysis: false, summary: '', strengths: [], potentialFlags: [], strengthsCount: 0, flagsCount: 0 },
-        careerFit: { totalYearsExp: 0, hasCareerProgression: false, hasAchievements: false, companiesWorkedAt: 0, positionsHeld: 0, avgTenureYears: 0, stabilityScore: 'Unknown', progressionIndicators: { multiplePositions: false, multipleCompanies: false, documentedGrowth: false } },
-        matchStrength: 'Low',
-        overallScore: Math.round((candidateMatch?.similarity || 0) * 100),
-        dataQuality: { completeness: 0, hasDetailedHistory: false, hasAIAnalysis: false, hasCoverLetter: false },
-        reasons: ['Basic similarity match available'],
-        concerns: ['Limited data available for detailed analysis']
+        skillsMatch: { ...skillsMatch, bonusSkills: candidateSkills.slice(0, 5) },
+        experienceMatch: {
+          isMatch: candidateYears >= requiredYears,
+          required: requiredYears,
+          candidate: candidateYears,
+          difference: candidateYears - requiredYears,
+          category: candidateYears >= requiredYears ? 'Meets Requirements' : 'Under-experienced'
+        },
+        locationMatch: this.analyzeLocationMatch(job?.location, metadata.location || candidateMatch?.candidate?.location),
+        industryMatch: {
+          hasRelevantIndustry: (metadata.industryExp || []).length > 0,
+          matchedIndustries: metadata.industryExp || [],
+          allIndustries: metadata.industryExp || [],
+          relevanceScore: skillsMatch.matchPercentage
+        },
+        leadershipMatch: this.analyzeLeadershipMatch(job?.level, metadata.hasLeadershipExp),
+        aiInsights: this.analyzeAIInsights(metadata),
+        careerFit: {
+          totalYearsExp: candidateYears,
+          hasCareerProgression: Boolean(metadata.careerProgression),
+          hasAchievements: (metadata.keyAchievements || []).length > 0,
+          companiesWorkedAt: companies.length,
+          positionsHeld: positions.length,
+          avgTenureYears: companies.length ? Math.round((candidateYears / companies.length) * 10) / 10 : 0,
+          stabilityScore: companies.length && candidateYears / companies.length > 2 ? 'High' : 'Medium',
+          progressionIndicators: {
+            multiplePositions: positions.length > 1,
+            multipleCompanies: companies.length > 1,
+            documentedGrowth: Boolean(metadata.careerProgression)
+          }
+        },
+        matchStrength: this.categorizeMatchStrength(similarity),
+        overallScore: Math.round(similarity * 100),
+        dataQuality: {
+          completeness,
+          hasDetailedHistory: Boolean(metadata.hasDetailedWorkHistory),
+          hasAIAnalysis: Boolean(metadata.hasAIAnalysis),
+          hasCoverLetter: Boolean(metadata.hasCoverLetter)
+        },
+        reasons: ['Full profile evidence retained while detailed analysis was unavailable'],
+        concerns: ['Detailed explanation temporarily unavailable']
       };
     }
   }
@@ -1633,7 +1786,8 @@ class EmbeddingService {
    * Analyze industry experience match
    */
   analyzeIndustryMatch(jobContext, candidateIndustries) { // Changed jobDepartment to jobContext
-    if (!candidateIndustries || candidateIndustries.length === 0) {
+    const industries = this.parseSkills(candidateIndustries);
+    if (industries.length === 0) {
       return {
         hasRelevantIndustry: false,
         matchedIndustries: [],
@@ -1648,7 +1802,7 @@ class EmbeddingService {
     
     // Check title for fintech keywords
     if (jobContext.title) {
-      const titleLower = jobContext.title.toLowerCase();
+      const titleLower = String(jobContext.title).toLowerCase();
       // Add full title words
       titleLower.split(/[\s,\-]+/).forEach(k => k.trim() && k.length > 2 && jobKeywords.add(k.trim()));
       
@@ -1666,11 +1820,11 @@ class EmbeddingService {
     }
     
     if (jobContext.department) {
-      jobContext.department.toLowerCase().split(/[\s,\-]+/).forEach(k => k.trim() && k.length > 2 && jobKeywords.add(k.trim()));
+      String(jobContext.department).toLowerCase().split(/[\s,\-]+/).forEach(k => k.trim() && k.length > 2 && jobKeywords.add(k.trim()));
     }
     
     if (jobContext.description) {
-      const descLower = jobContext.description.toLowerCase();
+      const descLower = String(jobContext.description).toLowerCase();
       // Look for fintech keywords specifically
       fintechKeywords.forEach(keyword => {
         if (descLower.includes(keyword)) {
@@ -1679,9 +1833,10 @@ class EmbeddingService {
       });
     }
     
-    if (jobContext.skills && jobContext.skills.length > 0) {
-      jobContext.skills.forEach(skill => {
-        const skillLower = skill.toLowerCase().trim();
+    const jobSkills = this.parseSkills(jobContext.skills);
+    if (jobSkills.length > 0) {
+      jobSkills.forEach(skill => {
+        const skillLower = String(skill).toLowerCase().trim();
         jobKeywords.add(skillLower);
         // Check for fintech-related skills
         fintechKeywords.forEach(keyword => {
@@ -1698,14 +1853,14 @@ class EmbeddingService {
         return { // Fallback if no job keywords found
             hasRelevantIndustry: false,
             matchedIndustries: [],
-            allIndustries: candidateIndustries,
+            allIndustries: industries,
             relevanceScore: 0
         };
     }
 
     // Enhanced matching logic
-    const matchedIndustries = candidateIndustries.filter(industry => {
-      const candIndustryLower = industry.toLowerCase().trim();
+    const matchedIndustries = industries.filter(industry => {
+      const candIndustryLower = String(industry).toLowerCase().trim();
       
       // Direct keyword match
       const directMatch = jobIndustryKeywords.some(keyword =>
@@ -1727,8 +1882,8 @@ class EmbeddingService {
     return {
       hasRelevantIndustry: matchedIndustries.length > 0,
       matchedIndustries: matchedIndustries,
-      allIndustries: candidateIndustries,
-      relevanceScore: candidateIndustries.length > 0 ? Math.round((matchedIndustries.length / candidateIndustries.length) * 100) : 0
+      allIndustries: industries,
+      relevanceScore: industries.length > 0 ? Math.round((matchedIndustries.length / industries.length) * 100) : 0
     };
   }
 
@@ -1737,8 +1892,9 @@ class EmbeddingService {
    */
   analyzeLeadershipMatch(jobLevel, hasLeadershipExp) {
     const leadershipLevels = ['lead', 'senior', 'manager', 'director', 'head', 'chief', 'executive'];
+    const normalizedLevel = String(jobLevel || '').toLowerCase();
     const requiresLeadership = leadershipLevels.some(level => 
-      jobLevel?.toLowerCase().includes(level)
+      normalizedLevel.includes(level)
     );
     
     return {
@@ -1753,13 +1909,15 @@ class EmbeddingService {
    * Analyze AI insights for additional context
    */
   analyzeAIInsights(metadata) {
+    const strengths = this.parseSkills(metadata.aiStrengths);
+    const potentialFlags = this.parseSkills(metadata.aiFlags);
     return {
-      hasAIAnalysis: metadata.hasAIAnalysis,
-      summary: metadata.aiSummary || '',
-      strengths: metadata.aiStrengths || [],
-      potentialFlags: metadata.aiFlags || [],
-      strengthsCount: (metadata.aiStrengths || []).length,
-      flagsCount: (metadata.aiFlags || []).length
+      hasAIAnalysis: Boolean(metadata.hasAIAnalysis),
+      summary: String(metadata.aiSummary || ''),
+      strengths,
+      potentialFlags,
+      strengthsCount: strengths.length,
+      flagsCount: potentialFlags.length
     };
   }
 
@@ -1767,11 +1925,11 @@ class EmbeddingService {
    * Analyze career fit and progression
    */
   analyzeCareerFit(job, metadata) {
-    const totalYears = metadata.totalYearsExp || 0;
-    const hasProgression = !!(metadata.careerProgression && metadata.careerProgression.trim());
-    const hasAchievements = (metadata.keyAchievements || []).length > 0;
-    const companiesCount = (metadata.companiesWorkedAt || []).length;
-    const positionsCount = (metadata.positionsHeld || []).length;
+    const totalYears = this.extractYearsFromExperience(metadata.totalYearsExp ?? metadata.experience);
+    const hasProgression = String(metadata.careerProgression || '').trim().length > 0;
+    const hasAchievements = this.parseSkills(metadata.keyAchievements).length > 0;
+    const companiesCount = this.parseSkills(metadata.companiesWorkedAt).length;
+    const positionsCount = this.parseSkills(metadata.positionsHeld).length;
     
     // Calculate career stability (longer tenures generally better)
     const avgTenure = companiesCount > 0 ? totalYears / companiesCount : 0;
@@ -1885,8 +2043,9 @@ class EmbeddingService {
     }
     
     // AI flags
-    if (metadata.aiFlags && metadata.aiFlags.length > 0) {
-      concerns.push(`AI-identified considerations: ${metadata.aiFlags.slice(0, 2).join(', ')}`);
+    const aiFlags = this.parseSkills(metadata.aiFlags);
+    if (aiFlags.length > 0) {
+      concerns.push(`AI-identified considerations: ${aiFlags.slice(0, 2).join(', ')}`);
     }
     
     // Career stability concerns
@@ -2021,8 +2180,8 @@ class EmbeddingService {
    */
   analyzeLocationMatch(jobLocation, candidateLocation) {
     // Clean and normalize inputs
-    const cleanJobLoc = (jobLocation || '').trim();
-    const cleanCandidateLoc = (candidateLocation || '').trim();
+    const cleanJobLoc = String(jobLocation || '').trim();
+    const cleanCandidateLoc = String(candidateLocation || '').trim();
     
     // Handle missing locations
     if (!cleanJobLoc && !cleanCandidateLoc) {
@@ -2124,7 +2283,7 @@ class EmbeddingService {
    */
   parseSkills(skills) {
     if (!skills) return [];
-    if (Array.isArray(skills)) return skills.filter(s => s && s.trim());
+    if (Array.isArray(skills)) return skills.map((skill) => String(skill || '').trim()).filter(Boolean);
     if (typeof skills === 'string') {
       return skills.split(',').map(s => s.trim()).filter(s => s.length > 0);
     }
@@ -2135,17 +2294,21 @@ class EmbeddingService {
    * Extract years of experience from text
    */
   extractYearsFromExperience(experienceStr) {
-    if (!experienceStr) return 0;
+    if (experienceStr == null || experienceStr === '') return 0;
+    if (typeof experienceStr === 'number') {
+      return Number.isFinite(experienceStr) ? Math.max(0, experienceStr) : 0;
+    }
+    const experienceText = String(experienceStr);
     
     // Look for patterns like "3 years", "3-5 years", "5+ years"
     const patterns = [
-      /(\d+)\+?\s*(?:years?|yrs?)/i,
       /(\d+)-\d+\s*(?:years?|yrs?)/i,
+      /(\d+)\+?\s*(?:years?|yrs?)/i,
       /(\d+)/
     ];
     
     for (const pattern of patterns) {
-      const match = experienceStr.match(pattern);
+      const match = experienceText.match(pattern);
       if (match) {
         return parseInt(match[1]);
       }

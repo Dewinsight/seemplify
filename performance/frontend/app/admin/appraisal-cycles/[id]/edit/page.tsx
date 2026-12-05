@@ -4,9 +4,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { useUserContext, useDirectReports } from '@/lib/hooks';
 import api from '@/lib/api';
+import CycleDesignBuilder, {
+    DEFAULT_CYCLE_DESIGN,
+    validateCycleDesign,
+    type CycleDesign
+} from '@/components/appraisals/CycleDesignBuilder';
 import {
     Alert,
-    AlertTitle,
     Box,
     Button,
     Card,
@@ -20,9 +24,12 @@ import {
     Grid,
     InputAdornment,
     InputLabel,
+    LinearProgress,
     MenuItem,
     Select,
-    Slider,
+    Step,
+    StepLabel,
+    Stepper,
     Stack,
     Switch,
     Tab,
@@ -41,6 +48,7 @@ import {
 } from '@mui/icons-material';
 
 interface AssignableEmployee {
+    reviewerOptions?: Array<{ userId: string; name: string; email: string; role: string }>;
     userId: string;
     name: string;
     email: string;
@@ -85,34 +93,42 @@ const phaseLabels: Record<string, string> = {
     finalReview: 'Final Review'
 };
 
-const defaultFormData = {
-    name: '',
-    description: '',
-    cycleType: 'annual',
-    periodStart: '',
-    periodEnd: '',
-    okrWeight: 40,
-    scope: {
-        type: 'organization',
-        targetIds: [] as string[]
-    },
-    phases: {
-        selfAssessment: { startDate: '', endDate: '' },
-        managerReview: { startDate: '', endDate: '' },
-        calibration: { startDate: '', endDate: '' },
-        finalReview: { startDate: '', endDate: '' }
-    },
-    settings: {
-        allowSelfRating: true,
-        requireDocumentUpload: false,
-        requireOkrAlignment: true,
-        enablePeerFeedback: true,
-        enable360Feedback: false,
-        enableAiAssist: true,
-        enableChat: true,
-        requireSignOff: true
-    }
-};
+const setupStepLabels = ['Review period', 'Review design', 'People', 'Confirm'];
+
+function createDefaultFormData() {
+    const currentYear = new Date().getUTCFullYear();
+
+    return {
+        name: '',
+        description: '',
+        cycleType: 'annual',
+        periodStart: `${currentYear}-01-01`,
+        periodEnd: `${currentYear}-12-31`,
+        okrWeight: 40,
+        workflowDefinition: JSON.parse(JSON.stringify(DEFAULT_CYCLE_DESIGN)) as CycleDesign,
+        sourceTemplate: { id: 'balanced_performance', name: 'Balanced performance review', version: 1 },
+        scope: {
+            type: 'organization',
+            targetIds: [] as string[]
+        },
+        phases: {
+            selfAssessment: { startDate: '', endDate: '' },
+            managerReview: { startDate: '', endDate: '' },
+            calibration: { startDate: '', endDate: '' },
+            finalReview: { startDate: '', endDate: '' }
+        },
+        settings: {
+            allowSelfRating: true,
+            requireDocumentUpload: false,
+            requireOkrAlignment: true,
+            enablePeerFeedback: true,
+            enable360Feedback: false,
+            enableAiAssist: true,
+            enableChat: true,
+            requireSignOff: true
+        }
+    };
+}
 
 function formatDateForInput(dateString: string) {
     if (!dateString) return '';
@@ -172,20 +188,25 @@ export default function EditAppraisalCyclePage() {
     const params = useParams();
     const { isHRAdmin } = useUserContext();
     const { managedTeams } = useDirectReports();
-    const cycleId = params.id as string;
+    const cycleId = (params.id as string) || 'new';
     const isNewCycle = cycleId === 'new';
 
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
     const [saveError, setSaveError] = useState('');
-    const [formData, setFormData] = useState(defaultFormData);
+    const [formData, setFormData] = useState(createDefaultFormData);
 
     const [assignableEmployees, setAssignableEmployees] = useState<AssignableEmployee[]>([]);
     const [loadingEmployees, setLoadingEmployees] = useState(false);
     const [employeeSearch, setEmployeeSearch] = useState('');
-    const [participantView, setParticipantView] = useState<'byManager' | 'list'>('byManager');
+    const [participantView, setParticipantView] = useState<'byManager' | 'list'>('list');
     const [selectedParticipantIds, setSelectedParticipantIds] = useState<string[]>([]);
+    const [selectedReviewers, setSelectedReviewers] = useState<Record<string, string>>({});
+    const [participantTeams, setParticipantTeams] = useState<ManagedTeamOption[]>([]);
+    const [participantTeam, setParticipantTeam] = useState('all');
+    const [setupStep, setSetupStep] = useState(0);
+    const [cycleStatus, setCycleStatus] = useState('draft');
 
     useEffect(() => {
         const fetchCycle = async () => {
@@ -197,6 +218,7 @@ export default function EditAppraisalCyclePage() {
             try {
                 const response = await api.get(`/appraisals/cycles/${cycleId}`);
                 const cycle = response.data.data;
+                setCycleStatus(cycle.status || 'draft');
 
                 setFormData({
                     name: cycle.name,
@@ -205,6 +227,8 @@ export default function EditAppraisalCyclePage() {
                     periodStart: formatDateForInput(cycle.periodStart),
                     periodEnd: formatDateForInput(cycle.periodEnd),
                     okrWeight: cycle.okrWeight,
+                    workflowDefinition: cycle.workflowDefinition || JSON.parse(JSON.stringify(DEFAULT_CYCLE_DESIGN)),
+                    sourceTemplate: cycle.sourceTemplate || { id: 'balanced_performance', name: 'Balanced performance review', version: 1 },
                     scope: cycle.scope || { type: 'organization', targetIds: [] },
                     phases: {
                         selfAssessment: {
@@ -224,7 +248,10 @@ export default function EditAppraisalCyclePage() {
                             endDate: formatDateForInput(cycle.phases?.finalReview?.endDate)
                         }
                     },
-                    settings: cycle.settings
+                    settings: {
+                        ...createDefaultFormData().settings,
+                        ...(cycle.settings || {})
+                    }
                 });
             } catch (err: any) {
                 console.error('Fetch cycle error:', err);
@@ -245,22 +272,14 @@ export default function EditAppraisalCyclePage() {
         const fetchAssignableEmployees = async () => {
             setLoadingEmployees(true);
             try {
-                const response = await api.get('/user/employees-for-appraisal');
+                const response = await api.get('/appraisals/colleague-roster');
                 const employeeList = response.data?.data?.employees || [];
                 if (!isMounted) return;
                 setAssignableEmployees(Array.isArray(employeeList) ? employeeList : []);
+                setParticipantTeams(response.data?.data?.teams || []);
             } catch (primaryError) {
                 console.error('Failed to fetch assignable users', primaryError);
-                try {
-                    const fallbackResponse = await api.get('/user/all-employees');
-                    const fallbackEmployees = fallbackResponse.data?.data || [];
-                    if (!isMounted) return;
-                    setAssignableEmployees(Array.isArray(fallbackEmployees) ? fallbackEmployees : []);
-                } catch (fallbackError: any) {
-                    if (!isMounted) return;
-                    console.error('Failed to fetch fallback assignable users', fallbackError);
-                    setSaveError(fallbackError.response?.data?.error || 'Failed to load employees for this cycle.');
-                }
+                if (isMounted) setSaveError('Could not refresh people and eligible reviewers from Seemplify Identity. Please reload this page.');
             } finally {
                 if (isMounted) {
                     setLoadingEmployees(false);
@@ -286,13 +305,13 @@ export default function EditAppraisalCyclePage() {
     );
 
     const filteredEligibleEmployees = useMemo(
-        () => eligibleEmployees.filter((employee) => matchesEmployeeSearch(employee, employeeSearch)),
-        [eligibleEmployees, employeeSearch]
+        () => eligibleEmployees.filter((employee) => matchesEmployeeSearch(employee, employeeSearch) && (participantTeam === 'all' || (employee.teamIds || [employee.teamId]).includes(participantTeam))),
+        [eligibleEmployees, employeeSearch, participantTeam]
     );
 
     const filteredIneligibleEmployees = useMemo(
-        () => ineligibleEmployees.filter((employee) => matchesEmployeeSearch(employee, employeeSearch)),
-        [ineligibleEmployees, employeeSearch]
+        () => ineligibleEmployees.filter((employee) => matchesEmployeeSearch(employee, employeeSearch) && (participantTeam === 'all' || (employee.teamIds || [employee.teamId]).includes(participantTeam))),
+        [ineligibleEmployees, employeeSearch, participantTeam]
     );
 
     const selectedParticipants = useMemo(
@@ -334,7 +353,7 @@ export default function EditAppraisalCyclePage() {
     };
 
     const selectAllEligible = () => {
-        setSelectedParticipantIds(eligibleEmployees.map((employee) => employee.userId));
+        setSelectedParticipantIds(previous => [...new Set([...previous, ...filteredEligibleEmployees.map(employee => employee.userId)])]);
     };
 
     const clearSelectedParticipants = () => {
@@ -363,17 +382,36 @@ export default function EditAppraisalCyclePage() {
             setSaveError('Select at least one eligible employee before creating the cycle.');
             return;
         }
+        if (isNewCycle && selectedParticipants.some(employee => !employee.reviewerOptions?.some(reviewer => reviewer.userId === selectedReviewers[employee.userId]))) {
+            setSaveError('Choose a reviewer for every selected employee.');
+            return;
+        }
+
+        const designErrors = validateCycleDesign(formData.workflowDefinition);
+        if (designErrors.length > 0) {
+            setSaveError(designErrors[0]);
+            return;
+        }
 
         setSaving(true);
         try {
+            const draftConfiguration = {
+                ...formData,
+                settings: {
+                    ...formData.settings,
+                    requireOkrAlignment: formData.workflowDefinition.stages.goalSetting?.enabled !== false
+                }
+            };
             if (isNewCycle) {
                 const scope = buildScopeFromEmployees(isHRAdmin, selectedParticipants);
                 await api.post('/appraisals/cycles', {
-                    ...formData,
+                    ...draftConfiguration,
                     scope,
                     launchNow: true,
+                    reviewerMode: 'selected',
                     employees: selectedParticipants.map((employee) => ({
                         userId: employee.userId,
+                        reviewerId: selectedReviewers[employee.userId],
                         name: employee.name,
                         email: employee.email,
                         department: employee.department,
@@ -391,7 +429,10 @@ export default function EditAppraisalCyclePage() {
                     }))
                 });
             } else {
-                await api.put(`/appraisals/cycles/${cycleId}`, formData);
+                const updatePayload = cycleStatus === 'draft'
+                    ? draftConfiguration
+                    : Object.fromEntries(Object.entries(formData).filter(([key]) => !['workflowDefinition', 'sourceTemplate', 'okrWeight'].includes(key)));
+                await api.put(`/appraisals/cycles/${cycleId}`, updatePayload);
             }
 
             router.push('/admin/appraisal-cycles');
@@ -401,6 +442,53 @@ export default function EditAppraisalCyclePage() {
         } finally {
             setSaving(false);
         }
+    };
+
+    const handlePrimaryAction = () => {
+        setSaveError('');
+
+        if (!isNewCycle) {
+            handleSave();
+            return;
+        }
+
+        if (setupStep === 0) {
+            if (!formData.name.trim()) {
+                setSaveError('Give this review cycle a clear name, such as “2026 Mid-Year Review”.');
+                return;
+            }
+            if (!formData.periodStart || !formData.periodEnd) {
+                setSaveError('Choose the performance period this review covers.');
+                return;
+            }
+            if (new Date(formData.periodStart) > new Date(formData.periodEnd)) {
+                setSaveError('The performance period must end after it starts.');
+                return;
+            }
+            setSetupStep(1);
+            return;
+        }
+
+        if (setupStep === 1) {
+            const designErrors = validateCycleDesign(formData.workflowDefinition);
+            if (designErrors.length > 0) {
+                setSaveError(designErrors[0]);
+                return;
+            }
+            setSetupStep(2);
+            return;
+        }
+
+        if (setupStep === 2) {
+            if (selectedParticipants.length === 0) {
+                setSaveError('Choose at least one employee with an eligible reviewer.');
+                return;
+            }
+            setSetupStep(3);
+            return;
+        }
+
+        handleSave();
     };
 
     if (loading) {
@@ -443,21 +531,41 @@ export default function EditAppraisalCyclePage() {
                         </Typography>
                     </Box>
                 </Box>
-                <Button
-                    variant="contained"
-                    startIcon={saving ? <CircularProgress size={18} color="inherit" /> : (isNewCycle ? <RocketLaunch /> : <Save />)}
-                    onClick={handleSave}
-                    disabled={saving || (isNewCycle && loadingEmployees)}
-                >
-                    {isNewCycle ? 'Create And Launch' : 'Save Changes'}
-                </Button>
+                <Stack direction="row" spacing={1}>
+                    {isNewCycle && setupStep > 0 && (
+                        <Button variant="outlined" onClick={() => setSetupStep((current) => current - 1)} disabled={saving}>
+                            Previous
+                        </Button>
+                    )}
+                    <Button
+                        variant="contained"
+                        startIcon={saving ? <CircularProgress size={18} color="inherit" /> : (isNewCycle && setupStep === 3 ? <RocketLaunch /> : (!isNewCycle ? <Save /> : undefined))}
+                        onClick={handlePrimaryAction}
+                        disabled={saving || (isNewCycle && loadingEmployees)}
+                    >
+                        {!isNewCycle ? 'Save Changes' : setupStep === 3 ? 'Launch Review Cycle' : 'Continue'}
+                    </Button>
+                </Stack>
             </Box>
 
             {isNewCycle && (
-                <Alert severity="info" sx={{ mb: 3 }}>
-                    <AlertTitle>New cycle flow</AlertTitle>
-                    Step 1: define the cycle. Step 2: choose the employees who should participate. Step 3: create it once and the cycle goes active immediately.
-                </Alert>
+                <Box sx={{ mb: 3, px: { xs: 0, md: 1 } }}>
+                    <Box sx={{ display: { xs: 'block', sm: 'none' } }}>
+                        <Typography variant="subtitle2" sx={{ mb: 1 }}>
+                            Step {setupStep + 1} of {setupStepLabels.length} · {setupStepLabels[setupStep]}
+                        </Typography>
+                        <LinearProgress
+                            variant="determinate"
+                            value={((setupStep + 1) / setupStepLabels.length) * 100}
+                            aria-label={`Cycle setup progress: step ${setupStep + 1} of ${setupStepLabels.length}`}
+                        />
+                    </Box>
+                    <Stepper activeStep={setupStep} sx={{ display: { xs: 'none', sm: 'flex' } }}>
+                        {setupStepLabels.map((label) => (
+                            <Step key={label}><StepLabel>{label}</StepLabel></Step>
+                        ))}
+                    </Stepper>
+                </Box>
             )}
 
             {saveError && (
@@ -467,8 +575,8 @@ export default function EditAppraisalCyclePage() {
             )}
 
             <Grid container spacing={3}>
-                <Grid size={{ xs: 12, lg: 8 }}>
-                    <Card sx={{ mb: 3 }}>
+                <Grid size={{ xs: 12 }} sx={{ display: isNewCycle && setupStep === 3 ? 'none' : 'block' }}>
+                    {(!isNewCycle || setupStep === 0) && <Card sx={{ mb: 3 }}>
                         <CardContent>
                             <Typography variant="h6" gutterBottom>Cycle Details</Typography>
                             <Grid container spacing={2}>
@@ -526,9 +634,9 @@ export default function EditAppraisalCyclePage() {
                                 </Grid>
                             </Grid>
                         </CardContent>
-                    </Card>
+                    </Card>}
 
-                    <Card sx={{ mb: 3 }}>
+                    {!isNewCycle && <Card sx={{ mb: 3 }}>
                         <CardContent>
                             <Typography variant="h6" gutterBottom>Phase Timeline</Typography>
                             <Typography variant="body2" color="text.secondary" paragraph>
@@ -585,16 +693,42 @@ export default function EditAppraisalCyclePage() {
                                 ))}
                             </Grid>
                         </CardContent>
-                    </Card>
+                    </Card>}
 
-                    {isNewCycle && (
+                    {isNewCycle && setupStep === 0 && (
+                        <Alert severity="info">Next, you will choose a template and customize the stages, questions, evidence, and scoring before selecting participants.</Alert>
+                    )}
+
+                    {isNewCycle && setupStep === 1 && (
+                        <Card>
+                            <CardContent>
+                                <CycleDesignBuilder
+                                    design={formData.workflowDefinition}
+                                    sourceTemplate={formData.sourceTemplate}
+                                    canSaveTemplate={isHRAdmin}
+                                    onChange={(workflowDefinition) => setFormData((current) => ({
+                                        ...current,
+                                        workflowDefinition,
+                                        okrWeight: workflowDefinition.scoring.goalsWeight,
+                                        settings: {
+                                            ...current.settings,
+                                            requireSignOff: workflowDefinition.stages.acknowledgement?.enabled !== false
+                                        }
+                                    }))}
+                                    onTemplateChange={(sourceTemplate) => setFormData((current) => ({ ...current, sourceTemplate }))}
+                                />
+                            </CardContent>
+                        </Card>
+                    )}
+
+                    {isNewCycle && setupStep === 2 && (
                         <Card>
                             <CardContent>
                                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap', mb: 2 }}>
                                     <Box>
                                         <Typography variant="h6" gutterBottom>Choose Participants</Typography>
                                         <Typography variant="body2" color="text.secondary">
-                                            Eligible employees have a real manager in the hierarchy. Top-level users without a manager stay visible here, but they cannot be selected.
+                                            Choose people from your permitted teams, including leaders. In the confirmation step, select an eligible reviewer for each person. A reporting manager is not required when an HR manager or administrator can conduct the review.
                                         </Typography>
                                     </Box>
                                     <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
@@ -604,6 +738,7 @@ export default function EditAppraisalCyclePage() {
                                     </Stack>
                                 </Box>
 
+                                <TextField select fullWidth label="Filter by team" value={participantTeam} onChange={event => setParticipantTeam(event.target.value)} helperText="Selections are kept when you change filters." sx={{ mb: 2 }}><MenuItem value="all">All available teams</MenuItem>{participantTeams.map(team => { const id = String(team.id || team._id || team.teamId || ''); return <MenuItem key={id} value={id}>{team.name || team.teamName || 'Team'}</MenuItem>; })}</TextField>
                                 <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }}>
                                     <TextField
                                         fullWidth
@@ -620,7 +755,7 @@ export default function EditAppraisalCyclePage() {
                                     />
                                     <Stack direction="row" spacing={1}>
                                         <Button variant="outlined" onClick={selectAllEligible} disabled={eligibleEmployees.length === 0}>
-                                            Select All Eligible
+                                            Select All Shown
                                         </Button>
                                         <Button variant="text" onClick={clearSelectedParticipants} disabled={selectedParticipantIds.length === 0}>
                                             Clear
@@ -629,7 +764,7 @@ export default function EditAppraisalCyclePage() {
                                 </Stack>
 
                                 <Tabs value={participantView} onChange={(_, value) => setParticipantView(value)} sx={{ mb: 2 }}>
-                                    <Tab value="byManager" label="By Manager" />
+                                    <Tab value="byManager" label="By Reporting Manager" />
                                     <Tab value="list" label="List View" />
                                 </Tabs>
 
@@ -773,7 +908,7 @@ export default function EditAppraisalCyclePage() {
                                                                         .join(' | ')}
                                                                 </Typography>
                                                                 <Typography variant="caption" color="warning.main" display="block" sx={{ mt: 0.5 }}>
-                                                                    {employee.selectionBlockedReason || 'No manager is assigned for this employee.'}
+                                                                    {employee.selectionBlockedReason || 'No eligible reviewer is assigned in Seemplify Identity.'}
                                                                 </Typography>
                                                             </Box>
                                                         ))}
@@ -788,15 +923,42 @@ export default function EditAppraisalCyclePage() {
                     )}
                 </Grid>
 
-                <Grid size={{ xs: 12, lg: 4 }}>
+                {(!isNewCycle || setupStep === 3) && <Grid size={{ xs: 12 }}>
                     {isNewCycle ? (
                         <Card sx={{ mb: 3 }}>
                             <CardContent>
-                                <Typography variant="h6" gutterBottom>Launch Summary</Typography>
+                                <Typography variant="h6" gutterBottom>Confirm and launch</Typography>
                                 <Stack spacing={2}>
+                                    <Grid container spacing={2}>
+                                        <Grid size={{ xs: 12, md: 4 }}>
+                                            <Typography variant="body2" color="text.secondary">Cycle</Typography>
+                                            <Typography fontWeight={700}>{formData.name}</Typography>
+                                            <Typography variant="body2" color="text.secondary">{cycleTypeLabels[formData.cycleType]}</Typography>
+                                        </Grid>
+                                        <Grid size={{ xs: 12, md: 4 }}>
+                                            <Typography variant="body2" color="text.secondary">Performance period</Typography>
+                                            <Typography fontWeight={700}>{formData.periodStart} to {formData.periodEnd}</Typography>
+                                        </Grid>
+                                        <Grid size={{ xs: 12, md: 4 }}>
+                                            <Typography variant="body2" color="text.secondary">Participants</Typography>
+                                            <Typography fontWeight={700}>{selectionSummary.selected} employee{selectionSummary.selected === 1 ? '' : 's'}</Typography>
+                                        </Grid>
+                                    </Grid>
+                                    <Divider />
                                     <Box>
-                                        <Typography variant="overline" color="text.secondary">Selected Participants</Typography>
-                                        <Typography variant="h3" fontWeight={700}>{selectionSummary.selected}</Typography>
+                                        <Typography variant="body2" color="text.secondary">Review design</Typography>
+                                        <Typography fontWeight={700}>{formData.sourceTemplate.name}</Typography>
+                                        <Typography variant="body2" color="text.secondary">
+                                            {formData.workflowDefinition.sections.length} sections · {formData.workflowDefinition.sections.reduce((sum, section) => sum + section.questions.length, 0)} custom questions
+                                        </Typography>
+                                    </Box>
+                                    <Divider />
+                                    <Box>
+                                        <Typography variant="body2" fontWeight={700} gutterBottom>Selected employees</Typography>
+                                        <Typography variant="body2" color="text.secondary">
+                                            {selectedParticipants.map((employee) => employee.name).join(', ')}
+                                        </Typography>
+                                        <Stack spacing={2} mt={2}>{selectedParticipants.map(employee => <TextField key={employee.userId} select required fullWidth label={`Reviewer for ${employee.name}`} value={selectedReviewers[employee.userId] || ''} onChange={event => setSelectedReviewers(previous => ({ ...previous, [employee.userId]: event.target.value }))} helperText="Choose the team lead, line manager, HR manager or administrator who will conduct this appraisal.">{(employee.reviewerOptions || []).map(reviewer => <MenuItem key={reviewer.userId} value={reviewer.userId}>{reviewer.name} · {reviewer.role.replace(/_/g, ' ')}</MenuItem>)}</TextField>)}</Stack>
                                     </Box>
                                     <Divider />
                                     <Stack spacing={1}>
@@ -891,24 +1053,19 @@ export default function EditAppraisalCyclePage() {
                         </Card>
                     )}
 
-                    <Card sx={{ mb: 3 }}>
+                    {!isNewCycle && <Card sx={{ mb: 3 }}>
                         <CardContent>
-                            <Typography variant="h6" gutterBottom>Rating Configuration</Typography>
-                            <Box sx={{ mt: 2 }}>
-                                <Typography variant="subtitle2" gutterBottom>OKR Weight: {formData.okrWeight}%</Typography>
-                                <Slider
-                                    value={formData.okrWeight}
-                                    onChange={(_, value) => setFormData({ ...formData, okrWeight: value as number })}
-                                    min={0}
-                                    max={100}
-                                    valueLabelDisplay="auto"
-                                />
-                                <Typography variant="caption" color="text.secondary">
-                                    Competency Weight: {100 - formData.okrWeight}%
-                                </Typography>
-                            </Box>
+                            <CycleDesignBuilder
+                                design={formData.workflowDefinition}
+                                sourceTemplate={formData.sourceTemplate}
+                                canSaveTemplate={false}
+                                readOnly={cycleStatus !== 'draft'}
+                                onChange={(workflowDefinition) => setFormData((current) => ({ ...current, workflowDefinition, okrWeight: workflowDefinition.scoring.goalsWeight }))}
+                                onTemplateChange={(sourceTemplate) => setFormData((current) => ({ ...current, sourceTemplate }))}
+                            />
+                            {cycleStatus !== 'draft' && <Alert severity="info" sx={{ mt: 2 }}>This design is frozen because the cycle has launched. Duplicate the cycle to create a revised version.</Alert>}
                         </CardContent>
-                    </Card>
+                    </Card>}
 
                     <Card>
                         <CardContent>
@@ -933,7 +1090,7 @@ export default function EditAppraisalCyclePage() {
                             </Box>
                         </CardContent>
                     </Card>
-                </Grid>
+                </Grid>}
             </Grid>
         </Box>
     );

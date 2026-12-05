@@ -1,8 +1,11 @@
 import dotenv from 'dotenv'
+import crypto from 'crypto'
+import { BlobSASPermissions, BlobServiceClient, StorageSharedKeyCredential } from '@azure/storage-blob'
 import { v2 as cloudinary } from 'cloudinary'
 import { existsSync, readFileSync } from 'fs'
 import { fileURLToPath } from 'url'
 import { dirname, resolve } from 'path'
+import { resolveStoragePlatformConfiguration } from './platformConfigurationClient.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -101,6 +104,9 @@ const parseCloudinaryUrl = (cloudinaryUrl) => {
   }
 }
 
+const buildCloudinaryUrl = ({ apiKey, apiSecret, cloudName }) =>
+  `cloudinary://${encodeURIComponent(apiKey)}:${encodeURIComponent(apiSecret)}@${cloudName}`
+
 const applyDotenvFromKnownLocations = () => {
   for (const envPath of ENV_PATH_CANDIDATES) {
     if (!existsSync(envPath)) continue
@@ -174,7 +180,7 @@ const ensureCloudinaryConfigured = () => {
       process.env.CLOUDINARY_CLOUD_NAME = parsedFromUrl.cloudName
       process.env.CLOUDINARY_API_KEY = parsedFromUrl.apiKey
       process.env.CLOUDINARY_API_SECRET = parsedFromUrl.apiSecret
-      process.env.CLOUDINARY_URL = `cloudinary://${parsedFromUrl.apiKey}:${parsedFromUrl.apiSecret}@${parsedFromUrl.cloudName}`
+      process.env.CLOUDINARY_URL = buildCloudinaryUrl(parsedFromUrl)
       return true
     }
   }
@@ -188,7 +194,7 @@ const ensureCloudinaryConfigured = () => {
     process.env.CLOUDINARY_CLOUD_NAME = cloudName
     process.env.CLOUDINARY_API_KEY = apiKey
     process.env.CLOUDINARY_API_SECRET = apiSecret
-    process.env.CLOUDINARY_URL = `cloudinary://${apiKey}:${apiSecret}@${cloudName}`
+    process.env.CLOUDINARY_URL = buildCloudinaryUrl({ apiKey, apiSecret, cloudName })
     return true
   }
 
@@ -197,17 +203,41 @@ const ensureCloudinaryConfigured = () => {
 
 export const isCloudinaryConfigured = () => ensureCloudinaryConfigured()
 
-export const uploadBufferToCloudinary = ({
+export const uploadBufferToCloudinary = async ({
   buffer,
   filename,
   folder,
   resourceType = 'auto'
 }) => {
-  if (!ensureCloudinaryConfigured()) {
+  const policy = await resolveStoragePlatformConfiguration({ force: true }).catch(() => null)
+  if (!policy?.configured) throw new Error('Managed file storage is unavailable')
+  if (policy.defaultProvider === 'azure-blob') {
+    const configuration = policy.providers.azureBlob
+    const credential = new StorageSharedKeyCredential(configuration.accountName, configuration.accountKey)
+    const service = new BlobServiceClient(configuration.endpoint, credential)
+    const safeFolder = String(folder || 'learning').split('/').filter(Boolean)
+      .map((part) => part.replace(/[^a-zA-Z0-9._-]+/gu, '-').slice(0, 80)).join('/')
+    const safeFilename = String(filename || 'file').replace(/[^a-zA-Z0-9._-]+/gu, '-').slice(-180)
+    const storageKey = `${safeFolder}/${crypto.randomUUID()}-${safeFilename}`
+    const blob = service.getContainerClient(configuration.containerName).getBlockBlobClient(storageKey)
+    await blob.uploadData(buffer, { blobHTTPHeaders: { blobContentType: 'application/octet-stream' } })
+    const url = await blob.generateSasUrl({ permissions: BlobSASPermissions.parse('r'), expiresOn: new Date(Date.now() + 10 * 365 * 24 * 60 * 60_000) })
+    return {
+      secure_url: url, public_id: storageKey, resource_type: 'blob', bytes: buffer.length,
+      storageProvider: 'azure-blob', storageKey, storageContainer: configuration.containerName
+    }
+  }
+  const cloudinaryConfiguration = policy.providers?.cloudinary
+  if (!cloudinaryConfiguration?.configured) {
     throw new Error('Cloudinary configuration missing')
   }
+  cloudinary.config({
+    cloud_name: cloudinaryConfiguration.cloudName,
+    api_key: cloudinaryConfiguration.apiKey,
+    api_secret: cloudinaryConfiguration.apiSecret
+  })
 
-  return new Promise((resolve, reject) => {
+  const uploaded = await new Promise((resolve, reject) => {
     const uploadStream = cloudinary.uploader.upload_stream(
       {
         folder,
@@ -224,9 +254,23 @@ export const uploadBufferToCloudinary = ({
 
     uploadStream.end(buffer)
   })
+  return {
+    ...uploaded,
+    storageProvider: 'cloudinary',
+    storageKey: uploaded.public_id
+  }
 }
 
-export const deleteFromCloudinary = async ({ publicId, resourceType = 'raw' }) => {
+export const deleteFromCloudinary = async ({ publicId, storageKey, storageProvider, provider, storageContainer, resourceType = 'raw' }) => {
+  if (storageProvider === 'azure-blob' || provider === 'azure-blob') {
+    const policy = await resolveStoragePlatformConfiguration()
+    const configuration = policy.providers?.azureBlob
+    if (!configuration?.configured) throw new Error('Azure Blob Storage is not configured')
+    const credential = new StorageSharedKeyCredential(configuration.accountName, configuration.accountKey)
+    const service = new BlobServiceClient(configuration.endpoint, credential)
+    return service.getContainerClient(storageContainer || configuration.containerName)
+      .getBlockBlobClient(storageKey || publicId).deleteIfExists({ deleteSnapshots: 'include' })
+  }
   if (!ensureCloudinaryConfigured()) {
     throw new Error('Cloudinary configuration missing')
   }
@@ -241,7 +285,3 @@ export const deleteFromCloudinary = async ({ publicId, resourceType = 'raw' }) =
 }
 
 export default cloudinary
-
-if (!isCloudinaryConfigured()) {
-  console.warn('Cloudinary is not fully configured. Uploads will fail until env vars are set.')
-}

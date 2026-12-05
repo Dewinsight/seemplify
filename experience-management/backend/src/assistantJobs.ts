@@ -8,7 +8,7 @@ import {
   assistantWorkProductResult
 } from './assistantSchemas.js';
 import { getJobProviderResult, saveJobProviderResult, updateJob } from './database.js';
-import { TerraError } from './terraClient.js';
+import { AiProviderError } from './aiProviderError.js';
 import type { AiJob } from './types.js';
 
 type JobOutput = { output: unknown; runtime: unknown };
@@ -125,6 +125,7 @@ async function structuredAssistant<T>(input: {
   const result = await completeWithAi({
     spaceId: input.job.spaceId,
     userId: input.job.requestedBy,
+    actionId: input.job.kind,
     providerSnapshot: input.job.input._aiRuntime as AiProviderSnapshot | undefined,
     activity: input.activity,
     requestId: input.job.id,
@@ -137,7 +138,7 @@ async function structuredAssistant<T>(input: {
   });
   const parsed = input.validator.safeParse(result.data);
   if (!parsed.success) {
-    throw new TerraError(
+    throw new AiProviderError(
       `The AI provider returned invalid ${input.schemaName}: ${parsed.error.issues.slice(0, 5).map((issue) => issue.message).join('; ')}`,
       'AI_SCHEMA_INVALID', 502, false
     );
@@ -167,10 +168,13 @@ export async function executeAssistantJob(job: AiJob): Promise<JobOutput> {
     });
   }
   if (job.kind === 'assistant.email_draft') {
+    const compose = snapshot.compose === true;
     return structuredAssistant({
       job, runId, activity: 'experience.assistant.email_draft', schemaName: 'experience_assistant_email_draft',
       jsonSchema: assistantJsonSchemas.emailDraft, validator: assistantEmailDraftResult,
-      prompt: `Draft a reply to this immutable email-thread snapshot for human review. Respect the requested tone and instructions, but never claim the reply was sent and do not introduce facts absent from the thread. The body must be plain text.\nThread snapshot and drafting preferences: ${boundedPrompt(snapshot)}`,
+      prompt: compose
+        ? `Draft a new email for human review using only the supplied recipients, subject hint, instructions, and tone. Do not invent facts, commitments, dates, or prior conversation. Never claim the email was sent. The body must be plain text.\nCompose request: ${boundedPrompt(snapshot)}`
+        : `Draft a reply to this immutable email-thread snapshot for human review. Respect the requested tone and instructions, but never claim the reply was sent and do not introduce facts absent from the thread. The body must be plain text.\nThread snapshot and drafting preferences: ${boundedPrompt(snapshot)}`,
       maxTokens: 4_000
     });
   }

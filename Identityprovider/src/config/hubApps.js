@@ -2,9 +2,178 @@
  * Hub Apps Configuration
  * Environment-aware app definitions for Identity Provider hub
  */
+import { hasN8nCandidateAccess } from '../utils/n8nCandidateAccess.js'
 
 // Determine environment from NODE_ENV
 const isProduction = process.env.NODE_ENV === 'production'
+
+function productionSafeUrl(value, fallback) {
+  const configured = String(value || '').trim()
+  if (!configured) return fallback
+  try {
+    const hostname = new URL(configured).hostname.toLowerCase()
+    if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || !hostname.includes('.')) return fallback
+  } catch {
+    return fallback
+  }
+  return configured
+}
+
+function hasConfiguredUrl(value) {
+  return Boolean(String(value || '').trim())
+}
+
+function environmentFlagEnabled(value) {
+  return ['1', 'true', 'yes', 'on'].includes(String(value || '').trim().toLowerCase())
+}
+
+const N8N_EDITOR_HOSTS = new Set([
+  'automations.seemplifyai.com'
+])
+const WORKSPACE_HOSTS = new Set([
+  'workspace.seemplifyai.com'
+])
+const WORKSPACE_AUTOMATION_PRODUCTION_ORIGIN = 'https://workspace.seemplifyai.com'
+const WORKSPACE_AUTOMATION_API_PRODUCTION_ORIGIN = 'https://api-workspace.seemplifyai.com'
+const WORKSPACE_AUTOMATION_DEVELOPMENT_ORIGINS = new Set([
+  WORKSPACE_AUTOMATION_PRODUCTION_ORIGIN,
+  'http://localhost:4200'
+])
+
+function pinnedHttpsUrl(value, allowedHosts, requiredPath = '') {
+  try {
+    const parsed = new URL(String(value || '').trim())
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return ''
+    if (!allowedHosts.has(parsed.hostname.toLowerCase())) return ''
+    if (requiredPath && parsed.pathname !== requiredPath) return ''
+    return parsed.toString()
+  } catch {
+    return ''
+  }
+}
+
+export function getN8nEditorUrl(env = process.env) {
+  return pinnedHttpsUrl(env.AUTOMATIONS_URL, N8N_EDITOR_HOSTS)
+}
+
+export function getWorkspaceAutomationLaunchUrl(env = process.env) {
+  const launch = pinnedHttpsUrl(env.WORKSPACE_AUTOMATIONS_URL, WORKSPACE_HOSTS, '/automations')
+  if (!launch) return ''
+  const parsed = new URL(launch)
+  if (parsed.searchParams.get('editor') !== 'standalone' || [...parsed.searchParams.keys()].length !== 1) return ''
+  return parsed.toString()
+}
+
+function getPinnedWorkspaceAutomationUrl(value, env = process.env) {
+  try {
+    const parsed = new URL(String(value || '').trim())
+    const allowedOrigins = String(env.NODE_ENV || '').trim().toLowerCase() === 'production'
+      ? new Set([WORKSPACE_AUTOMATION_PRODUCTION_ORIGIN])
+      : WORKSPACE_AUTOMATION_DEVELOPMENT_ORIGINS
+    if (!allowedOrigins.has(parsed.origin) || parsed.username || parsed.password) return null
+    if (parsed.pathname !== '/automations' || parsed.hash) return null
+    const queryKeys = [...parsed.searchParams.keys()]
+    if (queryKeys.some((key) => key !== 'editor')) return null
+    if (queryKeys.length && (
+      parsed.searchParams.getAll('editor').length !== 1 ||
+      parsed.searchParams.get('editor') !== 'standalone'
+    )) return null
+    parsed.search = ''
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The Identity editor and external Workspace entry always resolve to the same
+ * Workspace broker. The configured application URL supplies no caller-owned
+ * host, path, query, fragment, or credentials after this validation step.
+ */
+export function getOrganizationScopedAutomationSurfaceUrls(app, organizationId, env = process.env) {
+  if (app?.appId !== 'automation-hub') return null
+
+  const normalizedOrganizationId = String(organizationId || '').trim().toLowerCase()
+  if (!/^[a-f0-9]{24}$/.test(normalizedOrganizationId)) return null
+
+  const workspaceUrl = getPinnedWorkspaceAutomationUrl(app?.url, env)
+  if (!workspaceUrl) return null
+
+  const embedUrl = new URL(workspaceUrl)
+  embedUrl.searchParams.set('organizationId', normalizedOrganizationId)
+
+  const externalUrl = new URL(workspaceUrl)
+  externalUrl.searchParams.set('editor', 'standalone')
+  externalUrl.searchParams.set('organizationId', normalizedOrganizationId)
+
+  return Object.freeze({
+    embedUrl: embedUrl.toString(),
+    externalUrl: externalUrl.toString(),
+    workspaceOrigin: workspaceUrl.origin,
+    workspaceApiOrigin: workspaceUrl.origin === WORKSPACE_AUTOMATION_PRODUCTION_ORIGIN
+      ? WORKSPACE_AUTOMATION_API_PRODUCTION_ORIGIN
+      : 'http://localhost:3333'
+  })
+}
+
+/**
+ * Only the absence of a query or the exact `surface=external` query selects a
+ * surface. Arrays, duplicate keys, and additional parameters fail closed.
+ */
+export function resolveAutomationHubSurface(query = {}) {
+  if (!query || typeof query !== 'object' || Array.isArray(query)) return ''
+  const keys = Object.keys(query)
+  if (keys.length === 0) return 'embedded'
+  if (keys.length === 1 && keys[0] === 'surface' && query.surface === 'external') return 'external'
+  return ''
+}
+
+/**
+ * Carry Identity's active organization into the Workspace-hosted standalone
+ * n8n surface. Workspace still resolves the reference against the current
+ * user's entitled organization list before it selects anything.
+ */
+export function getOrganizationScopedDirectLaunchUrl(app, organizationId) {
+  const configuredUrl = String(app?.url || '').trim()
+  if (app?.appId !== 'automation-hub') return configuredUrl
+  return getOrganizationScopedAutomationSurfaceUrls(app, organizationId)?.externalUrl || ''
+}
+
+/**
+ * Community is intentionally dormant in production until its public DNS,
+ * Workspace routes, and protected OIDC client secret have all been deployed.
+ * Development keeps its existing zero-configuration local defaults.
+ */
+export function isCommunityProductionReady(env = process.env) {
+  return environmentFlagEnabled(env.COMMUNITY_PRODUCTION_ENABLED) &&
+    Boolean(productionSafeUrl(env.COMMUNITY_URL, '')) &&
+    Boolean(productionSafeUrl(env.COMMUNITY_API_URL, '')) &&
+    Boolean(String(env.COMMUNITY_OIDC_CLIENT_SECRET || '').trim())
+}
+
+/**
+ * Keep the n8n surface dormant until its editor, Workspace-brokered launch,
+ * and delegated Workspace-node client have all been explicitly provisioned.
+ * End users never enter through n8n's native OIDC account namespace: both the
+ * Hub card and embedded editor use Workspace's organization-scoped exchange.
+ */
+export function isN8nProductionReady(env = process.env) {
+  return environmentFlagEnabled(env.N8N_HUB_ENABLED) && isN8nIntegrationReady(env)
+}
+
+function isN8nIntegrationReady(env = process.env) {
+  return environmentFlagEnabled(env.N8N_INTEGRATION_ENABLED) &&
+    Boolean(getN8nEditorUrl(env)) &&
+    Boolean(getWorkspaceAutomationLaunchUrl(env)) &&
+    Boolean(String(env.N8N_WORKSPACE_NODE_OIDC_CLIENT_SECRET || '').trim())
+}
+
+/** Never mutate the static catalog or accept preview context from a request. */
+export function withN8nCandidateReadiness(app, options = {}, env = process.env, now = Date.now()) {
+  if (!app || app.appId !== 'automation-hub' || app.isActive) return app
+  if (!isN8nIntegrationReady(env) || !hasN8nCandidateAccess(options.candidateContext, env, now)) return app
+  return { ...app, isActive: true }
+}
 
 // Development apps configuration
 const developmentApps = [
@@ -77,8 +246,7 @@ const developmentApps = [
     isPublic: true,
     category: 'hr',
     order: 3,
-    badge: 'Beta',
-    isBeta: true
+    badge: 'New'
   },
   {
     appId: 'payroll-management',
@@ -93,8 +261,7 @@ const developmentApps = [
     isPublic: true,
     category: 'hr',
     order: 4,
-    badge: 'Beta',
-    isBeta: true
+    badge: 'New'
   },
   {
     appId: 'time-attendance',
@@ -125,18 +292,82 @@ const developmentApps = [
     order: 7
   },
   {
-    appId: 'zulip',
-    name: 'Seemplify Chat',
-    description: 'Thread-based team messaging and collaboration',
-    icon: 'chat-bubble-left-right',
-    color: '#6492fe',
-    url: process.env.ZULIP_URL || 'http://localhost:80',
-    apiUrl: process.env.ZULIP_URL || 'http://localhost:80',
-    clientId: 'zulip',
+    appId: 'seemplify-learning',
+    name: 'Learning',
+    description: 'Organisation learning, internal courses, and staff development',
+    icon: 'academic-cap',
+    color: '#0f766e',
+    url: process.env.SEEMPLIFY_LEARNING_URL || 'http://localhost:5012',
+    apiUrl: process.env.SEEMPLIFY_LEARNING_URL || 'http://localhost:5012',
+    clientId: 'seemplify-learning',
     isActive: true,
     isPublic: true,
-    category: 'communication',
-    order: 8
+    category: 'productivity',
+    order: 7.5,
+    badge: 'Beta',
+    isBeta: true
+  },
+  {
+    appId: 'messaging',
+    name: 'Workspace',
+    description: 'Messages, AI, boards, notes, pages, and meetings in one connected team workspace',
+    icon: 'chat-bubble-left-right',
+    color: '#5f6654',
+    url: process.env.MESSAGING_URL || 'http://localhost:4200',
+    apiUrl: process.env.MESSAGING_API_URL || 'http://localhost:3333',
+    clientId: 'messaging',
+    isActive: true,
+    isPublic: true,
+    category: 'productivity',
+    order: 8,
+    badge: 'Beta',
+    isBeta: true
+  },
+  {
+    appId: 'community',
+    name: 'Community',
+    description: 'Public conversations, communities, articles, events, and connections',
+    icon: 'users',
+    color: '#5f6654',
+    url: process.env.COMMUNITY_URL || 'http://localhost:4200',
+    apiUrl: process.env.COMMUNITY_API_URL || process.env.MESSAGING_API_URL || 'http://localhost:3333',
+    oidcStartPath: '/api/auth/oidc/community/start',
+    clientId: 'community',
+    organizationRequired: false,
+    isActive: true,
+    isPublic: true,
+    category: 'productivity',
+    order: 8.1,
+    badge: 'Beta',
+    isBeta: true
+  },
+   {
+    appId: 'approver',
+    name: 'Approver',
+    description: 'Govern AI initiatives, policies, reviews, and executive approvals',
+    icon: 'check-badge',
+    color: '#7b3fc0',
+    url: process.env.APPROVER_URL || 'http://localhost:5000',
+    apiUrl: process.env.APPROVER_URL || 'http://localhost:5000',
+    clientId: 'approver',
+    isActive: true,
+    isPublic: true,
+    category: 'productivity',
+    order: 8.5
+  },
+  {
+    appId: 'experience-management',
+    name: 'Experience Management',
+    description: 'Research, listening, journeys, and action in one evidence-led workspace',
+    icon: 'chart-bar',
+    color: '#7048e8',
+    url: process.env.EXPERIENCE_MANAGEMENT_URL || 'http://localhost:5410',
+    apiUrl: process.env.EXPERIENCE_MANAGEMENT_URL || 'http://localhost:5410',
+    clientId: 'experience-management',
+    isActive: true,
+    isPublic: true,
+    category: 'insights',
+    order: 8.25
   }
 ]
 
@@ -151,7 +382,7 @@ const productionApps = [
     url: process.env.OPENWEBUI_URL || 'https://ai.seemplifyai.com',
     apiUrl: process.env.OPENWEBUI_URL || 'https://ai.seemplifyai.com',
     clientId: 'openwebui',
-    isActive: true,
+    isActive: hasConfiguredUrl(process.env.OPENWEBUI_URL),
     isPublic: true,
     category: 'ai',
     order: 6
@@ -165,7 +396,7 @@ const productionApps = [
     url: process.env.OUTLINE_URL || 'https://docs.seemplifyai.com',
     apiUrl: process.env.OUTLINE_URL || 'https://docs.seemplifyai.com',
     clientId: 'outline',
-    isActive: true,
+    isActive: hasConfiguredUrl(process.env.OUTLINE_URL),
     isPublic: true,
     category: 'productivity',
     order: 5
@@ -204,15 +435,14 @@ const productionApps = [
     description: 'AI-powered OKRs, reviews, and continuous feedback',
     icon: 'chart-bar',
     color: '#8b5cf6',
-    url: process.env.PERFORMANCE_MANAGEMENT_URL,
-    apiUrl: process.env.PERFORMANCE_MANAGEMENT_API_URL,
+    url: productionSafeUrl(process.env.PERFORMANCE_MANAGEMENT_URL, 'https://performance.seemplifyai.com'),
+    apiUrl: productionSafeUrl(process.env.PERFORMANCE_MANAGEMENT_API_URL, 'https://api-performance.seemplifyai.com'),
     clientId: 'performance-management',
     isActive: true,
     isPublic: true,
     category: 'hr',
     order: 3,
-    badge: 'Beta',
-    isBeta: true
+    badge: 'New'
   },
   {
     appId: 'payroll-management',
@@ -220,15 +450,14 @@ const productionApps = [
     description: 'Salary processing, bonuses, and compensation management',
     icon: 'currency-dollar',
     color: '#f59e0b',
-    url: process.env.PAYROLL_MANAGEMENT_URL,
-    apiUrl: process.env.PAYROLL_MANAGEMENT_API_URL,
+    url: productionSafeUrl(process.env.PAYROLL_MANAGEMENT_URL, 'https://payroll.seemplifyai.com'),
+    apiUrl: productionSafeUrl(process.env.PAYROLL_MANAGEMENT_API_URL, 'https://api-payroll.seemplifyai.com'),
     clientId: 'payroll-management',
     isActive: true,
     isPublic: true,
     category: 'hr',
     order: 4,
-    badge: 'Beta',
-    isBeta: true
+    badge: 'New'
   },
   {
     appId: 'time-attendance',
@@ -259,18 +488,82 @@ const productionApps = [
     order: 7
   },
   {
-    appId: 'zulip',
-    name: 'Seemplify Chat',
-    description: 'Thread-based team messaging and collaboration',
-    icon: 'chat-bubble-left-right',
-    color: '#6492fe',
-    url: process.env.ZULIP_URL || 'https://chat.seemplifyai.com',
-    apiUrl: process.env.ZULIP_URL || 'https://chat.seemplifyai.com',
-    clientId: 'zulip',
+    appId: 'seemplify-learning',
+    name: 'Learning',
+    description: 'Organisation learning, internal courses, and staff development',
+    icon: 'academic-cap',
+    color: '#0f766e',
+    url: productionSafeUrl(process.env.SEEMPLIFY_LEARNING_URL, 'https://learning.seemplifyai.com'),
+    apiUrl: productionSafeUrl(process.env.SEEMPLIFY_LEARNING_URL, 'https://learning.seemplifyai.com'),
+    clientId: 'seemplify-learning',
     isActive: true,
     isPublic: true,
-    category: 'communication',
-    order: 8
+    category: 'productivity',
+    order: 7.5,
+    badge: 'Beta',
+    isBeta: true
+  },
+  {
+    appId: 'messaging',
+    name: 'Workspace',
+    description: 'Messages, AI, boards, notes, pages, and meetings in one connected team workspace',
+    icon: 'chat-bubble-left-right',
+    color: '#5f6654',
+    url: productionSafeUrl(process.env.MESSAGING_URL, 'https://workspace.seemplifyai.com'),
+    apiUrl: productionSafeUrl(process.env.MESSAGING_API_URL, 'https://api-workspace.seemplifyai.com'),
+    clientId: 'messaging',
+    isActive: hasConfiguredUrl(process.env.MESSAGING_URL),
+    isPublic: true,
+    category: 'productivity',
+    order: 8,
+    badge: 'Beta',
+    isBeta: true
+  },
+  {
+    appId: 'community',
+    name: 'Community',
+    description: 'Public conversations, communities, articles, events, and connections',
+    icon: 'users',
+    color: '#5f6654',
+    url: productionSafeUrl(process.env.COMMUNITY_URL, ''),
+    apiUrl: productionSafeUrl(process.env.COMMUNITY_API_URL, ''),
+    oidcStartPath: '/api/auth/oidc/community/start',
+    clientId: 'community',
+    organizationRequired: false,
+    isActive: isCommunityProductionReady(process.env),
+    isPublic: true,
+    category: 'productivity',
+    order: 8.1,
+    badge: 'Beta',
+    isBeta: true
+  },
+   {
+    appId: 'approver',
+    name: 'Approver',
+    description: 'Govern AI initiatives, policies, reviews, and executive approvals',
+    icon: 'check-badge',
+    color: '#7b3fc0',
+    url: productionSafeUrl(process.env.APPROVER_URL, 'https://approver.seemplifyai.com'),
+    apiUrl: productionSafeUrl(process.env.APPROVER_URL, 'https://approver.seemplifyai.com'),
+    clientId: 'approver',
+    isActive: true,
+    isPublic: true,
+    category: 'productivity',
+    order: 8.5
+  },
+  {
+    appId: 'experience-management',
+    name: 'Experience Management',
+    description: 'Research, listening, journeys, and action in one evidence-led workspace',
+    icon: 'chart-bar',
+    color: '#7048e8',
+    url: productionSafeUrl(process.env.EXPERIENCE_MANAGEMENT_URL, 'https://experience.seemplifyai.com'),
+    apiUrl: productionSafeUrl(process.env.EXPERIENCE_MANAGEMENT_URL, 'https://experience.seemplifyai.com'),
+    clientId: 'experience-management',
+    isActive: true,
+    isPublic: true,
+    category: 'insights',
+    order: 8.25
   }
 ]
 
@@ -282,7 +575,8 @@ const productionApps = [
  */
 export function getHubApps(options = {}) {
   const apps = isProduction ? productionApps : developmentApps
-  let filtered = apps.filter(app => app.isActive).sort((a, b) => a.order - b.order)
+  let filtered = apps.map(app => withN8nCandidateReadiness(app, options))
+    .filter(app => app.isActive).sort((a, b) => a.order - b.order)
 
   if (options.isAkwaIbom) {
     filtered = filtered.map(app => {
@@ -297,13 +591,23 @@ export function getHubApps(options = {}) {
 }
 
 /**
+ * Get every registered hub app, including apps disabled in the current environment.
+ * Admin plan configuration uses this so an app can be configured before activation.
+ * @returns {Array} Array of app configurations
+ */
+export function getAllHubApps() {
+  const apps = isProduction ? productionApps : developmentApps
+  return [...apps].sort((a, b) => a.order - b.order)
+}
+
+/**
  * Get single app by ID
  * @param {string} appId - Application ID
  * @returns {Object|undefined} App configuration or undefined
  */
-export function getAppById(appId) {
+export function getAppById(appId, options = {}) {
   const apps = isProduction ? productionApps : developmentApps
-  return apps.find(app => app.appId === appId)
+  return withN8nCandidateReadiness(apps.find(app => app.appId === appId), options)
 }
 
 /**
@@ -314,6 +618,48 @@ export function getAppById(appId) {
 export function getAppApiUrl(appId) {
   const app = getAppById(appId)
   return app?.apiUrl
+}
+
+/**
+ * Resolve the backend that should initiate OIDC for a hub app.
+ * Generic OIDC apps must use their own configured API instead of another
+ * product's backend fallback.
+ *
+ * @param {Object} app Hub application configuration
+ * @param {string} fallbackApiUrl Legacy fallback for apps without an API URL
+ * @returns {string|undefined} OIDC start backend URL
+ */
+export function getOidcLaunchApiUrl(app, fallbackApiUrl) {
+  const configuredApiUrl = String(app?.apiUrl || '').trim()
+  return configuredApiUrl || fallbackApiUrl
+}
+
+/**
+ * Resolve the public OIDC entrypoint exposed by a hub application.
+ * Products may override the default API route when their public OIDC
+ * entrypoint differs.
+ */
+export function getOidcLaunchPath(app) {
+  const configuredPath = String(app?.oidcStartPath || '').trim()
+  if (configuredPath.startsWith('/') && !configuredPath.startsWith('//')) return configuredPath
+  return '/api/auth/oidc/start'
+}
+
+/**
+ * Organization access remains required unless an app explicitly opts out.
+ * This additive default preserves the existing launch contract for every
+ * registered app while allowing account-level products such as Community.
+ */
+export function appRequiresOrganization(app) {
+  return app?.organizationRequired !== false
+}
+
+export function getOrganizationManagedHubApps(options = {}) {
+  return getHubApps(options).filter(appRequiresOrganization)
+}
+
+export function getAllOrganizationManagedHubApps() {
+  return getAllHubApps().filter(appRequiresOrganization)
 }
 
 /**
@@ -331,14 +677,6 @@ export function getAppsByCategory(category) {
  */
 const COMING_SOON_CARDS = [
   {
-    cardId: 'messaging',
-    name: 'Simplified Messaging',
-    description: 'Streamlined team messaging and collaboration',
-    icon: 'chat-bubble-left-right',
-    color: '#64748b',
-    order: 1
-  },
-  {
     cardId: 'payroll',
     name: 'Payroll',
     description: 'Salary processing, bonuses, and compensation management',
@@ -353,6 +691,14 @@ const COMING_SOON_CARDS = [
     icon: 'chart-bar',
     color: '#94a3b8',
     order: 3
+  },
+  {
+    cardId: 'hmo-plans',
+    name: 'HMO Plans',
+    description: 'Employee health plans, family coverage, enrolment, and payroll contributions',
+    icon: 'users',
+    color: '#94a3b8',
+    order: 4
   }
 ]
 

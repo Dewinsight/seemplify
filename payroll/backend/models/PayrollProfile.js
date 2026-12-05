@@ -4,12 +4,13 @@ const Schema = mongoose.Schema;
 /**
  * PayrollProfile Model
  * 
- * Stores employee-specific payroll configuration.
- * This is linked to the IdP user account but contains payroll-specific data
+ * Stores payroll configuration for an employee identity owned by the IdP.
+ * This is an overlay linked to the IdP user account, not a second employee
+ * record. It contains payroll-specific data
  * like salary, bank details, tax info, and recurring allowances/deductions.
  * 
  * Access Control:
- * - HR Admins (owner, admin, hr_manager) can create/edit profiles
+ * - HR Admins (owner, admin, hr_manager) can initialize/edit payroll overlays
  * - Employees can view their own profile (limited fields)
  * - Line Managers can view team members' basic salary info
  */
@@ -31,12 +32,68 @@ const AllowanceSchema = new Schema({
     required: true
   },
   name: { type: String, required: true },
-  amount: { type: Number, required: true, default: 0 },
+  amount: { type: Number, required: true, min: 0, default: 0 },
+  classificationCode: { type: String, trim: true, lowercase: true, default: '' },
+  paymentKind: { type: String, enum: ['cash', 'non_cash'], default: 'cash' },
+  taxTreatment: {
+    type: String,
+    enum: ['jurisdiction_default', 'taxable', 'non_taxable', 'partially_taxable'],
+    default: 'jurisdiction_default'
+  },
+  taxablePercentage: { type: Number, min: 0, max: 100, default: 100 },
+  taxAuthorityReason: { type: String, trim: true, default: '' },
+  taxEvidenceReference: { type: String, trim: true, default: '' },
   isTaxable: { type: Boolean, default: true },
   isActive: { type: Boolean, default: true },
   effectiveFrom: Date,
   effectiveTo: Date,
-  notes: String
+  notes: String,
+  taxTreatmentOverrides: [{
+    periodKey: { type: String, required: true, match: /^\d{4}-(0[1-9]|1[0-2])$/ },
+    taxTreatment: {
+      type: String,
+      enum: ['taxable', 'non_taxable', 'partially_taxable'],
+      required: true
+    },
+    taxablePercentage: { type: Number, min: 0, max: 100, default: 100 },
+    authorityReason: { type: String, required: true, trim: true },
+    evidenceReference: { type: String, required: true, trim: true },
+    approvedBy: { type: String, trim: true },
+    approvedAt: Date
+  }]
+}, { _id: true });
+
+const BenefitItemSchema = new Schema({
+  classificationCode: { type: String, required: true, trim: true, lowercase: true },
+  name: { type: String, required: true, trim: true },
+  fairValue: { type: Number, required: true, min: 0, default: 0 },
+  cashPayable: { type: Boolean, default: false },
+  employerPaidAmount: { type: Number, min: 0, default: 0 },
+  taxTreatment: {
+    type: String,
+    enum: ['jurisdiction_default', 'taxable', 'non_taxable', 'partially_taxable'],
+    default: 'jurisdiction_default'
+  },
+  taxablePercentage: { type: Number, min: 0, max: 100, default: 100 },
+  taxAuthorityReason: { type: String, trim: true, default: '' },
+  taxEvidenceReference: { type: String, trim: true, default: '' },
+  isActive: { type: Boolean, default: true },
+  effectiveFrom: Date,
+  effectiveTo: Date,
+  notes: String,
+  taxTreatmentOverrides: [{
+    periodKey: { type: String, required: true, match: /^\d{4}-(0[1-9]|1[0-2])$/ },
+    taxTreatment: {
+      type: String,
+      enum: ['taxable', 'non_taxable', 'partially_taxable'],
+      required: true
+    },
+    taxablePercentage: { type: Number, min: 0, max: 100, default: 100 },
+    authorityReason: { type: String, required: true, trim: true },
+    evidenceReference: { type: String, required: true, trim: true },
+    approvedBy: { type: String, trim: true },
+    approvedAt: Date
+  }]
 }, { _id: true });
 
 // Recurring deduction schema
@@ -46,21 +103,23 @@ const RecurringDeductionSchema = new Schema({
     required: true
   },
   name: { type: String, required: true },
-  amount: { type: Number, required: true, default: 0 },
-  percentage: Number, // If deduction is percentage-based
+  amount: { type: Number, required: true, min: 0, default: 0 },
+  percentage: { type: Number, min: 0, max: 100, default: 0 }, // If deduction is percentage-based
   isPercentage: { type: Boolean, default: false },
   isPreTax: { type: Boolean, default: false },
   isActive: { type: Boolean, default: true },
   startDate: Date,
   endDate: Date,
-  totalAmount: Number, // For loans - total loan amount
-  remainingAmount: Number, // For loans - remaining balance
+  totalAmount: { type: Number, min: 0, default: 0 }, // For loans - total loan amount
+  remainingAmount: { type: Number, min: 0, default: 0 }, // For loans - remaining balance
   notes: String
 }, { _id: true });
 
 // Bank account schema
 const BankAccountSchema = new Schema({
   isPrimary: { type: Boolean, default: true },
+  country: { type: String, trim: true, default: 'Other' },
+  countryCode: { type: String, uppercase: true, trim: true, maxlength: 2, default: '' },
   accountName: { type: String, required: true },
   accountNumber: { type: String, required: true },
   bankName: { type: String, required: true },
@@ -87,9 +146,36 @@ const EmergencyContactSchema = new Schema({
   email: String
 }, { _id: false });
 
+const DependentSchema = new Schema({
+  name: { type: String, required: true, trim: true, maxlength: 120 },
+  relationship: {
+    type: String,
+    enum: ['spouse', 'domestic_partner', 'child', 'parent', 'sibling', 'other'],
+    required: true,
+  },
+  dateOfBirth: { type: Date, required: true },
+  taxDependent: { type: Boolean, default: true },
+  benefitEligible: { type: Boolean, default: true },
+  isBeneficiary: { type: Boolean, default: false },
+  beneficiaryPercentage: { type: Number, min: 0, max: 100, default: 0 },
+  addedAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now },
+}, { _id: true });
+
 // Tax configuration schema
 const TaxConfigSchema = new Schema({
   taxId: String,              // SSN, TIN, PAN, etc.
+  withholdingMode: {
+    type: String,
+    enum: ['payroll_withholding', 'employee_responsible'],
+    default: 'payroll_withholding'
+  },
+  withholdingReason: { type: String, trim: true, maxlength: 500, default: '' },
+  withholdingEffectiveFrom: { type: Date, default: null },
+  withholdingEffectiveTo: { type: Date, default: null },
+  withholdingReviewedBy: { type: String, trim: true, default: '' },
+  withholdingReviewedByName: { type: String, trim: true, default: '' },
+  withholdingReviewedAt: { type: Date, default: null },
   taxRegime: {
     type: String,
     enum: ['standard', 'simplified', 'exempt', 'custom'],
@@ -203,6 +289,23 @@ const PayrollProfileSchema = new Schema({
   // User identification (from IdP)
   userId: { type: String, required: true, index: true },
   organizationId: { type: String, required: true, index: true },
+  employerEntityId: {
+    type: Schema.Types.ObjectId,
+    ref: 'PayrollEmployerEntity',
+    default: null,
+    index: true,
+  },
+  taxAssignment: {
+    workCountryCode: { type: String, uppercase: true, trim: true, maxlength: 2, default: '' },
+    workJurisdictionCode: { type: String, uppercase: true, trim: true, maxlength: 32, default: '' },
+    taxJurisdictionCode: { type: String, uppercase: true, trim: true, maxlength: 32, default: '' },
+    determinationReason: { type: String, trim: true, maxlength: 500, default: '' },
+    evidenceReference: { type: String, trim: true, maxlength: 240, default: '' },
+    effectiveFrom: { type: Date, default: null },
+    effectiveTo: { type: Date, default: null },
+    reviewedBy: { type: String, trim: true, default: '' },
+    reviewedAt: { type: Date, default: null },
+  },
 
   // Employee snapshot (synced from IdP but stored locally for payroll processing)
   employeeInfo: {
@@ -225,6 +328,8 @@ const PayrollProfileSchema = new Schema({
     probationEndDate: Date,
     costCenter: String,
     workLocation: String,
+    countryCode: { type: String, uppercase: true, trim: true, maxlength: 2, default: '' },
+    countryName: { type: String, trim: true, default: '' },
     lastSyncedAt: Date
   },
 
@@ -242,6 +347,34 @@ const PayrollProfileSchema = new Schema({
     type: String,
     enum: ['monthly', 'bi-weekly', 'weekly', 'semi-monthly'],
     default: 'monthly'
+  },
+  compensationBasis: {
+    type: String,
+    enum: ['salaried', 'hourly'],
+    default: 'salaried'
+  },
+  hourlyRate: { type: Number, min: 0 },
+  standardHoursPerMonth: { type: Number, min: 1, max: 744, default: 176 },
+
+  // How regular pay is earned. Salary remains the default for existing profiles.
+  workTerms: {
+    payBasis: {
+      type: String,
+      enum: ['salary', 'hourly', 'daily', 'fixed_contract'],
+      default: 'salary'
+    },
+    rate: { type: Number, min: 0, default: 0 },
+    standardHoursPerWeek: { type: Number, min: 0, max: 168, default: 40 },
+    standardHoursPerDay: { type: Number, min: 0, max: 24, default: 8 },
+    contractStartDate: Date,
+    contractEndDate: Date,
+    contractReference: { type: String, trim: true },
+    contractAmount: { type: Number, min: 0, default: 0 },
+    contractAmountFrequency: {
+      type: String,
+      enum: ['contract_total', 'pay_period'],
+      default: 'contract_total'
+    }
   },
 
   // Salary Grade (optional - for organizations using grade structures)
@@ -266,6 +399,24 @@ const PayrollProfileSchema = new Schema({
 
   // ===== TAX CONFIGURATION =====
   taxConfig: TaxConfigSchema,
+  taxTreatmentHistory: [{
+    previousMode: { type: String, enum: ['payroll_withholding', 'employee_responsible'] },
+    newMode: { type: String, enum: ['payroll_withholding', 'employee_responsible'], required: true },
+    reason: { type: String, trim: true, maxlength: 500, default: '' },
+    effectiveFrom: Date,
+    effectiveTo: Date,
+    changedBy: { type: String, trim: true, required: true },
+    changedByName: { type: String, trim: true, default: '' },
+    changedAt: { type: Date, default: Date.now },
+  }],
+
+  // Payroll owns dependents because these records drive tax and benefit rules.
+  dependents: [DependentSchema],
+  dependentsDeclaration: {
+    status: { type: String, enum: ['pending', 'none', 'provided'], default: 'pending' },
+    confirmedAt: Date,
+    lastUpdated: Date,
+  },
 
   // ===== STATUTORY CONTRIBUTIONS =====
   statutoryContributions: {
@@ -275,9 +426,20 @@ const PayrollProfileSchema = new Schema({
     pensionAccountNumber: String,
     pensionContributionPercent: { type: Number, default: 0 }, // Employee contribution %
     employerPensionPercent: { type: Number, default: 0 },      // Employer contribution %
+    exemptions: [{
+      liabilityCode: { type: String, required: true, trim: true, uppercase: true },
+      reasonCode: { type: String, required: true, trim: true },
+      authorityReason: { type: String, required: true, trim: true },
+      evidenceReference: { type: String, required: true, trim: true },
+      effectiveFrom: Date,
+      effectiveTo: Date,
+      approvedBy: { type: String, required: true, trim: true },
+      approvedAt: { type: Date, required: true },
+    }],
   },
 
   // ===== BENEFITS ENROLLMENT =====
+  benefitItems: [BenefitItemSchema],
   benefits: {
     healthInsurancePlan: String,
     healthInsurancePremium: { type: Number, default: 0 },
@@ -311,6 +473,7 @@ const PayrollProfileSchema = new Schema({
   // ===== PAYROLL PROCESSING FLAGS =====
   payrollFlags: {
     includeInNextRun: { type: Boolean, default: true },
+    excludeFromNextRun: { type: Boolean, default: false },
     holdPayment: { type: Boolean, default: false },
     holdReason: String,
     requiresReview: { type: Boolean, default: false },
@@ -334,6 +497,7 @@ const PayrollProfileSchema = new Schema({
 // ===== INDEXES =====
 PayrollProfileSchema.index({ userId: 1, organizationId: 1 }, { unique: true });
 PayrollProfileSchema.index({ organizationId: 1, status: 1 });
+PayrollProfileSchema.index({ organizationId: 1, employerEntityId: 1, status: 1 });
 PayrollProfileSchema.index({ 'employeeInfo.teamId': 1 });
 PayrollProfileSchema.index({ 'salaryGrade.gradeId': 1 });
 
@@ -457,6 +621,7 @@ PayrollProfileSchema.methods.syncFromIdpUser = function (idpUser) {
 
 function buildDefaultPayrollFlags(basicSalary, existingFlags = {}) {
   const flags = {
+    excludeFromNextRun: false,
     ...(existingFlags || {}),
   };
 
@@ -476,16 +641,30 @@ PayrollProfileSchema.statics.findOrCreateForUser = async function (userId, organ
   let profile = await this.findOne({ userId, organizationId });
 
   if (!profile) {
+    const organizationCurrencyService = require('../services/OrganizationCurrencyService');
+    await organizationCurrencyService.getPolicy(organizationId);
+    const defaultPaymentCurrency = await organizationCurrencyService.getDefaultPaymentCurrency(organizationId);
+    const currency = defaults.currency
+      ? await organizationCurrencyService.assertPaymentCurrency(organizationId, defaults.currency)
+      : defaultPaymentCurrency;
     const basicSalary = Number(defaults.basicSalary || 0);
     profile = new this({
       userId,
       organizationId,
       ...defaults,
       basicSalary,
-      currency: defaults.currency || 'USD',
+      currency,
       employeeInfo: defaults.employeeInfo || {},
       payrollFlags: buildDefaultPayrollFlags(basicSalary, defaults.payrollFlags),
     });
+    const payrollCountryAutomationService = require('../services/PayrollCountryAutomationService');
+    const automationResult = await payrollCountryAutomationService.reconcileProfile(profile, organizationId, {
+      countryHint: defaults.taxAssignment?.workCountryCode
+        || defaults.employeeInfo?.countryCode
+        || defaults.employeeInfo?.countryName,
+      validateBankDetails: false,
+    });
+    payrollCountryAutomationService.applyReadiness(profile, automationResult);
     await profile.save();
   }
 

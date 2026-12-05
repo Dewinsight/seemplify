@@ -1,5 +1,5 @@
 {
-  "minimumRuntimeSchemaVersion": 7,
-  "maximumRuntimeSchemaVersion": 7,
+  "minimumRuntimeSchemaVersion": 35,
+  "maximumRuntimeSchemaVersion": 35,
   "minimumUpgradeSourceRuntimeSchemaVersion": 4
 }

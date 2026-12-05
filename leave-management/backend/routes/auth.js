@@ -125,9 +125,9 @@ router.get('/oidc/start', async (req, res) => {
       secure: isProduction,
     });
 
-    // For IdP-initiated SSO (from hub), don't force login - use existing session
-    // For app-initiated SSO (login button), optionally force fresh login
-    const promptValue = isIdpInitiated ? undefined : 'login';
+    // Reuse the central IdP session for direct app entry as well as hub entry.
+    // Only explicit account-switch/re-auth flows should force credentials.
+    const promptValue = req.query.force_login === 'true' ? 'login' : undefined;
 
     console.log('🔐 OIDC Auth Parameters:', {
       idp_initiated: isIdpInitiated,
@@ -161,7 +161,8 @@ router.get('/oidc/start', async (req, res) => {
     res.redirect(url);
   } catch (e) {
     console.error('OIDC start error:', e);
-    res.status(500).json({ msg: 'OIDC start failed', error: e.message });
+    const issuerUrl = process.env.IDP_ISSUER_URL || 'https://auth.seemplifyai.com';
+    return res.redirect(`${issuerUrl}/sso/recovery?app=leave-management&error=server_error&reason=${encodeURIComponent('The app could not contact the identity service')}`);
   }
 });
 
@@ -369,6 +370,7 @@ router.get('/oidc/callback', authLimiter, asyncHandler(async (req, res) => {
 // Logout
 router.post('/logout', asyncHandler(async (req, res) => {
   try {
+    res.set('Cache-Control', 'no-store');
     // Clear session
     req.session.destroy((err) => {
       if (err) {
