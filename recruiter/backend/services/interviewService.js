@@ -1,7 +1,7 @@
 const InterviewQuestion = require('../models/InterviewQuestion');
 const Job = require('../models/Job');
 const AIModelService = require('./aiModelService');
-const { GROQ_120B } = require('../config/aiRuntimeCatalog');
+const { CHATGPT_MODEL } = require('../config/aiRuntimeCatalog');
 const { decodeHtmlEntities } = require('../utils/htmlDecode');
 const {
   assessQuestionSet,
@@ -13,11 +13,45 @@ class InterviewService {
     this.aiModelService = new AIModelService();
   }
 
+  _notFound(message) {
+    const error = new Error(message);
+    error.code = 'NOT_FOUND';
+    error.statusCode = 404;
+    return error;
+  }
+
+  _requireOrganizationId(organizationId) {
+    if (!organizationId) {
+      const error = new Error('Organization context is required');
+      error.code = 'ORGANIZATION_CONTEXT_REQUIRED';
+      error.statusCode = 400;
+      throw error;
+    }
+    return organizationId;
+  }
+
+  async _getJobForOrganization(jobId, organizationId) {
+    const tenantId = this._requireOrganizationId(organizationId);
+    const job = await Job.findOne({ _id: jobId, organization: tenantId });
+    if (!job) throw this._notFound('Job not found');
+    return job;
+  }
+
+  async _assertQuestionOrganization(question, organizationId) {
+    const tenantId = this._requireOrganizationId(organizationId);
+    const jobId = question?.jobId?._id || question?.jobId;
+    if (!jobId) throw this._notFound('Interview question not found');
+    const jobExists = await Job.exists({ _id: jobId, organization: tenantId });
+    if (!jobExists) throw this._notFound('Interview question not found');
+    return question;
+  }
+
   /**
    * Create a new interview question
    */
-  async createQuestion(questionData, userId) {
+  async createQuestion(questionData, userId, organizationId) {
     try {
+      await this._getJobForOrganization(questionData.jobId, organizationId);
       console.log('🔧 InterviewService: Creating interview question...');
       
       // Decode HTML entities from question text fields before saving
@@ -90,8 +124,9 @@ class InterviewService {
   /**
    * Get all interview questions for a job
    */
-  async getQuestionsByJob(jobId, options = {}) {
+  async getQuestionsByJob(jobId, options = {}, organizationId) {
     try {
+      await this._getJobForOrganization(jobId, organizationId);
       console.log(`🔍 InterviewService: Getting questions for job ${jobId}`);
       
       const questions = await InterviewQuestion.findByJob(jobId, options)
@@ -130,15 +165,16 @@ class InterviewService {
   /**
    * Get a single interview question by ID
    */
-  async getQuestionById(questionId) {
+  async getQuestionById(questionId, organizationId) {
     try {
       const question = await InterviewQuestion.findById(questionId)
         .populate('jobId', 'title department location')
         .populate('createdBy', 'profile.firstName profile.lastName email');
 
       if (!question) {
-        throw new Error('Interview question not found');
+        throw this._notFound('Interview question not found');
       }
+      await this._assertQuestionOrganization(question, organizationId);
 
       // Decode HTML entities in question text fields for display
       const questionObj = question.toObject ? question.toObject() : question;
@@ -167,8 +203,12 @@ class InterviewService {
   /**
    * Update an interview question
    */
-  async updateQuestion(questionId, updateData, userId) {
+  async updateQuestion(questionId, updateData, userId, organizationId) {
     try {
+      const existingQuestion = await InterviewQuestion.findById(questionId).select('jobId');
+      if (!existingQuestion) throw this._notFound('Interview question not found');
+      await this._assertQuestionOrganization(existingQuestion, organizationId);
+
       // Decode HTML entities from question text fields before saving
       const cleanedData = {
         ...updateData,
@@ -189,14 +229,18 @@ class InterviewService {
         })) : updateData.followUpQuestions
       };
 
-      const question = await InterviewQuestion.findByIdAndUpdate(
-        questionId,
+      // Prevent cross-job re-parenting through the update payload.
+      delete cleanedData.jobId;
+      delete cleanedData.organization;
+
+      const question = await InterviewQuestion.findOneAndUpdate(
+        { _id: questionId, jobId: existingQuestion.jobId },
         { ...cleanedData, updatedBy: userId, updatedAt: new Date() },
         { new: true, runValidators: true }
       );
 
       if (!question) {
-        throw new Error('Interview question not found');
+        throw this._notFound('Interview question not found');
       }
 
       // Decode HTML entities in returned question for display
@@ -226,11 +270,17 @@ class InterviewService {
   /**
    * Delete an interview question
    */
-  async deleteQuestion(questionId) {
+  async deleteQuestion(questionId, organizationId) {
     try {
-      const question = await InterviewQuestion.findByIdAndDelete(questionId);
+      const existingQuestion = await InterviewQuestion.findById(questionId).select('jobId');
+      if (!existingQuestion) throw this._notFound('Interview question not found');
+      await this._assertQuestionOrganization(existingQuestion, organizationId);
+      const question = await InterviewQuestion.findOneAndDelete({
+        _id: questionId,
+        jobId: existingQuestion.jobId
+      });
       if (!question) {
-        throw new Error('Interview question not found');
+        throw this._notFound('Interview question not found');
       }
       return { success: true, deletedQuestion: question };
     } catch (error) {
@@ -247,15 +297,12 @@ class InterviewService {
       console.log(`🤖 InterviewService: Generating AI questions for job ${jobId}`);
       
       // Get job details
-      const job = await Job.findById(jobId);
-      if (!job) {
-        throw new Error('Job not found');
-      }
+      const job = await this._getJobForOrganization(jobId, options.organizationId);
 
       const questions = await this._generateAdvancedQuestionsWithAI(job, options);
       
       // Save the generated questions
-      const savedQuestions = await this.bulkCreateQuestions(questions, options.userId);
+      const savedQuestions = await this.bulkCreateQuestions(questions, options.userId, options.organizationId);
       
       return savedQuestions;
     } catch (error) {
@@ -278,24 +325,44 @@ class InterviewService {
         includeTypes = ['technical', 'behavioral', 'situational'],
         focusAreas = []
       } = options;
+      const normalizedQuestionCount = Number(questionCount);
+      const normalizedTypes = Array.isArray(includeTypes)
+        ? [...new Set(includeTypes.map((type) => String(type || '').trim()).filter(Boolean))]
+        : [];
+      const normalizedFocusAreas = Array.isArray(focusAreas)
+        ? focusAreas.map((area) => String(area || '').trim()).filter(Boolean)
+        : [];
+      if (!Number.isInteger(normalizedQuestionCount) || normalizedQuestionCount < 1 || normalizedQuestionCount > 50) {
+        const error = new Error('questionCount must be an integer between 1 and 50');
+        error.code = 'INVALID_QUESTION_COUNT';
+        error.statusCode = 400;
+        throw error;
+      }
+      if (!normalizedTypes.length) {
+        const error = new Error('At least one interview question type is required');
+        error.code = 'INTERVIEW_QUESTION_TYPES_REQUIRED';
+        error.statusCode = 400;
+        throw error;
+      }
 
       // Prepare job context for AI
       const jobContext = this._prepareJobContext(job);
       
-      // Generate different types of questions
-      const questionTypes = this._distributeQuestionTypes(includeTypes, questionCount);
-      const allQuestions = [];
-
-      for (const [type, count] of Object.entries(questionTypes)) {
-        if (count > 0) {
-          const questions = await this._generateQuestionsByType(type, count, jobContext, difficulty, focusAreas, job);
-          allQuestions.push(...questions);
-        }
-      }
+      // Generate the complete mixed-type set in one structured request. The
+      // previous implementation made one sequential model call per type.
+      const questionTypes = this._distributeQuestionTypes(normalizedTypes, normalizedQuestionCount);
+      const allQuestions = await this._generateQuestionSet(
+        questionTypes,
+        normalizedQuestionCount,
+        jobContext,
+        difficulty,
+        normalizedFocusAreas,
+        job
+      );
 
       const setAssessment = assessQuestionSet(allQuestions, {
         job,
-        expectedCount: questionCount,
+        expectedCount: normalizedQuestionCount,
         difficulty
       });
       if (!setAssessment.passed) {
@@ -316,6 +383,61 @@ class InterviewService {
   }
 
   /**
+   * Generate a complete ordered question set in one call while retaining the
+   * same deterministic semantic gate and one quality regeneration attempt.
+   */
+  async _generateQuestionSet(questionTypes, questionCount, jobContext, difficulty, focusAreas, job) {
+    const expectedTypes = Object.entries(questionTypes)
+      .flatMap(([type, count]) => Array(Math.max(0, Number(count) || 0)).fill(type));
+    const basePrompt = this._buildPromptForSet(
+      questionTypes,
+      questionCount,
+      jobContext,
+      difficulty,
+      focusAreas
+    );
+    let prompt = basePrompt;
+    let lastAssessment = null;
+
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      console.log(`🎯 Generating ${questionCount} mixed interview questions (quality attempt ${attempt}/2)...`);
+      const response = await this.aiModelService.generateInterviewQuestions(prompt, { questionCount });
+      const parsedQuestions = this._parseAIResponse(response, null, difficulty);
+      const assessment = assessQuestionSet(parsedQuestions, {
+        job,
+        expectedCount: questionCount,
+        expectedTypes,
+        difficulty
+      });
+      lastAssessment = assessment;
+
+      if (assessment.passed) {
+        console.log(`✅ Generated ${parsedQuestions.length} mixed questions at ${Math.round(assessment.score * 100)}% semantic quality`);
+        return parsedQuestions.map((question, index) => ({
+          ...question,
+          order: index,
+          qualityMetrics: {
+            ...question.qualityMetrics,
+            semanticQualityScore: assessment.questions[index]?.score ?? assessment.score,
+            qualityIssues: assessment.questions[index]?.issues || [],
+            analysisStatus: 'pending'
+          }
+        }));
+      }
+
+      if (attempt === 1) {
+        console.warn('⚠️ Mixed question set failed semantic quality; regenerating once', assessment.issues);
+        prompt = basePrompt + buildQualityRepairInstructions(assessment);
+      }
+    }
+
+    const error = new Error(`AI returned a low-quality interview question set after one regeneration: ${lastAssessment?.issues?.join(' ') || 'unknown quality failure'}`);
+    error.code = 'AI_QUESTION_QUALITY_FAILED';
+    error.statusCode = 503;
+    throw error;
+  }
+
+  /**
    * Generate questions by specific type using AI
    */
   async _generateQuestionsByType(type, count, jobContext, difficulty, focusAreas, job) {
@@ -325,7 +447,7 @@ class InterviewService {
 
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       console.log(`🎯 Generating ${count} ${type} questions (quality attempt ${attempt}/2)...`);
-      const response = await this.aiModelService.generateInterviewQuestions(prompt);
+      const response = await this.aiModelService.generateInterviewQuestions(prompt, { questionCount: count });
       const parsedQuestions = this._parseAIResponse(response, type, difficulty);
       const assessment = assessQuestionSet(parsedQuestions, {
         job,
@@ -358,6 +480,31 @@ class InterviewService {
     error.code = 'AI_QUESTION_QUALITY_FAILED';
     error.statusCode = 503;
     throw error;
+  }
+
+  _buildPromptForSet(questionTypes, questionCount, jobContext, difficulty, focusAreas) {
+    const orderedPlan = Object.entries(questionTypes)
+      .filter(([, count]) => Number(count) > 0)
+      .map(([type, count]) => `${count} ${type}`)
+      .join(', ');
+
+    return `Generate exactly ${questionCount} interview questions at ${difficulty} difficulty.
+
+Return the questions in this exact type order: ${orderedPlan}.
+${focusAreas.length ? `Prioritize these focus areas: ${focusAreas.join(', ')}.` : ''}
+
+Requirements:
+- Ground every question in a named skill, responsibility, deliverable, stakeholder, metric, system, or constraint from the source job context.
+- Technical questions must test practical application of the supplied tools or responsibilities.
+- Behavioral questions must request a concrete past example using evidence and measurable results.
+- Situational questions must present a realistic hypothetical decision or trade-off.
+- Make every scenario and expected-answer rubric materially different.
+- Include 3 or 4 distinct scoring criteria totalling 100, 1 or 2 probing follow-ups, 2 or 3 grounded tags, and detailed question-specific answer guidance.
+- Avoid protected-characteristic, personal-status, leading, or discriminatory content.
+- Silently verify the exact count, ordered type distribution, difficulty, criteria totals, grounding, uniqueness, and safety before returning the structured response.
+
+SOURCE JOB CONTEXT (do not invent missing facts):
+${jobContext}`;
   }
 
   /**
@@ -591,7 +738,7 @@ ADDITIONAL CONTEXT:
         }
         return {
           question: decodeHtmlEntities(q.question),
-          type: type,
+          type: type || decodeHtmlEntities(q.type || ''),
           difficulty: difficulty,
           category: decodeHtmlEntities(q.category || ''),
           expectedAnswer: decodeHtmlEntities(q.expectedAnswer),
@@ -610,9 +757,9 @@ ADDITIONAL CONTEXT:
           isAIGenerated: true,
           aiGenerationMetadata: {
             generatedAt: new Date(),
-            model: GROQ_120B,
+            model: CHATGPT_MODEL,
             confidence: 0.9,
-            questionType: type,
+            questionType: type || q.type,
             promptVersion: 'interview-questions-v4'
           },
           qualityMetrics: {
@@ -775,8 +922,24 @@ ADDITIONAL CONTEXT:
   /**
    * Bulk create interview questions
    */
-  async bulkCreateQuestions(questionsData, userId) {
+  async bulkCreateQuestions(questionsData, userId, organizationId) {
     try {
+      if (!Array.isArray(questionsData) || questionsData.length === 0) {
+        const error = new Error('At least one interview question is required');
+        error.code = 'INTERVIEW_QUESTIONS_REQUIRED';
+        error.statusCode = 422;
+        throw error;
+      }
+
+      const jobIds = [...new Set(questionsData.map((question) => String(question.jobId || '')))];
+      if (jobIds.includes('')) {
+        const error = new Error('Every interview question must reference a job');
+        error.code = 'JOB_REFERENCE_REQUIRED';
+        error.statusCode = 422;
+        throw error;
+      }
+      await Promise.all(jobIds.map((jobId) => this._getJobForOrganization(jobId, organizationId)));
+
       console.log(`🔧 InterviewService: Bulk creating ${questionsData.length} questions`);
       
       const questionsToCreate = questionsData.map(data => ({
@@ -828,22 +991,24 @@ ADDITIONAL CONTEXT:
   /**
    * Get interview question statistics for a job
    */
-  async getQuestionStatistics(jobId) {
+  async getQuestionStatistics(jobId, organizationId) {
     try {
-      const totalQuestions = await InterviewQuestion.countDocuments({ jobId, isActive: true });
+      const job = await this._getJobForOrganization(jobId, organizationId);
+      const scopedJobId = job._id;
+      const totalQuestions = await InterviewQuestion.countDocuments({ jobId: scopedJobId, isActive: true });
       
       const typeDistribution = await InterviewQuestion.aggregate([
-        { $match: { jobId: jobId, isActive: true } },
+        { $match: { jobId: scopedJobId, isActive: true } },
         { $group: { _id: '$type', count: { $sum: 1 } } }
       ]);
 
       const stageDistribution = await InterviewQuestion.aggregate([
-        { $match: { jobId: jobId, isActive: true } },
+        { $match: { jobId: scopedJobId, isActive: true } },
         { $group: { _id: '$interviewStage', count: { $sum: 1 } } }
       ]);
 
       const qualityMetrics = await InterviewQuestion.aggregate([
-        { $match: { jobId: jobId, isActive: true } },
+        { $match: { jobId: scopedJobId, isActive: true } },
         {
           $group: {
             _id: null,
@@ -904,12 +1069,13 @@ ADDITIONAL CONTEXT:
   /**
    * Analyze question quality and provide recommendations
    */
-  async analyzeQuestionQuality(questionId) {
+  async analyzeQuestionQuality(questionId, organizationId) {
     try {
       const question = await InterviewQuestion.findById(questionId).populate('jobId');
       if (!question) {
-        throw new Error('Question not found');
+        throw this._notFound('Question not found');
       }
+      await this._assertQuestionOrganization(question, organizationId);
 
       console.log(`🔍 Analyzing quality for question: ${question._id}`);
 
@@ -1027,12 +1193,13 @@ ADDITIONAL CONTEXT:
   /**
    * Submit feedback for a question
    */
-  async submitQuestionFeedback(questionId, feedback) {
+  async submitQuestionFeedback(questionId, feedback, organizationId) {
     try {
       const question = await InterviewQuestion.findById(questionId);
       if (!question) {
-        throw new Error('Question not found');
+        throw this._notFound('Question not found');
       }
+      await this._assertQuestionOrganization(question, organizationId);
 
       const updateData = {};
 
@@ -1071,8 +1238,9 @@ ADDITIONAL CONTEXT:
   /**
    * Get performance insights for questions in a job
    */
-  async getPerformanceInsights(jobId) {
+  async getPerformanceInsights(jobId, organizationId) {
     try {
+      await this._getJobForOrganization(jobId, organizationId);
       const questions = await InterviewQuestion.find({ jobId, isActive: true });
       
       const insights = {
@@ -1192,28 +1360,62 @@ ADDITIONAL CONTEXT:
 
       console.log('🎯 Generating optimized question set...');
 
-      const job = await Job.findById(jobId);
-      if (!job) {
-        throw new Error('Job not found');
+      const total = Number(totalQuestions);
+      const selectedStages = Array.isArray(stages)
+        ? [...new Set(stages.filter((stage) => typeof stage === 'string' && stage.trim()))]
+        : [];
+      if (!Number.isInteger(total) || total < 1 || total > 50) {
+        const error = new Error('totalQuestions must be an integer between 1 and 50');
+        error.code = 'INVALID_QUESTION_COUNT';
+        error.statusCode = 400;
+        throw error;
+      }
+      if (selectedStages.length === 0) {
+        const error = new Error('At least one interview stage is required');
+        error.code = 'INTERVIEW_STAGES_REQUIRED';
+        error.statusCode = 400;
+        throw error;
       }
 
-      // Generate questions for each stage
-      const questionsByStage = {};
-      const questionsPerStage = Math.floor(totalQuestions / stages.length);
+      const job = await this._getJobForOrganization(jobId, options.organizationId);
 
-      for (const stage of stages) {
-        const stageOptions = {
-          ...options,
-          stage,
-          questionCount: questionsPerStage,
-          includeTypes: this._getOptimalTypesForStage(stage)
-        };
+      // Generate one complete set per stage with bounded concurrency. This
+      // replaces the former stage × type sequence while avoiding an
+      // unbounded burst against the connected-account runtime.
+      const questionsPerStage = Math.floor(total / selectedStages.length);
+      const stageRemainder = total % selectedStages.length;
 
-        questionsByStage[stage] = await this._generateAdvancedQuestionsWithAI(job, stageOptions);
-      }
+      const stageEntries = await this._mapWithConcurrency(
+        selectedStages.map((stage, stageIndex) => ({ stage, stageIndex })),
+        2,
+        async ({ stage, stageIndex }) => {
+          const stageQuestionCount = questionsPerStage + (stageIndex < stageRemainder ? 1 : 0);
+          if (stageQuestionCount === 0) return [stage, []];
+          const stageOptions = {
+            ...options,
+            stage,
+            questionCount: stageQuestionCount,
+            includeTypes: this._getOptimalTypesForStage(stage)
+          };
+
+          return [stage, await this._generateAdvancedQuestionsWithAI(job, stageOptions)];
+        }
+      );
+      const questionsByStage = Object.fromEntries(stageEntries);
 
       // Flatten and optimize
       let allQuestions = Object.values(questionsByStage).flat();
+
+      const globalAssessment = assessQuestionSet(allQuestions, {
+        job,
+        expectedCount: total
+      });
+      if (!globalAssessment.passed) {
+        const error = new Error(`Generated multi-stage questions failed the global quality gate: ${globalAssessment.issues.join(' ')}`);
+        error.code = 'AI_QUESTION_QUALITY_FAILED';
+        error.statusCode = 422;
+        throw error;
+      }
 
       if (ensureDiversity) {
         allQuestions = await this._optimizeQuestionDiversity(allQuestions, job);
@@ -1226,8 +1428,22 @@ ADDITIONAL CONTEXT:
         && Number(q.qualityMetrics?.biasScore) <= maxBiasScore
       );
 
+      if (allQuestions.length !== total) {
+        const error = new Error(
+          `AI produced ${allQuestions.length} questions that passed the quality gates; ${total} were requested. No questions were saved.`
+        );
+        error.code = 'AI_QUESTION_QUALITY_FAILED';
+        error.statusCode = 422;
+        error.details = { requested: total, passed: allQuestions.length };
+        throw error;
+      }
+
       // Save optimized questions
-      const savedQuestions = await this.bulkCreateQuestions(allQuestions.slice(0, totalQuestions), options.userId);
+      const savedQuestions = await this.bulkCreateQuestions(
+        allQuestions.slice(0, total),
+        options.userId,
+        options.organizationId
+      );
 
       return {
         questions: savedQuestions,
@@ -1242,6 +1458,23 @@ ADDITIONAL CONTEXT:
       console.error('❌ Error generating optimized question set:', error);
       throw error;
     }
+  }
+
+  async _mapWithConcurrency(items, concurrency, mapper) {
+    const values = Array.isArray(items) ? items : [];
+    const results = new Array(values.length);
+    let nextIndex = 0;
+    const workerCount = Math.min(Math.max(1, Number(concurrency) || 1), values.length || 1);
+
+    const workers = Array.from({ length: workerCount }, async () => {
+      while (nextIndex < values.length) {
+        const currentIndex = nextIndex;
+        nextIndex += 1;
+        results[currentIndex] = await mapper(values[currentIndex], currentIndex);
+      }
+    });
+    await Promise.all(workers);
+    return results;
   }
 
   /**

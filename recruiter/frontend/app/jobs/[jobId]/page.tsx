@@ -1,5 +1,7 @@
 "use client"
 
+import { jobRecordPath } from "@/lib/jobWorkspace";
+import { useJobWorkspace } from "@/hooks/use-job-workspace";
 import { useState, useEffect, useRef } from "react"
 import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
@@ -128,6 +130,7 @@ import type { CandidateEmailTemplateType } from "@/lib/candidateEmailTemplatePre
 import { useFeatureFlags } from "@/context/FeatureFlagsContext"
 
 function JobDetailInnerPage() {
+  const workspace = useJobWorkspace();
   const params = useParams()
   const router = useRouter()
   const { creditError, showCreditDialog, setShowCreditDialog, handleError } = useCreditError()
@@ -163,6 +166,11 @@ function JobDetailInnerPage() {
           setCandidatesTab('shortlist')
           // Clean up the URL
           window.history.replaceState({}, '', window.location.pathname)
+        } else if (tab === 'ai-matching') {
+          console.log('Navigating to candidates -> AI matches')
+          setActiveTab('candidates')
+          setCandidatesTab('ai-matches')
+          window.history.replaceState({}, '', window.location.pathname)
         }
       }
     }
@@ -181,7 +189,7 @@ function JobDetailInnerPage() {
     const checkInterval = setInterval(() => {
       const searchParams = new URLSearchParams(window.location.search)
       const tab = searchParams.get('tab')
-      if (tab === 'shortlist') {
+      if (tab === 'shortlist' || tab === 'ai-matching') {
         handleTabNavigation()
       }
     }, 100)
@@ -424,6 +432,10 @@ function JobDetailInnerPage() {
       }
 
       const data = await getJobById(currentJobId)
+      if ((data.workflowType || 'recruitment') !== workspace.workflowType) {
+        router.replace(jobRecordPath(data, '') + window.location.search);
+        return;
+      }
       // Decode HTML entities in job data for display
       const decodedData = decodeObjectHtmlEntities(data)
       // Calculate total applicants: shortlist (excluding moved_to_pipeline) + pipeline
@@ -437,11 +449,11 @@ function JobDetailInnerPage() {
       console.error("Error fetching job data:", e)
       // Avoid blanking the entire page on background refresh failures.
       if (shouldShowLoading) {
-        setError(e.message || "An error occurred while fetching job data.")
+        setError(e.message || workspace.copy("An error occurred while fetching job data."))
       }
       toast({
-        title: "Error Loading Job",
-        description: e.message || "Failed to load job details.",
+        title: workspace.copy("Error Loading Job"),
+        description: e.message || workspace.copy("Failed to load job details."),
         variant: "destructive",
       })
     } finally {
@@ -505,14 +517,14 @@ function JobDetailInnerPage() {
     try {
       await deleteJob(jobData?._id)
       toast({
-        title: "Job Deleted",
-        description: "The job has been successfully deleted.",
+        title: workspace.copy("Job Deleted"),
+        description: workspace.copy("The job has been successfully deleted."),
       })
-      router.push('/jobs')
+      router.push(workspace.path("/jobs"))
     } catch (error: any) {
       toast({
         title: "Delete Failed",
-        description: error.message || "Failed to delete the job.",
+        description: error.message || workspace.copy("Failed to delete the job."),
         variant: "destructive",
       })
     } finally {
@@ -557,7 +569,7 @@ function JobDetailInnerPage() {
       await fetchCreditInfo()
       
       toast({
-        title: isPublic ? "Job Made Public" : "Job Made Private",
+        title: isPublic ? workspace.copy("Job Made Public") : workspace.copy("Job Made Private"),
         description: isPublic 
           ? `Credits reserved for ${candidateApplyLimit} applications`
           : "Unused credits have been refunded",
@@ -567,19 +579,19 @@ function JobDetailInnerPage() {
       
       // Parse error response for better user feedback
       let errorTitle = "Update Failed"
-      let errorMessage = "Failed to update job status."
+      let errorMessage = workspace.copy("Failed to update job status.")
       
       if (error.message) {
         // Check for specific error codes
         if (error.message.includes('INSUFFICIENT_CREDITS')) {
           errorTitle = "Insufficient Credits"
-          errorMessage = "You don't have enough credits to make this job public. Please purchase more credits or reduce the candidate limit."
+          errorMessage = workspace.copy("You don't have enough credits to make this job public. Please purchase more credits or reduce the candidate limit.")
         } else if (error.message.includes('INVALID_APPLY_LIMIT')) {
-          errorTitle = "Invalid Candidate Limit"
-          errorMessage = "Please set a valid candidate apply limit (minimum 1)."
+          errorTitle = workspace.copy("Invalid Candidate Limit")
+          errorMessage = workspace.copy("Please set a valid candidate apply limit (minimum 1).")
         } else if (error.message.includes('validation failed')) {
           errorTitle = "Validation Error"
-          errorMessage = "There was a problem saving the job settings. Please try again or contact support."
+          errorMessage = workspace.copy("There was a problem saving the job settings. Please try again or contact support.")
         } else {
           errorMessage = error.message
         }
@@ -633,7 +645,7 @@ function JobDetailInnerPage() {
       console.error('Error loading job interviews:', error)
       toast({
         title: "Error Loading Interviews",
-        description: error.message || "Failed to load job interviews.",
+        description: error.message || workspace.copy("Failed to load job interviews."),
         variant: "destructive",
       })
     } finally {
@@ -926,7 +938,7 @@ function JobDetailInnerPage() {
       <div className="flex items-center justify-center min-h-[400px]">
         <div className="text-center">
           <Loader2 className="animate-spin h-8 w-8 text-primary mx-auto mb-4" />
-          <p className="text-muted-foreground">Loading job details...</p>
+          <p className="text-muted-foreground">{workspace.copy("Loading job details...")}</p>
         </div>
       </div>
     )
@@ -936,13 +948,12 @@ function JobDetailInnerPage() {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] text-center">
         <div className="max-w-md">
-          <h2 className="text-2xl font-semibold mb-2">Job Not Found</h2>
+          <h2 className="text-2xl font-semibold mb-2">{workspace.copy("Job Not Found")}</h2>
           <p className="text-muted-foreground mb-4">
-            {error || "The job you're looking for doesn't exist or has been removed."}
+            {error || workspace.copy("The job you're looking for doesn't exist or has been removed.")}
           </p>
-          <Button onClick={() => router.push('/jobs')}>
-            Back to Jobs
-          </Button>
+          <Button onClick={() => router.push(workspace.path("/jobs"))}>
+            {workspace.copy(" Back to Jobs ")}</Button>
         </div>
       </div>
     )
@@ -975,7 +986,7 @@ function JobDetailInnerPage() {
         }}
         isMobile={isMobile}
         onBack={() => router.back()}
-        onEdit={() => router.push(`/jobs/${jobData?._id}/edit`)}
+        onEdit={() => router.push(`${workspace.basePath}/${jobData?._id}/edit`)}
         onDelete={handleDeleteJob}
         onExportReport={handleExportPipelineReport}
         onEmailSettings={() => {
@@ -993,7 +1004,7 @@ function JobDetailInnerPage() {
       {aiInterviewsEnabled && (
         <div className="mx-auto flex w-full max-w-screen-2xl justify-end px-4 pt-4 sm:px-6 lg:px-8">
           <Button asChild className="w-full sm:w-auto">
-            <Link href={`/ai-interviews?jobId=${jobData._id}`}>
+            <Link href={`/ai-interviews?jobId=${jobData._id}&workflowType=${workspace.workflowType}`}>
               <Bot className="mr-2 h-4 w-4" />
               Create AI Interview
             </Link>
@@ -1024,8 +1035,7 @@ function JobDetailInnerPage() {
                     <CardHeader className="bg-gradient-to-r from-blue-500 to-purple-600 text-white rounded-t-lg">
                       <CardTitle className="text-xl font-semibold flex items-center gap-2">
                         <FileText className="h-5 w-5" />
-                        Job Details
-                      </CardTitle>
+                        {workspace.copy(" Job Details ")}</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-4 sm:space-y-6 pt-4 sm:pt-6 px-3 sm:px-4 lg:px-6">
                         {/* Public Job Application Management */}
@@ -1051,15 +1061,15 @@ function JobDetailInnerPage() {
                                   {jobData?.isPublic ? 'Public' : 'Private'}
                                 </Badge>
                               </div>
-                              <p className="text-sm text-gray-600">
+                              <p className="text-sm text-gray-600 dark:text-gray-400">
                                 {jobData?.isPublic
-                                  ? 'Anyone can apply through your public job link'
-                                  : 'Applications can only be added by your hiring team'}
+                                  ? workspace.copy("Anyone can apply through your public job link")
+                                  : workspace.copy("Applications can only be added by your hiring team")}
                               </p>
                             </div>
                             <div className="flex items-center gap-3">
                               {isUpdatingPublicStatus && (
-                                <Loader2 className="h-4 w-4 animate-spin text-gray-500" />
+                                <Loader2 className="h-4 w-4 animate-spin text-gray-500 dark:text-gray-400" />
                               )}
                               <Switch
                                 checked={jobData?.isPublic || false}
@@ -1076,7 +1086,7 @@ function JobDetailInnerPage() {
                               {jobData?.publicUrl ? (
                                 <div className="space-y-3">
                                   <div className="flex items-center gap-2">
-                                    <label className="text-sm font-medium text-gray-700">Public Job Link:</label>
+                                    <label className="text-sm font-medium text-gray-700 dark:text-gray-300">{workspace.copy("Public Job Link:")}</label>
                                     <Button
                                       size="sm"
                                       variant="outline"
@@ -1093,13 +1103,13 @@ function JobDetailInnerPage() {
                                       Copy Link
                                     </Button>
                                   </div>
-                                  <div className="p-3 bg-white rounded-lg border border-green-300">
-                                    <code className="text-sm text-gray-800 break-all">
+                                  <div className="p-3 bg-white rounded-lg border border-green-300 dark:border-green-800 dark:bg-slate-900">
+                                    <code className="text-sm text-gray-800 break-all dark:text-gray-200">
                                       {`${window.location.origin}${jobData?.publicUrl}`}
                                     </code>
                                   </div>
                                   
-                                  <div className="flex items-center gap-4 text-sm text-gray-600">
+                                  <div className="flex items-center gap-4 text-sm text-gray-600 dark:text-gray-400">
                                     <div className="flex items-center gap-1">
                                       <Users className="h-4 w-4" />
                                       <span>{jobData?.analytics?.publicViews || 0} views</span>
@@ -1154,8 +1164,7 @@ function JobDetailInnerPage() {
                                     className="w-full"
                                   >
                                     <ExternalLink className="h-4 w-4 mr-2" />
-                                    Preview Public Job Page
-                                  </Button>
+                                    {workspace.copy(" Preview Public Job Page ")}</Button>
                                 </div>
                               ) : (
                                 <div className="text-center py-4">
@@ -1163,9 +1172,8 @@ function JobDetailInnerPage() {
                                     <Loader2 className="h-4 w-4 animate-spin" />
                                     <span className="text-sm font-medium">Generating public link...</span>
                                   </div>
-                                  <p className="text-xs text-gray-500">
-                                    Your public job link will be available shortly
-                                  </p>
+                                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                                    {workspace.copy(" Your public job link will be available shortly ")}</p>
                                 </div>
                               )}
                             </div>
@@ -1204,7 +1212,7 @@ function JobDetailInnerPage() {
                               <Clock className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
                             </div>
                             <div className="min-w-0 flex-1">
-                              <p className="text-xs font-medium text-blue-700 dark:text-blue-300 uppercase tracking-wide">Job Type</p>
+                              <p className="text-xs font-medium text-blue-700 dark:text-blue-300 uppercase tracking-wide">{workspace.copy("Job Type")}</p>
                               <p className="text-sm sm:text-base lg:text-lg font-semibold text-gray-900 dark:text-gray-100 truncate">{jobData?.type}</p>
                             </div>
                           </div>
@@ -1507,7 +1515,7 @@ function JobDetailInnerPage() {
                       {questionsLoading ? (
                         <div className="flex items-center justify-center py-12">
                           <Loader2 className="animate-spin h-8 w-8 text-purple-600 mr-3" />
-                          <span className="text-gray-600">Loading interview questions...</span>
+                          <span className="text-gray-600 dark:text-gray-400">Loading interview questions...</span>
                         </div>
                       ) : interviewQuestions.length === 0 ? (
                         <div className="text-center py-12">
@@ -1516,8 +1524,7 @@ function JobDetailInnerPage() {
                           </div>
                           <h3 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">🎯 Ready to interview?</h3>
                           <p className="text-lg text-gray-600 dark:text-gray-400 mb-6">
-                            Create interview questions to help evaluate candidates for this position.
-                          </p>
+                            {workspace.copy(" Create interview questions to help evaluate candidates for this position. ")}</p>
                           <div className="flex flex-wrap justify-center gap-3">
                             <Button 
                               onClick={() => setShowAdvancedGenerator(true)}
@@ -1583,10 +1590,10 @@ function JobDetailInnerPage() {
                                       <Badge 
                                         variant={question.type === 'technical' ? 'default' : 'secondary'}
                                         className={
-                                          question.type === 'technical' ? 'bg-blue-100 text-blue-700' :
-                                          question.type === 'behavioral' ? 'bg-green-100 text-green-700' :
-                                          question.type === 'situational' ? 'bg-yellow-100 text-yellow-700' :
-                                          'bg-gray-100 text-gray-700'
+                                          question.type === 'technical' ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300' :
+                                          question.type === 'behavioral' ? 'bg-green-100 text-green-700 dark:bg-green-950/50 dark:text-green-300' :
+                                          question.type === 'situational' ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-950/50 dark:text-yellow-300' :
+                                          'bg-gray-100 text-gray-700 dark:bg-slate-700 dark:text-gray-300'
                                         }
                                       >
                                         {question.type.replace('_', ' ').toUpperCase()}
@@ -1925,8 +1932,7 @@ function JobDetailInnerPage() {
                                   <span className="truncate">Pipeline Rejection Center</span>
                                 </h3>
                                 <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-                                  Reject selected candidates or reject everyone in a chosen stage from one place.
-                                </p>
+                                  {workspace.copy(" Reject selected candidates or reject everyone in a chosen stage from one place. ")}</p>
                               </div>
                               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
                                 <Button
@@ -1994,11 +2000,10 @@ function JobDetailInnerPage() {
                         <CardHeader className="border-b px-4 sm:px-6">
                           <CardTitle className="text-lg sm:text-xl font-semibold flex items-center gap-2">
                             <Mail className="h-5 w-5 flex-shrink-0" />
-                            <span className="truncate">Customize Candidate Emails</span>
+                            <span className="truncate">{workspace.copy("Customize Candidate Emails")}</span>
                           </CardTitle>
                           <CardDescription className="text-sm">
-                            Rejection, stage movement, shortlist, and application emails for this job
-                          </CardDescription>
+                            {workspace.copy(" Rejection, stage movement, shortlist, and application emails for this job ")}</CardDescription>
                         </CardHeader>
                         <CardContent className="p-4 sm:p-6">
                           <JobEmailSettings
@@ -2056,7 +2061,7 @@ function JobDetailInnerPage() {
                       {interviewsLoading ? (
                         <div className="flex items-center justify-center py-8">
                           <Loader2 className="h-8 w-8 animate-spin text-emerald-600" />
-                          <span className="ml-2 text-gray-600">Loading interviews...</span>
+                          <span className="ml-2 text-gray-600 dark:text-gray-400">Loading interviews...</span>
                         </div>
                       ) : jobInterviews.length === 0 ? (
                         <div className="text-center py-12">
@@ -2103,7 +2108,7 @@ function JobDetailInnerPage() {
                                 const scheduledDate = new Date(interview.scheduledAt);
                                 const candidateName = interview.candidateId?.firstName && interview.candidateId?.lastName 
                                   ? `${interview.candidateId.firstName} ${interview.candidateId.lastName}`
-                                  : interview.candidateId?.email || 'Unknown Candidate';
+                                  : interview.candidateId?.email || workspace.copy("Unknown Candidate");
                                 
                                 return (
                                   <Card key={interview._id} className="border border-gray-200 hover:border-emerald-300 transition-colors dark:border-slate-700 dark:hover:border-emerald-600">
@@ -2193,8 +2198,7 @@ function JobDetailInnerPage() {
                             <span className="truncate">Feedback Form Management</span>
                           </CardTitle>
                           <CardDescription className="text-purple-100 text-sm">
-                            Configure job settings and manage organization templates & custom fields
-                          </CardDescription>
+                            {workspace.copy(" Configure job settings and manage organization templates & custom fields ")}</CardDescription>
                         </CardHeader>
                         <CardContent className="p-4 sm:p-6">
                           <FeedbackFormSettings jobId={jobData?._id || ''} />
@@ -2233,7 +2237,7 @@ function JobDetailInnerPage() {
                         className="mb-4 sm:mb-6"
                       >
                         <MobileStatCard
-                          title="Applicants"
+                          title={workspace.copy("Applicants")}
                           value={jobData?.applicantCount || 0}
                           icon={<Users className="h-4 w-4 text-blue-600" />}
                           trend="up"
@@ -2309,7 +2313,7 @@ function JobDetailInnerPage() {
                             <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-green-500 to-green-600 flex items-center justify-center mx-auto mb-3 sm:mb-4">
                               <CheckCircle className="h-6 w-6 sm:h-8 sm:w-8 text-white" />
                             </div>
-                            <h3 className="text-base sm:text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Job Readiness</h3>
+                            <h3 className="text-base sm:text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">{workspace.copy("Job Readiness")}</h3>
                             <p className="text-2xl sm:text-3xl font-bold text-green-600 mb-1">
                               {Math.round(((jobData?.description ? 25 : 0) + 
                                          (jobData?.requirements ? 25 : 0) + 
@@ -2354,9 +2358,9 @@ function JobDetailInnerPage() {
       <Dialog open={showEmailSettingsDialog} onOpenChange={setShowEmailSettingsDialog}>
         <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Customize Candidate Emails</DialogTitle>
+            <DialogTitle>{workspace.copy("Customize Candidate Emails")}</DialogTitle>
             <DialogDescription>
-              Edit the message sent to candidates for {jobData?.title || 'this job'}
+              {workspace.copy(" Edit the message sent to candidates for ")}{jobData?.title || workspace.copy("this job")}
             </DialogDescription>
           </DialogHeader>
           <JobEmailSettings
@@ -2376,8 +2380,7 @@ function JobDetailInnerPage() {
           <DialogHeader>
             <DialogTitle>Pipeline Rejection Center</DialogTitle>
             <DialogDescription>
-              Select individual pipeline candidates or reject everyone in a selected scope.
-            </DialogDescription>
+              {workspace.copy(" Select individual pipeline candidates or reject everyone in a selected scope. ")}</DialogDescription>
           </DialogHeader>
           <PipelineEmailManagementTab
             jobId={jobData?._id}

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { config } from './config.js';
+import { sharedAiGatewayClientForUser } from './sharedAiGateway.js';
 
 type JsonObject = Record<string, any>;
 type NotificationListener = (message: JsonObject) => void;
@@ -48,19 +49,24 @@ type LoginState = {
 };
 
 const require = createRequire(import.meta.url);
+const codexPermissionProfile = 'experience-read-only';
 
 function safeRuntimeKey(userId: string) {
   return crypto.createHash('sha256').update(`experience-codex:${userId}`).digest('hex');
 }
 
-function codexLaunch() {
+function codexLaunch(homeDir: string) {
   const configured = String(process.env.CODEX_CLI_PATH || '').trim();
   const entry = configured || require.resolve('@openai/codex/bin/codex.js');
+  const authFile = JSON.stringify(path.join(homeDir, 'auth.json'));
   const args = [
     'app-server', '--listen', 'stdio://',
     '-c', 'cli_auth_credentials_store="file"',
     '-c', 'history.persistence="none"',
-    '-c', 'shell_environment_policy.inherit="none"'
+    '-c', 'shell_environment_policy.inherit="none"',
+    '-c', `default_permissions="${codexPermissionProfile}"`,
+    '-c', `permissions.${codexPermissionProfile}.filesystem={":root"="deny",":minimal"="read",${authFile}="deny",":workspace_roots"={"."="read"}}`,
+    '-c', `permissions.${codexPermissionProfile}.network.enabled=false`
   ];
   return entry.toLowerCase().endsWith('.js')
     ? { command: process.execPath, args: [entry, ...args] }
@@ -152,7 +158,7 @@ export class CodexAppServerClient {
   private async startProcess() {
     fs.mkdirSync(this.workDir, { recursive: true });
     protectRuntimeDirectory(this.homeDir);
-    const launch = codexLaunch();
+    const launch = codexLaunch(this.homeDir);
     this.stopped = false;
     this.lastFailure = null;
     const child = spawn(launch.command, launch.args, {
@@ -182,7 +188,11 @@ export class CodexAppServerClient {
     });
     await this.rawRequest('initialize', {
       clientInfo: { name: 'seemplify_experience', title: 'Seemplify Experience', version: '0.1.0' },
-      capabilities: { optOutNotificationMethods: ['item/agentMessage/delta'] }
+      capabilities: {
+        experimentalApi: true,
+        requestAttestation: false,
+        optOutNotificationMethods: ['item/agentMessage/delta']
+      }
     }, 30_000);
     this.send({ method: 'initialized', params: {} });
   }
@@ -335,16 +345,37 @@ export class CodexAppServerClient {
     this.loginState = null;
   }
 
+  async setConsent(_acknowledged: boolean) {
+    // Local development keeps consent in Experience's own preference store.
+    // Production's shared gateway overrides this with an app-scoped consent.
+  }
+
   async models(): Promise<CodexModel[]> {
-    const result = await this.request('model/list', { limit: 100, includeHidden: false }, 30_000);
-    return Array.isArray(result?.data) ? result.data : [];
+    const models: CodexModel[] = [];
+    const seenCursors = new Set<string>();
+    let cursor: string | null = null;
+    do {
+      const result = await this.request('model/list', {
+        limit: 100,
+        includeHidden: false,
+        ...(cursor ? { cursor } : {})
+      }, 30_000);
+      if (Array.isArray(result?.data)) models.push(...result.data);
+      const nextCursor = typeof result?.nextCursor === 'string' && result.nextCursor ? result.nextCursor : null;
+      if (!nextCursor || seenCursors.has(nextCursor)) break;
+      seenCursors.add(nextCursor);
+      cursor = nextCursor;
+    } while (cursor);
+    return models;
   }
 
   async complete(input: {
     messages: { role: 'system' | 'user' | 'assistant'; content: string }[];
     jsonSchema?: Record<string, unknown>;
     model: string;
-    reasoningEffort: 'low' | 'medium' | 'high';
+    reasoningEffort: string;
+    action?: string;
+    requestId?: string;
     timeoutMs: number;
   }) {
     const run = this.completionTail.then(async () => {
@@ -360,7 +391,9 @@ export class CodexAppServerClient {
     messages: { role: 'system' | 'user' | 'assistant'; content: string }[];
     jsonSchema?: Record<string, unknown>;
     model: string;
-    reasoningEffort: 'low' | 'medium' | 'high';
+    reasoningEffort: string;
+    action?: string;
+    requestId?: string;
     timeoutMs: number;
   }) {
     const account = await this.accountStatus();
@@ -368,8 +401,9 @@ export class CodexAppServerClient {
     const threadResult = await this.request('thread/start', {
       model: input.model,
       cwd: this.workDir,
+      runtimeWorkspaceRoots: [this.workDir],
       approvalPolicy: 'never',
-      sandbox: 'readOnly',
+      permissions: codexPermissionProfile,
       serviceName: 'seemplify_experience'
     }, 30_000);
     const threadId = String(threadResult?.thread?.id || '');
@@ -388,14 +422,11 @@ export class CodexAppServerClient {
       const prompt = input.messages.map((message) => `${message.role.toUpperCase()}:\n${message.content}`).join('\n\n');
       const started = await this.request('turn/start', {
         threadId,
+        ...(input.requestId ? { clientUserMessageId: input.requestId } : {}),
         input: [{ type: 'text', text: prompt }],
         model: input.model,
         effort: input.reasoningEffort,
         approvalPolicy: 'never',
-        sandboxPolicy: {
-          type: 'readOnly',
-          access: { type: 'restricted', includePlatformDefaults: true, readableRoots: [this.workDir] }
-        },
         ...(input.jsonSchema ? { outputSchema: input.jsonSchema } : {})
       }, 30_000);
       const turnId = String(started?.turn?.id || '');
@@ -423,6 +454,9 @@ export class CodexAppServerClient {
           providerLabel: 'ChatGPT / Codex',
           engine: 'codex-app-server',
           model: input.model,
+          reasoningEffort: input.reasoningEffort,
+          action: input.action || null,
+          requestId: input.requestId || null,
           planType: account.planType
         }
       };
@@ -492,6 +526,7 @@ const idleSweep = setInterval(() => {
 idleSweep.unref();
 
 export function codexClientForUser(userId: string) {
+  if (config.sharedAiSecret) return sharedAiGatewayClientForUser(userId);
   let client = clients.get(userId);
   if (!client) {
     if (clients.size >= maximumClients) {

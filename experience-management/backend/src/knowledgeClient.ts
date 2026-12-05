@@ -2,7 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { z } from 'zod';
 import {
-  bgeKnowledgeRerankerProfile, config, gteKnowledgeEmbeddingProfile, qwenKnowledgeEmbeddingProfile,
+  nomicKnowledgeEmbeddingProfile, nomicKnowledgeRerankerProfile, azureKnowledgeEmbeddingProfile, azureKnowledgeRerankerProfile, bgeKnowledgeRerankerProfile, config,
+  gteKnowledgeEmbeddingProfile, qwenKnowledgeEmbeddingProfile,
   type KnowledgeEmbeddingProfile
 } from './config.js';
 import { getKnowledgeDocument, KnowledgeError, type KnowledgeBaseRef, type KnowledgeCitation } from './knowledgeRepository.js';
@@ -74,13 +75,19 @@ const citationSchema = z.object({
 });
 
 const rerankerTelemetrySchema = z.object({
-  model: z.literal(bgeKnowledgeRerankerProfile.model),
-  revision: z.literal(bgeKnowledgeRerankerProfile.revision),
+  model: z.union([z.literal(nomicKnowledgeRerankerProfile.model), z.literal(bgeKnowledgeRerankerProfile.model), z.literal(azureKnowledgeRerankerProfile.model)]),
+  revision: z.union([z.literal(nomicKnowledgeRerankerProfile.revision), z.literal(bgeKnowledgeRerankerProfile.revision), z.literal(azureKnowledgeRerankerProfile.revision)]),
   executed: z.literal(true),
   inputCount: z.number().int().nonnegative(),
   outputCount: z.number().int().nonnegative()
 }).strict().refine((value) => value.outputCount <= value.inputCount, {
   message: 'Reranker output count cannot exceed its input count.'
+}).refine((value) => (value.model === nomicKnowledgeRerankerProfile.model
+  && value.revision === nomicKnowledgeRerankerProfile.revision) || (value.model === bgeKnowledgeRerankerProfile.model
+  && value.revision === bgeKnowledgeRerankerProfile.revision)
+  || (value.model === azureKnowledgeRerankerProfile.model
+    && value.revision === azureKnowledgeRerankerProfile.revision), {
+  message: 'Reranker model and revision must identify the same pinned profile.'
 });
 
 const retrievalMetricsSchema = z.object({
@@ -101,10 +108,31 @@ const retrieveResponse = z.object({
   metrics: retrievalMetricsSchema
 });
 
+const scanResponse = z.object({
+  requestId: z.string().trim().min(1).max(300),
+  items: z.array(z.object({
+    sourceRef: z.string().trim().min(1).max(300),
+    knowledgeBaseId: z.string().trim().min(1).max(100),
+    documentId: z.string().trim().min(1).max(100),
+    documentName: z.string().trim().min(1).max(255),
+    indexVersion: z.number().int().positive(),
+    ordinal: z.number().int().nonnegative(),
+    text: z.string().min(1).max(20_000),
+    tokenEstimate: z.number().int().nonnegative().max(20_000),
+    page: z.number().int().positive().nullable().optional(),
+    section: z.string().trim().max(500).nullable().optional(),
+    contentHash: z.string().trim().max(128)
+  }).strict()).max(50),
+  offset: z.number().int().nonnegative(),
+  nextOffset: z.number().int().positive().nullable(),
+  complete: z.boolean()
+}).strict();
+
 const graphResponse = z.object({
   nodes: z.array(z.object({
     id: z.string().trim().min(1).max(300), type: z.string().trim().min(1).max(100),
-    name: z.string().trim().min(1).max(500), aliases: z.array(z.string().trim().min(1).max(500)).max(50).optional().default([])
+    name: z.string().trim().min(1).max(500), aliases: z.array(z.string().trim().min(1).max(500)).max(50).optional().default([]),
+    supportingSourceCount: z.number().int().nonnegative().optional().default(0)
   })).max(500),
   edges: z.array(z.object({
     id: z.string().trim().min(1).max(300), source: z.string().trim().min(1).max(300),
@@ -129,7 +157,7 @@ const graphResponse = z.object({
 });
 
 const embeddingProfileSchema = z.object({
-  provider: z.enum(['qwen-tei', 'gte-node']),
+  provider: z.enum(['azure-openai', 'qwen-tei', 'gte-node', 'nomic-node']),
   model: z.string().trim().min(1).max(300),
   revision: z.string().regex(/^[a-f0-9]{40}$/u),
   dtype: z.string().trim().min(1).max(40),
@@ -143,7 +171,8 @@ function profileIdentity(profile: KnowledgeEmbeddingProfile) {
 }
 
 function assertPinnedProfile(profile: KnowledgeEmbeddingProfile, expected?: KnowledgeEmbeddingProfile) {
-  const pinned = profile.provider === 'qwen-tei' ? qwenKnowledgeEmbeddingProfile : gteKnowledgeEmbeddingProfile;
+  const pinned = profile.provider === 'nomic-node' ? nomicKnowledgeEmbeddingProfile : profile.provider === 'azure-openai' ? azureKnowledgeEmbeddingProfile
+    : profile.provider === 'qwen-tei' ? qwenKnowledgeEmbeddingProfile : gteKnowledgeEmbeddingProfile;
   if (profileIdentity(profile) !== profileIdentity(pinned)
       || (expected && profileIdentity(profile) !== profileIdentity(expected))) {
     throw new KnowledgeError('The local knowledge runtime reported an unpinned embedding profile.',
@@ -221,6 +250,7 @@ function invalidRuntimeOutput(name: string, error: z.ZodError) {
 export async function indexKnowledgeDocument(input: {
   jobId: string;
   spaceId: string;
+  aiIdentity: { sub: string; email: string; displayName: string; organizationId?: string; organizationName?: string };
   knowledgeBase: KnowledgeBaseRef;
   targetEmbeddingProfiles: KnowledgeEmbeddingProfile[];
   dualWrite: boolean;
@@ -233,6 +263,7 @@ export async function indexKnowledgeDocument(input: {
   const raw = await postRuntime('/v1/index', {
     jobId: input.jobId,
     spaceId: input.spaceId,
+    aiIdentity: input.aiIdentity,
     knowledgeBase: { ...input.knowledgeBase, indexVersion: input.targetVersion,
       targetEmbeddingProfiles: input.targetEmbeddingProfiles, dualWrite: input.dualWrite },
     document: input.document
@@ -326,6 +357,20 @@ export async function retrieveKnowledge(input: {
     citations.push({ ...citation, documentName: document.originalName });
   }
   return { citations, metrics: parsed.data.metrics };
+}
+
+export async function scanKnowledgeDocument(input: {
+  requestId: string; spaceId: string; knowledgeBaseId: string; documentId: string;
+  indexVersion: number; offset: number; limit: number;
+}) {
+  const raw = await postRuntime('/v1/scan', input, 120_000);
+  const parsed = scanResponse.safeParse(raw);
+  if (!parsed.success) throw invalidRuntimeOutput('knowledge scan result', parsed.error);
+  if (parsed.data.requestId !== input.requestId || parsed.data.offset !== input.offset) {
+    throw new KnowledgeError('The local knowledge runtime returned a mismatched corpus scan response.',
+      502, 'KNOWLEDGE_RUNTIME_OUTPUT_INVALID', false);
+  }
+  return parsed.data;
 }
 
 export async function deleteKnowledgeIndex(input: {
@@ -445,7 +490,7 @@ export async function getKnowledgeGraph(input: {
   }
   return {
     nodes: parsed.data.nodes.map((node) => ({ id: node.id, label: node.name, kind: node.type,
-      metadata: node.aliases.length ? { aliases: node.aliases } : undefined })),
+      metadata: { aliases: node.aliases, supportingSourceCount: node.supportingSourceCount } })),
     edges: parsed.data.edges.map((edge) => {
       const support = edge.supports?.[0];
       return {

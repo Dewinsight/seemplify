@@ -1,13 +1,15 @@
 import crypto from 'node:crypto';
 import { socialListeningResultFor } from './aiSchemas.js';
+import { createAdmittedAiJob, reserveAiJobRetryAttempt } from './aiJobAdmission.js';
 import type { SessionUser } from './auth.js';
 import {
   auditKnowledge, createKnowledgeMarkdownDocument, getKnowledgeBase, getKnowledgeContext, getKnowledgeDocument, getKnowledgeJob,
   listKnowledgeBases,
   type KnowledgeBaseRef, type KnowledgeDocumentRecord, type KnowledgeJobRecord
 } from './knowledgeRepository.js';
-import { createJob, db, getJob, getJobProviderResult, listSocialMentionsByIdsForSpace } from './database.js';
+import { db, getJob, getJobProviderResult, listSocialMentionsByIdsForSpace } from './database.js';
 import { publishEvent } from './events.js';
+import { assertCanQueueAiAction } from './subscriptionEntitlements.js';
 import './spaces.js';
 
 if (db.provider === 'sqlite') {
@@ -29,6 +31,20 @@ const now = () => new Date().toISOString();
 function parseJson<T>(value: unknown, fallback: T): T { try { return value ? JSON.parse(String(value)) as T : fallback; } catch { return fallback; } }
 function cleanText(value: unknown, maximum: number) { return String(value || '').trim().replace(/\s+/gu, ' ').slice(0, maximum); }
 function sha256(value: string) { return crypto.createHash('sha256').update(value, 'utf8').digest('hex'); }
+
+function canonicalEvidenceSourceRef(value: unknown, sources: Map<string, unknown>) {
+  const original = String(value || '').trim();
+  if (sources.has(original)) return original;
+  let candidate = original;
+  const wrappers: Array<[string, string]> = [['[', ']'], ['`', '`'], ['"', '"'], ["'", "'"]];
+  for (let depth = 0; depth < 3; depth += 1) {
+    const wrapper = wrappers.find(([start, end]) => candidate.startsWith(start) && candidate.endsWith(end));
+    if (!wrapper || candidate.length <= wrapper[0].length + wrapper[1].length) break;
+    candidate = candidate.slice(wrapper[0].length, -wrapper[1].length).trim();
+    if (sources.has(candidate)) return candidate;
+  }
+  return original;
+}
 
 export type SocialObservationWindow = {
   periodStart: string | null;
@@ -155,13 +171,25 @@ function artifactJob(row: any) {
   return job && job.spaceId === row.space_id ? job : null;
 }
 
+function replyPublicationForDraft(row: any) {
+  if (row.state !== 'published') return null;
+  const receipt = db.prepare(`SELECT after_json,created_at FROM platform_audit_events
+    WHERE space_id=? AND target_type='social_reply_draft' AND target_id=? AND action='social_reply.published'
+    ORDER BY created_at DESC,id DESC LIMIT 1`).get(row.space_id, row.id) as { after_json: string; created_at: string } | undefined;
+  if (!receipt) return null;
+  const detail = parseJson<Record<string, unknown>>(receipt.after_json, {});
+  return { tweetId: String(detail.tweetId || ''), url: String(detail.url || ''),
+    postedBy: String(detail.postedBy || ''), postedAt: receipt.created_at };
+}
+
 function rowReplyDraft(row: any) {
   const job = artifactJob(row);
   return {
     id: row.id, mentionId: row.mention_id, connectionId: row.connection_id, tone: row.tone, instructions: row.instructions,
     state: job?.state === 'failed' ? 'failed' : row.state, generatedContent: row.generated_content, content: row.content,
     rationale: row.rationale, safetyFlags: parseJson<string[]>(row.safety_flags_json, []), runtime: parseJson(row.runtime_json, null),
-    aiJobId: row.ai_job_id, error: job?.error || row.error, createdAt: row.created_at, completedAt: row.completed_at, updatedAt: row.updated_at
+    aiJobId: row.ai_job_id, error: job?.error || row.error, publication: replyPublicationForDraft(row),
+    createdAt: row.created_at, completedAt: row.completed_at, updatedAt: row.updated_at
   };
 }
 
@@ -198,9 +226,10 @@ export function createSocialReplyDraft(user: SessionUser, spaceId: string, input
       db.prepare("UPDATE social_reply_drafts SET state='failed',error='The previous queue record was no longer active.',updated_at=? WHERE id=?")
         .run(timestamp, existing.id);
     }
+    assertCanQueueAiAction(spaceId);
     db.prepare(`INSERT INTO social_reply_drafts (id,space_id,mention_id,connection_id,requested_by,tone,instructions,source_snapshot_json,state,idempotency_key,created_at,updated_at)
       VALUES (?,?,?,?,?,?,?,?,'queued',?,?,?)`).run(id, spaceId, mention.id, connection.id, user.id, input.tone, instructions, JSON.stringify(source), input.idempotencyKey || null, timestamp, timestamp);
-    const job = createJob('social.reply_draft', { draftId: id }, spaceId, null, null, user.id);
+    const job = createAdmittedAiJob('social.reply_draft', { draftId: id }, spaceId, null, null, user.id);
     db.prepare('UPDATE social_reply_drafts SET ai_job_id=? WHERE id=?').run(job.id, id);
     return { draft: rowReplyDraft(db.prepare('SELECT * FROM social_reply_drafts WHERE id=?').get(id)), job, created: true };
   })();
@@ -212,6 +241,9 @@ export function updateSocialReplyDraft(_user: SessionUser, spaceId: string, id: 
   const row = db.prepare('SELECT * FROM social_reply_drafts WHERE id=? AND space_id=?').get(id, spaceId) as any;
   if (!row) throw new IntelligenceError('Reply draft not found.', 404);
   if (row.state === 'queued') throw new IntelligenceError('Wait for Terra to finish before editing or archiving this draft.', 409);
+  if (['publishing', 'published', 'publish_unknown'].includes(row.state)) {
+    throw new IntelligenceError('A reply cannot be edited after publication has started.', 409);
+  }
   if (input.content !== undefined && !cleanText(input.content, 280)) throw new IntelligenceError('A reply draft cannot be empty.');
   const state = input.archived ? 'archived' : input.content !== undefined ? 'edited' : row.state;
   db.prepare('UPDATE social_reply_drafts SET content=?,state=?,updated_at=? WHERE id=?')
@@ -233,7 +265,7 @@ export function completeSocialReplyDraft(id: string, output: { reply: string; ra
     ? db.prepare('SELECT * FROM social_reply_drafts WHERE id=? AND space_id=?').get(id, spaceId) as any
     : db.prepare('SELECT * FROM social_reply_drafts WHERE id=?').get(id) as any;
   if (!current) throw new IntelligenceError('Reply draft was deleted.', 404);
-  if (current && ['ready', 'edited', 'archived'].includes(current.state) && current.generated_content) return rowReplyDraft(current);
+  if (current && ['ready', 'edited', 'archived', 'publishing', 'published', 'publish_failed', 'publish_unknown'].includes(current.state) && current.generated_content) return rowReplyDraft(current);
   const timestamp = now();
   const changed = db.prepare(`UPDATE social_reply_drafts SET state='ready',generated_content=?,content=?,rationale=?,safety_flags_json=?,runtime_json=?,error=NULL,
     completed_at=?,updated_at=? WHERE id=? AND state='queued'`).run(output.reply, output.reply, output.rationale, JSON.stringify(output.safetyFlags), JSON.stringify(runtime), timestamp, timestamp, id).changes;
@@ -356,9 +388,10 @@ export function createSocialIntelligenceReport(user: SessionUser, spaceId: strin
       db.prepare("UPDATE social_intelligence_reports SET state='failed',error='The previous queue record was no longer active.',updated_at=? WHERE id=?")
         .run(timestamp, existing.id);
     }
+    assertCanQueueAiAction(spaceId);
     db.prepare(`INSERT INTO social_intelligence_reports (id,space_id,user_id,connection_id,title,mention_ids_json,source_snapshot_json,state,idempotency_key,created_at,updated_at)
       VALUES (?,?,?,?,?,?,?,'queued',?,?,?)`).run(id, spaceId, user.id, input.connectionId, title, idsJson, snapshotJson, input.idempotencyKey || null, timestamp, timestamp);
-    const job = createJob('social.report', {
+    const job = createAdmittedAiJob('social.report', {
       reportId: id, ...(input.knowledgeBaseRefs?.length ? { knowledgeBaseRefs: input.knowledgeBaseRefs } : {})
     }, spaceId, null, null, user.id);
     db.prepare('UPDATE social_intelligence_reports SET ai_job_id=? WHERE id=?').run(job.id, id);
@@ -430,6 +463,7 @@ export function retrySocialIntelligenceReport(_user: SessionUser, spaceId: strin
       terraCorrectionRequired: false,
       terraSemanticCorrectionCount: 0
     };
+    reserveAiJobRetryAttempt(job, currentGeneration + 1, 1);
     const timestamp = now();
     const jobChanged = db.prepare(`UPDATE ai_jobs SET state='queued',stage='queued',progress=0,attempt=0,result_json=NULL,error=NULL,
       retry_at=NULL,started_at=NULL,completed_at=NULL,provider_result_json=?,input_json=?,updated_at=?
@@ -794,10 +828,11 @@ export function createIntelligenceReport(user: SessionUser, spaceId: string, inp
       db.prepare("UPDATE intelligence_reports SET state='failed',error='The previous queue record was no longer active.',updated_at=? WHERE id=?")
         .run(timestamp, existing.id);
     }
+    assertCanQueueAiAction(spaceId);
     db.prepare(`INSERT INTO intelligence_reports (id,space_id,user_id,title,objective,source_refs_json,source_snapshot_json,knowledge_refs_json,state,idempotency_key,created_at,updated_at)
       VALUES (?,?,?,?,?,?,?,?,'queued',?,?,?)`).run(id, spaceId, user.id, title, objective, refsJson, snapshotJson,
         knowledgeRefsJson, input.idempotencyKey || null, timestamp, timestamp);
-    const job = createJob('intelligence.synthesize', {
+    const job = createAdmittedAiJob('intelligence.synthesize', {
       reportId: id, ...(input.knowledgeBaseRefs?.length ? { knowledgeBaseRefs: input.knowledgeBaseRefs } : {})
     }, spaceId, null, null, user.id);
     db.prepare('UPDATE intelligence_reports SET ai_job_id=? WHERE id=?').run(job.id, id);
@@ -840,17 +875,16 @@ export function completeIntelligenceReport(id: string, output: any, runtime: unk
   const findings = [...(output.themes || []), ...(output.convergence || []), ...(output.divergence || []), ...(output.risks || []),
     ...(output.opportunities || []), ...(output.recommendations || [])];
   for (const finding of findings) for (const evidence of finding.evidence || []) {
-    const source = sources.get(String(evidence.sourceRef));
+    const sourceRef = canonicalEvidenceSourceRef(evidence.sourceRef, sources);
+    evidence.sourceRef = sourceRef;
+    const source = sources.get(sourceRef);
     if (!source) throw new IntelligenceError(`Terra cited an unknown report: ${String(evidence.sourceRef)}`);
     const excerpt = cleanText(evidence.excerpt, 1000).toLocaleLowerCase('en-US');
     if (excerpt.length < 12 || !source.body.includes(excerpt)) {
-      throw new IntelligenceError(`Terra returned evidence that was not present in ${String(evidence.sourceRef)}.`);
+      throw new IntelligenceError(`Terra returned evidence that was not present in ${sourceRef}.`);
     }
   }
-  const selectedTypes = new Set([
-    ...input.sources.map((source) => source.type),
-    ...(input.knowledgeBaseIds.length ? ['knowledge'] : [])
-  ]);
+  const selectedTypes = new Set([...sources.values()].map((source) => source.type));
   for (const finding of [...(output.convergence || []), ...(output.divergence || [])]) {
     const references = new Set<string>((finding.evidence || []).map((evidence: any) => String(evidence.sourceRef)));
     const sourceGroups = new Set([...references].map((reference) => sources.get(reference)?.groupRef).filter(Boolean));

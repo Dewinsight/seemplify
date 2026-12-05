@@ -9,14 +9,21 @@ const xlsx = require('xlsx');
 const fs = require('fs');
 const util = require('util');
 const embeddingService = require('../services/embeddingService');
+const rankingService = require('../services/rankingService');
+const {
+  MATCHING_CANDIDATE_PROJECTION,
+  mergeProfileIntoMatch
+} = require('../services/candidateMatchingProfileService');
 const InterviewService = require('../services/interviewService');
 const pipelineProgressionService = require('../services/pipelineProgressionService');
 const candidateEmailNotificationService = require('../services/candidateEmailNotificationService');
 const pipelineReportExportService = require('../services/pipelineReportExportService');
 const publicJobCreditService = require('../services/publicJobCreditService');
 const publicApplicationCapacityService = require('../services/publicApplicationCapacityService');
+const publicApplicationCapability = require('../services/publicApplicationCapabilityService');
 const { decodeObjectHtmlEntities } = require('../utils/htmlDecode');
 const interviewController = require('./interviewController');
+const { normalizeJobWorkflow, jobWorkflowFilter, assertWorkflowUnchanged } = require('../utils/jobWorkflow');
 
 const unlinkAsync = util.promisify(fs.unlink);
 const interviewService = new InterviewService();
@@ -70,6 +77,7 @@ exports.createJob = async (req, res) => {
     
     const jobData = { 
       ...decodedBody, 
+      workflowType: normalizeJobWorkflow(decodedBody.workflowType),
       createdBy: req.user?.id || null, 
       organization: req.user.currentOrganization,
       uploadMetadata: { source: 'manual' } 
@@ -148,7 +156,7 @@ exports.getAllJobs = async (req, res) => {
   try {
     const organizationId = req.user.currentOrganization;
     const { status, department, type, search } = req.query;
-    const filter = { organization: organizationId };
+    const filter = { organization: organizationId, ...jobWorkflowFilter(req.query.workflowType) };
     
     if (status) filter.status = status;
     if (department) filter.department = new RegExp(department, 'i');
@@ -168,7 +176,7 @@ exports.getAllJobs = async (req, res) => {
     res.json(jobs);
   } catch (error) {
     console.error('❌ Error fetching jobs:', error);
-    res.status(500).json({ msg: 'Server error fetching jobs', error: error.message });
+    res.status(error.statusCode || 500).json({ msg: error.statusCode ? error.message : 'Server error fetching jobs', error: error.message });
   }
 };
 
@@ -217,6 +225,7 @@ exports.updateJob = async (req, res) => {
       publicApplicationCount: ignoredApplicationCount,
       publicApplicationReservations: ignoredReservations,
       publicApplicationCreditUnitCost: ignoredUnitCost,
+      workflowType: requestedWorkflowType,
       ...otherUpdateData
     } = decodedBody;
     void ignoredReservedCredits;
@@ -225,6 +234,7 @@ exports.updateJob = async (req, res) => {
     void ignoredUnitCost;
 
     const mutateJob = (jobToUpdate) => {
+      assertWorkflowUnchanged(jobToUpdate, requestedWorkflowType);
       Object.assign(jobToUpdate, otherUpdateData);
       jobToUpdate.updatedBy = req.user?.id || null;
       jobToUpdate.updatedAt = new Date();
@@ -256,13 +266,35 @@ exports.updateJob = async (req, res) => {
     }
 
     // Invalidate AI match cache if relevant fields changed
-    const cacheInvalidatingFields = ['description', 'requirements', 'skills', 'experience', 'education', 'level'];
+    const cacheInvalidatingFields = [
+      'title', 'description', 'requirements', 'responsibilities', 'skills',
+      'experience', 'education', 'level', 'location', 'department', 'type', 'remote'
+    ];
     const shouldInvalidateCache = cacheInvalidatingFields.some(field => otherUpdateData[field] !== undefined);
     if (shouldInvalidateCache) {
       const aiMatchCacheService = require('../services/aiMatchCacheService');
-      aiMatchCacheService.invalidateJobCache(job._id)
-        .then(result => console.log(`🗑️ Auto-invalidated ${result.deletedCount} AI match cache entries for updated job`))
-        .catch(err => console.error('Failed to auto-invalidate cache:', err));
+      try {
+        const invalidation = await aiMatchCacheService.invalidateJobCache(job._id);
+        console.log(`🗑️ Auto-invalidated ${invalidation.deletedCount} AI match cache entries for updated job`);
+      } catch (cacheError) {
+        console.error('Failed to auto-invalidate cache:', cacheError);
+      }
+      require('../services/gptAnalysisService').cache.invalidateJob(job._id);
+
+      // Cache invalidation alone is not sufficient: quick matching reuses the
+      // stored job vector. Refresh it now so the next match cannot use stale
+      // job content.
+      try {
+        job.isEmbedded = false;
+        job.embeddingCreatedAt = null;
+        await job.save();
+        await embeddingService.createJobEmbedding(job);
+        job.isEmbedded = true;
+        job.embeddingCreatedAt = new Date();
+        await job.save();
+      } catch (embeddingError) {
+        console.error(`Failed to refresh job embedding for ${job._id}:`, embeddingError.message);
+      }
     }
 
     res.json({ msg: 'Job updated successfully', job });
@@ -291,6 +323,9 @@ exports.deleteJob = async (req, res) => {
     } catch (embeddingError) {
       console.warn(`⚠️ Failed to delete job embedding for ${req.params.id}:`, embeddingError.message);
     }
+    const aiMatchCacheService = require('../services/aiMatchCacheService');
+    await aiMatchCacheService.invalidateJobCache(req.params.id);
+    require('../services/gptAnalysisService').cache.invalidateJob(req.params.id);
     console.log(`✅ Job and embedding successfully deleted: ${job.title}`);
     res.json({ msg: 'Job deleted successfully', deletedJob: { id: job._id, title: job.title, embeddingDeleted: true } });
   } catch (error) {
@@ -329,6 +364,10 @@ exports.bulkDeleteJobs = async (req, res) => {
           console.warn(`⚠️ Failed to delete job embedding for ${id}:`, embeddingError.message);
         }
 
+        const aiMatchCacheService = require('../services/aiMatchCacheService');
+        await aiMatchCacheService.invalidateJobCache(id);
+        require('../services/gptAnalysisService').cache.invalidateJob(id);
+
         results.push({ id, title: job.title, success: true });
       } catch (err) {
         failures.push({ id, error: err.message });
@@ -354,6 +393,7 @@ exports.bulkUploadJobs = async (req, res) => {
   const batchId = `batch_${Date.now()}`;
   try {
     console.log(`🚀 Starting bulk job upload: ${req.file.originalname}`);
+    const workflowType = normalizeJobWorkflow(req.body.workflowType);
     let jobsData = [];
     if (req.file.originalname.endsWith('.csv')) jobsData = await parseCSV(filePath);
     else if (req.file.originalname.endsWith('.xlsx')) jobsData = await parseExcel(filePath);
@@ -364,6 +404,7 @@ exports.bulkUploadJobs = async (req, res) => {
       try {
         const rowData = jobsData[i];
         const jobData = {
+          workflowType,
           title: rowData.title || rowData['Job Title'] || rowData['Position'],
           department: rowData.department || rowData['Department'],
           location: rowData.location || rowData['Location'],
@@ -397,7 +438,7 @@ exports.bulkUploadJobs = async (req, res) => {
     res.status(201).json({ msg: 'Bulk upload completed', results, batchId });
   } catch (error) {
     console.error('❌ Error in bulk job upload:', error);
-    res.status(500).json({ msg: 'Server error during bulk upload', error: error.message });
+    res.status(error.statusCode || 500).json({ msg: error.statusCode ? error.message : 'Server error during bulk upload', error: error.message });
   } finally {
     if (filePath) await unlinkAsync(filePath).catch(err => console.error('⚠️ Error deleting temporary file:', err));
   }
@@ -458,19 +499,37 @@ exports.createJobEmbedding = async (req, res) => {
 exports.getMatchingCandidates = async (req, res) => {
   try {
     const organizationId = req.user.currentOrganization;
-    const topK = parseInt(req.query.topK) || 10;
+    const topK = Math.min(Math.max(Number.parseInt(req.query.topK, 10) || 10, 1), 5000);
     const includeExplanations = req.query.includeExplanations !== 'false';
+    const requestedMode = String(req.query.analysisMode || '').trim().toLowerCase();
+    if (requestedMode && !['quick', 'deep'].includes(requestedMode)) {
+      return res.status(400).json({ msg: 'analysisMode must be quick or deep', code: 'INVALID_MATCHING_MODE' });
+    }
+    // Explicit mode is preferred. The includeExplanations fallback preserves
+    // behavior for older API clients that have not adopted quick/deep yet.
+    const analysisMode = requestedMode || (includeExplanations && topK <= 100 ? 'deep' : 'quick');
+    if (analysisMode === 'deep' && topK > 100) {
+      return res.status(400).json({
+        msg: 'Deep analysis supports up to 100 candidates per request. Use quick matching for larger result sets.',
+        code: 'DEEP_MATCHING_LIMIT'
+      });
+    }
     const job = await Job.findOne({ _id: req.params.id, organization: organizationId });
     if (!job) return res.status(404).json({ msg: 'Job not found' });
 
-    const LARGE_SCALE_THRESHOLD = 100;
-    const isLargeScale = topK > LARGE_SCALE_THRESHOLD;
+    if (!job.isEmbedded) {
+      await embeddingService.createJobEmbedding(job);
+      job.isEmbedded = true;
+      job.embeddingCreatedAt = new Date();
+      await job.save();
+    }
 
     let matchResult;
-    if (isLargeScale || !includeExplanations) {
-      console.log(`🔍 Large-scale vector-only matching: topK=${topK} for job ${job.title}`);
-      matchResult = await embeddingService.findMatchingCandidatesForJob(job, topK, { skipCache: topK > 500 });
+    if (analysisMode === 'quick') {
+      console.log(`⚡ Quick deterministic matching: topK=${topK} for job ${job.title}`);
+      matchResult = await embeddingService.findMatchingCandidatesForJob(job, topK);
     } else {
+      console.log(`🧠 Deep AI matching: topK=${topK} for job ${job.title}`);
       matchResult = await embeddingService.findMatchingCandidatesWithExplanation(job, topK);
     }
 
@@ -486,17 +545,18 @@ exports.getMatchingCandidates = async (req, res) => {
       matches: matches.map(m => ({
         ...m,
         relevanceScore: m.relevanceScore ?? m.similarity ?? 0,
-        similarityPercentage: Math.round((m.similarity || 0) * 100),
+        similarityPercentage: Math.round((m.relevanceScore ?? m.similarity ?? 0) * 100),
       })),
       fromCache,
       cacheAge,
       cacheAgeMinutes,
-      mode: isLargeScale ? 'vector-ranked' : 'full-analysis',
-      explanationsIncluded: !isLargeScale && includeExplanations,
+      mode: analysisMode === 'deep' ? 'deep-analysis' : 'quick-ranking',
+      analysisMode,
+      explanationsIncluded: analysisMode === 'deep',
     });
   } catch (error) {
     console.error('❌ Error getting matching candidates:', error);
-    res.status(500).json({ msg: 'Server error finding matching candidates', error: error.message });
+    res.status(error.statusCode || 500).json({ msg: 'Server error finding matching candidates', code: error.code, error: error.message });
   }
 };
 
@@ -509,32 +569,42 @@ exports.getCandidateExplanation = async (req, res) => {
     if (!job) return res.status(404).json({ msg: 'Job not found' });
 
     const Candidate = require('../models/Candidate');
-    const candidate = await Candidate.findOne({ _id: candidateId, organization: organizationId });
+    const candidate = await Candidate.findOne({ _id: candidateId, organization: organizationId })
+      .select(MATCHING_CANDIDATE_PROJECTION);
     if (!candidate) return res.status(404).json({ msg: 'Candidate not found' });
 
     const gptAnalysisService = require('../services/gptAnalysisService');
+    const authoritativeMatch = rankingService.rerankQuickCandidates([
+      mergeProfileIntoMatch({ candidateId, similarity: 0.5, metadata: {} }, candidate.toObject())
+    ], job)[0];
+    const profile = authoritativeMatch.metadata._matchingProfile;
 
     if (gptAnalysisService.isEnabled) {
-      const candidateSkills = Array.isArray(candidate.skills)
-        ? candidate.skills
-        : (candidate.skills ? candidate.skills.split(',').map(s => s.trim()) : []);
-
       const candidateObj = {
         _id: candidate._id.toString(),
         id: candidate._id.toString(),
-        name: `${candidate.firstName} ${candidate.lastName}`.trim(),
-        skills: candidateSkills,
-        experience: candidate.workExperience?.totalYearsExperience || 0,
-        location: candidate.location || '',
-        currentRole: candidate.position || '',
-        education: candidate.education || '',
-        bio: candidate.aiAnalysis?.summary || '',
+        name: profile.name,
+        skills: profile.skills,
+        experience: profile.totalYearsExp,
+        location: profile.location,
+        currentRole: profile.currentRole,
+        education: profile.education,
+        bio: profile.aiSummary,
+        profileText: profile.profileText,
+        matchingProfile: profile,
+        matchingSignals: authoritativeMatch.quickSignals,
+        deterministicScore: authoritativeMatch.relevanceScore,
+        score: authoritativeMatch.vectorSimilarity,
       };
 
       const gptResults = await gptAnalysisService.batchAnalyzeCandidates(job, [candidateObj]);
       const result = gptResults[0];
 
       if (result) {
+        const requiredSkills = embeddingService.parseSkills(job.skills);
+        const requiredExperienceYears = embeddingService.extractYearsFromExperience(
+          String(job.experience || '')
+        );
         return res.json({
           candidateId,
           jobId,
@@ -544,14 +614,14 @@ exports.getCandidateExplanation = async (req, res) => {
               missingSkills: result.gptAnalysis.skillGaps || [],
               bonusSkills: result.gptAnalysis.transferableSkills || [],
               matchPercentage: result.gptAnalysis.skillMatchPercentage || 0,
-              totalRequired: (job.skills || []).length,
+              totalRequired: requiredSkills.length,
               totalMatched: (result.gptAnalysis.technicalStrengths || []).length,
             },
             experienceMatch: {
               isMatch: result.gptAnalysis.experienceFit >= 6,
-              required: job.experience || 0,
+              required: requiredExperienceYears,
               candidate: candidateObj.experience,
-              difference: candidateObj.experience - (job.experience || 0),
+              difference: candidateObj.experience - requiredExperienceYears,
               category: result.gptAnalysis.experienceFit >= 8 ? 'Strong' : result.gptAnalysis.experienceFit >= 6 ? 'Good' : 'Below',
             },
             aiInsights: {
@@ -561,6 +631,17 @@ exports.getCandidateExplanation = async (req, res) => {
               potentialFlags: result.gptAnalysis.skillGaps || [],
               strengthsCount: (result.gptAnalysis.technicalStrengths || []).length,
               flagsCount: (result.gptAnalysis.skillGaps || []).length,
+            },
+            careerFit: {
+              totalYearsExp: profile.totalYearsExp,
+              hasCareerProgression: Boolean(profile.careerProgression),
+              hasAchievements: profile.keyAchievements.length > 0,
+              companiesWorkedAt: profile.companies.length,
+              positionsHeld: profile.positions.length,
+              avgTenureYears: profile.companies.length
+                ? Math.round((profile.totalYearsExp / profile.companies.length) * 10) / 10
+                : 0,
+              stabilityScore: profile.companies.length && profile.totalYearsExp / profile.companies.length > 2 ? 'High' : 'Medium',
             },
             matchStrength: (result.relevanceScore || 0) >= 0.9 ? 'Excellent Match' : (result.relevanceScore || 0) >= 0.8 ? 'Strong Match' : (result.relevanceScore || 0) >= 0.7 ? 'Good Match' : (result.relevanceScore || 0) >= 0.6 ? 'Moderate Match' : (result.relevanceScore || 0) >= 0.5 ? 'Weak Match' : 'Poor Match',
             overallScore: Math.round((result.relevanceScore || 0) * 100),
@@ -585,33 +666,12 @@ exports.getCandidateExplanation = async (req, res) => {
       }
     }
 
-    const explanation = await embeddingService.generateMatchExplanation(job, {
-      candidateId,
-      similarity: 0,
-      metadata: {
-        skills: candidate.skills,
-        experience: candidate.experience,
-        location: candidate.location,
-        totalYearsExp: candidate.workExperience?.totalYearsExperience || 0,
-        aiSummary: candidate.aiAnalysis?.summary || '',
-        aiStrengths: candidate.aiAnalysis?.strengths || [],
-        aiFlags: candidate.aiAnalysis?.potentialFlags || [],
-        hasAIAnalysis: !!candidate.aiAnalysis?.summary,
-        dataCompleteness: 70,
-      },
-      candidate: {
-        name: `${candidate.firstName} ${candidate.lastName}`,
-        position: candidate.position,
-        experience: candidate.experience,
-        skills: candidate.skills,
-        location: candidate.location,
-      },
-    });
+    const explanation = await embeddingService.generateMatchExplanation(job, authoritativeMatch);
 
     res.json({ candidateId, jobId, explanation });
   } catch (error) {
     console.error('❌ Error generating candidate explanation:', error);
-    res.status(500).json({ msg: 'Failed to generate explanation', error: error.message });
+    res.status(error.statusCode || 500).json({ msg: 'Failed to generate explanation', code: error.code, error: error.message });
   }
 };
 
@@ -717,12 +777,20 @@ exports.addCandidateToShortlist = async (req, res) => {
 
     // Ensure candidate exists and belongs to the same organization context.
     const candidateQuery = { _id: candidateId };
-    if (organizationId) {
-      candidateQuery.organization = organizationId;
-    } else if (job.organization) {
-      candidateQuery.organization = job.organization;
+    if (organizationId) candidateQuery.organization = organizationId;
+    else if (job.organization) candidateQuery.organization = job.organization;
+    if (isPublicApplication) {
+      candidateQuery.source = 'public';
+      candidateQuery.jobAppliedFor = job._id;
     }
-    const candidate = await Candidate.findOne(candidateQuery);
+    const candidate = isPublicApplication
+      ? await publicApplicationCapability.verify({
+        candidateId,
+        jobId: job._id,
+        organizationId: job.organization,
+        token: req.get?.('X-Public-Application-Token') || req.body?.applicationToken
+      })
+      : await Candidate.findOne(candidateQuery);
     if (!candidate) {
       return res.status(404).json({ msg: 'Candidate not found' });
     }
@@ -996,7 +1064,7 @@ exports.getRankedShortlist = async (req, res) => {
     });
   } catch (error) {
     console.error('❌ Error ranking shortlist:', error);
-    res.status(500).json({ msg: 'Server error ranking shortlist', error: error.message });
+    res.status(error.statusCode || 500).json({ msg: 'Server error ranking shortlist', code: error.code, error: error.message });
   }
 };
 
@@ -1417,11 +1485,15 @@ exports.bulkRemoveFromShortlist = async (req, res) => {
 exports.createInterviewQuestion = async (req, res) => {
   try {
     const { jobId } = req.params;
-    const question = await interviewService.createQuestion({ ...req.body, jobId }, req.user?.id);
+    const question = await interviewService.createQuestion(
+      { ...req.body, jobId },
+      req.user?.id,
+      req.user?.currentOrganization
+    );
     res.status(201).json({ msg: 'Interview question created successfully', question });
   } catch (error) {
     console.error('❌ Error creating interview question:', error);
-    res.status(500).json({ msg: 'Server error creating interview question', error: error.message });
+    res.status(error.statusCode || 500).json({ msg: 'Server error creating interview question', code: error.code, error: error.message });
   }
 };
 
@@ -1431,17 +1503,17 @@ exports.getInterviewQuestions = async (req, res) => {
     const { type, stage, difficulty } = req.query;
     const options = { type, stage, difficulty };
     for (let key in options) if (!options[key]) delete options[key];
-    const questions = await interviewService.getQuestionsByJob(jobId, options);
+    const questions = await interviewService.getQuestionsByJob(jobId, options, req.user?.currentOrganization);
     res.json({ msg: 'Interview questions retrieved successfully', questions, count: questions.length });
   } catch (error) {
     console.error('❌ Error fetching interview questions:', error);
-    res.status(500).json({ msg: 'Server error fetching interview questions', error: error.message });
+    res.status(error.statusCode || 500).json({ msg: 'Server error fetching interview questions', code: error.code, error: error.message });
   }
 };
 
 exports.getInterviewQuestion = async (req, res) => {
   try {
-    const question = await interviewService.getQuestionById(req.params.questionId);
+    const question = await interviewService.getQuestionById(req.params.questionId, req.user?.currentOrganization);
     res.json({ msg: 'Interview question retrieved successfully', question });
   } catch (error) {
     console.error('❌ Error fetching interview question:', error);
@@ -1451,21 +1523,26 @@ exports.getInterviewQuestion = async (req, res) => {
 
 exports.updateInterviewQuestion = async (req, res) => {
   try {
-    const question = await interviewService.updateQuestion(req.params.questionId, req.body, req.user?.id);
+    const question = await interviewService.updateQuestion(
+      req.params.questionId,
+      req.body,
+      req.user?.id,
+      req.user?.currentOrganization
+    );
     res.json({ msg: 'Interview question updated successfully', question });
   } catch (error) {
     console.error('❌ Error updating interview question:', error);
-    res.status(500).json({ msg: 'Server error updating interview question', error: error.message });
+    res.status(error.statusCode || 500).json({ msg: 'Server error updating interview question', code: error.code, error: error.message });
   }
 };
 
 exports.deleteInterviewQuestion = async (req, res) => {
   try {
-    const result = await interviewService.deleteQuestion(req.params.questionId);
+    const result = await interviewService.deleteQuestion(req.params.questionId, req.user?.currentOrganization);
     res.json({ msg: 'Interview question deleted successfully', deletedQuestion: result.deletedQuestion });
   } catch (error) {
     console.error('❌ Error deleting interview question:', error);
-    res.status(500).json({ msg: 'Server error deleting interview question', error: error.message });
+    res.status(error.statusCode || 500).json({ msg: 'Server error deleting interview question', code: error.code, error: error.message });
   }
 };
 
@@ -1473,10 +1550,21 @@ exports.generateInterviewQuestions = async (req, res) => {
   try {
     const { jobId } = req.params;
     const { questionCount = 10, ...otherOptions } = req.body;
-    const options = { questionCount: parseInt(questionCount), ...otherOptions, userId: req.user?.id };
+    const options = {
+      questionCount: parseInt(questionCount),
+      ...otherOptions,
+      userId: req.user?.id,
+      organizationId: req.user?.currentOrganization
+    };
     console.log(`🤖 Generating ${options.questionCount} interview questions for job ${jobId}`);
     const questions = await interviewService.generateQuestionsWithAI(jobId, options);
-    res.status(201).json({ msg: `Successfully generated ${questions.length} interview questions`, questions, count: questions.length, generationOptions: options });
+    res.status(201).json({
+      msg: `Successfully generated ${questions.length} interview questions`,
+      jobId,
+      questions,
+      count: questions.length,
+      generationOptions: options
+    });
   } catch (error) {
     console.error('❌ Error generating interview questions:', error);
     res.status(error.statusCode || 500).json({
@@ -1492,13 +1580,17 @@ exports.generateInterviewQuestions = async (req, res) => {
 exports.generateOptimizedInterviewQuestions = async (req, res) => {
   try {
     const { jobId } = req.params;
-    const options = { ...req.body, userId: req.user?.id };
+    const options = {
+      ...req.body,
+      userId: req.user?.id,
+      organizationId: req.user?.currentOrganization
+    };
     console.log(`🎯 Generating optimized question suite for job ${jobId}`, options);
     const result = await interviewService.generateOptimizedQuestionSet(jobId, options);
-    res.status(201).json({ msg: 'Successfully generated optimized question suite', ...result });
+    res.status(201).json({ msg: 'Successfully generated optimized question suite', jobId, ...result });
   } catch (error) {
     console.error('❌ Error generating optimized interview questions:', error);
-    res.status(500).json({ msg: 'Server error generating optimized interview questions', error: error.message });
+    res.status(error.statusCode || 500).json({ msg: 'Server error generating optimized interview questions', code: error.code, error: error.message });
   }
 };
 
@@ -1506,11 +1598,11 @@ exports.analyzeInterviewQuestionQuality = async (req, res) => {
   try {
     const { questionId } = req.params;
     console.log(`🔍 Analyzing question quality for question ${questionId}`);
-    const analysis = await interviewService.analyzeQuestionQuality(questionId);
+    const analysis = await interviewService.analyzeQuestionQuality(questionId, req.user?.currentOrganization);
     res.json({ msg: 'Question quality analysis completed', analysis });
   } catch (error) {
     console.error('❌ Error analyzing question quality:', error);
-    res.status(500).json({ msg: 'Server error analyzing question quality', error: error.message });
+    res.status(error.statusCode || 500).json({ msg: 'Server error analyzing question quality', code: error.code, error: error.message });
   }
 };
 
@@ -1519,11 +1611,11 @@ exports.submitInterviewQuestionFeedback = async (req, res) => {
     const { questionId } = req.params;
     const feedback = { ...req.body, submittedBy: req.user?.id, submittedAt: new Date() };
     console.log(`📝 Submitting feedback for question ${questionId}`);
-    await interviewService.submitQuestionFeedback(questionId, feedback);
+    await interviewService.submitQuestionFeedback(questionId, feedback, req.user?.currentOrganization);
     res.json({ msg: 'Feedback submitted successfully' });
   } catch (error) {
     console.error('❌ Error submitting question feedback:', error);
-    res.status(500).json({ msg: 'Server error submitting question feedback', error: error.message });
+    res.status(error.statusCode || 500).json({ msg: 'Server error submitting question feedback', code: error.code, error: error.message });
   }
 };
 
@@ -1531,11 +1623,11 @@ exports.getInterviewQuestionsPerformanceInsights = async (req, res) => {
   try {
     const { jobId } = req.params;
     console.log(`📊 Getting performance insights for job ${jobId}`);
-    const insights = await interviewService.getPerformanceInsights(jobId);
+    const insights = await interviewService.getPerformanceInsights(jobId, req.user?.currentOrganization);
     res.json({ msg: 'Performance insights retrieved successfully', insights });
   } catch (error) {
     console.error('❌ Error getting performance insights:', error);
-    res.status(500).json({ msg: 'Server error getting performance insights', error: error.message });
+    res.status(error.statusCode || 500).json({ msg: 'Server error getting performance insights', code: error.code, error: error.message });
   }
 };
 
@@ -1546,22 +1638,26 @@ exports.bulkCreateInterviewQuestions = async (req, res) => {
       return res.status(400).json({ msg: 'Please provide an array of questions' });
     }
     const questionsWithJobId = req.body.questions.map(q => ({ ...q, jobId }));
-    const createdQuestions = await interviewService.bulkCreateQuestions(questionsWithJobId, req.user?.id);
+    const createdQuestions = await interviewService.bulkCreateQuestions(
+      questionsWithJobId,
+      req.user?.id,
+      req.user?.currentOrganization
+    );
     res.status(201).json({ msg: `Successfully created ${createdQuestions.length} interview questions`, questions: createdQuestions, count: createdQuestions.length });
   } catch (error) {
     console.error('❌ Error bulk creating interview questions:', error);
-    res.status(500).json({ msg: 'Server error bulk creating interview questions', error: error.message });
+    res.status(error.statusCode || 500).json({ msg: 'Server error bulk creating interview questions', code: error.code, error: error.message });
   }
 };
 
 exports.getInterviewQuestionsStats = async (req, res) => {
   try {
     const { jobId } = req.params;
-    const stats = await interviewService.getQuestionStatistics(jobId);
+    const stats = await interviewService.getQuestionStatistics(jobId, req.user?.currentOrganization);
     res.json({ msg: 'Interview questions statistics retrieved successfully', stats });
   } catch (error) {
     console.error('❌ Error fetching interview questions statistics:', error);
-    res.status(500).json({ msg: 'Server error fetching statistics', error: error.message });
+    res.status(error.statusCode || 500).json({ msg: 'Server error fetching statistics', code: error.code, error: error.message });
   }
 };
 
@@ -2630,11 +2726,16 @@ exports.applyTemplate = async (req, res) => {
 exports.invalidateAICache = async (req, res) => {
   try {
     const { jobId } = req.params;
+    const organizationId = req.user.currentOrganization;
     const aiMatchCacheService = require('../services/aiMatchCacheService');
+
+    const job = await Job.findOne({ _id: jobId, organization: organizationId }).select('_id');
+    if (!job) return res.status(404).json({ success: false, error: 'Job not found' });
 
     console.log(`🗑️ Invalidating AI match cache for job ${jobId}`);
     
     const result = await aiMatchCacheService.invalidateJobCache(jobId);
+    require('../services/gptAnalysisService').cache.invalidateJob(jobId);
 
     res.json({
       success: true,
@@ -2656,7 +2757,11 @@ exports.invalidateAICache = async (req, res) => {
 exports.getAICacheStats = async (req, res) => {
   try {
     const { jobId } = req.params;
+    const organizationId = req.user.currentOrganization;
     const aiMatchCacheService = require('../services/aiMatchCacheService');
+
+    const job = await Job.findOne({ _id: jobId, organization: organizationId }).select('_id');
+    if (!job) return res.status(404).json({ success: false, error: 'Job not found' });
 
     const stats = await aiMatchCacheService.getCacheStats(jobId);
 

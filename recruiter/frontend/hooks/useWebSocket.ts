@@ -4,6 +4,8 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { getCurrentWsBaseUrl } from '@/services/apiConfig';
 
+export const ASSISTANT_RESPONSE_TIMEOUT_MS = 120_000;
+
 // Get fallback WebSocket URL from JSON config
 const getFallbackWsUrl = async (): Promise<string> => {
   try {
@@ -27,6 +29,11 @@ export interface WebSocketMessage {
   userInput?: string;
   userId?: string;
   sessionId?: string;
+  organizationId?: string;
+  requestId?: string;
+  code?: string;
+  status?: number;
+  details?: Record<string, unknown>;
 }
 
 export interface ChatMessage {
@@ -35,6 +42,8 @@ export interface ChatMessage {
   userId?: string;
   sessionId?: string;
   authToken?: string;
+  organizationId?: string;
+  requestId?: string;
 }
 
 export interface ThinkingChunk {
@@ -57,7 +66,7 @@ export interface WebSocketHookReturn {
   isConnected: boolean;
   isConnecting: boolean;
   sendMessage: (message: WebSocketMessage) => void;
-  sendChat: (userInput: string, userId?: string, sessionId?: string, authToken?: string) => void;
+  sendChat: (userInput: string, userId?: string, sessionId?: string, authToken?: string, organizationId?: string) => void;
   lastMessage: WebSocketMessage | null;
   thinkingMessages: ThinkingChunk[];
   finalResult: string | null;
@@ -163,6 +172,7 @@ const useWebSocket = (url?: string): WebSocketHookReturn => {
         } catch (err) {
           console.error('❌ Failed to parse WebSocket message:', err);
           setError('Failed to parse server message');
+          setIsProcessing(false);
         }
       };
 
@@ -170,6 +180,7 @@ const useWebSocket = (url?: string): WebSocketHookReturn => {
         console.log('🔌 WebSocket disconnected:', event.code, event.reason);
         setIsConnected(false);
         setIsConnecting(false);
+        setIsProcessing(false);
         
         // Attempt to reconnect if not a manual disconnect
         if (event.code !== 1000 && reconnectAttempts.current < maxReconnectAttempts) {
@@ -187,6 +198,7 @@ const useWebSocket = (url?: string): WebSocketHookReturn => {
         console.error('❌ WebSocket error:', error);
         setError('WebSocket connection error');
         setIsConnecting(false);
+        setIsProcessing(false);
       };
 
       setIsConnected(true);
@@ -219,10 +231,11 @@ const useWebSocket = (url?: string): WebSocketHookReturn => {
     } else {
       console.warn('⚠️ WebSocket not connected, cannot send message');
       setError('WebSocket not connected');
+      setIsProcessing(false);
     }
   }, []);
 
-  const sendChat = useCallback((userInput: string, userId?: string, sessionId?: string, authToken?: string) => {
+  const sendChat = useCallback((userInput: string, userId?: string, sessionId?: string, authToken?: string, organizationId?: string) => {
     // Clear previous state
     setThinkingMessages([]);
     setFinalResult(null);
@@ -234,7 +247,11 @@ const useWebSocket = (url?: string): WebSocketHookReturn => {
       userInput,
       userId,
       sessionId,
-      authToken
+      authToken,
+      organizationId,
+      requestId: typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `assistant-${Date.now()}`
     };
 
     sendMessage(chatMessage);
@@ -355,6 +372,22 @@ const useWebSocket = (url?: string): WebSocketHookReturn => {
 
     return () => clearInterval(pingInterval);
   }, [isConnected, sendMessage]);
+
+  // A provider or downstream tool can remain connected while never producing a
+  // terminal event. Keep the socket alive, but never leave the recruiter locked
+  // in an indefinite "thinking" state.
+  useEffect(() => {
+    if (!isProcessing) return;
+
+    const timeout = setTimeout(() => {
+      setError(
+        'The assistant did not finish within two minutes. ChatGPT may be busy or out of usage credits. Check AI Account and try again.'
+      );
+      setIsProcessing(false);
+    }, ASSISTANT_RESPONSE_TIMEOUT_MS);
+
+    return () => clearTimeout(timeout);
+  }, [isProcessing]);
 
   return {
     isConnected,

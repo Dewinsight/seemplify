@@ -1,39 +1,70 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import CalendarAccount from '@/components/appraisals/CalendarAccount';
+import OneOnOneSchedule from '@/components/OneOnOneSchedule';
 import { useOneOnOnes, useUserContext, useDirectReports } from '@/lib/hooks';
 import api from '@/lib/api';
 import {
   Typography, Box, CircularProgress, Button, Card, CardContent, Chip,
   Grid, Dialog, DialogTitle, DialogContent, DialogActions, TextField,
   List, ListItem, ListItemText, ListItemIcon, IconButton, Tabs, Tab,
-  Alert, Divider, LinearProgress, Avatar
+  Alert, Divider, LinearProgress, Avatar, Snackbar, Stack
 } from '@mui/material';
 import {
   Add, Event, CheckCircle, Schedule, Person, Notes, PlayArrow, Done,
   AccessTime, VideoCall, LocationOn
 } from '@mui/icons-material';
-import { useSession } from 'next-auth/react';
 
 export default function OneOnOnesPage() {
-  const { data: session, status } = useSession();
-  const { isManager, isLoading: userLoading } = useUserContext();
+  const { user, isManager, isLoading: userLoading } = useUserContext();
   const { directReports } = useDirectReports();
   const [tabValue, setTabValue] = useState(0);
-  const { meetings: upcomingMeetings, isLoading: upcomingLoading, mutate: mutateUpcoming } = useOneOnOnes({ upcoming: true });
-  const { meetings: pastMeetings, isLoading: pastLoading, mutate: mutatePast } = useOneOnOnes({ upcoming: false });
-  
+  const [historyPage, setHistoryPage] = useState(0);
+  const { meetings: upcomingMeetings, isLoading: upcomingLoading, isError: upcomingError, mutate: mutateUpcoming } = useOneOnOnes({ upcoming: true });
+  const { meetings: pastMeetings, hasMore: moreHistory, isLoading: pastLoading, isError: pastError, mutate: mutatePast } = useOneOnOnes({ upcoming: false, page: historyPage });
+
+  const [calendarOpen, setCalendarOpen] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selectedMeeting, setSelectedMeeting] = useState<any>(null);
-  const [newMeeting, setNewMeeting] = useState({
-    employeeId: '',
-    scheduledDate: '',
-    duration: 30,
-    location: 'Virtual',
-    meetingType: 'weekly'
-  });
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [agendaTopic, setAgendaTopic] = useState('');
+  const [withUserId, setWithUserId] = useState('');
+  const [search, setSearch] = useState('');
+  const [initialEmployeeId, setInitialEmployeeId] = useState('');
 
-  if (status === 'loading' || userLoading || upcomingLoading) {
+  const currentUserIds = useMemo(() => new Set([
+    user?.id, user?._id, user?.userId, user?.idpSub, user?.sub,
+  ].filter(Boolean).map(String)), [user]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const employeeId = params.get('employeeId');
+    if (params.get('tab') === 'history') setTabValue(1);
+    setWithUserId(params.get('with') || '');
+    if (employeeId) {
+      setInitialEmployeeId(employeeId);
+    }
+    if (employeeId || params.get('compose') === 'true') {
+      setDialogOpen(true);
+    }
+  }, []);
+
+  const upcomingRows = useMemo(() => withUserId
+    ? (upcomingMeetings || []).filter((meeting: any) => [meeting.employeeId, meeting.managerId].map(String).includes(withUserId))
+    : (upcomingMeetings || []), [upcomingMeetings, withUserId]);
+  const pastRows = useMemo(() => withUserId
+    ? (pastMeetings || []).filter((meeting: any) => [meeting.employeeId, meeting.managerId].map(String).includes(withUserId))
+    : (pastMeetings || []), [pastMeetings, withUserId]);
+
+  const matches = (meeting: any) => [meeting.title, meeting.employeeInfo?.name, meeting.managerInfo?.name].some(value => String(value || '').toLowerCase().includes(search.toLowerCase().trim()));
+  const upcomingDisplay = upcomingRows.filter(matches);
+  const pastDisplay = pastRows.filter(matches);
+
+  if (userLoading) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" minHeight="50vh">
         <CircularProgress />
@@ -41,26 +72,42 @@ export default function OneOnOnesPage() {
     );
   }
 
-  const handleCreateMeeting = async () => {
+  const handleCompleteMeeting = async (meetingId: string) => {
+    setSaving(true);
+    setError('');
     try {
-      await api.post('/one-on-ones', newMeeting);
-      setDialogOpen(false);
-      setNewMeeting({ employeeId: '', scheduledDate: '', duration: 30, location: 'Virtual', meetingType: 'weekly' });
-      mutateUpcoming();
-    } catch (error) {
-      console.error('Error creating meeting:', error);
+      await api.post(`/one-on-ones/${meetingId}/complete`, {});
+      await Promise.all([mutateUpcoming(), mutatePast()]);
+      setSelectedMeeting(null);
+      setNotice('Meeting marked complete.');
+    } catch (requestError: any) {
+      setError(requestError?.response?.data?.error || 'Could not complete this meeting.');
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleCompleteMeeting = async (meetingId: string) => {
+  const addAgendaItem = async () => {
+    if (!selectedMeeting || !agendaTopic.trim()) return;
+    setSaving(true);
+    setError('');
     try {
-      await api.post(`/one-on-ones/${meetingId}/complete`, {});
-      mutateUpcoming();
-      mutatePast();
-    } catch (error) {
-      console.error('Error completing meeting:', error);
+      await api.post(`/one-on-ones/${selectedMeeting._id}/agenda`, { topic: agendaTopic.trim(), priority: 'medium' });
+      const response = await api.get(`/one-on-ones/${selectedMeeting._id}`);
+      setSelectedMeeting(response.data?.data || response.data);
+      setAgendaTopic('');
+      await mutateUpcoming();
+      setNotice('Agenda item added.');
+    } catch (requestError: any) {
+      setError(requestError?.response?.data?.error || 'Could not add the agenda item.');
+    } finally {
+      setSaving(false);
     }
   };
+
+  const participantName = (meeting: any) => currentUserIds.has(String(meeting.managerId || ''))
+    ? meeting.employeeInfo?.name || 'Team member'
+    : meeting.managerInfo?.name || 'Manager';
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -72,11 +119,14 @@ export default function OneOnOnesPage() {
   };
 
   return (
-    <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-        <Typography variant="h4" fontWeight="bold">
-          1:1 Meetings
-        </Typography>
+    <Box sx={{ maxWidth: 1120, mx: 'auto' }}>
+      <Box display="flex" justifyContent="space-between" alignItems="flex-start" mb={3} gap={2} flexWrap="wrap">
+        <Box>
+          <Typography variant="h4" component="h1" fontWeight={700}>1:1 meetings</Typography>
+          <Typography color="text.secondary" sx={{ mt: 0.5 }}>
+            Prepare together, keep shared notes, and follow through on agreed actions.
+          </Typography>
+        </Box>
         {isManager && (
           <Button
             variant="contained"
@@ -88,35 +138,43 @@ export default function OneOnOnesPage() {
         )}
       </Box>
 
-      <Tabs value={tabValue} onChange={(_, v) => setTabValue(v)} sx={{ mb: 3 }}>
-        <Tab label={`Upcoming (${upcomingMeetings?.length || 0})`} />
-        <Tab label={`Past (${pastMeetings?.length || 0})`} />
+      {isManager && <Box sx={{ mb: 3 }}><Button color="inherit" variant="outlined" sx={{ minHeight: 44 }} aria-expanded={calendarOpen} onClick={() => setCalendarOpen(value => !value)}>{calendarOpen ? 'Hide calendar account' : 'Manage my calendar account'}</Button>{calendarOpen && <Box sx={{ mt: 2 }}><CalendarAccount connectionPath="/one-on-ones/call-connection" /></Box>}</Box>}
+      {error && <Alert severity="error" onClose={() => setError('')} sx={{ mb: 2 }}>{error}</Alert>}
+
+      <Tabs value={tabValue} onChange={(_, v) => { setTabValue(v); const url = new URL(window.location.href); if (v === 1) url.searchParams.set("tab", "history"); else url.searchParams.delete("tab"); window.history.replaceState(null, "", url.pathname + url.search); }} sx={{ mb: 3 }}>
+        <Tab label={`Upcoming (${upcomingDisplay.length})`} />
+        <Tab label={`Past calls & history (${pastDisplay.length})`} />
       </Tabs>
 
+      {(upcomingError || pastError) && <Alert severity="error" action={<Button onClick={() => { void mutateUpcoming(); void mutatePast(); }}>Retry</Button>} sx={{ mb: 2 }}>Meetings could not be loaded. Please retry.</Alert>}
+      <TextField fullWidth size="small" label="Search displayed meetings by person or title" value={search} onChange={event => setSearch(event.target.value)} sx={{ mb: 3 }} />
+      {(upcomingLoading || pastLoading) && <LinearProgress aria-label="Loading meetings" sx={{ mb: 2 }} />}
+      {tabValue === 1 && <Stack direction="row" gap={1} alignItems="center" justifyContent="space-between" sx={{ mb: 2 }}><Typography variant="body2" color="text.secondary">Newest first · Page {historyPage + 1}</Typography><Stack direction="row" gap={1}><Button disabled={historyPage === 0 || pastLoading} onClick={() => { setSearch(''); setHistoryPage(value => value - 1); }}>Previous</Button><Button disabled={!moreHistory || pastLoading} onClick={() => { setSearch(''); setHistoryPage(value => value + 1); }}>Older meetings</Button></Stack></Stack>}
       {tabValue === 0 && (
         <Grid container spacing={3}>
-          {upcomingMeetings?.length === 0 ? (
+          {upcomingDisplay.length === 0 ? (
             <Grid size={12}>
               <Alert severity="info">No upcoming 1:1 meetings scheduled.</Alert>
             </Grid>
           ) : (
-            upcomingMeetings?.map((meeting: any) => (
+            upcomingDisplay.map((meeting: any) => (
               <Grid size={{ xs: 12, md: 6, lg: 4 }} key={meeting._id}>
                 <Card sx={{ height: '100%' }}>
                   <CardContent>
                     <Box display="flex" justifyContent="space-between" alignItems="start" mb={2}>
                       <Box display="flex" alignItems="center" gap={1}>
-                        <Avatar sx={{ bgcolor: 'primary.main' }}>
+                        <Avatar sx={{ bgcolor: 'primary.main', color: 'primary.contrastText' }}>
                           <Person />
                         </Avatar>
                         <Box>
                           <Typography variant="subtitle1" fontWeight="medium">
-                            {meeting.meetingType} 1:1
+                            {participantName(meeting)}
                           </Typography>
-                          <Chip 
-                            size="small" 
-                            label={meeting.status}
-                            color={getStatusColor(meeting.status) as any}
+                          <Typography variant="caption" color="text.secondary">{String(meeting.meetingType || 'regular').replace('_', ' ')} 1:1</Typography>
+                          <Chip
+                            size="small"
+                            label={meeting.call?.integration?.calendarState === 'needs_attention' ? 'Invitation needs attention' : meeting.status}
+                            color={meeting.call?.integration?.calendarState === 'needs_attention' ? 'warning' : getStatusColor(meeting.status) as any}
                           />
                         </Box>
                       </Box>
@@ -125,7 +183,7 @@ export default function OneOnOnesPage() {
                     <Box display="flex" alignItems="center" gap={1} mb={1}>
                       <Event fontSize="small" color="action" />
                       <Typography variant="body2">
-                        {new Date(meeting.scheduledDate).toLocaleDateString('en-US', {
+                        {new Date(meeting.scheduledDate).toLocaleDateString(undefined, {
                           weekday: 'short',
                           month: 'short',
                           day: 'numeric',
@@ -141,8 +199,8 @@ export default function OneOnOnesPage() {
                     </Box>
 
                     <Box display="flex" alignItems="center" gap={1} mb={2}>
-                      {meeting.location?.includes('Virtual') ? 
-                        <VideoCall fontSize="small" color="action" /> : 
+                      {meeting.call || meeting.location?.includes('Virtual') ?
+                        <VideoCall fontSize="small" color="action" /> :
                         <LocationOn fontSize="small" color="action" />
                       }
                       <Typography variant="body2">{meeting.location}</Typography>
@@ -157,15 +215,16 @@ export default function OneOnOnesPage() {
                       </>
                     )}
 
-                    <Box display="flex" gap={1} mt={2}>
-                      <Button 
-                        size="small" 
+                    <Box display="flex" gap={1} mt={2} flexWrap="wrap">
+                      {meeting.call && <Button component={Link} href={meeting.appraisalId ? `/appraisals/${meeting.appraisalId}` : `/one-on-ones/${meeting._id}`} variant="contained" size="small">Open call & notes</Button>}
+                      <Button
+                        size="small"
                         variant="outlined"
                         onClick={() => setSelectedMeeting(meeting)}
                       >
-                        View Details
+                        {meeting.call ? 'Agenda & actions' : 'View Details'}
                       </Button>
-                      {isManager && meeting.status === 'scheduled' && (
+                      {isManager && !meeting.call && meeting.status === 'scheduled' && (
                         <Button
                           size="small"
                           variant="contained"
@@ -187,21 +246,21 @@ export default function OneOnOnesPage() {
 
       {tabValue === 1 && (
         <Grid container spacing={3}>
-          {pastMeetings?.length === 0 ? (
+          {pastDisplay.length === 0 ? (
             <Grid size={12}>
-              <Alert severity="info">No past meetings to show.</Alert>
+              <Alert severity="info">No past calls match this view. Recordings, transcripts and meeting notes will appear here after your calls.</Alert>
             </Grid>
           ) : (
-            pastMeetings?.map((meeting: any) => (
+            pastDisplay.map((meeting: any) => (
               <Grid size={{ xs: 12, md: 6, lg: 4 }} key={meeting._id}>
                 <Card sx={{ height: '100%', opacity: meeting.status === 'cancelled' ? 0.6 : 1 }}>
                   <CardContent>
                     <Box display="flex" justifyContent="space-between" alignItems="start" mb={2}>
                       <Typography variant="subtitle1" fontWeight="medium">
-                        {meeting.meetingType} 1:1
+                        {participantName(meeting)}
                       </Typography>
-                      <Chip 
-                        size="small" 
+                      <Chip
+                        size="small"
                         label={meeting.status}
                         color={getStatusColor(meeting.status) as any}
                       />
@@ -210,14 +269,14 @@ export default function OneOnOnesPage() {
                     <Box display="flex" alignItems="center" gap={1} mb={1}>
                       <Event fontSize="small" color="action" />
                       <Typography variant="body2">
-                        {new Date(meeting.scheduledDate).toLocaleDateString()}
+                        {new Date(meeting.scheduledDate).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
                       </Typography>
                     </Box>
 
                     {meeting.sharedNotes && (
                       <Box mt={2}>
                         <Typography variant="caption" color="text.secondary">Notes:</Typography>
-                        <Typography variant="body2" sx={{ 
+                        <Typography variant="body2" sx={{
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           display: '-webkit-box',
@@ -234,13 +293,16 @@ export default function OneOnOnesPage() {
                         <Typography variant="caption" color="text.secondary">
                           Action items: {meeting.actionItems.filter((a: any) => a.status === 'completed').length}/{meeting.actionItems.length} done
                         </Typography>
-                        <LinearProgress 
-                          variant="determinate" 
+                        <LinearProgress
+                          variant="determinate"
                           value={(meeting.actionItems.filter((a: any) => a.status === 'completed').length / meeting.actionItems.length) * 100}
                           sx={{ mt: 0.5 }}
                         />
                       </Box>
                     )}
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{meeting.title}</Typography>
+                    {meeting.call && <Stack direction="row" gap={1} flexWrap="wrap" sx={{ mt: 1 }}><Chip size="small" variant="outlined" label={meeting.call.mode === 'in_app' ? 'In-app call' : 'Calendar meeting'} />{meeting.call.integration?.recordingAvailable || meeting.call.integration?.recordingUrl ? <Chip size="small" label="Recording available" color="success" /> : meeting.call.integration?.recordingRequested && <Chip size="small" label={`Recording: ${meeting.call.integration?.recordingState || 'pending'}`} />}</Stack>}
+                    <Button component={Link} href={meeting.appraisalId ? `/appraisals/${meeting.appraisalId}` : `/one-on-ones/${meeting._id}`} variant="outlined" size="small" sx={{ mt: 2 }}>View call, transcript & notes</Button>
                   </CardContent>
                 </Card>
               </Grid>
@@ -249,134 +311,78 @@ export default function OneOnOnesPage() {
         </Grid>
       )}
 
-      {/* Create Meeting Dialog */}
-      <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>Schedule 1:1 Meeting</DialogTitle>
-        <DialogContent>
-          <Box display="flex" flexDirection="column" gap={2} mt={1}>
-            <TextField
-              select
-              label="Team Member"
-              value={newMeeting.employeeId}
-              onChange={(e) => setNewMeeting({ ...newMeeting, employeeId: e.target.value })}
-              fullWidth
-              SelectProps={{ native: true }}
-            >
-              <option value="">Select team member</option>
-              {directReports?.map((dr: any) => (
-                <option key={dr.id || dr._id} value={dr.id || dr._id}>
-                  {dr.name || dr.email}
-                </option>
-              ))}
-            </TextField>
-            <TextField
-              type="datetime-local"
-              label="Date & Time"
-              value={newMeeting.scheduledDate}
-              onChange={(e) => setNewMeeting({ ...newMeeting, scheduledDate: e.target.value })}
-              fullWidth
-              InputLabelProps={{ shrink: true }}
-            />
-            <TextField
-              select
-              label="Duration"
-              value={newMeeting.duration}
-              onChange={(e) => setNewMeeting({ ...newMeeting, duration: parseInt(e.target.value) })}
-              fullWidth
-              SelectProps={{ native: true }}
-            >
-              <option value={15}>15 minutes</option>
-              <option value={30}>30 minutes</option>
-              <option value={45}>45 minutes</option>
-              <option value={60}>60 minutes</option>
-            </TextField>
-            <TextField
-              label="Location"
-              value={newMeeting.location}
-              onChange={(e) => setNewMeeting({ ...newMeeting, location: e.target.value })}
-              fullWidth
-              placeholder="Virtual - Zoom, Conference Room, etc."
-            />
-            <TextField
-              select
-              label="Meeting Type"
-              value={newMeeting.meetingType}
-              onChange={(e) => setNewMeeting({ ...newMeeting, meetingType: e.target.value })}
-              fullWidth
-              SelectProps={{ native: true }}
-            >
-              <option value="weekly">Weekly</option>
-              <option value="biweekly">Bi-weekly</option>
-              <option value="monthly">Monthly</option>
-              <option value="adhoc">Ad-hoc</option>
-            </TextField>
-          </Box>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDialogOpen(false)}>Cancel</Button>
-          <Button 
-            onClick={handleCreateMeeting} 
-            variant="contained"
-            disabled={!newMeeting.employeeId || !newMeeting.scheduledDate}
-          >
-            Schedule
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <OneOnOneSchedule open={dialogOpen} onClose={() => setDialogOpen(false)} initialEmployeeId={initialEmployeeId} people={(directReports || []).filter((person: any) => !currentUserIds.has(String(person.userId || person.id || person._id)))} onCreated={() => { void mutateUpcoming(); void mutatePast(); setNotice('1:1 call scheduled.'); }} />
 
       {/* Meeting Details Dialog */}
-      <Dialog 
-        open={!!selectedMeeting} 
-        onClose={() => setSelectedMeeting(null)} 
-        maxWidth="md" 
+      <Dialog
+        open={!!selectedMeeting}
+        onClose={() => setSelectedMeeting(null)}
+        maxWidth="md"
         fullWidth
       >
         {selectedMeeting && (
           <>
             <DialogTitle>
-              {selectedMeeting.meetingType} 1:1 Meeting
+              1:1 with {participantName(selectedMeeting)}
             </DialogTitle>
             <DialogContent>
               <Grid container spacing={2}>
+                {error && <Grid size={12}><Alert severity="error">{error}</Alert></Grid>}
                 <Grid size={12}>
                   <Box display="flex" gap={2} flexWrap="wrap">
-                    <Chip 
-                      icon={<Event />} 
-                      label={new Date(selectedMeeting.scheduledDate).toLocaleString()} 
+                    <Chip
+                      icon={<Event />}
+                      label={new Date(selectedMeeting.scheduledDate).toLocaleString()}
                     />
-                    <Chip 
-                      icon={<AccessTime />} 
-                      label={`${selectedMeeting.duration} min`} 
+                    <Chip
+                      icon={<AccessTime />}
+                      label={`${selectedMeeting.duration} min`}
                     />
-                    <Chip 
-                      icon={<LocationOn />} 
-                      label={selectedMeeting.location} 
+                    <Chip
+                      icon={<LocationOn />}
+                      label={selectedMeeting.location}
                     />
-                    <Chip 
+                    <Chip
                       label={selectedMeeting.status}
                       color={getStatusColor(selectedMeeting.status) as any}
                     />
                   </Box>
                 </Grid>
 
-                {selectedMeeting.agendaItems?.length > 0 && (
-                  <Grid size={12}>
-                    <Typography variant="h6" gutterBottom>Agenda</Typography>
+                <Grid size={12}>
+                  <Typography variant="h6" gutterBottom>Agenda</Typography>
+                  {selectedMeeting.agendaItems?.length > 0 ? (
                     <List dense>
                       {selectedMeeting.agendaItems.map((item: any, idx: number) => (
                         <ListItem key={idx}>
                           <ListItemIcon>
                             {item.discussed ? <CheckCircle color="success" /> : <Schedule />}
                           </ListItemIcon>
-                          <ListItemText 
+                          <ListItemText
                             primary={item.topic}
                             secondary={item.addedBy === 'manager' ? 'Added by manager' : 'Added by employee'}
                           />
                         </ListItem>
                       ))}
                     </List>
-                  </Grid>
-                )}
+                  ) : (
+                    <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>No agenda items yet.</Typography>
+                  )}
+                  {selectedMeeting.status === 'scheduled' && (
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                      <TextField
+                        size="small"
+                        label="Add a discussion topic"
+                        value={agendaTopic}
+                        onChange={(event) => setAgendaTopic(event.target.value)}
+                        fullWidth
+                      />
+                      <Button variant="outlined" onClick={() => void addAgendaItem()} disabled={saving || !agendaTopic.trim()}>
+                        Add
+                      </Button>
+                    </Stack>
+                  )}
+                </Grid>
 
                 {selectedMeeting.actionItems?.length > 0 && (
                   <Grid size={12}>
@@ -385,12 +391,12 @@ export default function OneOnOnesPage() {
                       {selectedMeeting.actionItems.map((item: any, idx: number) => (
                         <ListItem key={idx}>
                           <ListItemIcon>
-                            {item.status === 'completed' ? 
-                              <CheckCircle color="success" /> : 
+                            {item.status === 'completed' ?
+                              <CheckCircle color="success" /> :
                               <Schedule color="warning" />
                             }
                           </ListItemIcon>
-                          <ListItemText 
+                          <ListItemText
                             primary={item.description}
                             secondary={`Assigned to ${item.assignedTo} • Due: ${item.dueDate ? new Date(item.dueDate).toLocaleDateString() : 'No date'}`}
                           />
@@ -413,10 +419,10 @@ export default function OneOnOnesPage() {
                   <Grid size={12}>
                     <Typography variant="h6" gutterBottom>Employee Mood</Typography>
                     <Box display="flex" alignItems="center" gap={2}>
-                      <Chip 
-                        label={`${selectedMeeting.employeeMood.score}/5`} 
+                      {typeof selectedMeeting.employeeMood.score === 'number' && Number.isFinite(selectedMeeting.employeeMood.score) ? <Chip
+                        label={`${selectedMeeting.employeeMood.score}/5`}
                         color={selectedMeeting.employeeMood.score >= 4 ? 'success' : selectedMeeting.employeeMood.score >= 3 ? 'warning' : 'error'}
-                      />
+                      /> : <Typography variant="body2" color="text.secondary">Not shared yet</Typography>}
                       {selectedMeeting.employeeMood.comment && (
                         <Typography variant="body2">{selectedMeeting.employeeMood.comment}</Typography>
                       )}
@@ -427,10 +433,17 @@ export default function OneOnOnesPage() {
             </DialogContent>
             <DialogActions>
               <Button onClick={() => setSelectedMeeting(null)}>Close</Button>
+              {selectedMeeting.call && <Button component={Link} href={selectedMeeting.appraisalId ? `/appraisals/${selectedMeeting.appraisalId}` : `/one-on-ones/${selectedMeeting._id}`} variant="contained">Open call & notes</Button>}
+              {isManager && !selectedMeeting.call && selectedMeeting.status === 'scheduled' && (
+                <Button variant="contained" startIcon={<Done />} onClick={() => void handleCompleteMeeting(selectedMeeting._id)} disabled={saving}>
+                  Complete meeting
+                </Button>
+              )}
             </DialogActions>
           </>
         )}
       </Dialog>
+      <Snackbar open={Boolean(notice)} autoHideDuration={4000} onClose={() => setNotice('')} message={notice} />
     </Box>
   );
 }

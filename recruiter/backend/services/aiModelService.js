@@ -1,16 +1,5 @@
 const aiRuntimeService = require('./aiRuntime/aiRuntimeService');
-const { GROQ_120B } = require('../config/aiRuntimeCatalog');
-const {
-  GroqTokenBudget,
-  estimateRequestTokens,
-  mergeCvExtractions,
-  splitCvText
-} = require('./aiRuntime/groqCvChunkingService');
-
-const groqCvTokenBudget = new GroqTokenBudget({
-  tokensPerMinute: Number(process.env.GROQ_CV_TPM_SAFETY_BUDGET || 7_200)
-});
-
+const { CHATGPT_MODEL } = require('../config/aiRuntimeCatalog');
 const FLEXIBLE_OBJECT_SCHEMA = {
   type: 'object',
   additionalProperties: true
@@ -58,11 +47,23 @@ const JOB_DESCRIPTION_SCHEMA = {
   additionalProperties: false,
   required: ['description', 'responsibilities', 'requirements', 'skills', 'benefits'],
   properties: {
-    description: { type: 'string' },
-    responsibilities: { type: 'array', items: { type: 'string' } },
-    requirements: { type: 'array', items: { type: 'string' } },
-    skills: { type: 'array', items: { type: 'string' } },
-    benefits: { type: 'array', items: { type: 'string' } }
+    description: { type: 'string', minLength: 900, maxLength: 1800 },
+    responsibilities: {
+      type: 'array', minItems: 8, maxItems: 8,
+      items: { type: 'string', minLength: 12, maxLength: 180 }
+    },
+    requirements: {
+      type: 'array', minItems: 8, maxItems: 8,
+      items: { type: 'string', minLength: 12, maxLength: 180 }
+    },
+    skills: {
+      type: 'array', minItems: 10, maxItems: 10,
+      items: { type: 'string', minLength: 2, maxLength: 80 }
+    },
+    benefits: {
+      type: 'array', minItems: 5, maxItems: 5,
+      items: { type: 'string', minLength: 4, maxLength: 100 }
+    }
   }
 };
 
@@ -71,8 +72,14 @@ const JOB_REQUIREMENTS_SCHEMA = {
   additionalProperties: false,
   required: ['requiredQualifications', 'preferredQualifications'],
   properties: {
-    requiredQualifications: { type: 'array', items: { type: 'string' } },
-    preferredQualifications: { type: 'array', items: { type: 'string' } }
+    requiredQualifications: {
+      type: 'array', minItems: 6, maxItems: 8,
+      items: { type: 'string', minLength: 12, maxLength: 220 }
+    },
+    preferredQualifications: {
+      type: 'array', minItems: 4, maxItems: 6,
+      items: { type: 'string', minLength: 12, maxLength: 220 }
+    }
   }
 };
 
@@ -189,6 +196,22 @@ const STRUCTURED_CONTRACTS = {
   'interview.bias': { schema: BIAS_ANALYSIS_SCHEMA, schemaName: 'interview_bias', schemaStrict: true }
 };
 
+/**
+ * A failed wrapper result must keep the runtime error's identity: HTTP
+ * handlers and the frontend runtime gate route on .code/.statusCode to tell
+ * "connect your ChatGPT account" apart from a genuine server fault.
+ */
+function runtimeFailure(error, extra = {}) {
+  return {
+    success: false,
+    error: error.message,
+    code: error.code,
+    statusCode: error.statusCode,
+    retryable: error.retryable === true,
+    ...extra
+  };
+}
+
 class AIModelService {
   constructor() {
     // TEMPERATURE OPTIMIZATION STRATEGY:
@@ -203,11 +226,10 @@ class AIModelService {
     // - Chat Titles: 0.7 (creative but focused titles)
     // - Bias Analysis: 0.3 (conservative for consistency)
 
-    this.modelName = GROQ_120B;
-    this.deployment = GROQ_120B;
+    this.modelName = CHATGPT_MODEL;
+    this.deployment = CHATGPT_MODEL;
     this.endpoint = 'managed-by-ai-runtime';
-    this.apiVersion = 'groq-openai-v1';
-    this.groqCvTokenBudget = groqCvTokenBudget;
+    this.apiVersion = 'chatgpt-connect-v1';
   }
 
   async requestCompletion(request = {}) {
@@ -408,8 +430,13 @@ class AIModelService {
       promptVersion: options.promptVersion,
       messages,
       max_tokens: options.max_completion_tokens ?? 1500,
+      retryMaxTokens: options.retry_max_completion_tokens,
+      compactMaxTokens: options.compact_max_completion_tokens,
+      compactMaxChars: options.compact_max_chars,
       temperature: options.temperature ?? 0.4,
       top_p: options.top_p ?? 1,
+      frequency_penalty: options.frequency_penalty ?? 0,
+      presence_penalty: options.presence_penalty ?? 0,
       jsonSchema: options.jsonSchema || FLEXIBLE_OBJECT_SCHEMA,
       schemaName: options.schemaName || contextLabel.toLowerCase().replace(/[^a-z0-9_-]+/g, '_').slice(0, 64),
       schemaStrict: options.schemaStrict === true
@@ -554,72 +581,13 @@ class AIModelService {
 
     } catch (error) {
       console.error("AI runtime connection failed:", error.message);
-      return { success: false, error: error.message };
+      return runtimeFailure(error);
     }
-  }
-
-  async analyzeCVWithGroqChunks(cvText, activity, options = {}) {
-    const chunks = splitCvText(cvText);
-    const extractions = [];
-    const maxOutputTokens = 1_800;
-    for (let index = 0; index < chunks.length; index += 1) {
-      const messages = [
-        {
-          role: 'system',
-          content: [
-            'Extract only facts explicitly present in this CV chunk.',
-            'Return the complete requested JSON shape, using empty strings, arrays, objects, or null for absent facts.',
-            'Preserve names, dates, metrics, roles, education, skills, qualifications, links, projects, and achievements exactly.',
-            'Never infer or invent facts. Do not duplicate facts caused by chunk overlap.'
-          ].join(' ')
-        },
-        {
-          role: 'user',
-          content: `CV chunk ${index + 1} of ${chunks.length}:\n\n${chunks[index]}`
-        }
-      ];
-      const estimatedTokens = estimateRequestTokens({
-        messages,
-        schema: CV_EXTRACTION_SCHEMA,
-        maxOutputTokens
-      });
-      const response = await this.requestStructuredCompletion({
-        activity,
-        promptVersion: 'candidate-cv-groq-chunk-v1',
-        messages,
-        max_completion_tokens: maxOutputTokens,
-        temperature: 0,
-        top_p: 1,
-        beforeAttempt: () => this.groqCvTokenBudget.reserve(estimatedTokens),
-        signal: options.signal
-      });
-      if (response?.error !== undefined && response.status !== '200') throw response.error;
-      const content = this.extractTextContent(response.choices?.[0]?.message?.content);
-      extractions.push(this.extractJsonObject(content));
-    }
-    const merged = mergeCvExtractions(extractions);
-    return {
-      success: true,
-      summary: merged.summary || 'N/A',
-      strengths: merged.strengths || [],
-      potentialFlags: merged.potentialFlags || [],
-      extractedFields: merged,
-      processing: {
-        provider: 'groq',
-        strategy: 'chunked-map-merge',
-        chunks: chunks.length,
-        tokenBudgetPerMinute: this.groqCvTokenBudget.tokensPerMinute
-      }
-    };
   }
 
   async analyzeCV(cvText, activity = 'candidate.cv_parse', options = {}) {
     try {
-      console.log("Analyzing CV with the managed AI runtime.");
-      const executionRoute = await aiRuntimeService.getExecutionRoute(activity);
-      if (executionRoute.provider === 'groq' && String(cvText || '').length > 6_500) {
-        return await this.analyzeCVWithGroqChunks(cvText, activity, options);
-      }
+      console.log("Analyzing CV with ChatGPT Connect.");
 
       const messages = [
         {
@@ -830,7 +798,7 @@ ${cvText}`
         activity,
         promptVersion: 'candidate-cv-v2',
         messages: messages,
-        max_completion_tokens: executionRoute.provider === 'groq' ? 3_000 : 8_000,
+        max_completion_tokens: 8_000,
         temperature: 0,
         top_p: 1,
         frequency_penalty: 0,
@@ -866,12 +834,7 @@ ${cvText}`
 
     } catch (error) {
       console.error("Error calling the AI runtime for CV analysis:", error.message);
-      return {
-        success: false,
-        error: error.message,
-        code: error.code,
-        retryable: error.retryable === true
-      };
+      return runtimeFailure(error);
     }
   }
 
@@ -884,32 +847,24 @@ ${cvText}`
       const messages = [
         {
           role: "system",
-          content: `You are an expert HR professional and job description writer. Create comprehensive, engaging, and professional job descriptions that attract top talent.
+          content: `You are a senior talent partner. Create a role-specific job description from only the supplied facts.
 
-          CRITICAL FORMATTING RULES:
-          1. DO NOT use any markdown formatting (no *, #, _, \`, etc.)
-          2. DO NOT use asterisks for bullet points or emphasis
-          3. DO NOT use hashtags or number signs
-          4. DO NOT use any special formatting characters
-          5. Write in plain, clean text only
-          6. Use natural language for emphasis instead of formatting symbols
+Writing requirements:
+- Use inclusive, direct, plain text with no Markdown.
+- Describe concrete ownership, collaboration, decisions, deliverables, and outcomes.
+- Avoid generic filler and do not repeat ideas across sections.
+- Keep expectations realistic for the stated seniority.
+- Do not invent a company, salary, stack, reporting line, metrics, entitlements, or confirmed benefits.
+- Phrase benefits as options the employer can confirm or customise.
 
-          Your job descriptions should be:
-          - Clear and compelling
-          - Well-structured with proper sections
-          - Include specific responsibilities and requirements
-          - Tailored to the specific role and industry
-          - Professional yet engaging tone
-          - Include growth opportunities and company culture elements
+Content requirements:
+- description: three concise paragraphs covering purpose, operating context, and expected impact.
+- responsibilities: eight distinct, observable, outcome-oriented items.
+- requirements: eight genuinely necessary criteria.
+- skills: ten relevant technical and behavioural skills.
+- benefits: five concise employer-confirmable options.
 
-          Return ONLY a compact JSON object with these fields:
-          - description: A concise job description, 2 short paragraphs, maximum 900 characters total
-          - responsibilities: Array of exactly 6 key responsibilities, each maximum 140 characters
-          - requirements: Array of exactly 6 requirements, each maximum 140 characters
-          - skills: Array of exactly 8 relevant skills, each maximum 60 characters
-          - benefits: Array of exactly 5 benefits and perks, each maximum 100 characters
-
-          Remember: Each string should be clean, plain text with NO formatting symbols. Return no text before or after the JSON.`
+The response schema enforces field names, counts, and length limits.`
         },
         {
           role: "user",
@@ -931,25 +886,18 @@ ${cvText}`
         messages,
         {
           activity: 'job.description',
-          promptVersion: 'job-description-v2',
+          promptVersion: 'job-description-v3',
           jsonSchema: JOB_DESCRIPTION_SCHEMA,
           schemaName: 'job_description',
           schemaStrict: true,
-          max_completion_tokens: 2200,
-          retry_max_completion_tokens: 3200,
-          compact_max_completion_tokens: 1200,
-          compact_max_chars: 4200,
-          temperature: 0.4,
+          max_completion_tokens: 3200,
+          retry_max_completion_tokens: 4200,
+          compact_max_completion_tokens: 1800,
+          compact_max_chars: 7000,
+          temperature: 0.3,
           frequency_penalty: 0,
           presence_penalty: 0,
-          schemaHint: `Use this schema exactly:
-          {
-            "description": "Two concise paragraphs under 900 characters total.",
-            "responsibilities": ["Six concise responsibility strings."],
-            "requirements": ["Six concise requirement strings."],
-            "skills": ["Eight short skill strings."],
-            "benefits": ["Five concise benefit strings."]
-          }`
+          schemaHint: 'The runtime supplies and validates the job-description JSON Schema.'
         },
         "Job description generation"
       );
@@ -993,10 +941,7 @@ ${cvText}`
 
     } catch (error) {
       console.error("Error calling the AI runtime for job description:", error.message);
-      return {
-        success: false,
-        error: error.message
-      };
+      return runtimeFailure(error);
     }
   }
 
@@ -1022,42 +967,15 @@ ${cvText}`
       const messages = [
         {
           role: "system",
-          content: `You are an expert HR professional specializing in creating detailed job requirements.
+          content: `You are a senior talent partner. Create comprehensive, realistic job requirements from only the supplied role facts.
 
-          CRITICAL FORMATTING RULES:
-          1. Return ONLY valid JSON format
-          2. NO markdown formatting (no *, #, _, \`, etc.)
-          3. NO asterisks, hashtags, or special formatting characters
-          4. Write in plain, clean text only
-          5. Each qualification should be a separate string in the array
-          6. Use natural language for emphasis instead of formatting symbols
+- Separate genuinely essential qualifications from useful preferences.
+- Cover relevant experience, education, technical capability, and behavioural skills without padding.
+- Keep every item specific, concise, measurable where appropriate, and realistic for the seniority.
+- Use professional plain text with no Markdown or formatting symbols.
+- Do not invent a company, technology stack, certification, or legal requirement.
 
-          Generate comprehensive and realistic job requirements that are:
-          - Specific to the role and industry
-          - Balanced between must-have and nice-to-have qualifications
-          - Include both technical and soft skills
-          - Realistic for the experience level
-          - Include education, certifications, and experience requirements
-
-          Return a JSON object with this EXACT structure:
-          {
-            "requiredQualifications": [
-              "First required qualification as plain text",
-              "Second required qualification as plain text",
-              "Third required qualification as plain text"
-            ],
-            "preferredQualifications": [
-              "First preferred qualification as plain text",
-              "Second preferred qualification as plain text",
-              "Third preferred qualification as plain text"
-            ]
-          }
-
-          Each qualification string should be:
-          - Clear and concise (1-2 sentences maximum)
-          - Written in plain text without any formatting symbols
-          - Specific and measurable when possible
-          - Professional and grammatically correct`
+The response schema enforces the two sections, item counts, and length limits.`
         },
         {
           role: "user",
@@ -1089,11 +1007,7 @@ ${cvText}`
           temperature: 0.3,
           frequency_penalty: 0,
           presence_penalty: 0,
-          schemaHint: `Use this schema exactly:
-          {
-            "requiredQualifications": ["Six to eight concise qualification strings."],
-            "preferredQualifications": ["Four to six concise qualification strings."]
-          }`
+          schemaHint: 'The runtime supplies and validates the job-requirements JSON Schema.'
         },
         "Job requirements generation"
       );
@@ -1164,10 +1078,7 @@ ${cvText}`
 
     } catch (error) {
       console.error("Error calling the AI runtime for job requirements:", error.message);
-      return {
-        success: false,
-        error: error.message
-      };
+      return runtimeFailure(error);
     }
   }
 
@@ -1249,11 +1160,9 @@ ${cvText}`
 
     } catch (error) {
       console.error("Error calling the AI runtime for chat:", error.message);
-      return {
-        success: false,
-        error: error.message,
+      return runtimeFailure(error, {
         response: "I'm sorry, I'm having trouble processing your request right now. Please try again."
-      };
+      });
     }
   }
 
@@ -1429,11 +1338,7 @@ User Message: "${firstUserMessage}"`;
 
     } catch (error) {
       console.error("Error generating chat title:", error.message);
-      return {
-        success: false,
-        title: "HR Chat Session",
-        error: error.message
-      };
+      return runtimeFailure(error, { title: "HR Chat Session" });
     }
   }
 
@@ -1492,7 +1397,7 @@ Always provide structured, detailed analysis covering sentiment, skills, concern
     }
   }
 
-  async generateInterviewQuestions(prompt) {
+  async generateInterviewQuestions(prompt, options = {}) {
     try {
       console.log("Generating interview questions with the managed AI runtime.");
 
@@ -1567,7 +1472,10 @@ QUALITY CONTRAST:
         activity: 'interview.questions',
         promptVersion: 'interview-questions-v4',
         messages: messages,
-        max_completion_tokens: 4000,
+        max_completion_tokens: Math.min(
+          12000,
+          Math.max(4000, (Number(options.questionCount) || 1) * 900)
+        ),
         temperature: 0.6,
         top_p: 0.9,
         frequency_penalty: 0.1,
@@ -1736,10 +1644,7 @@ Return only valid JSON.`
 
     } catch (error) {
       console.error("Error generating interview summary:", error.message);
-      return {
-        success: false,
-        error: error.message
-      };
+      return runtimeFailure(error);
     }
   }
 
@@ -1929,10 +1834,7 @@ Return only valid JSON.`
 
     } catch (error) {
       console.error("Error analyzing team comments:", error.message);
-      return {
-        success: false,
-        error: error.message
-      };
+      return runtimeFailure(error);
     }
   }
 
@@ -1994,6 +1896,8 @@ Return only valid JSON.`
     const errors = questions.length === suppliedQuestions.length
       ? []
       : ['One or more blank questions were skipped and require manual review.'];
+    let runtimeErrorCode;
+    let runtimeErrorStatus;
     const batchSize = 5;
     const systemPrompt = `You are an employment-interview bias reviewer. Assess each supplied question independently and preserve its questionIndex.
 
@@ -2015,8 +1919,15 @@ Calibration examples:
 Return concise evidence-based assessments. Never infer candidate characteristics and never expose hidden reasoning.`;
     const boundedJobContext = String(jobContext || 'No specific job context supplied; use general professional hiring standards.').slice(0, 8000);
 
+    const batches = [];
     for (let start = 0; start < questions.length; start += batchSize) {
-      const batchQuestions = questions.slice(start, start + batchSize);
+      batches.push({ start, batchQuestions: questions.slice(start, start + batchSize) });
+    }
+
+    // Bias batches are independent. Running them concurrently removes the
+    // batch-count multiplier from user-visible latency while keeping the
+    // small, reliable five-question structured contract.
+    const batchResults = await Promise.all(batches.map(async ({ start, batchQuestions }) => {
       try {
         const response = await this.structuredCompletion([
           { role: 'system', content: systemPrompt },
@@ -2045,13 +1956,28 @@ Return concise evidence-based assessments. Never infer candidate characteristics
           || [...expectedIndexes].some((questionIndex) => !returnedIndexes.has(questionIndex))) {
           throw new Error('Bias analysis returned missing or duplicate question indexes.');
         }
-        for (const rawAnalysis of batchAnalyses) {
-          const questionIndex = Number(rawAnalysis.questionIndex);
-          analyses[questionIndex] = this._normalizeBiasAnalysis(rawAnalysis);
-        }
+        const normalizedAnalyses = batchAnalyses.map((rawAnalysis) => ({
+          questionIndex: Number(rawAnalysis.questionIndex),
+          analysis: this._normalizeBiasAnalysis(rawAnalysis)
+        }));
+        return { start, batchQuestions, batchAnalyses: normalizedAnalyses };
       } catch (error) {
-        errors.push(`Questions ${start + 1}-${start + batchQuestions.length}: ${error.message}`);
         console.error('AI bias analysis batch failed:', error.message);
+        return { start, batchQuestions, error };
+      }
+    }));
+
+    for (const result of batchResults) {
+      if (result.error) {
+        errors.push(`Questions ${result.start + 1}-${result.start + result.batchQuestions.length}: ${result.error.message}`);
+        if (!runtimeErrorCode && result.error.code) {
+          runtimeErrorCode = result.error.code;
+          runtimeErrorStatus = result.error.statusCode;
+        }
+        continue;
+      }
+      for (const normalized of result.batchAnalyses) {
+        analyses[normalized.questionIndex] = normalized.analysis;
       }
     }
 
@@ -2059,6 +1985,8 @@ Return concise evidence-based assessments. Never infer candidate characteristics
       success: errors.length === 0,
       partial: errors.length > 0 && analyses.some(Boolean),
       analyses,
+      code: runtimeErrorCode,
+      statusCode: runtimeErrorStatus,
       error: errors.length ? errors.join(' ') : undefined
     };
   }

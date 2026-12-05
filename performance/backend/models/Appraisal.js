@@ -1,4 +1,9 @@
 const mongoose = require('mongoose');
+const { ratingWithinScale } = require('../services/appraisalRatingService');
+
+function validHumanRating(value) {
+  return ratingWithinScale(value, this.ownerDocument?.() || this);
+}
 
 /**
  * Appraisal Schema
@@ -6,6 +11,22 @@ const mongoose = require('mongoose');
  * Contains self-assessment, manager review, OKR achievements, and final ratings
  */
 const appraisalSchema = new mongoose.Schema({
+  reviewerInitiated: { type: Boolean, default: false },
+  // Captured by the server at launch; the creator may differ from the reviewer.
+  launchContext: {
+    method: { type: String, enum: ['new_review', 'existing_cycle'] },
+    createdBy: { userId: String, name: String }
+  },
+  // Removal is reversible; evidence and the audit trail are retained.
+  removedAt: { type: Date, default: null, index: true },
+  lifecycle: {
+    cancelledAt: Date,
+    cancelledBy: { userId: String, name: String },
+    reason: { type: String, maxlength: 1000 },
+    cleanupPending: { type: Boolean, default: false },
+    removedBy: { userId: String, name: String },
+    restoredAt: Date
+  },
   // References
   cycleId: {
     type: mongoose.Schema.Types.ObjectId,
@@ -14,10 +35,86 @@ const appraisalSchema = new mongoose.Schema({
     index: true
   },
   goals: [{ type: mongoose.Schema.Types.ObjectId, ref: 'OKR' }],
+  // Immutable evidence captured when the appraisal is launched. Appraisal
+  // rendering and scoring use these snapshots so later goal edits cannot
+  // rewrite historical performance evidence.
+  goalSnapshots: [{
+    sourceGoalId: { type: mongoose.Schema.Types.ObjectId, ref: 'OKR', required: true },
+    sourceVersion: { type: Number, default: 1 },
+    legacySnapshot: { type: Boolean, default: false },
+    period: {
+      id: String,
+      label: String,
+      startDate: Date,
+      endDate: Date
+    },
+    scope: { type: String, default: 'individual' },
+    ownerId: String,
+    source: String,
+    createdBy: mongoose.Schema.Types.Mixed,
+    assignedBy: mongoose.Schema.Types.Mixed,
+    alignment: mongoose.Schema.Types.Mixed,
+    definition: {
+      title: String,
+      objectives: mongoose.Schema.Types.Mixed
+    },
+    finalCheckIn: mongoose.Schema.Types.Mixed,
+    achievement: {
+      rated: Boolean,
+      score: Number,
+      reason: String
+    },
+    evidence: [mongoose.Schema.Types.Mixed],
+    capturedAt: Date,
+    cutoffAt: Date
+  }],
+  goalEvidenceSummary: {
+    rated: { type: Boolean, default: false },
+    score: Number,
+    ratedGoals: { type: Number, default: 0 },
+    totalGoals: { type: Number, default: 0 },
+    okrWeight: Number,
+    capturedAt: Date,
+    cutoffAt: Date,
+    unavailableReason: String
+  },
+  // Frozen at launch so later cycle/template changes cannot alter the review
+  // questions, scoring, or evidence requirements for an active appraisal.
+  cycleConfigurationSnapshot: {
+    type: mongoose.Schema.Types.Mixed,
+    default: undefined
+  },
+  competencyResultReference: { assessmentId: String, number: Number, reportHash: String },
+  customResponses: [{
+    sectionId: { type: String, required: true },
+    questionId: { type: String, required: true },
+    respondentRole: { type: String, enum: ['employee', 'manager'], required: true },
+    respondentId: String,
+    value: mongoose.Schema.Types.Mixed,
+    evidence: [mongoose.Schema.Types.Mixed],
+    score: Number,
+    lastSavedAt: Date,
+    submittedAt: Date
+  }],
+  feedbackEvidence: [{
+    feedbackId: { type: mongoose.Schema.Types.ObjectId, ref: 'Feedback', required: true },
+    type: { type: String },
+    content: String,
+    contextType: String,
+    contextLabel: String,
+    senderDisplay: String,
+    receivedAt: Date,
+    selectedAt: Date,
+    selectedBy: String
+  }],
   organizationId: {
     type: String,
     required: true,
     index: true
+  },
+  migration: {
+    legacyPerformanceReviewId: { type: mongoose.Schema.Types.ObjectId, index: true },
+    migratedAt: Date
   },
 
   // Employee being appraised
@@ -63,6 +160,7 @@ const appraisalSchema = new mongoose.Schema({
       'manager_review_pending',
       'manager_review_in_progress',
       'manager_review_submitted',
+      'meeting_pending',
       'discussion_scheduled',
       'discussion_completed',
       'calibration_pending',
@@ -93,6 +191,7 @@ const appraisalSchema = new mongoose.Schema({
         'learnings',
         'future_goals',
         'competencies',
+        'cycle_questions',
         'report_generation',
         'review',
         'completed'
@@ -101,6 +200,13 @@ const appraisalSchema = new mongoose.Schema({
     },
     currentOkrIndex: { type: Number, default: 0 },
     completedPhases: [String],
+    cycleQuestionProgress: {
+      currentIndex: { type: Number, default: 0 },
+      completedKeys: [String],
+      skippedKeys: [String],
+      startedAt: Date,
+      completedAt: Date
+    },
 
     // Extracted data from conversation
     extractedData: {
@@ -156,7 +262,7 @@ const appraisalSchema = new mongoose.Schema({
     competencyRatings: [{
       competencyId: String,
       competencyName: String,
-      selfRating: { type: Number, min: 1, max: 5 },
+      selfRating: { type: Number, validate: { validator: validHumanRating, message: 'Self-rating must be within the configured appraisal scale' } },
       selfComments: String,
       evidenceDocuments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'AppraisalDocument' }]
     }],
@@ -175,8 +281,7 @@ const appraisalSchema = new mongoose.Schema({
     // Overall self-rating
     overallSelfRating: {
       type: Number,
-      min: 1,
-      max: 5
+      validate: { validator: validHumanRating, message: 'Overall self-rating must be within the configured appraisal scale' }
     },
 
     // AI rating suggestion shown to the employee (not the employee's final self-rating)
@@ -225,7 +330,7 @@ const appraisalSchema = new mongoose.Schema({
     competencyRatings: [{
       competencyId: String,
       competencyName: String,
-      managerRating: { type: Number, min: 1, max: 5 },
+      managerRating: { type: Number, validate: { validator: validHumanRating, message: 'Manager rating must be within the configured appraisal scale' } },
       managerComments: String,
       gapFromSelf: Number // Difference from self-rating
     }],
@@ -242,8 +347,7 @@ const appraisalSchema = new mongoose.Schema({
     // Overall manager rating
     overallManagerRating: {
       type: Number,
-      min: 1,
-      max: 5
+      validate: { validator: validHumanRating, message: 'Overall manager rating must be within the configured appraisal scale' }
     },
 
     // AI-assisted review
@@ -312,7 +416,20 @@ const appraisalSchema = new mongoose.Schema({
       okrWeight: Number,
       okrContribution: Number,
       competencyWeight: Number,
-      competencyContribution: Number
+      competencyContribution: Number,
+      customSections: [mongoose.Schema.Types.Mixed]
+    },
+
+    override: {
+      applied: { type: Boolean, default: false },
+      calculatedRating: Number,
+      selectedRating: Number,
+      reason: String,
+      changedBy: {
+        userId: String,
+        name: String
+      },
+      changedAt: Date
     },
 
     finalizedAt: Date,
@@ -347,6 +464,10 @@ const appraisalSchema = new mongoose.Schema({
     },
     // Conversation tracking fields
     phase: String, // Which phase this message belongs to
+    questionRef: {
+      sectionId: String,
+      questionId: String
+    },
     linkedOkrId: { type: mongoose.Schema.Types.ObjectId, ref: 'OKR' }, // If discussing specific OKR
     linkedDocumentId: { type: mongoose.Schema.Types.ObjectId, ref: 'AppraisalDocument' }, // If referencing uploaded document
     structuredData: {
@@ -356,6 +477,7 @@ const appraisalSchema = new mongoose.Schema({
     },
     aiContext: {
       isAiGenerated: { type: Boolean, default: false },
+      fallback: { type: Boolean, default: false },
       promptUsed: String,
       modelUsed: String,
       tokensUsed: Number,
@@ -376,6 +498,35 @@ const appraisalSchema = new mongoose.Schema({
     message: String,
     sentAt: Date,
     readAt: Date
+  }],
+
+  // AI output is advisory. Suggestions retain the evidence used to produce
+  // them and require an explicit human accept/reject decision; acceptance
+  // never writes a rating or appraisal narrative automatically.
+  aiSuggestionReviews: [{
+    suggestionId: { type: String, required: true },
+    suggestionType: {
+      type: String,
+      enum: ['self_rating', 'manager_rating', 'bias_check', 'development_plan', 'writing_assist', 'other'],
+      default: 'other'
+    },
+    suggestion: mongoose.Schema.Types.Mixed,
+    evidence: mongoose.Schema.Types.Mixed,
+    modelUsed: String,
+    status: {
+      type: String,
+      enum: ['pending', 'accepted', 'rejected'],
+      default: 'pending'
+    },
+    generatedAt: { type: Date, default: Date.now },
+    reviewedAt: Date,
+    reviewedBy: {
+      userId: String,
+      name: String,
+      role: String
+    },
+    reviewComment: String,
+    applied: { type: Boolean, default: false }
   }],
 
   // === AUDIT TRAIL ===
@@ -406,14 +557,23 @@ const appraisalSchema = new mongoose.Schema({
     disputeReason: String
   }
 }, {
-  timestamps: true
+  timestamps: true,
+  optimisticConcurrency: true
 });
 
 // Indexes
-appraisalSchema.index({ cycleId: 1, 'employee.userId': 1 }, { unique: true });
+appraisalSchema.index({ cycleId: 1, 'employee.userId': 1, 'manager.userId': 1 }, { unique: true });
 appraisalSchema.index({ organizationId: 1, status: 1 });
 appraisalSchema.index({ 'manager.userId': 1, status: 1 });
 appraisalSchema.index({ cycleId: 1, status: 1 });
+
+appraisalSchema.query.withRemoved = function () { this._withRemoved = true; return this; };
+appraisalSchema.pre(['find', 'findOne', 'countDocuments', 'distinct', 'updateOne', 'updateMany', 'findOneAndUpdate'], function () {
+  if (!this._withRemoved) this.where({ removedAt: null });
+});
+appraisalSchema.pre('aggregate', function () {
+  this.pipeline().unshift({ $match: { removedAt: null } });
+});
 
 // Virtual for computing if overdue
 appraisalSchema.virtual('isCurrentlyOverdue').get(function () {
@@ -456,4 +616,44 @@ appraisalSchema.methods.addChatMessage = function (sender, message, messageType 
   });
 };
 
+appraisalSchema.add({ completedMeetingSteps: { type: [String], default: undefined } });
+appraisalSchema.pre('save', async function () {
+  const flow = require('../services/appraisalFlowService');
+  const original = this.isNew ? null : await this.constructor.findById(this._id).withRemoved().lean();
+  if (original?.status === 'cancelled' && this.status !== 'cancelled') {
+    throw Object.assign(new Error('Cancelled appraisals cannot be restarted. Start a new appraisal instead.'), { statusCode: 409 });
+  }
+  if (original?.status === 'cancelled') {
+    const allowed = new Set(['status', 'lifecycle', 'removedAt', 'auditLog', 'notifications', 'flags', 'updatedAt', '__v']);
+    if (this.modifiedPaths().some(path => !allowed.has(path.split('.')[0]))) {
+      throw Object.assign(new Error('This appraisal was cancelled and its assessment evidence is read-only.'), { statusCode: 409 });
+    }
+  }
+  if (!this.isNew && flow.flowFor(this)) {
+    if (original && JSON.stringify(flow.flowFor(original)) !== JSON.stringify(flow.flowFor(this))) {
+      throw Object.assign(new Error('The launched appraisal workflow cannot be changed.'), { statusCode: 409 });
+    }
+    const current = flow.currentStep(original);
+    for (const step of flow.flowFor(this).steps) {
+      if (!flow.completed(original, step) && flow.completed(this, step) && current?.id !== step.id) {
+        throw Object.assign(new Error('Complete the current appraisal step first.'), { statusCode: 409, code: 'APPRAISAL_STEP_ORDER' });
+      }
+    }
+  }
+  flow.syncFlowStatus(this);
+});
+appraisalSchema.post('findOne', function (doc) {
+  require('../services/appraisalFlowService').applySnapshot(doc);
+});
+appraisalSchema.post('find', function (docs) {
+  for (const doc of docs) require('../services/appraisalFlowService').applySnapshot(doc);
+});
+appraisalSchema.pre('updateMany', function () {
+  if (this.getUpdate()?.$set?.status) {
+    this.and([{ status: { $ne: 'cancelled' } }]);
+    // Legacy calibration batches may advance a whole cycle. Configured flows
+    // already advance on individual evidence saves and can have calls next.
+    this.where({ 'cycleConfigurationSnapshot.appraisalFlow': { $exists: false } });
+  }
+});
 module.exports = mongoose.model('Appraisal', appraisalSchema);

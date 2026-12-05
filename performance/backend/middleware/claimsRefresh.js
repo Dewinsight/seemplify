@@ -4,6 +4,11 @@
  */
 
 const { Issuer } = require('openid-client')
+const { hasRetiredAuthorization } = require('../services/authorizationPolicyVersion')
+const {
+  sanitizePerformancePrincipal,
+  toOrganizationId
+} = require('../services/performanceOrganizationAccess')
 
 function resolveCurrentOrganization(userinfo = {}) {
   return userinfo.currentOrganization || userinfo.current_organization || null
@@ -36,6 +41,10 @@ async function getOidcClient() {
   return cachedClient
 }
 
+function requireFreshSignIn(res) {
+  return res.status(401).json({ success: false, code: 'CLAIMS_REFRESH_REQUIRED', error: 'Sign in again to refresh access permissions.' })
+}
+
 /**
  * Middleware to refresh claims if marked as stale by webhook
  */
@@ -44,20 +53,29 @@ async function claimsRefreshMiddleware(req, res, next) {
     return next()
   }
 
-  if (req.session.claimsNeedRefresh) {
+  const outdatedPolicy = hasRetiredAuthorization(req.session.user)
+  if (req.session.claimsNeedRefresh || outdatedPolicy) {
     try {
       console.log(`🔄 Refreshing claims for ${req.session.user.email} (triggered by webhook)`)
 
-      const client = await getOidcClient()
       const accessToken = req.session.user.accessToken || req.session.accessToken
+      if (!accessToken) return requireFreshSignIn(res)
+      const client = await getOidcClient()
 
       if (accessToken) {
         const freshUserinfo = await client.userinfo(accessToken)
+        if (hasRetiredAuthorization(freshUserinfo)) return requireFreshSignIn(res)
 
-        req.session.user.organizations = freshUserinfo.organizations || []
-        req.session.user.teams = freshUserinfo.teams || []
-        req.session.user.team_permissions = freshUserinfo.team_permissions || []
-        req.session.user.currentOrganization = resolveCurrentOrganization(freshUserinfo)
+        req.session.user = sanitizePerformancePrincipal({
+          ...req.session.user,
+          organizations: freshUserinfo.organizations || [],
+          teams: freshUserinfo.teams || [],
+          idpTeams: freshUserinfo.teams || [],
+          idpTeamPermissions: freshUserinfo.team_permissions || [],
+          currentOrganization: resolveCurrentOrganization(freshUserinfo),
+          userinfo: freshUserinfo
+        }, req.session.currentOrganizationId)
+        req.session.currentOrganizationId = toOrganizationId(req.session.user.currentOrganization)
 
         req.session.claimsNeedRefresh = false
         req.session.claimsLastRefreshed = Date.now()
@@ -65,7 +83,8 @@ async function claimsRefreshMiddleware(req, res, next) {
         console.log(`✅ Claims refreshed for ${req.session.user.email}`)
       }
     } catch (error) {
-      console.error(`⚠️ Failed to refresh claims:`, error.message)
+      console.warn('Claims refresh failed; sign-in is required.')
+      return requireFreshSignIn(res)
     }
   }
 

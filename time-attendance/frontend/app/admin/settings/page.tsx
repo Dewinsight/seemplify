@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import { adminApi } from '@/lib/api';
 import {
-    Building2,
     MapPin,
     Clock,
     Save,
@@ -11,13 +10,17 @@ import {
     Mail,
     Plus,
     Trash2,
-    Edit2,
     CheckCircle2,
-    XCircle
+    XCircle,
+    Eye
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useAuth } from '@/context/AuthContext';
+import { getApiErrorMessage } from '@/lib/apiError';
+import AttendanceRoleSettings from '@/components/AttendanceRoleSettings';
 
 export default function SettingsPage() {
+    const { user } = useAuth();
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [policy, setPolicy] = useState<any>(null);
@@ -41,8 +44,78 @@ export default function SettingsPage() {
             if (data?.policy) {
                 const normalizedPolicy = {
                     ...data.policy,
+                    timezone: data.policy.timezone || 'UTC',
+                    workSchedule: {
+                        ...(data.policy.workSchedule || {}),
+                        maximumHoursPerWeek: data.policy.workSchedule?.maximumHoursPerWeek ?? 48,
+                        defaultShift: {
+                            name: 'Standard Shift',
+                            startTime: data.policy.workSchedule?.defaultShift?.startTime || data.policy.workSchedule?.startTime || '09:00',
+                            endTime: data.policy.workSchedule?.defaultShift?.endTime || data.policy.workSchedule?.endTime || '17:00',
+                            breakDuration: data.policy.workSchedule?.defaultShift?.breakDuration ?? 60,
+                        },
+                    },
+                    overtime: {
+                        ...(data.policy.overtime || {}),
+                        dailyThreshold: data.policy.overtime?.dailyThreshold ?? 8,
+                        weeklyThreshold: data.policy.overtime?.weeklyThreshold ?? 40,
+                    },
+                    clockSettings: {
+                        ...(data.policy.clockSettings || {}),
+                        enforceClockInWindow: data.policy.clockSettings?.enforceClockInWindow ?? false,
+                        earliestClockInMinutes: data.policy.clockSettings?.earliestClockInMinutes ?? 60,
+                        latestClockInMinutes: data.policy.clockSettings?.latestClockInMinutes ?? 240,
+                        nonWorkingDayClockIn: data.policy.clockSettings?.nonWorkingDayClockIn || 'warn',
+                    },
+                    breakRules: {
+                        requiredAfterMinutes: data.policy.breakRules?.requiredAfterMinutes ?? 360,
+                        minimumBreakMinutes: data.policy.breakRules?.minimumBreakMinutes ?? 20,
+                        maximumContinuousWorkMinutes: data.policy.breakRules?.maximumContinuousWorkMinutes ?? 360,
+                    },
+                    timesheetSettings: {
+                        ...(data.policy.timesheetSettings || {}),
+                        periodType: data.policy.timesheetSettings?.periodType || 'weekly',
+                        autoSubmit: data.policy.timesheetSettings?.autoSubmit === true,
+                        autoApprove: data.policy.timesheetSettings?.autoApprove === true,
+                        submissionDeadline: data.policy.timesheetSettings?.submissionDeadline ?? 2,
+                        approvalDeadline: data.policy.timesheetSettings?.approvalDeadline ?? 3,
+                        approvalMode: data.policy.timesheetSettings?.approvalMode
+                            || (data.policy.timesheetSettings?.approvalLevels?.length > 1 ? 'multi' : 'single'),
+                        approvalLevels: data.policy.timesheetSettings?.approvalLevels?.length
+                            ? data.policy.timesheetSettings.approvalLevels
+                            : [{ name: 'Line manager', approverType: 'line_manager' }],
+                    },
+                    schedulingSettings: {
+                        usePublishedShiftsAsAttendanceSchedule: data.policy.schedulingSettings?.usePublishedShiftsAsAttendanceSchedule !== false,
+                        enforceAvailability: data.policy.schedulingSettings?.enforceAvailability !== false,
+                        requireAvailabilityRecord: data.policy.schedulingSettings?.requireAvailabilityRecord === true,
+                        enforceMinimumRest: data.policy.schedulingSettings?.enforceMinimumRest !== false,
+                        enforceMaximumWeeklyHours: data.policy.schedulingSettings?.enforceMaximumWeeklyHours !== false,
+                        allowConflictOverride: data.policy.schedulingSettings?.allowConflictOverride === true,
+                        allowEmployeeRelease: data.policy.schedulingSettings?.allowEmployeeRelease !== false,
+                        allowShiftSwap: data.policy.schedulingSettings?.allowShiftSwap !== false,
+                        requestPolicies: Object.fromEntries(['cover', 'release', 'swap'].map((type) => {
+                            const configured = data.policy.schedulingSettings?.requestPolicies?.[type] || {};
+                            return [type, {
+                                approvalRequired: configured.approvalRequired !== false,
+                                approvalMode: configured.approvalMode || 'single',
+                                approvalLevels: configured.approvalLevels?.length
+                                    ? configured.approvalLevels
+                                    : [{ name: 'Line manager', approverType: 'line_manager' }],
+                            }];
+                        })),
+                    },
+                    presence: {
+                        enabled: data.policy.presence?.enabled !== false,
+                        rawEventRetentionDays: data.policy.presence?.rawEventRetentionDays ?? 90,
+                        dailySummaryRetentionDays: data.policy.presence?.dailySummaryRetentionDays ?? 730,
+                    },
                     notifications: {
                         ...(data.policy.notifications || {}),
+                        clockInReminder: data.policy.notifications?.clockInReminder !== false,
+                        clockInReminderMinutesAfter: data.policy.notifications?.clockInReminderMinutesAfter ?? 15,
+                        clockOutReminder: data.policy.notifications?.clockOutReminder !== false,
+                        clockOutReminderMinutesAfter: data.policy.notifications?.clockOutReminderMinutesAfter ?? 0,
                         managerReports: {
                             enabled: data.policy.notifications?.managerReports?.enabled !== false,
                             frequency: data.policy.notifications?.managerReports?.frequency || 'weekly',
@@ -69,7 +142,7 @@ export default function SettingsPage() {
             alert('Settings saved successfully');
         } catch (error) {
             console.error('Failed to save settings', error);
-            alert('Failed to save settings');
+            alert(getApiErrorMessage(error, 'Failed to save settings'));
         } finally {
             setSaving(false);
         }
@@ -89,6 +162,85 @@ export default function SettingsPage() {
         });
     };
 
+    const setApprovalMode = (approvalMode: 'single' | 'multi') => {
+        const currentLevels = policy.timesheetSettings.approvalLevels || [];
+        const approvalLevels = approvalMode === 'single'
+            ? [{ name: 'Line manager', approverType: 'line_manager' }]
+            : currentLevels.length >= 2
+                ? currentLevels
+                : [
+                    { name: 'Line manager', approverType: 'line_manager' },
+                    { name: 'HR Manager / Attendance Admin', approverType: 'hr' },
+                ];
+        setPolicy({
+            ...policy,
+            timesheetSettings: { ...policy.timesheetSettings, approvalMode, approvalLevels },
+        });
+    };
+
+    const updateApprovalLevel = (index: number, approverType: string) => {
+        const names: Record<string, string> = {
+            line_manager: 'Line manager',
+            department_head: 'Department head',
+            hr: 'HR Manager / Attendance Admin',
+        };
+        setPolicy({
+            ...policy,
+            timesheetSettings: {
+                ...policy.timesheetSettings,
+                approvalLevels: policy.timesheetSettings.approvalLevels.map((level: any, levelIndex: number) => levelIndex === index
+                    ? { ...level, approverType, name: names[approverType] || level.name }
+                    : level),
+            },
+        });
+    };
+
+    const addApprovalLevel = () => {
+        if (policy.timesheetSettings.approvalLevels.length >= 10) return;
+        setPolicy({
+            ...policy,
+            timesheetSettings: {
+                ...policy.timesheetSettings,
+                approvalLevels: [
+                    ...policy.timesheetSettings.approvalLevels,
+                    { name: 'HR Manager / Attendance Admin', approverType: 'hr' },
+                ],
+            },
+        });
+    };
+
+    const removeApprovalLevel = (index: number) => {
+        if (policy.timesheetSettings.approvalLevels.length <= 2) return;
+        setPolicy({
+            ...policy,
+            timesheetSettings: {
+                ...policy.timesheetSettings,
+                approvalLevels: policy.timesheetSettings.approvalLevels.filter((_: any, levelIndex: number) => levelIndex !== index),
+            },
+        });
+    };
+
+    const setShiftRequestApproval = (type: 'cover' | 'release' | 'swap', value: string) => {
+        const approvalRequired = value !== 'none';
+        const approvalMode = value === 'multi' ? 'multi' : 'single';
+        const approvalLevels = approvalMode === 'multi'
+            ? [
+                { name: 'Line manager', approverType: 'line_manager' },
+                { name: 'HR Manager / Attendance Admin', approverType: 'hr' },
+            ]
+            : [{ name: 'Line manager', approverType: 'line_manager' }];
+        setPolicy({
+            ...policy,
+            schedulingSettings: {
+                ...policy.schedulingSettings,
+                requestPolicies: {
+                    ...policy.schedulingSettings.requestPolicies,
+                    [type]: { approvalRequired, approvalMode, approvalLevels },
+                },
+            },
+        });
+    };
+
     const handleAddLocation = async () => {
         if (!newLocation.name || !newLocation.latitude || !newLocation.longitude) {
             alert('Please fill in all required fields');
@@ -103,7 +255,7 @@ export default function SettingsPage() {
             setNewLocation({ name: '', address: '', latitude: 0, longitude: 0, radius: 100 });
         } catch (error: any) {
             console.error('Failed to add location', error);
-            alert(error.response?.data?.error || 'Failed to add location');
+            alert(getApiErrorMessage(error, 'Failed to add location'));
         } finally {
             setSaving(false);
         }
@@ -118,7 +270,7 @@ export default function SettingsPage() {
             await fetchSettings();
         } catch (error: any) {
             console.error('Failed to delete location', error);
-            alert(error.response?.data?.error || 'Failed to delete location');
+            alert(getApiErrorMessage(error, 'Failed to delete location'));
         } finally {
             setSaving(false);
         }
@@ -135,7 +287,7 @@ export default function SettingsPage() {
             await fetchSettings();
         } catch (error: any) {
             console.error('Failed to toggle location', error);
-            alert(error.response?.data?.error || 'Failed to update location');
+            alert(getApiErrorMessage(error, 'Failed to update location'));
         } finally {
             setSaving(false);
         }
@@ -177,14 +329,15 @@ export default function SettingsPage() {
                         <h2 className="text-lg font-semibold text-white">Work Schedule</h2>
                     </div>
 
-                    <div className="space-y-6">
+            <div className="space-y-6">
+                {user?.attendanceAccess?.canManageAccess && <AttendanceRoleSettings />}
                         <div className="grid grid-cols-2 gap-6">
                             <div>
                                 <label className="block text-sm font-medium text-zinc-400 mb-2">Default Start Time</label>
                                 <input
                                     type="time"
-                                    value={policy.workSchedule.startTime}
-                                    onChange={(e) => setPolicy({ ...policy, workSchedule: { ...policy.workSchedule, startTime: e.target.value } })}
+                                    value={policy.workSchedule.defaultShift.startTime}
+                                    onChange={(e) => setPolicy({ ...policy, workSchedule: { ...policy.workSchedule, defaultShift: { ...policy.workSchedule.defaultShift, startTime: e.target.value } } })}
                                     className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50"
                                 />
                             </div>
@@ -192,8 +345,8 @@ export default function SettingsPage() {
                                 <label className="block text-sm font-medium text-zinc-400 mb-2">Default End Time</label>
                                 <input
                                     type="time"
-                                    value={policy.workSchedule.endTime}
-                                    onChange={(e) => setPolicy({ ...policy, workSchedule: { ...policy.workSchedule, endTime: e.target.value } })}
+                                    value={policy.workSchedule.defaultShift.endTime}
+                                    onChange={(e) => setPolicy({ ...policy, workSchedule: { ...policy.workSchedule, defaultShift: { ...policy.workSchedule.defaultShift, endTime: e.target.value } } })}
                                     className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50"
                                 />
                             </div>
@@ -250,27 +403,200 @@ export default function SettingsPage() {
                     {policy.overtime.enabled && (
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-in fade-in slide-in-from-top-4">
                             <div>
-                                <label className="block text-sm font-medium text-zinc-400 mb-2">Threshold (Minutes)</label>
+                                <label className="block text-sm font-medium text-zinc-400 mb-2">Daily threshold (hours)</label>
                                 <input
                                     type="number"
-                                    value={policy.overtime.thresholdMinutes}
-                                    onChange={(e) => setPolicy({ ...policy, overtime: { ...policy.overtime, thresholdMinutes: parseInt(e.target.value) } })}
+                                    value={policy.overtime.dailyThreshold}
+                                    onChange={(e) => setPolicy({ ...policy, overtime: { ...policy.overtime, dailyThreshold: Number(e.target.value) } })}
                                     className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50"
                                 />
-                                <p className="text-xs text-zinc-500 mt-1">Minimum extra time to count as OT</p>
+                                <p className="text-xs text-zinc-500 mt-1">Hours worked before daily overtime begins</p>
                             </div>
                             <div>
-                                <label className="block text-sm font-medium text-zinc-400 mb-2">Daily Limit (Minutes)</label>
+                                <label className="block text-sm font-medium text-zinc-400 mb-2">Weekly threshold (hours)</label>
                                 <input
                                     type="number"
-                                    value={policy.overtime.dailyLimitMinutes}
-                                    onChange={(e) => setPolicy({ ...policy, overtime: { ...policy.overtime, dailyLimitMinutes: parseInt(e.target.value) } })}
+                                    value={policy.overtime.weeklyThreshold}
+                                    onChange={(e) => setPolicy({ ...policy, overtime: { ...policy.overtime, weeklyThreshold: Number(e.target.value) } })}
                                     className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-teal-500/50"
                                 />
-                                <p className="text-xs text-zinc-500 mt-1">Maximum allowed OT per day</p>
+                                <p className="text-xs text-zinc-500 mt-1">Hours worked before weekly overtime begins</p>
                             </div>
                         </div>
                     )}
+                </section>
+
+                <section className="bg-zinc-900/50 border border-white/5 rounded-xl p-6">
+                    <div className="mb-5">
+                        <h2 className="text-lg font-semibold text-white">Shift policy</h2>
+                        <p className="mt-1 text-sm text-zinc-500">Control how published shifts drive attendance and how cover, release, and swap requests are decided.</p>
+                    </div>
+                    <div className="grid gap-3 md:grid-cols-2">
+                        {[
+                            ['usePublishedShiftsAsAttendanceSchedule', 'Use published shifts for attendance', 'Published assignments determine expected work days, clock windows, and timesheet exceptions.'],
+                            ['enforceAvailability', 'Enforce recorded availability', 'Block assignments outside an employee’s unavailable day or time window.'],
+                            ['requireAvailabilityRecord', 'Require an availability record', 'Block assignments until the employee has explicitly recorded availability for that date.'],
+                            ['enforceMinimumRest', 'Enforce minimum rest', 'Block assignments that breach the configured rest period.'],
+                            ['enforceMaximumWeeklyHours', 'Enforce weekly scheduled hours', 'Block assignments above the applicable weekly-hours policy.'],
+                            ['allowEmployeeRelease', 'Allow employees to release shifts', 'Employees can ask to turn an assigned published shift into an open shift.'],
+                            ['allowShiftSwap', 'Allow employee shift swaps', 'Both employees must consent before any configured manager approval.'],
+                        ].map(([key, label, help]) => (
+                            <label key={key} className="flex items-start gap-3 rounded-lg border border-zinc-800 p-4">
+                                <input type="checkbox" checked={!!policy.schedulingSettings[key]} onChange={(event) => setPolicy({ ...policy, schedulingSettings: { ...policy.schedulingSettings, [key]: event.target.checked } })} className="mt-0.5 h-4 w-4 accent-teal-500" />
+                                <span><span className="block text-sm font-medium text-zinc-200">{label}</span><span className="mt-1 block text-xs leading-5 text-zinc-500">{help}</span></span>
+                            </label>
+                        ))}
+                    </div>
+                    <div className="mt-6 border-t border-zinc-800 pt-5">
+                        <h3 className="text-sm font-medium text-zinc-200">Request decisions</h3>
+                        <div className="mt-3 grid gap-4 md:grid-cols-3">
+                            {(['cover', 'release', 'swap'] as const).map((type) => {
+                                const request = policy.schedulingSettings.requestPolicies[type];
+                                const value = !request.approvalRequired ? 'none' : request.approvalMode === 'multi' ? 'multi' : 'single';
+                                return <label key={type} className="text-sm capitalize text-zinc-400">{type}
+                                    <select aria-label={`${type} approval`} value={value} onChange={(event) => setShiftRequestApproval(type, event.target.value)} className="mt-2 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-white">
+                                        <option value="none">Apply after required consent</option>
+                                        <option value="single">Line manager approval</option>
+                                        <option value="multi">Line manager, then HR</option>
+                                    </select>
+                                </label>;
+                            })}
+                        </div>
+                        <label className="mt-5 block max-w-xs text-sm text-zinc-400">Maximum scheduled hours per week
+                            <input type="number" min={1} max={168} value={policy.workSchedule.maximumHoursPerWeek} onChange={(event) => setPolicy({ ...policy, workSchedule: { ...policy.workSchedule, maximumHoursPerWeek: Number(event.target.value) } })} className="mt-2 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-white" />
+                        </label>
+                    </div>
+                </section>
+
+                <section className="bg-zinc-900/50 border border-white/5 rounded-xl p-6">
+                    <div className="mb-5 flex items-center gap-3">
+                        <Clock className="h-5 w-5 text-teal-400" />
+                        <div>
+                            <h2 className="text-lg font-semibold text-white">Timesheet workflow</h2>
+                            <p className="text-sm text-zinc-500">Configure period boundaries and safe automation.</p>
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+                        <label className="text-sm text-zinc-400">Period
+                            <select value={policy.timesheetSettings.periodType} onChange={(e) => setPolicy({ ...policy, timesheetSettings: { ...policy.timesheetSettings, periodType: e.target.value } })} className="mt-2 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-white">
+                                <option value="daily">Daily</option><option value="weekly">Weekly</option><option value="fortnightly">Fortnightly</option><option value="semi-monthly">Semi-monthly</option><option value="monthly">Monthly</option>
+                            </select>
+                        </label>
+                        <label className="flex min-h-10 items-center gap-3 self-end text-sm text-zinc-300">
+                            <input type="checkbox" checked={policy.timesheetSettings.autoSubmit} onChange={(e) => setPolicy({ ...policy, timesheetSettings: { ...policy.timesheetSettings, autoSubmit: e.target.checked } })} className="h-4 w-4 accent-teal-500" /> Auto-submit completed periods
+                        </label>
+                        <label className="flex min-h-10 items-center gap-3 self-end text-sm text-zinc-300">
+                            <input type="checkbox" checked={policy.timesheetSettings.autoApprove} onChange={(e) => setPolicy({ ...policy, timesheetSettings: { ...policy.timesheetSettings, autoApprove: e.target.checked } })} className="h-4 w-4 accent-teal-500" /> Auto-approve valid submissions
+                        </label>
+                    </div>
+                    <div className="mt-6 border-t border-zinc-800 pt-5">
+                        <label className="block max-w-sm text-sm font-medium text-zinc-300">Approval process
+                            <select
+                                aria-label="Approval process"
+                                value={policy.timesheetSettings.approvalMode}
+                                onChange={(event) => setApprovalMode(event.target.value as 'single' | 'multi')}
+                                className="mt-2 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-white"
+                            >
+                                <option value="single">One approval — line manager</option>
+                                <option value="multi">Multiple approval stages</option>
+                            </select>
+                        </label>
+                        {policy.timesheetSettings.approvalMode === 'single' ? (
+                            <div className="mt-4 border-l-2 border-teal-600 pl-4">
+                                <p className="text-sm font-medium text-white">The employee&apos;s line manager approves once.</p>
+                                <p className="mt-1 text-sm text-zinc-400">HR Managers and Attendance Admins can still approve as an audited backup or override. They are not an additional required stage.</p>
+                            </div>
+                        ) : (
+                            <div className="mt-5 max-w-2xl">
+                                <div className="flex items-start justify-between gap-4">
+                                    <div><p className="text-sm font-medium text-white">Approval stages</p><p className="mt-1 text-sm text-zinc-400">Each stage must approve before the timesheet is complete.</p></div>
+                                    <button type="button" onClick={addApprovalLevel} disabled={policy.timesheetSettings.approvalLevels.length >= 10} className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-zinc-700 px-3 py-2 text-sm font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"><Plus className="h-4 w-4" />Add stage</button>
+                                </div>
+                                <div className="mt-4 divide-y divide-zinc-800 rounded-lg border border-zinc-800">
+                                    {policy.timesheetSettings.approvalLevels.map((level: any, index: number) => (
+                                        <div key={`${index}-${level.approverType}`} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center">
+                                            <span className="w-16 shrink-0 text-sm font-medium text-zinc-300">Stage {index + 1}</span>
+                                            <select aria-label={`Approval stage ${index + 1}`} value={level.approverType} onChange={(event) => updateApprovalLevel(index, event.target.value)} className="h-10 min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-3 text-sm text-white">
+                                                <option value="line_manager">Line manager</option>
+                                                <option value="department_head">Department head</option>
+                                                <option value="hr">HR Manager / Attendance Admin</option>
+                                                {level.approverType === 'explicit' && <option value="explicit">Named approver</option>}
+                                            </select>
+                                            <button type="button" aria-label={`Remove approval stage ${index + 1}`} onClick={() => removeApprovalLevel(index)} disabled={policy.timesheetSettings.approvalLevels.length <= 2} className="inline-flex h-10 items-center justify-center rounded-lg px-3 text-sm text-zinc-400 hover:bg-zinc-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"><Trash2 className="h-4 w-4" /></button>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </section>
+
+                <section className="bg-zinc-900/50 border border-white/5 rounded-xl p-6">
+                    <div className="mb-6">
+                        <h2 className="text-lg font-semibold text-white">Clock-in and break rules</h2>
+                        <p className="text-sm text-zinc-500">Login never starts a shift. Employees must use an attendance clock action.</p>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                        <label className="text-sm text-zinc-400">Timezone
+                            <input value={policy.timezone} onChange={(e) => setPolicy({ ...policy, timezone: e.target.value })} placeholder="Europe/London" className="mt-2 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-white" />
+                        </label>
+                        <label className="text-sm text-zinc-400">Non-working day clock-in
+                            <select value={policy.clockSettings.nonWorkingDayClockIn} onChange={(e) => setPolicy({ ...policy, clockSettings: { ...policy.clockSettings, nonWorkingDayClockIn: e.target.value } })} className="mt-2 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-white">
+                                <option value="allow">Allow</option><option value="warn">Allow with warning</option><option value="block">Block</option>
+                            </select>
+                        </label>
+                        <label className="flex items-center gap-3 self-end min-h-10 text-sm text-zinc-300">
+                            <input type="checkbox" checked={policy.clockSettings.enforceClockInWindow} onChange={(e) => setPolicy({ ...policy, clockSettings: { ...policy.clockSettings, enforceClockInWindow: e.target.checked } })} className="h-4 w-4 accent-teal-500" /> Enforce clock-in window
+                        </label>
+                        <label className="text-sm text-zinc-400">Earliest clock-in (minutes before shift)
+                            <input type="number" min={0} value={policy.clockSettings.earliestClockInMinutes} onChange={(e) => setPolicy({ ...policy, clockSettings: { ...policy.clockSettings, earliestClockInMinutes: Number(e.target.value) } })} className="mt-2 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-white" />
+                        </label>
+                        <label className="text-sm text-zinc-400">Latest clock-in (minutes after shift)
+                            <input type="number" min={0} value={policy.clockSettings.latestClockInMinutes} onChange={(e) => setPolicy({ ...policy, clockSettings: { ...policy.clockSettings, latestClockInMinutes: Number(e.target.value) } })} className="mt-2 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-white" />
+                        </label>
+                        <label className="flex items-center gap-3 self-end min-h-10 text-sm text-zinc-300">
+                            <input type="checkbox" checked={!!policy.clockSettings.requireNote} onChange={(e) => setPolicy({ ...policy, clockSettings: { ...policy.clockSettings, requireNote: e.target.checked } })} className="h-4 w-4 accent-teal-500" /> Require a clock-in note
+                        </label>
+                        <label className="text-sm text-zinc-400">Break required after (minutes)
+                            <input type="number" min={0} value={policy.breakRules.requiredAfterMinutes} onChange={(e) => setPolicy({ ...policy, breakRules: { ...policy.breakRules, requiredAfterMinutes: Number(e.target.value) } })} className="mt-2 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-white" />
+                        </label>
+                        <label className="text-sm text-zinc-400">Minimum break (minutes)
+                            <input type="number" min={0} value={policy.breakRules.minimumBreakMinutes} onChange={(e) => setPolicy({ ...policy, breakRules: { ...policy.breakRules, minimumBreakMinutes: Number(e.target.value) } })} className="mt-2 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-white" />
+                        </label>
+                        <label className="text-sm text-zinc-400">Maximum continuous work (minutes)
+                            <input type="number" min={0} value={policy.breakRules.maximumContinuousWorkMinutes} onChange={(e) => setPolicy({ ...policy, breakRules: { ...policy.breakRules, maximumContinuousWorkMinutes: Number(e.target.value) } })} className="mt-2 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-white" />
+                        </label>
+                    </div>
+                </section>
+
+                <section className="border border-white/10 rounded-xl p-6">
+                    <div className="flex items-center gap-3 mb-5">
+                        <BellRing className="h-5 w-5 text-teal-400" />
+                        <div>
+                            <h2 className="text-lg font-semibold text-white">Clock reminders</h2>
+                            <p className="text-sm text-zinc-500">Show the reminder in the hub and send the same reminder by email.</p>
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div className="border border-zinc-800 rounded-lg p-4">
+                            <label className="flex items-center gap-3 text-sm font-medium text-white">
+                                <input type="checkbox" checked={policy.notifications.clockInReminder} onChange={(e) => setPolicy({ ...policy, notifications: { ...policy.notifications, clockInReminder: e.target.checked } })} className="h-4 w-4 accent-teal-500" />
+                                Remind employees to clock in
+                            </label>
+                            <label className="block mt-4 text-sm text-zinc-400">Minutes after shift starts
+                                <input type="number" min={0} max={240} value={policy.notifications.clockInReminderMinutesAfter} onChange={(e) => setPolicy({ ...policy, notifications: { ...policy.notifications, clockInReminderMinutesAfter: Number(e.target.value) } })} className="mt-2 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-white" />
+                            </label>
+                        </div>
+                        <div className="border border-zinc-800 rounded-lg p-4">
+                            <label className="flex items-center gap-3 text-sm font-medium text-white">
+                                <input type="checkbox" checked={policy.notifications.clockOutReminder} onChange={(e) => setPolicy({ ...policy, notifications: { ...policy.notifications, clockOutReminder: e.target.checked } })} className="h-4 w-4 accent-teal-500" />
+                                Remind employees to clock out
+                            </label>
+                            <label className="block mt-4 text-sm text-zinc-400">Minutes after shift ends
+                                <input type="number" min={0} max={240} value={policy.notifications.clockOutReminderMinutesAfter} onChange={(e) => setPolicy({ ...policy, notifications: { ...policy.notifications, clockOutReminderMinutesAfter: Number(e.target.value) } })} className="mt-2 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-white" />
+                            </label>
+                        </div>
+                    </div>
                 </section>
 
                 {/* Manager Reports */}
@@ -395,6 +721,27 @@ export default function SettingsPage() {
                     )}
                 </section>
 
+                <section className="border border-white/10 rounded-xl p-6">
+                    <div className="mb-5 flex items-center gap-3">
+                        <Eye className="h-5 w-5 text-sky-400" />
+                        <div>
+                            <h2 className="text-lg font-semibold text-white">Application-presence evidence</h2>
+                            <p className="text-sm text-zinc-500">Visible-session evidence only; never productivity scoring.</p>
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+                        <label className="flex min-h-10 items-center gap-3 text-sm text-zinc-300">
+                            <input type="checkbox" checked={policy.presence.enabled} onChange={(e) => setPolicy({ ...policy, presence: { ...policy.presence, enabled: e.target.checked } })} className="h-4 w-4 accent-teal-500" /> Enable transparent presence reporting
+                        </label>
+                        <label className="text-sm text-zinc-400">Raw-event retention (days)
+                            <input type="number" min={1} max={90} value={policy.presence.rawEventRetentionDays} onChange={(e) => setPolicy({ ...policy, presence: { ...policy.presence, rawEventRetentionDays: Math.min(90, Number(e.target.value)) } })} className="mt-2 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-white" />
+                        </label>
+                        <label className="text-sm text-zinc-400">Summary retention (days)
+                            <input type="number" min={1} value={policy.presence.dailySummaryRetentionDays} onChange={(e) => setPolicy({ ...policy, presence: { ...policy.presence, dailySummaryRetentionDays: Number(e.target.value) } })} className="mt-2 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-white" />
+                        </label>
+                    </div>
+                </section>
+
                 {/* Geofencing */}
                 <section className="bg-zinc-900/50 border border-white/5 rounded-2xl p-6">
                     <div className="flex items-center justify-between mb-6">
@@ -404,19 +751,26 @@ export default function SettingsPage() {
                             </div>
                             <div>
                                 <h2 className="text-lg font-semibold text-white">Geofencing</h2>
-                                <p className="text-sm text-zinc-500">Restrict clock-in to specific locations</p>
+                                <p className="text-sm text-zinc-500">Check clock-in and clock-out against configured locations</p>
                             </div>
                         </div>
                         <div className="flex items-center gap-3">
                             <span className="text-sm text-zinc-400">Enabled</span>
                             <button
-                                onClick={() => setPolicy({ 
-                                    ...policy, 
-                                    geofencing: { 
-                                        ...policy.geofencing, 
-                                        enabled: !policy.geofencing?.enabled 
-                                    } 
-                                })}
+                                type="button"
+                                aria-label="Enable geofencing"
+                                aria-pressed={Boolean(policy.geofencing?.enabled)}
+                                onClick={() => {
+                                    const enabled = !policy.geofencing?.enabled;
+                                    setPolicy({
+                                        ...policy,
+                                        geofencing: {
+                                            ...policy.geofencing,
+                                            enabled,
+                                            enforced: enabled ? policy.geofencing?.enforced : false,
+                                        }
+                                    });
+                                }}
                                 className={cn(
                                     "w-12 h-6 rounded-full p-1 transition-colors relative",
                                     policy.geofencing?.enabled ? "bg-purple-500" : "bg-zinc-700"
@@ -432,30 +786,52 @@ export default function SettingsPage() {
 
                     {policy.geofencing?.enabled && (
                         <div className="space-y-4 animate-in fade-in slide-in-from-top-4">
-                            {/* Enforce Toggle */}
-                            <div className="flex items-center justify-between p-4 bg-zinc-800/50 rounded-lg">
-                                <div>
-                                    <p className="font-medium text-white">Enforce Geofencing</p>
-                                    <p className="text-sm text-zinc-400">Block clock-in if outside allowed locations</p>
+                            <div className="grid gap-4 rounded-lg bg-zinc-800/50 p-4 md:grid-cols-[1fr_240px]">
+                                <div className="flex items-center justify-between gap-4">
+                                    <div>
+                                        <p className="font-medium text-white">Enforce geofencing</p>
+                                        <p className="text-sm text-zinc-400">Block clock actions when location is missing, inaccurate, or outside an allowed location.</p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        aria-label="Enforce geofencing"
+                                        aria-pressed={Boolean(policy.geofencing?.enforced)}
+                                        onClick={() => setPolicy({
+                                            ...policy,
+                                            geofencing: {
+                                                ...policy.geofencing,
+                                                enforced: !policy.geofencing?.enforced
+                                            }
+                                        })}
+                                        className={cn(
+                                            "relative h-6 w-12 shrink-0 rounded-full p-1 transition-colors",
+                                            policy.geofencing?.enforced ? "bg-red-500" : "bg-zinc-700"
+                                        )}
+                                    >
+                                        <div className={cn(
+                                            "h-4 w-4 rounded-full bg-white transition-transform",
+                                            policy.geofencing?.enforced ? "translate-x-6" : "translate-x-0"
+                                        )} />
+                                    </button>
                                 </div>
-                                <button
-                                    onClick={() => setPolicy({ 
-                                        ...policy, 
-                                        geofencing: { 
-                                            ...policy.geofencing, 
-                                            enforced: !policy.geofencing?.enforced 
-                                        } 
-                                    })}
-                                    className={cn(
-                                        "w-12 h-6 rounded-full p-1 transition-colors relative",
-                                        policy.geofencing?.enforced ? "bg-red-500" : "bg-zinc-700"
-                                    )}
-                                >
-                                    <div className={cn(
-                                        "w-4 h-4 rounded-full bg-white transition-transform",
-                                        policy.geofencing?.enforced ? "translate-x-6" : "translate-x-0"
-                                    )} />
-                                </button>
+                                <label className="text-sm text-zinc-300">
+                                    Maximum location uncertainty (metres)
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={10000}
+                                        value={policy.clockSettings?.maximumLocationAccuracyMeters ?? 250}
+                                        onChange={(event) => setPolicy({
+                                            ...policy,
+                                            clockSettings: {
+                                                ...policy.clockSettings,
+                                                maximumLocationAccuracyMeters: Number(event.target.value)
+                                            }
+                                        })}
+                                        className="mt-2 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-white"
+                                    />
+                                    <span className="mt-1 block text-xs leading-5 text-zinc-500">Only evaluated while geofencing is enabled.</span>
+                                </label>
                             </div>
 
                             {/* Locations List */}

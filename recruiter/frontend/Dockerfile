@@ -1,4 +1,4 @@
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
@@ -21,10 +21,10 @@ ENV NEXT_PUBLIC_THEME_SYSTEM_ENABLED=$NEXT_PUBLIC_THEME_SYSTEM_ENABLED
 ENV NEXT_PUBLIC_DEFAULT_THEME=$NEXT_PUBLIC_DEFAULT_THEME
 
 # Copy package files
-COPY package*.json ./
+COPY package.json pnpm-lock.yaml ./
 
 # Install dependencies
-RUN npm install
+RUN corepack enable && corepack pnpm install --frozen-lockfile
 
 # Copy source code (excluding .env files via .dockerignore)
 COPY . .
@@ -36,7 +36,7 @@ RUN rm -f .env .env.local .env.production .env.development 2>/dev/null || true
 RUN npm run build
 
 # Production stage
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 
 WORKDIR /app
 

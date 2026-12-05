@@ -4,6 +4,11 @@ import React, { createContext, useContext, useState, useEffect, ReactNode } from
 import { setGlobalLogoutHandler, initializeInactivityTracking, cleanupInactivityTracking } from '@/services/apiConfig';
 import { tokenManager } from '@/utils/tokenManager';
 import { getApiBaseUrl } from '@/utils/env';
+import {
+  isInvalidatedByCentralLogout,
+  markCentralSessionEstablished,
+  watchForCentralLogout,
+} from '@/utils/centralSession';
 // Note: This import would create a circular dependency if used immediately, so we'll import dynamically
 
 interface AuthContextType {
@@ -59,13 +64,18 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         // Bootstrap from OIDC URL/cookie tokens on any route.
         const hashParams = new URLSearchParams(window.location.hash.replace('#', ''));
         const searchParams = new URLSearchParams(window.location.search);
-        const urlToken = hashParams.get('token') || searchParams.get('token') || getCookie('dev_jwt') || '';
+        const callbackToken = hashParams.get('token') || searchParams.get('token') || '';
+        const urlToken = callbackToken || getCookie('dev_jwt') || '';
         const urlRefreshToken =
           hashParams.get('refreshToken') || searchParams.get('refreshToken') || getCookie('dev_refreshToken') || '';
         const urlExpiresIn =
           hashParams.get('expiresIn') || searchParams.get('expiresIn') || getCookie('dev_expiresIn') || '10m';
 
-        if (urlToken) {
+        if (callbackToken) {
+          markCentralSessionEstablished();
+        }
+
+        if (urlToken && !isInvalidatedByCentralLogout(urlToken)) {
           if (urlRefreshToken) {
             tokenManager.initialize(urlToken, urlRefreshToken, urlExpiresIn);
             setToken(urlToken);
@@ -84,7 +94,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
         const storedToken = localStorage.getItem('jwt');
         const storedRefresh = localStorage.getItem('refreshToken');
-        if (storedToken) {
+        if (storedToken && !isInvalidatedByCentralLogout(storedToken)) {
           setToken(storedToken);
           setRefreshToken(storedRefresh);
           setIsAuthenticated(true);
@@ -101,6 +111,18 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       cleanupInactivityTracking();
     };
   }, []);
+
+  useEffect(() => watchForCentralLogout(
+    () => localStorage.getItem('jwt'),
+    () => {
+      cleanupInactivityTracking();
+      tokenManager.clearTokens();
+      setToken(null);
+      setRefreshToken(null);
+      setIsAuthenticated(false);
+      window.location.href = '/login';
+    }
+  ), []);
 
   const login = (newToken: string, newRefreshToken: string, expiresIn: string = '10m', skipRedirect: boolean = false) => {
     if (typeof window !== 'undefined') {

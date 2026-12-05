@@ -11,7 +11,7 @@ import {
   Home,
   FileText,
   CheckSquare,
-  LogOut,
+  LayoutGrid,
   Menu,
   X,
   ChevronDown,
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { exitLeaveToHub } from '@/lib/productExit';
 
 type NavItem = {
   name: string;
@@ -30,32 +31,33 @@ type NavItem = {
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { user, currentOrganization, logout, switchOrganization } = useAuth();
+  const { user, currentOrganization, switchOrganization } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [orgDropdownOpen, setOrgDropdownOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
+  const hubUrl = process.env.NEXT_PUBLIC_IDP_URL || 'http://localhost:4000';
 
-  // Check if user has admin/HR manager access
-  const hasAdminAccess = user?.organizations?.some(
-    org => org.role === 'admin' || org.role === 'hr_manager' || org.role === 'owner'
-  );
+  // Administration follows the active organization, not a role the user may
+  // hold in a different tenant.
+  const leavePermissions = currentOrganization?.appPermissions?.['leave-management'] || [];
+  const hasAdminAccess = currentOrganization?.role === 'admin' ||
+    currentOrganization?.role === 'owner' ||
+    leavePermissions.includes('*') ||
+    leavePermissions.includes('manage_policies') ||
+    leavePermissions.includes('manage_leaves');
 
   const navigation: NavItem[] = useMemo(() => {
     const main: NavItem[] = [
       { name: 'Dashboard', href: '/dashboard', icon: Home, section: 'main' },
       { name: 'My Requests', href: '/leave-requests', icon: FileText, section: 'main' },
       { name: 'Approvals', href: '/approvals', icon: CheckSquare, section: 'main' },
-      { name: 'Calendar', href: '/calendar', icon: Calendar, section: 'main' },
+      { name: 'My Calendar', href: '/calendar', icon: Calendar, section: 'main' },
     ];
     const admin: NavItem[] = hasAdminAccess
       ? [{ name: 'Admin', href: '/admin', icon: Users, section: 'admin' }]
       : [];
     return [...main, ...admin];
   }, [hasAdminAccess]);
-
-  const handleLogout = async () => {
-    await logout();
-  };
 
   const handleOrgSwitch = async (orgId: string) => {
     await switchOrganization(orgId);
@@ -72,13 +74,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       <div className="bg-noise" />
 
       {/* Top Navbar */}
-      <nav className="fixed top-0 left-0 right-0 z-50 border-b border-border/40 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/60">
+      <nav className="fixed top-0 left-0 right-0 z-50 border-b border-border bg-background">
         <div className="mx-auto px-4 lg:px-8">
           <div className="flex h-16 items-center justify-between">
             {/* Logo */}
             <Link href="https://seemplifyai.com" className="flex items-center gap-3 group">
-              <div className="relative h-10 w-10 rounded-xl bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center shadow-lg shadow-purple-500/20 transition-transform duration-300 group-hover:scale-105">
-                <Calendar className="h-5 w-5 text-white" />
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-purple-500/25 bg-purple-500/10 text-purple-600 dark:text-purple-300">
+                <Calendar className="h-5 w-5" />
               </div>
               <div className="hidden sm:block">
                 <div className="text-sm font-semibold text-foreground">Leave Management</div>
@@ -89,7 +91,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             {/* Desktop Navigation */}
             <div className="hidden lg:flex items-center gap-2">
               {navigation.map((item) => {
-                const active = pathname === item.href;
+                const active = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(`${item.href}/`));
                 return (
                   <Link
                     key={item.href}
@@ -153,7 +155,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
               {/* Request Leave Button */}
               <Link href="/leave-requests/new" className="hidden md:block">
-                <Button className="rounded-lg bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:via-purple-600 hover:to-pink-600 text-white shadow-lg shadow-purple-500/20 transition-all duration-300">
+                <Button className="rounded-lg bg-purple-600 text-white shadow-none hover:bg-purple-700">
                   Request Leave
                 </Button>
               </Link>
@@ -192,16 +194,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                         >
                           Request Leave
                         </Link>
-                        <button
-                          className="w-full text-left px-4 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors flex items-center gap-2"
-                          onClick={() => {
-                            setUserDropdownOpen(false);
-                            handleLogout();
-                          }}
+                        <a
+                          href={hubUrl}
+                          className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                          onClick={(event) => { event.preventDefault(); setUserDropdownOpen(false); void exitLeaveToHub(hubUrl); }}
                         >
-                          <LogOut className="h-4 w-4" />
-                          Logout
-                        </button>
+                          <LayoutGrid className="h-4 w-4" />
+                          Back to App Hub
+                        </a>
                       </div>
                     </div>
                   </>
@@ -289,7 +289,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               <div className="space-y-1 mb-6">
                 <div className="text-xs font-semibold text-muted-foreground px-2 mb-2">Navigation</div>
                 {navigation.map((item) => {
-                  const active = pathname === item.href;
+                  const active = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(`${item.href}/`));
                   return (
                     <Link
                       key={item.href}
@@ -321,7 +321,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Main Content */}
-      <main className="pt-16 min-h-screen">
+      <main className="min-h-screen bg-[var(--suite-canvas)] pt-16 transition-colors duration-150">
         <div className="mx-auto px-4 py-8 lg:px-8 max-w-7xl">
           {children}
         </div>

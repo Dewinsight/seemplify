@@ -19,6 +19,17 @@ function normalizeCurrencyCode(code) {
   return String(code || '').trim().toUpperCase();
 }
 
+function assertSupportedProviderBase(code) {
+  const normalized = normalizeCurrencyCode(code) || 'USD';
+  if (!currencyService.isSupportedCurrencyCode(normalized)) {
+    const error = new Error(`${normalized} is not a supported ISO payroll currency.`);
+    error.code = 'CURRENCY_NOT_SUPPORTED';
+    error.statusCode = 400;
+    throw error;
+  }
+  return normalized;
+}
+
 class ExchangeRateSyncService {
   getProviderInfo() {
     return PROVIDER_CONFIG;
@@ -53,7 +64,7 @@ class ExchangeRateSyncService {
     const payload = {};
 
     if (updates.providerBaseCurrency) {
-      payload.providerBaseCurrency = normalizeCurrencyCode(updates.providerBaseCurrency);
+      payload.providerBaseCurrency = assertSupportedProviderBase(updates.providerBaseCurrency);
     }
     if (updates.autoSyncEnabled !== undefined) {
       payload.autoSyncEnabled = !!updates.autoSyncEnabled;
@@ -124,9 +135,9 @@ class ExchangeRateSyncService {
     };
     const now = new Date();
     const settings = await this.getOrCreateSettings(organizationId, metadata);
-    const providerBaseCurrency = normalizeCurrencyCode(
+    const providerBaseCurrency = assertSupportedProviderBase(
       options.baseCurrency || settings.providerBaseCurrency || 'USD'
-    ) || 'USD';
+    );
     const preserveManualOverrides = options.preserveManualOverrides !== undefined
       ? !!options.preserveManualOverrides
       : settings.preserveManualOverrides !== false;
@@ -158,12 +169,17 @@ class ExchangeRateSyncService {
             targetCurrency: { $in: allTargetCodes },
             isActive: true,
             source: 'manual',
+            effectiveDate: { $lte: now },
+            $or: [
+              { expiresAt: { $exists: false } },
+              { expiresAt: null },
+              { expiresAt: { $gte: now } },
+            ],
           }).select('targetCurrency -_id').lean()).map((rate) => rate.targetCurrency)
         )
         : new Set();
 
       const providerEffectiveDate = providerPayload.lastUpdateAt || now;
-      const operations = [];
       let syncedCount = 0;
       let skippedCount = 0;
 
@@ -178,46 +194,21 @@ class ExchangeRateSyncService {
           continue;
         }
 
-        operations.push({
-          updateMany: {
-            filter: {
-              organizationId,
-              baseCurrency: providerPayload.baseCurrency,
-              targetCurrency,
-              isActive: true,
-              source: { $ne: 'manual' },
-            },
-            update: {
-              $set: {
-                isActive: false,
-                updatedAt: now,
-              },
-            },
-          },
-        });
-        operations.push({
-          insertOne: {
-            document: {
-              organizationId,
-              baseCurrency: providerPayload.baseCurrency,
-              targetCurrency,
-              rate,
-              effectiveDate: providerEffectiveDate,
-              source: 'api',
-              notes: `Synced from ${PROVIDER_CONFIG.name} (${PROVIDER_CONFIG.homepageUrl})`,
-              createdBy: metadata.userId || 'system',
-              createdByName: metadata.name || 'System',
-              isActive: true,
-              createdAt: now,
-              updatedAt: now,
-            },
-          },
-        });
+        await currencyService.setRate(
+          organizationId,
+          providerPayload.baseCurrency,
+          targetCurrency,
+          rate,
+          {
+            effectiveDate: providerEffectiveDate,
+            source: 'api',
+            preserveManualOverrides,
+            notes: `Synced from ${PROVIDER_CONFIG.name} (${PROVIDER_CONFIG.homepageUrl})`,
+            createdBy: metadata.userId || 'system',
+            createdByName: metadata.name || 'System',
+          }
+        );
         syncedCount += 1;
-      }
-
-      if (operations.length > 0) {
-        await ExchangeRate.bulkWrite(operations, { ordered: false });
       }
 
       const status = skippedCount > 0 ? 'partial' : 'success';

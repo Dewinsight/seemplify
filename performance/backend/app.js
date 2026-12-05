@@ -11,6 +11,7 @@ const jwt = require('jsonwebtoken');
 
 // Import OIDC config
 const { initializeOIDC, getOIDCClient, getUserInfo, refreshTokens, generatePKCE } = require('./config/oidc');
+const { getPerformanceOidcClientConfig } = require('./config/identityProvider');
 const { generators } = require('openid-client');
 
 // Import routes
@@ -24,24 +25,60 @@ const userRoutes = require('./routes/user');
 const hubRoutes = require('./routes/hub');
 const oneOnOneRoutes = require('./routes/oneOnOnes');
 const developmentPlanRoutes = require('./routes/developmentPlans');
+const learningRoutes = require('./routes/learning');
 const calibrationRoutes = require('./routes/calibration');
 const bulkRoutes = require('./routes/bulk');
 const reportsRoutes = require('./routes/reports');
 const appraisalRoutes = require('./routes/appraisals');
 const webhooksRouter = require('./routes/webhooks');
+const aiRuntimeRoutes = require('./routes/aiRuntime');
+const aiAccountRoutes = require('./routes/aiAccount');
+const goalPeriodRoutes = require('./routes/goalPeriods');
+const actionRoutes = require('./routes/actions');
+const notificationRoutes = require('./routes/notifications');
+const checkInRoutes = require('./routes/checkIns');
+const employeeRoutes = require('./routes/employees');
+const organizationFeatureRoutes = require('./routes/organizationFeatures');
+const supportPlanRoutes = require('./routes/supportPlans');
+const recognitionRoutes = require('./routes/recognition');
+const performanceProjectRoutes = require('./routes/performanceProjects');
+const managerInsightRoutes = require('./routes/managerInsights');
+const talentRoutes = require('./routes/talent');
 
 // Import RBAC middleware
 const { getUserRole, getDirectReports, getManagedTeams, getCurrentOrganization, requireAuth } = require('./middleware/rbac');
 const { claimsRefreshMiddleware } = require('./middleware/claimsRefresh');
+const { aiRequestContext } = require('./services/aiRequestContext');
+const { requireOrganization } = require('./services/tenantPolicy');
+const { requireOrganizationFeature } = require('./services/organizationFeatureService');
+const { filterPerformanceOrganizations, toOrganizationId } = require('./services/performanceOrganizationAccess');
 
 // Import services
 const websocketService = require('./services/websocketService');
+const sessionStoreService = require('./services/sessionStore');
+const { startNotificationWorker } = require('./services/notificationWorker');
+const { startReminderScheduler } = require('./services/reminderScheduler');
 
 const app = express();
 
-const isProduction = process.env.NODE_ENV === 'production';
+const canonicalAppraisalsEnabled = requireOrganizationFeature('canonicalAppraisals');
+const goalPeriodsEnabled = requireOrganizationFeature('goalPeriods');
+const notificationsEnabled = requireOrganizationFeature('notifications');
+const continuousPerformanceEnabled = requireOrganizationFeature('continuousPerformance');
+const performanceSupportPlansEnabled = requireOrganizationFeature('performanceSupportPlans');
+const recognitionEnabled = requireOrganizationFeature('recognition');
+const projectFeedbackEnabled = requireOrganizationFeature('projectFeedback');
+const managerPracticeInsightsEnabled = requireOrganizationFeature('managerPracticeInsights');
+const talentPlanningEnabled = requireOrganizationFeature('talentPlanning');
 
-// Trust proxy (for Azure/App Service deployments)
+const isProduction = process.env.NODE_ENV === 'production';
+const performanceRuntimeConfig = getPerformanceOidcClientConfig({
+  issuerUrlFallback: 'http://localhost:4000',
+  redirectUriFallback: 'http://localhost:5004/api/auth/oidc/callback',
+  frontendUrlFallback: 'http://localhost:5005'
+});
+
+// Trust Hostinger Traefik
 app.set('trust proxy', 1);
 
 // Security middleware
@@ -64,36 +101,60 @@ app.use(helmet({
 // CORS configuration
 app.use(cors({
   origin: [
-    process.env.FRONTEND_URL || 'http://localhost:5005',
-    process.env.IDP_ISSUER_URL || 'http://localhost:4000',
+    performanceRuntimeConfig.frontendUrl,
+    performanceRuntimeConfig.issuerUrl,
     process.env.IDP_HUB_URL || 'http://localhost:4000',
     'http://localhost:4000'
   ],
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Idempotency-Key', 'If-Match'],
+  exposedHeaders: ['ETag', 'Content-Disposition'],
 }));
 
 // Body parsing middleware
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({
+  limit: '10mb',
+  verify: (req, res, buffer) => {
+    if (req.originalUrl?.startsWith('/api/webhooks/')) req.rawBody = Buffer.from(buffer);
+  }
+}));
 app.use(cookieParser());
 
 // Database connection
 const mongoUri = process.env.MONGO_URI || 'mongodb://localhost/performance_db';
 mongoose.connect(mongoUri)
-  .then(() => console.log('Connected to MongoDB'))
+  .then(() => {
+    console.log('Connected to MongoDB');
+    if (process.env.NODE_ENV !== 'test' && process.env.DISABLE_BACKGROUND_WORKERS !== 'true') {
+      startNotificationWorker();
+      startReminderScheduler();
+      // New review periods use published competency-cycle schedules. Legacy
+      // quarterly definitions remain available as history and migration input.
+      require('./services/appraisalMeetingMediaService').start();
+      require('./services/appraisalFinalReportService').start();
+      require('./services/appraisalCurrentAssessmentService').worker();
+      const retention = () => require('./services/competency/retentionService').processDue({ limit: 100 }).catch(() => console.error('Competency retention sweep failed; retrying on the next interval'));
+      const retentionTimer = setInterval(retention, 60000);
+      retentionTimer.unref();
+      void retention();
+    }
+  })
   .catch(err => console.error('MongoDB connection error:', err));
 
 // Session configuration with MongoDB store for persistence
+const performanceSessionStore = MongoStore.create({
+  mongoUrl: mongoUri,
+  collectionName: 'sessions',
+  ttl: 24 * 60 * 60,
+});
+sessionStoreService.initSessionStore(performanceSessionStore);
+
 app.use(session({
   secret: process.env.SESSION_SECRET || 'performance-management-secret',
   resave: false,
   saveUninitialized: false,
-  store: MongoStore.create({
-    mongoUrl: mongoUri,
-    collectionName: 'sessions',
-    ttl: 24 * 60 * 60, // 1 day
-  }),
+  store: performanceSessionStore,
   cookie: {
     secure: isProduction,
     httpOnly: true,
@@ -104,6 +165,7 @@ app.use(session({
 
 // Claims refresh middleware (handles stale claims from webhooks)
 app.use('/api', claimsRefreshMiddleware);
+app.use('/api', aiRequestContext);
 
 // Health check endpoint
 app.get('/health', (req, res) => {
@@ -114,11 +176,15 @@ app.get('/health', (req, res) => {
 app.get('/api/dashboard/summary', requireAuth, async (req, res) => {
   try {
     const OKR = require('./models/OKR');
-    const { PerformanceReview } = require('./models/PerformanceReview');
+    const Appraisal = require('./models/Appraisal');
     const Feedback = require('./models/Feedback');
     const User = require('./models/User');
 
-    const userId = req.session?.user?.id;
+    const userId = req.session?.user?.id || req.session?.user?.sub;
+    const organizationId = req.currentOrganization?.id || req.currentOrganization?._id?.toString?.();
+    if (!organizationId) {
+      return res.status(403).json({ success: false, error: 'Select an organization before viewing the dashboard' });
+    }
     const { teamId, allTeams } = req.query;
     const userTeams = req.userTeams || [];
     const directReports = req.directReports || [];
@@ -151,7 +217,7 @@ app.get('/api/dashboard/summary', requireAuth, async (req, res) => {
     // Get OKRs from database
     let okrs = [];
     if (targetUserIds.length > 0) {
-      okrs = await OKR.find({ ownerId: { $in: targetUserIds } });
+      okrs = await OKR.find({ organizationId: String(organizationId), ownerId: { $in: targetUserIds } });
     }
 
     // Calculate OKR progress
@@ -164,9 +230,13 @@ app.get('/api/dashboard/summary', requireAuth, async (req, res) => {
     // Get pending reviews
     let reviews = [];
     if (targetUserIds.length > 0) {
-      reviews = await PerformanceReview.find({
-        userId: { $in: targetUserIds },
-        status: { $nin: ['completed'] }
+      reviews = await Appraisal.find({
+        organizationId: String(organizationId),
+        $or: [
+          { 'employee.userId': { $in: targetUserIds } },
+          { 'manager.userId': userId }
+        ],
+        status: { $nin: ['completed', 'employee_acknowledged', 'cancelled'] }
       });
     }
 
@@ -175,7 +245,9 @@ app.get('/api/dashboard/summary', requireAuth, async (req, res) => {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     if (targetUserIds.length > 0) {
       feedback = await Feedback.find({
+        organizationId: String(organizationId),
         receiverId: { $in: targetUserIds },
+        deletedAt: null,
         createdAt: { $gte: thirtyDaysAgo }
       });
     }
@@ -211,20 +283,37 @@ app.get('/api/dashboard/summary', requireAuth, async (req, res) => {
 
 // API routes
 app.use('/api/okrs', okrRoutes);
+app.use('/api/goal-periods', requireAuth, requireOrganization, goalPeriodsEnabled, goalPeriodRoutes);
+app.use('/api/actions', requireAuth, requireOrganization, notificationsEnabled, actionRoutes);
+app.use('/api/notifications', requireAuth, requireOrganization, notificationsEnabled, notificationRoutes);
+app.use('/api/check-ins', requireAuth, requireOrganization, continuousPerformanceEnabled, checkInRoutes);
+app.use('/api/employees', employeeRoutes);
 app.use('/api/reviews', reviewRoutes);
-app.use('/api/feedback', feedbackRoutes);
+app.use('/api/feedback', requireAuth, requireOrganization, continuousPerformanceEnabled, feedbackRoutes);
 app.use('/api/teams', teamRoutes);
-app.use('/api/ai', aiRoutes);
+app.use('/api/ai', requireAuth, aiRoutes);
+app.use('/api/ai-runtime', aiRuntimeRoutes);
+app.use('/api/ai-account', aiAccountRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/user', userRoutes);
+app.use('/api/organization-features', organizationFeatureRoutes);
 app.use('/api/hub', hubRoutes);
-app.use('/api/one-on-ones', oneOnOneRoutes);
-app.use('/api/development-plans', developmentPlanRoutes);
-app.use('/api/calibration', calibrationRoutes);
+app.use('/api/one-on-ones', requireAuth, requireOrganization, continuousPerformanceEnabled, oneOnOneRoutes);
+app.use('/api/development-plans', requireAuth, requireOrganization, continuousPerformanceEnabled, developmentPlanRoutes);
+app.use('/api/learning', requireAuth, requireOrganization, continuousPerformanceEnabled, learningRoutes);
+app.use('/api/support-plans', requireAuth, requireOrganization, continuousPerformanceEnabled, performanceSupportPlansEnabled, supportPlanRoutes);
+app.use('/api/recognition', requireAuth, requireOrganization, continuousPerformanceEnabled, recognitionEnabled, recognitionRoutes);
+app.use('/api/performance-projects', requireAuth, requireOrganization, continuousPerformanceEnabled, projectFeedbackEnabled, performanceProjectRoutes);
+app.use('/api/manager-insights', requireAuth, requireOrganization, continuousPerformanceEnabled, managerPracticeInsightsEnabled, managerInsightRoutes);
+app.use('/api/talent', requireAuth, requireOrganization, canonicalAppraisalsEnabled, talentPlanningEnabled, talentRoutes);
+app.use('/api/calibration', requireAuth, requireOrganization, canonicalAppraisalsEnabled, calibrationRoutes);
 app.use('/api/bulk', bulkRoutes);
 app.use('/api/reports', reportsRoutes);
-app.use('/api/appraisals', appraisalRoutes);
+app.post('/api/appraisals/:appraisalId/finalize', requireAuth, requireOrganization, require('./services/competency/appraisalBridgeService').guardFinalOutcome);
+app.use('/api/appraisals', requireAuth, requireOrganization, canonicalAppraisalsEnabled, appraisalRoutes);
+app.use('/api/competency', requireAuth, requireOrganization, require('./routes/competency'));
 app.use('/api/webhooks', webhooksRouter);
+app.use('/api/presence', require('./routes/presenceReporter'));
 
 // ============================================
 // AUTHENTICATION ROUTES
@@ -260,8 +349,12 @@ app.get('/api/auth/oidc/start', async (req, res) => {
       });
     }
 
-    const redirectUri = process.env.OIDC_REDIRECT_URI;
-    const returnTo = req.query.returnTo || process.env.FRONTEND_URL || 'http://localhost:5005';
+    const oidcConfig = getPerformanceOidcClientConfig({
+      redirectUriFallback: 'http://localhost:5004/api/auth/oidc/callback',
+      frontendUrlFallback: 'http://localhost:5005'
+    });
+    const redirectUri = oidcConfig.redirectUri;
+    const returnTo = req.query.returnTo || oidcConfig.frontendUrl;
 
     const { codeVerifier, codeChallenge } = generatePKCE();
 
@@ -287,8 +380,9 @@ app.get('/api/auth/oidc/start', async (req, res) => {
       secure: isProduction,
     });
 
-    // For IdP-initiated SSO (from hub), don't force login
-    const promptValue = isIdpInitiated ? undefined : 'login';
+    // Reuse the central IdP session for direct app entry as well as hub entry.
+    // Only explicit account-switch/re-auth flows should force credentials.
+    const promptValue = req.query.force_login === 'true' ? 'login' : undefined;
 
     console.log('🔐 OIDC Auth Parameters:', {
       idp_initiated: isIdpInitiated,
@@ -320,10 +414,8 @@ app.get('/api/auth/oidc/start', async (req, res) => {
     res.redirect(authorizationUrl);
   } catch (error) {
     console.error('OIDC start error:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to initiate OIDC authorization'
-    });
+    const issuerUrl = process.env.IDP_ISSUER_URL || process.env.OIDC_ISSUER || 'https://auth.seemplifyai.com';
+    return res.redirect(`${issuerUrl}/sso/recovery?app=performance-management&error=server_error&reason=${encodeURIComponent('The app could not contact the identity service')}`);
   }
 });
 
@@ -338,7 +430,7 @@ app.get('/api/auth/oidc/callback', async (req, res) => {
   // Handle errors from IdP
   if (req.query.error) {
     console.error('OIDC error:', req.query.error, req.query.error_description);
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5005';
+    const frontendUrl = getPerformanceOidcClientConfig({ frontendUrlFallback: 'http://localhost:5005' }).frontendUrl;
     return res.redirect(`${frontendUrl}/login?error=${encodeURIComponent(req.query.error_description || req.query.error)}`);
   }
 
@@ -359,7 +451,11 @@ app.get('/api/auth/oidc/callback', async (req, res) => {
       });
     }
 
-    const redirectUri = process.env.OIDC_REDIRECT_URI;
+    const oidcConfig = getPerformanceOidcClientConfig({
+      redirectUriFallback: 'http://localhost:5004/api/auth/oidc/callback',
+      frontendUrlFallback: 'http://localhost:5005'
+    });
+    const redirectUri = oidcConfig.redirectUri;
     const stateCookie = req.cookies.oidc_state;
 
     let returnTo = '/';
@@ -372,7 +468,7 @@ app.get('/api/auth/oidc/callback', async (req, res) => {
         nonce = statePayload.nonce;
       } catch (err) {
         console.error('State verification error:', err);
-        const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5005';
+        const frontendUrl = oidcConfig.frontendUrl;
         return res.redirect(`${frontendUrl}/login?error=${encodeURIComponent('Invalid or expired state')}`);
       }
     }
@@ -472,12 +568,12 @@ app.get('/api/auth/oidc/callback', async (req, res) => {
     }
 
     // Redirect to frontend with access token
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5005';
+    const frontendUrl = oidcConfig.frontendUrl;
     const redirectPath = returnTo.startsWith('/') ? returnTo : '/';
     res.redirect(`${frontendUrl}${redirectPath}#access_token=${tokenSet.access_token}`);
   } catch (error) {
     console.error('OIDC callback error:', error);
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5005';
+    const frontendUrl = performanceRuntimeConfig.frontendUrl;
     return res.redirect(`${frontendUrl}/login?error=${encodeURIComponent('Authentication failed')}`);
   }
 });
@@ -592,14 +688,14 @@ app.post('/api/auth/switch-organization', requireAuth, async (req, res) => {
     const { organizationId } = req.body;
 
     // Verify user belongs to organization
-    const userOrgs = req.session.user.organizations || [];
-    const org = userOrgs.find(o => o.id === organizationId);
+    const userOrgs = filterPerformanceOrganizations(req.session.user.organizations || []);
+    const org = userOrgs.find(o => toOrganizationId(o) === String(organizationId));
 
     if (!org) {
       return res.status(403).json({
         success: false,
-        error: 'You are not a member of this organization',
-        code: 'ORG_ACCESS_DENIED',
+        error: 'This organization has not granted access to Performance Management',
+        code: 'PERFORMANCE_APP_ACCESS_DENIED',
       });
     }
 
@@ -630,6 +726,7 @@ app.post('/api/auth/switch-organization', requireAuth, async (req, res) => {
 
 // Logout - clear all session data and cookies
 app.post('/api/auth/logout', (req, res) => {
+  res.set('Cache-Control', 'no-store');
   // Clear session
   req.session.destroy((err) => {
     if (err) {
@@ -673,7 +770,7 @@ const PORT = process.env.PORT || 5004;
 const startServer = async () => {
   try {
     // Initialize OIDC client at startup
-    const issuerUrl = process.env.IDP_ISSUER_URL || process.env.OIDC_ISSUER;
+    const issuerUrl = getPerformanceOidcClientConfig({ issuerUrlFallback: 'http://localhost:4000' }).issuerUrl;
     if (issuerUrl) {
       await initializeOIDC();
       console.log('OIDC client initialized');
@@ -700,6 +797,9 @@ const startServer = async () => {
   }
 };
 
-startServer();
+if (require.main === module) {
+  startServer();
+}
 
 module.exports = app;
+module.exports.startServer = startServer;

@@ -18,7 +18,6 @@ const memoryManager = require('./services/memoryManager');
 const multiCandidateRetryService = require('./services/multiCandidateRetryService');
 const interviewBotJoinService = require('./services/interviewBotJoinService');
 const aiInterviewEmailService = require('./services/aiInterviewEmailService');
-const localAIRuntimeHealthService = require('./services/localAIRuntimeHealthService');
 const { requestValidation } = require('./middleware/requestValidation');
 const { requireFeature } = require('./middleware/featureFlagMiddleware');
 const { aiRequestContextMiddleware } = require('./services/aiRuntime/requestContext');
@@ -53,7 +52,9 @@ app.use(helmet({
       styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       fontSrc: ["'self'", "https://fonts.gstatic.com"],
       imgSrc: ["'self'", "data:", "https:", "http:", "blob:"],
-      connectSrc: ["'self'", "https://api.nylas.com", "https://api.brevo.com", "https://*.seemplifyai.com", "https://*.aiinnigeria.com", "wss:", "ws:", "http://localhost:*", "https://thesmarthr.netlify.app"],
+      // The mail service is only ever called server-side, so it needs no
+      // connect-src entry. The previous Brevo origin is no longer contacted.
+      connectSrc: ["'self'", "https://api.nylas.com", "https://*.seemplifyai.com", "https://*.aiinnigeria.com", "wss:", "ws:", "http://localhost:*", "https://thesmarthr.netlify.app"],
       mediaSrc: ["'self'", "blob:"],
       objectSrc: ["'none'"],
       frameSrc: ["'self'", "https://api.nylas.com"],
@@ -145,6 +146,16 @@ app.use('/api/internal/ai', express.raw({ type: 'application/json', limit: '2mb'
   }
 });
 
+app.use('/api/internal/ai-admin', express.raw({ type: 'application/json', limit: '128kb' }), (req, res, next) => {
+  try {
+    req.rawBody = req.body;
+    req.body = JSON.parse(req.body.toString('utf8'));
+    next();
+  } catch (_error) {
+    return res.status(400).json({ code: 'AI_GATEWAY_INVALID_JSON', message: 'Invalid JSON payload' });
+  }
+});
+
 // Debug middleware for file uploads
 app.use((req, res, next) => {
   if (req.path.includes('/upload-cv')) {
@@ -167,7 +178,6 @@ app.use((req, res, next) => {
   // Skip JSON parsing for file upload routes (multer will handle these)
   if (req.path.includes('/upload-cv') || 
       req.path.includes('/bulk-upload') || 
-      req.path.includes('/cv/parse') ||
       req.path.includes('/api/internal/ai')) {
     console.log(`⏭️ Skipping JSON parser for file upload route: ${req.path}`);
     return next();
@@ -238,6 +248,7 @@ app.use('/api/users', require('./routes/user')); // User profile routes
 app.use('/api/candidates', require('./routes/candidate')); // File upload handled in route
 app.use('/api/candidate-lists', require('./routes/candidateLists')); // Saved candidate list routes
 app.use('/api/bulk-upload', requireFeature('bulkCvUpload'), require('./routes/bulkUpload')); // Bulk CV upload with BullMQ
+app.use('/api/cv-ingestion', require('./routes/cvIngestion')); // Organization-scoped CV processing operations
 app.use('/api/jobs', require('./routes/job')); // Job routes
 app.use('/api/feedback-forms', require('./routes/feedbackForm')); // Feedback form templates and custom fields
 app.use('/api/embeddings', require('./routes/embeddingRoutes')); // Embedding management routes
@@ -252,6 +263,7 @@ app.use('/api/ai-interviews', requireFeature('aiInterviews'), require('./routes/
 app.use('/api/interview-status', require('./routes/interviewStatus')); // Interview status management routes
 app.use('/api/interview-stages', require('./routes/interviewStages')); // Interview stages management routes
 app.use('/api/ai-analysis', require('./routes/aiAnalysis')); // AI interview analysis routes
+app.use('/api/webhooks/idp-lifecycle', require('./routes/idpLifecycleWebhook'));
 app.use('/api/webhooks', require('./routes/webhooks')); // Webhook routes for Nylas
 app.use('/api/grant', require('./routes/grant')); // Grant verification and re-authentication routes
 app.use('/api/nylas-grants', require('./routes/nylasGrants')); // Nylas grant permissions management routes
@@ -262,6 +274,7 @@ app.use('/api/organizations', require('./routes/stageTemplate')); // Stage templ
 app.use('/api/departments', require('./routes/departments')); // Department management routes
 app.use('/api/currencies', require('./routes/currencies')); // Currency management routes
 app.use('/api/notifications', require('./routes/notifications')); // Notification system routes
+app.use('/api/presence', require('./routes/presenceReporter')); // Signed staff-console presence reporter
 app.use('/api/pipeline', require('./routes/pipelineBatch')); // Pipeline batch operations routes
 app.use('/api/candidate-emails', require('./routes/candidateEmails')); // Candidate email notification routes
 app.use('/api/candidate-shortlists', require('./routes/candidateShortlists')); // Candidate shortlist information routes
@@ -274,16 +287,19 @@ app.use('/api/subscription', require('./routes/subscription')); // Subscription 
 app.use('/api/plans', require('./routes/plan')); // Subscription plan management routes
 app.use('/api/credits', require('./routes/credits')); // Credits management routes
 app.use('/api/credit-packs', require('./routes/creditPacks')); // Credit pack purchase routes
+app.use('/api/ai-account', require('./routes/aiAccount')); // Per-user ChatGPT runtime connection
 
 // Admin portal routes
 app.use('/api/admin/ai-interviews', require('./routes/adminAIInterviews')); // Platform AI interview monitoring
 app.use('/api/admin/activity', require('./routes/adminActivity')); // Organization and user activity monitoring
 app.use('/api/admin/ai-runtime', require('./routes/adminAIRuntime')); // AI provider configuration and monitoring
+app.use('/api/admin/cv-ingestion', require('./routes/adminCvIngestion')); // Platform-wide CV processing operations
 app.use('/api/admin', require('./routes/admin')); // Admin management routes
 app.use('/api/admin/grants', require('./routes/adminGrants')); // Admin grant management routes (NEW: Nylas grant management)
 app.use('/api/admin/nylas-accounts', require('./routes/nylasAccounts')); // Multi-Nylas account management
 app.use('/api/internal/ai', require('./routes/internalAI')); // Signed service-to-service AI gateway
-app.use('/api/internal/local-cv-queue', require('./routes/internalLocalCvQueue')); // Signed local Control Center history
+app.use('/api/internal/ai-admin', require('./routes/internalAIAdmin')); // Read-only signed analytics for IDP admins
+app.use('/api/internal/v1/people-transitions', require('./routes/internalPeopleTransitions'));
 
 // Serve static files from the "uploads" directory (if needed for direct access, though Cloudinary is primary)
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
@@ -299,14 +315,17 @@ app.get('/api/health', (req, res) => {
   const health = backgroundServiceManager.getHealthCheck();
   const meteringOutbox = usageMeteringOutbox.status();
   const projectionRepair = usageProjectionRepairHealth();
+  const cvIngestion = require('./services/cvAnalysisQueueService').readiness();
   const healthy = health.healthy
     && usageMeteringOutboxReady(meteringOutbox)
-    && projectionRepair.healthy;
+    && projectionRepair.healthy
+    && cvIngestion.healthy;
   res.status(healthy ? 200 : 503).json({
     ...health,
     healthy,
     aiUsageMeteringOutbox: meteringOutbox,
-    aiUsageProjectionRepair: projectionRepair
+    aiUsageProjectionRepair: projectionRepair,
+    cvIngestion
   });
 });
 
@@ -326,7 +345,6 @@ const server = http.createServer(app);
 
 // Initialize WebSocket service
 websocketService.initialize(server);
-aiInterviewVoiceLiveService.initialize(server);
 
 // Start grant verification scheduler
 grantVerificationScheduler.start();
@@ -348,11 +366,14 @@ backgroundServiceManager.register('interviewBotJoin', interviewBotJoinService);
 backgroundServiceManager.register('grantVerification', grantVerificationScheduler);
 backgroundServiceManager.register('multiCandidateRetry', multiCandidateRetryService);
 backgroundServiceManager.register('aiInterviewScoringRetry', aiInterviewScoringRetryService);
-backgroundServiceManager.register('localAIRuntimeHealth', localAIRuntimeHealthService);
 backgroundServiceManager.register('memoryManager', memoryManager);
 
 async function startServer() {
   await databaseReady;
+  const { hydratePlatformConfiguration } = require('./services/platformConfigurationClient');
+  await hydratePlatformConfiguration();
+  aiInterviewVoiceLiveService.initialize(server);
+  setInterval(() => hydratePlatformConfiguration({ quiet: true }).catch(() => undefined), 5 * 60 * 1000).unref();
   try {
     const meteringOutbox = await usageMeteringOutbox.start(persistUsageEnvelope);
     assertUsageMeteringOutboxReady(meteringOutbox);
@@ -367,7 +388,7 @@ async function startServer() {
   console.log(`📊 Background services status:`, backgroundServiceManager.getStatus());
   console.log(`🔥 Session middleware applied selectively to prevent infinite loops`);
 
-  // Drain pre-durable bulk jobs by migrating them into cv-analysis-local.
+  // Drain pre-durable bulk jobs by migrating them into cv-analysis-chatgpt.
   try {
     const bulkUploadService = require('./services/bulkUploadService');
     await bulkUploadService.initQueue();

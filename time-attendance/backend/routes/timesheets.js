@@ -1,14 +1,46 @@
 const express = require('express');
 const router = express.Router();
-const { requireAuth, requireOrganization, isHRAdmin, isLineManager, isDepartmentHead, getDepartmentHeadScope } = require('../middleware/auth');
-const { Timesheet, TimeEntry, AttendancePolicy } = require('../models');
+const { requireAuth, requireOrganization, isHRAdmin, isDepartmentHead, getDepartmentHeadScope } = require('../middleware/auth');
+const { Timesheet, TimeEntry, AttendancePolicy, EmployeeRoster, LeaveSnapshot, PublicHolidaySnapshot, Shift, SchedulePublication } = require('../models');
 const { startOfWeek, endOfWeek, getISOWeek, getYear, format, parseISO, eachDayOfInterval } = require('date-fns');
-const emailService = require('../services/emailService');
 const { generateTimesheetExcelReport } = require('../services/timesheetExportService');
+const { calculatePeriod, canRecalculateTimesheet } = require('../services/timeCalculationService');
+const { createNotification } = require('../services/notificationService');
+const { syncTimesheetExceptions } = require('../services/exceptionService');
+const { resolveCalculationPolicy } = require('../services/rulePackService');
+const { buildApprovalWorkflow } = require('../services/approvalConfigurationService');
+const { getTimesheetSubmissionError } = require('../services/timesheetSubmissionService');
+const { canRecallTimesheet, resetTimesheetForRecall } = require('../services/timesheetRecallService');
 
 // Apply auth middleware
 router.use(requireAuth);
 router.use(requireOrganization);
+
+function canManageUser(req, userId) {
+    if (isHRAdmin(req)) return true;
+    const target = String(userId);
+    if (isDepartmentHead(req) && getDepartmentHeadScope(req).directReports.includes(target)) return true;
+    return (req.user.teams || []).some(team => (
+        team.organizationId === req.organizationId
+        && ['line_manager', 'team_lead'].includes(team.role)
+        && [...(team.directReports || []), ...(team.directReportAccountIds || [])].map(String).includes(target)
+    ));
+}
+
+async function canAccessTimesheet(req, timesheet) {
+    if (String(timesheet.userId) === String(req.user.id) || canManageUser(req, timesheet.userId)) return true;
+    const currentLevel = timesheet.approvalWorkflow?.levels?.[Number(timesheet.approvalWorkflow?.currentLevel || 0)];
+    const expectedApprover = currentLevel?.approverId || timesheet.assignedApprover?.userId;
+    if (String(expectedApprover || '') === String(req.user.id)) return true;
+    const policy = await AttendancePolicy.findOne({ organizationId: req.organizationId }).lean();
+    const now = new Date();
+    return (policy?.timesheetSettings?.approvalDelegations || []).some(delegation => (
+        String(delegation.fromUserId) === String(expectedApprover)
+        && String(delegation.toUserId) === String(req.user.id)
+        && new Date(delegation.startsAt) <= now
+        && new Date(delegation.endsAt) >= now
+    ));
+}
 
 // Get current user's timesheets (or specific user for managers)
 router.get('/', async (req, res) => {
@@ -20,13 +52,7 @@ router.get('/', async (req, res) => {
         let targetUserId = req.user.id;
 
         if (userId && userId !== req.user.id) {
-            // Permission check: HR or Manager can view others
-            if (!isHRAdmin(req) && !isLineManager(req) && !isDepartmentHead(req)) {
-                return res.status(403).json({ error: 'Access denied' });
-            }
-            if (isDepartmentHead(req) && !getDepartmentHeadScope(req).directReports.includes(String(userId))) {
-                return res.status(403).json({ error: 'Access denied' });
-            }
+            if (!canManageUser(req, userId)) return res.status(403).json({ error: 'Access denied' });
             targetUserId = userId;
         }
 
@@ -52,16 +78,20 @@ router.get('/current', async (req, res) => {
         const organizationId = req.organizationId;
         const userTeam = req.user.teams?.find(t => t.organizationId === organizationId);
 
-        const timesheet = await Timesheet.findOrCreateCurrentWeek(userId, organizationId, {
+        const policy = await AttendancePolicy.getOrCreateDefault(organizationId, req.organizationName, userId);
+        const timesheet = await Timesheet.findOrCreateCurrentPeriod(userId, organizationId, {
             email: req.user.email,
             name: req.user.name,
             organizationName: req.organizationName,
             teamId: userTeam?.id,
             teamName: userTeam?.name,
-        });
+            timezone: req.user.userinfo?.zoneinfo || 'Africa/Lagos',
+        }, policy);
 
         // Refresh daily entries with actual time data
-        await refreshTimesheetEntries(timesheet);
+        if (canRecalculateTimesheet(timesheet)) {
+            await refreshTimesheetEntries(timesheet, policy);
+        }
 
         res.json({ timesheet });
     } catch (error) {
@@ -86,14 +116,14 @@ router.get('/:id', async (req, res) => {
         }
 
         // Check access - user can view own, managers can view team's, HR can view all
-        if (timesheet.userId !== userId && !isHRAdmin(req)) {
-            // Check if user is manager of this employee's team
-            if (!isLineManager(req) && !isDepartmentHead(req)) {
-                return res.status(403).json({ error: 'Access denied' });
-            }
-            if (isDepartmentHead(req) && !getDepartmentHeadScope(req).directReports.includes(String(timesheet.userId))) {
-                return res.status(403).json({ error: 'Access denied' });
-            }
+        if (!await canAccessTimesheet(req, timesheet)) return res.status(403).json({ error: 'Access denied' });
+
+        // Draft and revision timesheets are live views of attendance. Refresh
+        // them before returning details so punches, breaks and locations never
+        // appear only as a side effect of submission.
+        if (canRecalculateTimesheet(timesheet)) {
+            const policy = await AttendancePolicy.getOrCreateDefault(organizationId, req.organizationName, userId);
+            await refreshTimesheetEntries(timesheet, policy);
         }
 
         res.json({ timesheet });
@@ -119,17 +149,13 @@ router.get('/:id/export', async (req, res) => {
         }
 
         // Check access - user can export own, managers can export team's, HR can export all
-        if (timesheet.userId !== userId && !isHRAdmin(req)) {
-            if (!isLineManager(req) && !isDepartmentHead(req)) {
-                return res.status(403).json({ error: 'Access denied' });
-            }
-            if (isDepartmentHead(req) && !getDepartmentHeadScope(req).directReports.includes(String(timesheet.userId))) {
-                return res.status(403).json({ error: 'Access denied' });
-            }
-        }
+        if (!await canAccessTimesheet(req, timesheet)) return res.status(403).json({ error: 'Access denied' });
 
         // Refresh timesheet to ensure latest computed totals before export.
-        await refreshTimesheetEntries(timesheet);
+        if (canRecalculateTimesheet(timesheet)) {
+            const policy = await AttendancePolicy.getOrCreateDefault(organizationId, req.organizationName, userId);
+            await refreshTimesheetEntries(timesheet, policy);
+        }
 
         const entries = await TimeEntry.find({
             userId: timesheet.userId,
@@ -159,7 +185,7 @@ router.post('/:id/submit', async (req, res) => {
     try {
         const userId = req.user.id;
         const organizationId = req.organizationId;
-        const { note } = req.body;
+        const { note, attested = true, statementVersion = 'v1' } = req.body;
 
         const timesheet = await Timesheet.findOne({
             _id: req.params.id,
@@ -173,7 +199,7 @@ router.post('/:id/submit', async (req, res) => {
 
         // Treat undefined/null status as 'draft'
         const currentStatus = timesheet.status || 'draft';
-        if (currentStatus !== 'draft' && currentStatus !== 'revision_requested') {
+        if (!['draft', 'rejected', 'revision_requested', 'adjusted'].includes(currentStatus)) {
             return res.status(400).json({
                 error: 'Timesheet cannot be submitted',
                 code: 'INVALID_STATUS',
@@ -182,8 +208,14 @@ router.post('/:id/submit', async (req, res) => {
         }
 
         // Refresh entries and calculate summary
-        await refreshTimesheetEntries(timesheet);
-        timesheet.calculateSummary();
+        const policy = await AttendancePolicy.getOrCreateDefault(organizationId, req.organizationName, userId);
+        await refreshTimesheetEntries(timesheet, policy);
+
+        // Employees may submit before the calendar period ends once they have
+        // clocked out. Only incomplete or unpaired attendance data blocks the
+        // workflow; hours worked are not required to match a full shift.
+        const submissionError = getTimesheetSubmissionError(timesheet);
+        if (submissionError) return res.status(409).json(submissionError);
 
         // Find line manager for approval
         // Note: IdP returns managerId/managerName directly on the team object
@@ -199,27 +231,70 @@ router.post('/:id/submit', async (req, res) => {
             };
         }
 
+        const approval = buildApprovalWorkflow(policy.timesheetSettings, {
+            managerId: userTeam?.managerId,
+            managerName: userTeam?.managerName,
+            managerEmail: userTeam?.managerEmail,
+            teamId: userTeam?.id,
+        });
+        timesheet.approvalWorkflow = approval.workflow;
+        timesheet.assignedApprover = approval.assignedApprover;
+
         timesheet.status = 'submitted';
         timesheet.submittedAt = new Date();
         timesheet.submittedNote = note;
+        timesheet.employeeAttestation = {
+            accepted: Boolean(attested),
+            acceptedAt: attested ? new Date() : null,
+            statementVersion,
+        };
         timesheet.addAuditLog('submitted', userId, req.user.name, note);
+
+        if (policy.timesheetSettings?.autoApprove && Number(timesheet.summary?.incompleteEntries || 0) === 0) {
+            for (const level of timesheet.approvalWorkflow.levels) {
+                level.status = 'approved';
+                level.decidedBy = 'system';
+                level.decidedByName = 'Attendance policy';
+                level.decidedAt = new Date();
+                level.comment = 'Automatically approved by organization policy';
+            }
+            timesheet.approvalWorkflow.completedAt = new Date();
+            timesheet.status = 'payroll_pending';
+            timesheet.approvedBy = {
+                userId: 'system',
+                userName: 'Attendance policy',
+                approvedAt: new Date(),
+                comment: 'Automatically approved by organization policy',
+            };
+            timesheet.lockedAt = new Date();
+            timesheet.lockedBy = 'system';
+            timesheet.payrollIntegration.state = 'pending';
+            timesheet.payrollIntegration.idempotencyKey = `timesheet:${timesheet._id}:v${timesheet.version || 1}`;
+            timesheet.addAuditLog('auto_approved', 'system', 'Attendance policy');
+        }
 
         await timesheet.save();
 
         // Notify assigned manager on submission (if policy allows and manager email is available)
-        const policy = await AttendancePolicy.findOne({ organizationId });
-        if (policy?.notifications?.emailOnSubmission && timesheet.assignedApprover?.userEmail) {
-            await emailService.sendTimesheetSubmitted(
-                timesheet,
-                timesheet.assignedApprover.userEmail,
-                timesheet.assignedApprover.userName
-            );
+        if (timesheet.status === 'submitted' && timesheet.assignedApprover?.userId) {
+            await createNotification({
+                organizationId,
+                userId: timesheet.assignedApprover.userId,
+                userEmail: timesheet.assignedApprover.userEmail,
+                type: 'timesheet_status',
+                title: 'Timesheet awaiting approval',
+                message: `${timesheet.userName || timesheet.userEmail} submitted a timesheet for your review.`,
+                actionUrl: `/approvals`,
+                priority: 'normal',
+                eventKey: `timesheet-submitted:${timesheet._id}:v${timesheet.version || 1}`,
+                channels: { email: policy?.notifications?.emailOnSubmission === true },
+            });
         }
 
         res.json({
             success: true,
             timesheet,
-            message: 'Timesheet submitted for approval',
+            message: timesheet.status === 'payroll_pending' ? 'Timesheet submitted and approved by policy' : 'Timesheet submitted for approval',
         });
     } catch (error) {
         console.error('Submit timesheet error:', error);
@@ -243,14 +318,16 @@ router.post('/:id/recall', async (req, res) => {
             return res.status(404).json({ error: 'Timesheet not found' });
         }
 
-        if (timesheet.status !== 'submitted') {
+        if (!canRecallTimesheet(timesheet)) {
             return res.status(400).json({
-                error: 'Only submitted timesheets can be recalled',
+                error: timesheet.payrollIntegration?.exported || timesheet.payrollIntegration?.state === 'accepted'
+                    ? 'This timesheet has already been accepted by Payroll and must be corrected with a versioned adjustment'
+                    : 'This timesheet cannot be recalled in its current status',
                 code: 'INVALID_STATUS',
             });
         }
 
-        timesheet.status = 'draft';
+        resetTimesheetForRecall(timesheet);
         timesheet.addAuditLog('recalled', userId, req.user.name, 'Recalled for editing');
 
         await timesheet.save();
@@ -309,134 +386,71 @@ router.patch('/:id/daily/:date', async (req, res) => {
 });
 
 // Helper function to refresh timesheet with actual time entries
-async function refreshTimesheetEntries(timesheet) {
-    const entries = await TimeEntry.find({
-        userId: timesheet.userId,
+async function refreshTimesheetEntries(timesheet, suppliedPolicy = null, options = {}) {
+    if (!options.allowLocked && !canRecalculateTimesheet(timesheet)) {
+        return timesheet;
+    }
+
+    const policy = suppliedPolicy || await AttendancePolicy.getOrCreateDefault(
+        timesheet.organizationId,
+        timesheet.organizationName,
+        timesheet.userId
+    );
+    const [entries, roster] = await Promise.all([
+        TimeEntry.find({
+            userId: timesheet.userId,
+            organizationId: timesheet.organizationId,
+            timestamp: { $gte: timesheet.startDate, $lte: timesheet.endDate },
+        }).sort({ timestamp: 1 }).lean(),
+        EmployeeRoster.findOne({ organizationId: timesheet.organizationId, userId: timesheet.userId }).lean(),
+    ]);
+
+    const [leaves, holidays, shifts, schedulePublications] = await Promise.all([
+        LeaveSnapshot.find({ organizationId: timesheet.organizationId, userId: timesheet.userId, status: 'approved', startAt: { $lte: timesheet.endDate }, endAt: { $gte: timesheet.startDate } }).lean(),
+        PublicHolidaySnapshot.find({ organizationId: timesheet.organizationId, status: 'active', $or: [{ date: { $gte: timesheet.startDate, $lte: timesheet.endDate } }, { isRecurring: true }] }).lean(),
+        Shift.find({
+            organizationId: timesheet.organizationId,
+            userId: timesheet.userId,
+            status: { $in: ['published', 'completed'] },
+            startAt: { $lte: timesheet.endDate },
+            endAt: { $gt: timesheet.startDate },
+        }).sort({ startAt: 1 }).lean(),
+        SchedulePublication.find({
+            organizationId: timesheet.organizationId,
+            periodStart: { $lte: timesheet.endDate },
+            periodEnd: { $gt: timesheet.startDate },
+        }).select('periodStart periodEnd version').lean(),
+    ]);
+    const effective = await resolveCalculationPolicy({
+        policy,
         organizationId: timesheet.organizationId,
-        timestamp: { $gte: timesheet.startDate, $lte: timesheet.endDate },
-    }).sort({ timestamp: 1 });
-
-    // Group entries by date
-    const entriesByDate = {};
-    for (const entry of entries) {
-        const dateKey = format(entry.timestamp, 'yyyy-MM-dd');
-        if (!entriesByDate[dateKey]) {
-            entriesByDate[dateKey] = [];
-        }
-        entriesByDate[dateKey].push(entry);
-    }
-
-    // Update daily entries
-    for (const dailyEntry of timesheet.dailyEntries) {
-        const dateKey = format(dailyEntry.date, 'yyyy-MM-dd');
-        const dayEntries = entriesByDate[dateKey] || [];
-
-        if (dayEntries.length === 0) {
-            // No entries for this day
-            const dayOfWeek = dailyEntry.date.getDay();
-            dailyEntry.status = (dayOfWeek === 0 || dayOfWeek === 6) ? 'weekend' : 'absent';
-            dailyEntry.clockIn = null;
-            dailyEntry.clockOut = null;
-            dailyEntry.totalMinutes = 0;
-            dailyEntry.totalHours = 0;
-            continue;
-        }
-
-        // Find clock in/out
-        const clockIn = dayEntries.find(e => e.entryType === 'clock_in');
-        const clockOut = [...dayEntries].reverse().find(e => e.entryType === 'clock_out');
-
-        dailyEntry.clockIn = clockIn?.timestamp;
-        dailyEntry.clockOut = clockOut?.timestamp;
-        dailyEntry.timeEntryIds = dayEntries.map(e => e._id);
-
-        // Copy geolocation data from time entries to daily entry
-        if (clockIn?.location) {
-            dailyEntry.clockInLocation = {
-                latitude: clockIn.location.latitude,
-                longitude: clockIn.location.longitude,
-                address: clockIn.location.address,
-                area: clockIn.location.area,
-                city: clockIn.location.city,
-                state: clockIn.location.state,
-                country: clockIn.location.country,
-                displayName: clockIn.location.displayName,
-                accuracy: clockIn.location.accuracy,
-                verified: clockIn.location.verified,
-            };
-        } else {
-            dailyEntry.clockInLocation = null;
-        }
-
-        if (clockOut?.location) {
-            dailyEntry.clockOutLocation = {
-                latitude: clockOut.location.latitude,
-                longitude: clockOut.location.longitude,
-                address: clockOut.location.address,
-                area: clockOut.location.area,
-                city: clockOut.location.city,
-                state: clockOut.location.state,
-                country: clockOut.location.country,
-                displayName: clockOut.location.displayName,
-                accuracy: clockOut.location.accuracy,
-                verified: clockOut.location.verified,
-            };
-        } else {
-            dailyEntry.clockOutLocation = null;
-        }
-
-        // Calculate break duration
-        let breakMinutes = 0;
-        for (let i = 0; i < dayEntries.length; i++) {
-            if (dayEntries[i].entryType === 'break_start') {
-                const breakEnd = dayEntries.slice(i + 1).find(e => e.entryType === 'break_end');
-                if (breakEnd) {
-                    breakMinutes += (breakEnd.timestamp - dayEntries[i].timestamp) / (1000 * 60);
-                }
-            }
-        }
-        dailyEntry.breakDuration = Math.round(breakMinutes);
-
-        // Check if any manual entries exist for this day
-        const hasManualEntries = dayEntries.some(e => e.isManualEntry || e.source === 'manual');
-        if (hasManualEntries) {
-            dailyEntry.exceptions = dailyEntry.exceptions || [];
-            if (!dailyEntry.exceptions.some(e => e.type === 'manual_entry')) {
-                const manualEntry = dayEntries.find(e => e.isManualEntry || e.source === 'manual');
-                dailyEntry.exceptions.push({ 
-                    type: 'manual_entry', 
-                    description: manualEntry?.note || 'Contains manual time entries'
-                });
-            }
-        }
-
-        // Calculate total time
-        if (clockIn && clockOut) {
-            const totalMinutes = (clockOut.timestamp - clockIn.timestamp) / (1000 * 60) - breakMinutes;
-            dailyEntry.totalMinutes = Math.round(Math.max(0, totalMinutes));
-            dailyEntry.totalHours = parseFloat((dailyEntry.totalMinutes / 60).toFixed(2));
-            dailyEntry.status = 'present';
-
-            // Calculate regular vs overtime (assuming 8 hour threshold)
-            if (dailyEntry.totalHours > 8) {
-                dailyEntry.regularHours = 8;
-                dailyEntry.overtimeHours = parseFloat((dailyEntry.totalHours - 8).toFixed(2));
-            } else {
-                dailyEntry.regularHours = dailyEntry.totalHours;
-                dailyEntry.overtimeHours = 0;
-            }
-        } else if (clockIn && !clockOut) {
-            // Clocked in but not out
-            dailyEntry.status = 'partial';
-            dailyEntry.exceptions = dailyEntry.exceptions || [];
-            if (!dailyEntry.exceptions.some(e => e.type === 'no_clock_out')) {
-                dailyEntry.exceptions.push({ type: 'no_clock_out', description: 'Missing clock out' });
-            }
-        }
-    }
-
-    timesheet.calculateSummary();
+        userId: timesheet.userId,
+        teamId: timesheet.teamId || roster?.teamIds?.[0],
+        countryCode: roster?.jurisdiction?.countryCode,
+        subdivisionCode: roster?.jurisdiction?.subdivisionCode,
+        rulePackId: roster?.rulePackAssignment?.rulePackId,
+        at: timesheet.endDate,
+    });
+    const calculationPolicy = effective.policy;
+    const calculation = calculatePeriod(entries, {
+        start: timesheet.startDate,
+        end: timesheet.endDate,
+    }, calculationPolicy, { leaves, holidays, shifts, schedulePublications });
+    timesheet.dailyEntries = calculation.dailyEntries;
+    timesheet.summary = calculation.summary;
+    timesheet.policySnapshot = {
+        rulePackId: policy.activeRulePack?.rulePackId?.toString(),
+        rulePackVersion: policy.activeRulePack?.version,
+        appliedRulePacks: effective.applied.map(item => ({ id: item.id?.toString(), key: item.key, version: item.version, precedence: item.score })),
+        timezone: calculation.timeZone,
+        standardHoursPerDay: calculationPolicy.workSchedule?.standardHoursPerDay,
+        standardHoursPerWeek: calculationPolicy.workSchedule?.standardHoursPerWeek,
+        dailyOvertimeThreshold: calculationPolicy.overtime?.dailyThreshold,
+        weeklyOvertimeThreshold: calculationPolicy.overtime?.weeklyThreshold,
+        calculatedAt: new Date(),
+    };
     await timesheet.save();
+    await syncTimesheetExceptions(timesheet);
 
     return timesheet;
 }

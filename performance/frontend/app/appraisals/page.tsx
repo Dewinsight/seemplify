@@ -2,25 +2,29 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useUserContext, useMyAppraisals, useTeamAppraisals, useAppraisalCycles } from '@/lib/hooks';
+import { useUserContext, useMyAppraisals, useTeamAppraisals, useAppraisalCycles, useOrganizationAppraisals } from '@/lib/hooks';
+import { usePerformanceWorkspace } from '@/context/PerformanceWorkspaceContext';
 import api from '@/lib/api';
+import useSWR from 'swr';
+import AppraisalHistory from '@/components/appraisals/AppraisalHistory';
+import AppraisalMetadata from '@/components/appraisals/AppraisalMetadata';
+import { AppraisalResultItem, isFinishedAppraisal, isAppraisalStepComplete, newestAppraisalsFirst, appraisalCreatedAt, resultCycleName } from '@/lib/appraisal-results';
 import {
   Box, Typography, Card, CardContent, Grid, Button, Chip, Alert,
-  Tabs, Tab, LinearProgress, Paper, List, ListItem, ListItemText,
+  LinearProgress, Paper, List, ListItem, ListItemText,
   ListItemAvatar, Avatar, ListItemSecondaryAction, IconButton,
   Dialog, DialogTitle, DialogContent, DialogActions, TextField,
   Stepper, Step, StepLabel, StepContent, Divider, CircularProgress,
-  Tooltip, Badge, Select, MenuItem, FormControl, InputLabel,
-  alpha, useTheme
+  Tooltip, Badge, Select, MenuItem, FormControl, InputLabel, Tabs, Tab,
+  alpha, useTheme, useMediaQuery
 } from '@mui/material';
 import {
   Assignment, Person, CheckCircle, Schedule, PlayArrow, Edit,
   Visibility, Chat, Star, Warning, ArrowForward, Add, Refresh,
   Psychology, AssessmentOutlined, Groups, TrendingUp, Rocket, NotificationsActive
 } from '@mui/icons-material';
-import { gradients } from '../theme';
 
-interface Appraisal {
+interface Appraisal extends AppraisalResultItem {
   _id: string;
   cycleId: any;
   employee: { userId: string; name: string; email: string; jobTitle?: string; department?: string };
@@ -65,15 +69,18 @@ interface AppraisalCycle {
   phases: Record<string, { startDate?: string; endDate?: string; isActive: boolean }>;
 }
 
-const statusConfig: Record<string, { label: string; color: 'default' | 'info' | 'warning' | 'success' | 'error'; icon: React.ReactNode; gradient?: string }> = {
+const statusConfig: Record<string, { label: string; color: 'default' | 'info' | 'warning' | 'success' | 'error'; icon: React.ReactNode }> = {
   'not_started': { label: 'Not Started', color: 'default', icon: <Schedule /> },
+  'goal_setting': { label: 'Goal Setting', color: 'info', icon: <Edit /> },
+  'goal_approval_pending': { label: 'Goal Approval Pending', color: 'warning', icon: <Schedule /> },
 
-  'self_assessment_pending': { label: 'Self-Assessment Pending', color: 'warning', icon: <Assignment />, gradient: 'linear-gradient(135deg, #f59e0b 0%, #fbbf24 100%)' },
+  'self_assessment_pending': { label: 'Self-Assessment Pending', color: 'warning', icon: <Assignment /> },
   'self_assessment_in_progress': { label: 'Self-Assessment In Progress', color: 'info', icon: <Edit /> },
-  'self_assessment_submitted': { label: 'Self-Assessment Submitted', color: 'success', icon: <CheckCircle />, gradient: 'linear-gradient(135deg, #10b981 0%, #34d399 100%)' },
-  'manager_review_pending': { label: 'Manager Review Pending', color: 'warning', icon: <Person />, gradient: 'linear-gradient(135deg, #f59e0b 0%, #fbbf24 100%)' },
+  'self_assessment_submitted': { label: 'Self-Assessment Submitted', color: 'success', icon: <CheckCircle /> },
+  'manager_review_pending': { label: 'Manager Review Pending', color: 'warning', icon: <Person /> },
   'manager_review_in_progress': { label: 'Manager Review In Progress', color: 'info', icon: <Edit /> },
-  'manager_review_submitted': { label: 'Manager Review Submitted', color: 'success', icon: <CheckCircle />, gradient: 'linear-gradient(135deg, #10b981 0%, #34d399 100%)' },
+  'manager_review_submitted': { label: 'Manager Review Submitted', color: 'success', icon: <CheckCircle /> },
+  'meeting_pending': { label: 'One-on-one call', color: 'info', icon: <Groups /> },
   'discussion_scheduled': { label: 'Discussion Scheduled', color: 'info', icon: <Chat /> },
   'discussion_completed': { label: 'Discussion Completed', color: 'success', icon: <CheckCircle /> },
   'calibration_pending': { label: 'Calibration Pending', color: 'warning', icon: <Groups /> },
@@ -81,13 +88,14 @@ const statusConfig: Record<string, { label: string; color: 'default' | 'info' | 
   'calibration_completed': { label: 'Calibration Completed', color: 'success', icon: <CheckCircle /> },
   'final_review_pending': { label: 'Final Review Pending', color: 'warning', icon: <AssessmentOutlined /> },
   'employee_acknowledged': { label: 'Employee Acknowledged', color: 'success', icon: <CheckCircle /> },
-  'completed': { label: 'Completed', color: 'success', icon: <CheckCircle />, gradient: 'linear-gradient(135deg, #10b981 0%, #34d399 100%)' },
+  'completed': { label: 'Completed', color: 'success', icon: <CheckCircle /> },
   'cancelled': { label: 'Cancelled', color: 'error', icon: <Warning /> },
 };
 
 const workflowSteps = [
   { key: 'selfAssessment', label: 'Self-Assessment' },
   { key: 'managerReview', label: 'Manager Review' },
+  { key: 'discussion', label: 'Discussion' },
   { key: 'calibration', label: 'Calibration' },
   { key: 'finalReview', label: 'Final Review' },
 ];
@@ -96,28 +104,47 @@ export default function AppraisalsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const theme = useTheme();
-  const { isManager, isHRAdmin, user, role } = useUserContext();
+  const compactProgress = useMediaQuery(theme.breakpoints.down('sm'));
+  const { workspace } = usePerformanceWorkspace();
+  const { isManager, isHRAdmin, user, role, organization } = useUserContext();
 
-  const [selectedTab, setSelectedTab] = useState(0);
+  const conducting = searchParams.get('section') === 'conducting';
+  const selectedTab = conducting ? 1 : workspace === 'admin' && isHRAdmin ? 2 : workspace === 'manager' && isManager ? 1 : 0;
+  const historyMode = searchParams.get('section') === 'history';
+  const changeSection = (section: string) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('section', section);
+    window.history.pushState(null, '', `${url.pathname}${url.search}`);
+  };
   const [selectedCycleId, setSelectedCycleId] = useState<string>('');
   const [managerNotifications, setManagerNotifications] = useState<ManagerNotification[]>([]);
 
-  const { appraisals: myAppraisals, isLoading: myLoading, mutate: mutateMyAppraisals } = useMyAppraisals({ cycleId: selectedCycleId || undefined });
-  const { appraisals: teamAppraisals, isLoading: teamLoading, mutate: mutateTeamAppraisals } = useTeamAppraisals({ cycleId: selectedCycleId || undefined });
+  const { appraisals: allMyAppraisals, isLoading: myLoading, isError: myError, mutate: mutateMyAppraisals } = useMyAppraisals({ cycleId: selectedCycleId || undefined });
+  const { appraisals: allTeamAppraisals, isLoading: directTeamLoading, isError: teamError, mutate: mutateTeamAppraisals } = useTeamAppraisals({
+    cycleId: selectedCycleId || undefined,
+    enabled: selectedTab === 1 && !conducting,
+  });
   const { cycles, isLoading: cyclesLoading } = useAppraisalCycles();
 
-  // Find active cycle
-  useEffect(() => {
-    if (cycles.length > 0 && !selectedCycleId) {
-      const activeCycle = cycles.find((c: AppraisalCycle) => c.status === 'active');
-      if (activeCycle) {
-        setSelectedCycleId(activeCycle._id);
-      }
-    }
-  }, [cycles, selectedCycleId]);
+  const { appraisals: organizationAppraisals, isLoading: organizationLoading, isError: organizationError, mutate: mutateOrganizationAppraisals } = useOrganizationAppraisals(selectedTab === 2);
+  const { data: assignedReviews = [], error: assignedError, isLoading: assignedLoading, mutate: refreshAssigned } = useSWR<Appraisal[]>(
+    conducting && organization?.id ? ['/appraisals/assigned-reviews', organization.id] : null,
+    async ([url]: [string, string]) => (await api.get(url)).data?.data || []
+  );
+  const scopedTeamAppraisals = conducting ? assignedReviews.filter((item) => !selectedCycleId || item.cycleId?._id === selectedCycleId) : selectedTab === 2
+    ? organizationAppraisals.filter((item: Appraisal) => !selectedCycleId || item.cycleId?._id === selectedCycleId)
+    : allTeamAppraisals;
+  const teamLoading = conducting ? assignedLoading : selectedTab === 2 ? organizationLoading : directTeamLoading;
+  const loadError = conducting ? assignedError : selectedTab === 2 ? organizationError : selectedTab === 1 ? teamError : myError;
+  const allVisibleAppraisals: Appraisal[] = selectedTab ? scopedTeamAppraisals : allMyAppraisals;
+  const employeeIdFilter = searchParams.get('employeeId') || searchParams.get('employee');
+  const employeeVisibleAppraisals = allVisibleAppraisals.filter((item) => !employeeIdFilter || item.employee.userId === employeeIdFilter);
+  const currentAppraisals = newestAppraisalsFirst(employeeVisibleAppraisals.filter((item) => !isFinishedAppraisal(item.status)));
+  const myAppraisals = selectedTab === 0 ? currentAppraisals : [];
+  const teamAppraisals = selectedTab > 0 ? currentAppraisals : [];
+  const historyAppraisals = employeeVisibleAppraisals.filter((item) => isFinishedAppraisal(item.status));
 
   // Handle employee filter from query params
-  const employeeIdFilter = searchParams.get('employeeId');
   const submittedFlow = searchParams.get('submitted');
   const submittedAppraisalId = searchParams.get('appraisalId');
 
@@ -155,13 +182,16 @@ export default function AppraisalsPage() {
 
   // NEW: Start appraisal from not_started status
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [resetTarget, setResetTarget] = useState<string | null>(null);
+  const [resetReason, setResetReason] = useState('');
+  const [resetError, setResetError] = useState('');
 
   const handleStartAppraisal = async (appraisalId: string) => {
     setActionLoading(appraisalId);
     try {
       await api.post(`/appraisals/${appraisalId}/start`);
       // Refresh data
-      router.push(`/appraisals/${appraisalId}/goal-setting`);
+      router.push(`/appraisals/${appraisalId}/self-assessment`);
     } catch (error: any) {
       console.error('Failed to start appraisal:', error);
       alert(error.response?.data?.error || 'Failed to start appraisal');
@@ -170,18 +200,24 @@ export default function AppraisalsPage() {
   };
 
   // NEW: Reset appraisal (Manager/HR only)
-  const handleResetAppraisal = async (appraisalId: string, resetLevel: 'full' | 'goals_only' | 'self_assessment_only' = 'full') => {
-    if (!confirm(`Are you sure you want to reset this appraisal? This will clear ${resetLevel === 'full' ? 'all progress' : resetLevel === 'goals_only' ? 'goals' : 'self-assessment'}.`)) {
-      return;
-    }
-    setActionLoading(appraisalId);
+  const openResetAppraisal = (appraisalId: string) => {
+    setResetTarget(appraisalId);
+    setResetReason('');
+    setResetError('');
+  };
+  const handleResetAppraisal = async () => {
+    if (!resetTarget || actionLoading === resetTarget || resetReason.trim().length < 10) return;
+    setActionLoading(resetTarget);
+    setResetError('');
     try {
-      await api.post(`/appraisals/${appraisalId}/reset`, { resetLevel });
-      // Refresh appraisals list
-      window.location.reload();
-    } catch (error: any) {
-      console.error('Failed to reset appraisal:', error);
-      alert(error.response?.data?.error || 'Failed to reset appraisal');
+      await api.post(`/appraisals/${resetTarget}/reset`, { resetLevel: 'full', reason: resetReason.trim() });
+      setResetTarget(null);
+      setResetReason('');
+      await Promise.allSettled([mutateMyAppraisals(), mutateTeamAppraisals(), mutateOrganizationAppraisals(), refreshAssigned()]);
+    } catch (error: unknown) {
+      const failure = error as { response?: { data?: { error?: string } } };
+      setResetError(failure.response?.data?.error || 'Could not reset this appraisal. Please try again.');
+    } finally {
       setActionLoading(null);
     }
   };
@@ -191,7 +227,7 @@ export default function AppraisalsPage() {
   };
 
   const getStepStatus = (status: string, stepKey: string): 'completed' | 'active' | 'pending' => {
-    const stepOrder = ['selfAssessment', 'managerReview', 'calibration', 'finalReview'] as const;
+    const stepOrder = ['selfAssessment', 'managerReview', 'discussion', 'calibration', 'finalReview'] as const;
 
     const activeStepIndex = (() => {
       if (!status) return -1;
@@ -202,8 +238,9 @@ export default function AppraisalsPage() {
       if (status.startsWith('self_assessment')) return 0;
       if (status.startsWith('manager_review')) return 1;
 
-      if (status.startsWith('discussion') || status.startsWith('calibration') || status === 'manager_review_submitted') return 2;
-      if (status === 'final_review_pending') return 3;
+      if (status.startsWith('discussion') || status === 'manager_review_submitted') return 2;
+      if (status.startsWith('calibration')) return 3;
+      if (status === 'final_review_pending') return 4;
 
       return -1;
     })();
@@ -255,8 +292,11 @@ export default function AppraisalsPage() {
     }
   };
 
-  const renderAppraisalCard = (appraisal: Appraisal, isEmployee: boolean) => {
+  const renderAppraisalCard = (appraisal: Appraisal, isEmployee: boolean, newest = false) => {
     const config = statusConfig[appraisal.status] || statusConfig['not_started'];
+    const customSteps = appraisal.cycleConfigurationSnapshot?.appraisalFlow?.steps;
+    const currentCustomStep = customSteps?.findIndex(step => !isAppraisalStepComplete(appraisal, step)) ?? -1;
+    const cardSteps = customSteps ? customSteps.map(step => ({ key: step.id, label: step.label })) : workflowSteps;
     const selfDue = appraisal.deadlines?.selfAssessmentDue;
     const managerDue = appraisal.deadlines?.managerReviewDue;
     const selfOverdue = isOverdue(selfDue, appraisal.status, 'self');
@@ -265,14 +305,15 @@ export default function AppraisalsPage() {
     return (
       <Card
         key={appraisal._id}
+        component="article"
+        aria-label={`${resultCycleName(appraisal)} — ${appraisal.employee?.name || 'Employee not recorded'}`}
         sx={{
           mb: 2,
           position: 'relative',
           overflow: 'hidden',
-          transition: 'all 0.3s ease',
+          transition: 'border-color 160ms ease',
           '&:hover': {
-            boxShadow: theme.shadows[8],
-            transform: 'translateY(-2px)',
+            borderColor: 'primary.main',
           },
           '&::before': {
             content: '""',
@@ -282,8 +323,8 @@ export default function AppraisalsPage() {
             bottom: 0,
             width: 4,
             background: selfOverdue || managerOverdue
-              ? 'linear-gradient(180deg, #ef4444 0%, #f87171 100%)'
-              : config.gradient || `linear-gradient(180deg, ${theme.palette[config.color]?.main || theme.palette.grey[400]} 0%, ${theme.palette[config.color]?.light || theme.palette.grey[300]} 100%)`,
+              ? theme.palette.error.main
+              : config.color === 'default' ? theme.palette.divider : theme.palette[config.color].main,
           },
         }}
       >
@@ -294,23 +335,24 @@ export default function AppraisalsPage() {
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                 <Avatar
                   sx={{
-                    background: gradients.primary,
+                    bgcolor: 'primary.main',
+                    color: 'primary.contrastText',
                     width: 52,
                     height: 52,
-                    boxShadow: '0 4px 14px -4px rgba(99, 102, 241, 0.4)',
+                    boxShadow: 'none',
                   }}
                 >
                   {isEmployee ? (appraisal.manager?.name?.[0] || 'M') : (appraisal.employee?.name?.[0] || 'E')}
                 </Avatar>
                 <Box>
                   <Typography variant="subtitle1" fontWeight={600}>
-                    {isEmployee ? 'Your Appraisal' : (appraisal.employee?.name || 'Unknown Employee')}
+                    {isEmployee ? resultCycleName(appraisal) : (appraisal.employee?.name || 'Unknown Employee')}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {isEmployee ? `Manager: ${appraisal.manager?.name || 'Unassigned'}` : (appraisal.employee?.jobTitle || 'Team Member')}
+                    Reviewer: {appraisal.manager?.name || 'Unassigned'}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {appraisal.cycleId?.name || 'Performance Cycle'}
+                    {isEmployee ? 'Your appraisal' : resultCycleName(appraisal)}
                   </Typography>
                 </Box>
               </Box>
@@ -320,14 +362,14 @@ export default function AppraisalsPage() {
             <Grid size={{ xs: 12, md: 4 }}>
               <Box>
                 <Box sx={{ display: 'flex', gap: 1, mb: 1, flexWrap: 'wrap' }}>
+                  {newest && appraisalCreatedAt(appraisal) && <Chip size="small" label="Newest active appraisal" color="primary" variant="outlined" />}
                   <Chip
                     size="small"
                     icon={config.icon as any}
-                    label={config.label}
+                    color={config.color}
+                    label={appraisal.status === 'employee_acknowledged' && customSteps && !customSteps.some(step => step.type === 'acknowledgement') ? 'Completed' : config.label}
                     sx={{
                       fontWeight: 600,
-                      background: config.gradient || alpha(theme.palette[config.color]?.main || theme.palette.grey[500], 0.1),
-                      color: config.gradient ? 'white' : theme.palette[config.color]?.dark || theme.palette.grey[700],
                       '& .MuiChip-icon': {
                         color: 'inherit',
                       },
@@ -338,25 +380,12 @@ export default function AppraisalsPage() {
                       size="small"
                       icon={<Warning />}
                       label="Overdue"
+                      color="error"
                       sx={{
                         fontWeight: 600,
-                        background: 'linear-gradient(135deg, #ef4444 0%, #f87171 100%)',
-                        color: 'white',
-                        '& .MuiChip-icon': { color: 'white' },
+                        '& .MuiChip-icon': { color: 'inherit' },
                       }}
                     />
-                  )}
-                </Box>
-                <Box sx={{ display: 'flex', gap: 2, mt: 1 }}>
-                  {selfDue && (
-                    <Typography variant="caption" color={selfOverdue ? 'error.main' : 'text.secondary'} fontWeight={selfOverdue ? 600 : 400}>
-                      Self: {new Date(selfDue).toLocaleDateString()}
-                    </Typography>
-                  )}
-                  {managerDue && (
-                    <Typography variant="caption" color={managerOverdue ? 'error.main' : 'text.secondary'} fontWeight={managerOverdue ? 600 : 400}>
-                      Manager: {new Date(managerDue).toLocaleDateString()}
-                    </Typography>
                   )}
                 </Box>
               </Box>
@@ -396,10 +425,9 @@ export default function AppraisalsPage() {
                       size="small"
                       icon={<Star />}
                       label={`Final: ${appraisal.finalRating.overall}`}
+                      color="success"
                       sx={{
-                        background: 'linear-gradient(135deg, #10b981 0%, #34d399 100%)',
-                        color: 'white',
-                        '& .MuiChip-icon': { color: 'white' },
+                        '& .MuiChip-icon': { color: 'inherit' },
                       }}
                     />
                   </Tooltip>
@@ -417,8 +445,6 @@ export default function AppraisalsPage() {
                     disabled={actionLoading === appraisal._id}
                     sx={{
                       ml: 1,
-                      background: 'linear-gradient(135deg, #10b981 0%, #34d399 100%)',
-                      '&:hover': { background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)' }
                     }}
                   >
                     {actionLoading === appraisal._id ? 'Starting...' : 'Start Appraisal'}
@@ -449,6 +475,18 @@ export default function AppraisalsPage() {
                   </Button>
                 )}
 
+                {(appraisal.status === 'manager_review_submitted' || appraisal.status === 'discussion_scheduled' || appraisal.status === 'discussion_completed') && (
+                  <Button
+                    variant="contained"
+                    size="small"
+                    startIcon={<Chat />}
+                    onClick={() => router.push(`/appraisals/${appraisal._id}/discussion`)}
+                    sx={{ ml: 1 }}
+                  >
+                    {appraisal.status === 'discussion_completed' ? 'View Discussion' : 'Open Discussion'}
+                  </Button>
+                )}
+
                 {!isEmployee && (appraisal.status === 'calibration_pending' || appraisal.status === 'calibration_in_progress') && (
                   <Button
                     variant="contained"
@@ -476,11 +514,12 @@ export default function AppraisalsPage() {
                 )}
 
                 {/* NEW: Reset button for managers (not for employees viewing their own) */}
-                {!isEmployee && appraisal.status !== 'completed' && appraisal.status !== 'not_started' && (
+                  {!isEmployee && !isFinishedAppraisal(appraisal.status) && appraisal.status !== 'not_started' && (
                   <Tooltip title="Reset Appraisal">
                     <IconButton
                       size="small"
-                      onClick={() => handleResetAppraisal(appraisal._id, 'full')}
+                        aria-label={`Reset appraisal for ${appraisal.employee?.name || 'this employee'}`}
+                        onClick={() => openResetAppraisal(appraisal._id)}
                       disabled={actionLoading === appraisal._id}
                       sx={{
                         ml: 1,
@@ -496,6 +535,7 @@ export default function AppraisalsPage() {
 
                 <IconButton
                   size="small"
+                  aria-label={`View appraisal for ${appraisal.employee?.name || 'employee'}`}
                   onClick={() => handleViewAppraisal(appraisal._id)}
                   sx={{
                     bgcolor: alpha(theme.palette.primary.main, 0.08),
@@ -508,10 +548,12 @@ export default function AppraisalsPage() {
             </Grid>
           </Grid>
 
+          <Box sx={{ mt: 2, pt: 2, borderTop: 1, borderColor: 'divider' }}><AppraisalMetadata appraisal={appraisal} /></Box>
+
           {/* Progress Steps */}
           <Box sx={{ mt: 2, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-            {workflowSteps.map((step, idx) => {
-              const stepStatus = getStepStatus(appraisal.status, step.key);
+            {cardSteps.map((step, idx) => {
+              const stepStatus = customSteps ? (currentCustomStep < 0 || idx < currentCustomStep ? 'completed' : idx === currentCustomStep ? 'active' : 'pending') : getStepStatus(appraisal.status, step.key);
               return (
                 <Chip
                   key={step.key}
@@ -528,8 +570,8 @@ export default function AppraisalsPage() {
                       '& .MuiChip-icon': { color: theme.palette.success.main },
                     }),
                     ...(stepStatus === 'active' && {
-                      background: gradients.primary,
-                      color: 'white',
+                      bgcolor: 'primary.main',
+                      color: 'primary.contrastText',
                     }),
                   }}
                 />
@@ -552,7 +594,7 @@ export default function AppraisalsPage() {
         sx={{
           p: 3,
           mb: 3,
-          background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.03) 0%, rgba(139, 92, 246, 0.03) 100%)',
+          bgcolor: 'background.paper',
           border: `1px solid ${alpha(theme.palette.primary.main, 0.1)}`,
         }}
       >
@@ -562,28 +604,27 @@ export default function AppraisalsPage() {
               {activeCycle.name}
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              {new Date(activeCycle.periodStart).toLocaleDateString()} - {new Date(activeCycle.periodEnd).toLocaleDateString()}
+              {new Date(activeCycle.periodStart).toLocaleDateString(undefined, { timeZone: 'UTC' })} - {new Date(activeCycle.periodEnd).toLocaleDateString(undefined, { timeZone: 'UTC' })}
             </Typography>
           </Box>
           <Chip
             label={activeCycle.status.charAt(0).toUpperCase() + activeCycle.status.slice(1)}
+            color={activeCycle.status === 'active' ? 'success' : 'default'}
             sx={{
               fontWeight: 600,
-              background: activeCycle.status === 'active'
-                ? 'linear-gradient(135deg, #10b981 0%, #34d399 100%)'
-                : alpha(theme.palette.grey[500], 0.1),
-              color: activeCycle.status === 'active' ? 'white' : 'text.secondary',
             }}
           />
         </Box>
 
-        <Stepper activeStep={activeStepIndex} alternativeLabel sx={{ mt: 3 }}>
+        <Stepper activeStep={activeStepIndex} orientation={compactProgress ? 'vertical' : 'horizontal'} alternativeLabel={!compactProgress}
+          role="group" aria-label="Cycle phases" sx={{ mt: 3 }}>
           {workflowSteps.map((step, index) => {
             const phase = activeCycle.phases?.[step.key];
             return (
-              <Step key={step.key} completed={index < activeStepIndex}>
+              <Step key={step.key} completed={index < activeStepIndex} aria-current={index === activeStepIndex ? 'step' : undefined} sx={{ minWidth: 0 }}>
                 <StepLabel
                   sx={{
+                    '& .MuiStepLabel-label': { overflowWrap: 'anywhere' },
                     '& .MuiStepLabel-iconContainer': {
                       '& .MuiStepIcon-root.Mui-active': {
                         color: 'primary.main',
@@ -618,26 +659,27 @@ export default function AppraisalsPage() {
             variant="h4"
             fontWeight={800}
             gutterBottom
-            sx={{
-              background: gradients.primary,
-              WebkitBackgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
-            }}
           >
             Performance Appraisals
           </Typography>
           <Typography variant="body1" color="text.secondary">
-            Complete your self-assessment and review your team's performance
+            {selectedTab === 2 ? 'Start staff reviews, track current work, and find results across your organization.' : selectedTab === 1
+              ? 'Start staff reviews, continue current work, and find past results for your team.'
+              : 'Continue your current appraisal or find past results and reports.'}
           </Typography>
         </Box>
-        <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
+        <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap', width: { xs: '100%', md: 'auto' } }}>
           <FormControl size="small" sx={{ minWidth: 220 }}>
-            <InputLabel>Cycle</InputLabel>
+            <InputLabel id="appraisals-cycle-label" shrink>Cycle</InputLabel>
             <Select
+              id="appraisals-cycle"
+              labelId="appraisals-cycle-label"
+              displayEmpty
               value={selectedCycleId}
               label="Cycle"
               onChange={(e) => setSelectedCycleId(e.target.value)}
             >
+              <MenuItem value="">All cycles</MenuItem>
               {cycles.map((cycle: AppraisalCycle) => (
                 <MenuItem key={cycle._id} value={cycle._id}>
                   {cycle.name} {cycle.status === 'active' && '(Active)'}
@@ -645,15 +687,8 @@ export default function AppraisalsPage() {
               ))}
             </Select>
           </FormControl>
-          {isHRAdmin && (
-            <Button
-              variant="contained"
-              startIcon={<Add />}
-              onClick={() => router.push('/admin')}
-            >
-              Admin Panel
-            </Button>
-          )}
+          {(isManager || isHRAdmin) && <Button variant="contained" startIcon={<Add />} onClick={() => router.push('/appraisals/start')}>Start appraisal</Button>}{(isManager || isHRAdmin) && <Button onClick={() => router.push('/appraisals?section=conducting')}>Reviews I’m conducting</Button>}
+          {(isManager || isHRAdmin) && <Button onClick={() => router.push('/appraisals/removed')}>Removed appraisals</Button>}
         </Box>
       </Box>
 
@@ -677,14 +712,14 @@ export default function AppraisalsPage() {
         </Alert>
       )}
 
-      {isManager && unreadManagerNotificationCount > 0 && (
+      {!historyMode && workspace === 'manager' && isManager && unreadManagerNotificationCount > 0 && (
         <Paper
           sx={{
             p: 2.5,
             mb: 3,
             borderRadius: 3,
             border: `1px solid ${alpha(theme.palette.warning.main, 0.35)}`,
-            background: `linear-gradient(135deg, ${alpha(theme.palette.warning.main, 0.12)} 0%, ${alpha(theme.palette.background.paper, 0.94)} 100%)`
+            bgcolor: 'background.paper'
           }}
         >
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5, gap: 1 }}>
@@ -738,49 +773,35 @@ export default function AppraisalsPage() {
         </Paper>
       )}
 
+      <Paper variant="outlined" sx={{ mb: 3 }}><Tabs value={historyMode ? 'history' : 'current'} onChange={(_, value: string) => changeSection(value)} variant="fullWidth"><Tab value="current" label={`Current (${currentAppraisals.length})`} /><Tab value="history" label={`History & results (${historyAppraisals.length})`} /></Tabs></Paper>
+      {loadError && <Alert severity="error" action={<Button onClick={() => { mutateMyAppraisals(); mutateTeamAppraisals(); mutateOrganizationAppraisals(); refreshAssigned(); }}>Retry</Button>}>Could not load your appraisals. Please try again.</Alert>}
+      {historyMode && !loadError && ((selectedTab ? teamLoading : myLoading) ? <CircularProgress aria-label="Loading appraisal history" /> : <AppraisalHistory appraisals={historyAppraisals} showEmployee={selectedTab > 0} organizationName={organization?.name} />)}
+      {!historyMode && !loadError && <>
       {/* Cycle Summary */}
       {selectedCycleId && renderCycleSummary()}
 
-      {/* Tabs for Employee/Manager views */}
-      <Paper sx={{ mb: 3, p: 0.5, bgcolor: alpha(theme.palette.grey[500], 0.04) }}>
-        <Tabs
-          value={selectedTab}
-          onChange={(_, v) => setSelectedTab(v)}
-          sx={{
-            '& .MuiTab-root': {
-              minHeight: 48,
-              fontWeight: 600,
-            },
-          }}
+      <Paper sx={{ mb: 3, px: 2.25, py: 1.5, bgcolor: alpha(theme.palette.grey[500], 0.04), display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
+        <Box>
+          <Typography variant="subtitle2" fontWeight={700}>
+            {selectedTab === 2 ? 'Organization appraisals' : selectedTab === 1 ? 'Reviews I’m conducting' : 'Personal appraisals'}
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            {selectedTab === 2 ? 'Appraisals for your organization, across every cycle.' : selectedTab === 1
+              ? 'Reviews you are assigned to conduct appear here.'
+              : 'Only appraisals where you are the employee are shown in this workspace.'}
+          </Typography>
+        </Box>
+        <Badge
+          badgeContent={(selectedTab > 0 ? teamAppraisals : myAppraisals).filter((item: Appraisal) => item.status.includes('pending')).length}
+          color="warning"
+          sx={{ '& .MuiBadge-badge': { fontWeight: 600 } }}
         >
-          <Tab
-            label={
-              <Badge
-                badgeContent={myAppraisals.filter((a: Appraisal) => a.status.includes('pending')).length}
-                color="warning"
-                sx={{ '& .MuiBadge-badge': { fontWeight: 600 } }}
-              >
-                My Appraisals
-              </Badge>
-            }
-          />
-          {isManager && (
-            <Tab
-              label={
-                <Badge
-                  badgeContent={teamAppraisals.filter((a: Appraisal) => a.status.includes('pending')).length}
-                  color="warning"
-                  sx={{ '& .MuiBadge-badge': { fontWeight: 600 } }}
-                >
-                  Team Appraisals
-                </Badge>
-              }
-            />
-          )}
-        </Tabs>
+          <Chip size="small" label={selectedTab === 2 ? 'HR view' : selectedTab === 1 ? 'Manager view' : 'Personal view'} />
+        </Badge>
       </Paper>
 
       {/* My Appraisals */}
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Newest first by creation date. Completed and cancelled reviews are in History.</Typography>
       {selectedTab === 0 && (
         <Box>
           {myLoading ? (
@@ -799,17 +820,17 @@ export default function AppraisalsPage() {
               <Typography variant="body2">
                 {selectedCycleId
                   ? 'You have no appraisals in this cycle. Your manager or HR will initiate your appraisal when the cycle begins.'
-                  : 'Select a cycle to view your appraisals.'}
+                  : 'You have no current appraisals. Open History & results for previous reviews.'}
               </Typography>
             </Alert>
           ) : (
-            myAppraisals.map((appraisal: Appraisal) => renderAppraisalCard(appraisal, true))
+            myAppraisals.map((appraisal: Appraisal, index: number) => renderAppraisalCard(appraisal, true, index === 0))
           )}
         </Box>
       )}
 
       {/* Team Appraisals (Manager View) */}
-      {selectedTab === 1 && isManager && (
+      {selectedTab > 0 && (conducting || isManager || isHRAdmin) && (
         <Box>
           {teamLoading ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
@@ -825,7 +846,7 @@ export default function AppraisalsPage() {
             >
               <Typography variant="body1" fontWeight={600}>No team appraisals found</Typography>
               <Typography variant="body2">
-                Your direct reports' appraisals will appear here once the cycle is launched.
+                Start an appraisal for your staff, or open History & results to find completed reviews.
               </Typography>
             </Alert>
           ) : (
@@ -836,7 +857,7 @@ export default function AppraisalsPage() {
                   { label: 'Total', value: teamAppraisals.length, color: 'primary' },
                   { label: 'Pending Action', value: teamAppraisals.filter((a: Appraisal) => a.status.includes('pending') || a.status.includes('in_progress')).length, color: 'warning' },
                   { label: 'Self-Assessment Done', value: teamAppraisals.filter((a: Appraisal) => a.selfAssessment?.submittedAt).length, color: 'info' },
-                  { label: 'Completed', value: teamAppraisals.filter((a: Appraisal) => a.status === 'completed').length, color: 'success' },
+                  { label: 'Awaiting Employee', value: teamAppraisals.filter((a: Appraisal) => ['self_assessment_pending', 'self_assessment_in_progress'].includes(a.status)).length, color: 'info' },
                 ].map((stat, index) => (
                   <Grid key={index} size={{ xs: 6, md: 3 }}>
                     <Paper
@@ -845,11 +866,6 @@ export default function AppraisalsPage() {
                         textAlign: 'center',
                         borderLeft: stat.value > 0 && stat.color !== 'primary' ? 4 : 0,
                         borderColor: stat.value > 0 ? `${stat.color}.main` : 'transparent',
-                        transition: 'all 0.2s ease',
-                        '&:hover': {
-                          transform: 'translateY(-2px)',
-                          boxShadow: theme.shadows[4],
-                        },
                       }}
                     >
                       <Typography
@@ -865,55 +881,31 @@ export default function AppraisalsPage() {
                 ))}
               </Grid>
 
-              {/* Filter by employee if specified */}
-              {employeeIdFilter ? (
-                teamAppraisals
-                  .filter((a: Appraisal) => a.employee.userId === employeeIdFilter)
-                  .map((appraisal: Appraisal) => renderAppraisalCard(appraisal, false))
-              ) : (
-                teamAppraisals.map((appraisal: Appraisal) => renderAppraisalCard(appraisal, false))
-              )}
+              {teamAppraisals.map((appraisal: Appraisal, index: number) => renderAppraisalCard(appraisal, false, index === 0))}
             </>
           )}
         </Box>
       )}
 
-      {/* AI Assistant Tip */}
-      <Paper
-        sx={{
-          p: 3,
-          mt: 4,
-          background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(139, 92, 246, 0.08) 100%)',
-          border: `1px solid ${alpha(theme.palette.primary.main, 0.2)}`,
-          borderRadius: 3,
-        }}
-      >
-        <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-start' }}>
-          <Box
-            sx={{
-              width: 48,
-              height: 48,
-              borderRadius: 2,
-              background: gradients.primary,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 8px 24px -8px rgba(99, 102, 241, 0.5)',
-            }}
-          >
-            <Psychology sx={{ color: 'white', fontSize: 28 }} />
-          </Box>
-          <Box>
-            <Typography variant="subtitle1" fontWeight={700} color="primary.main">
-              AI-Powered Appraisals
-            </Typography>
-            <Typography variant="body2" color="text.secondary">
-              Our AI assistant helps you write better self-assessments with suggestions based on your OKRs and feedback.
-              For managers, get AI-generated insights, bias detection, and development plan recommendations.
-            </Typography>
-          </Box>
-        </Box>
-      </Paper>
+      </>}
+
+      <Dialog open={!!resetTarget} onClose={() => { if (actionLoading !== resetTarget) setResetTarget(null); }} aria-labelledby="reset-appraisal-title" maxWidth="sm" fullWidth>
+        <DialogTitle id="reset-appraisal-title">Reset appraisal?</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ mb: 2 }}>This clears the employee assessment and reviewer assessment so they can start again. Goals and audit history are retained. Completed appraisals cannot be reset.</Typography>
+          {resetError && <Alert severity="error" sx={{ mb: 2 }}>{resetError}</Alert>}
+          <TextField autoFocus fullWidth required multiline minRows={3} label="Reason for resetting" value={resetReason}
+            disabled={!!resetTarget && actionLoading === resetTarget}
+            onChange={event => { setResetReason(event.target.value); setResetError(''); }}
+            helperText="Explain why this review needs to restart (at least 10 characters). This reason is saved in the audit history." />
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={!!resetTarget && actionLoading === resetTarget} onClick={() => setResetTarget(null)}>Cancel</Button>
+          <Button variant="contained" color="error" disabled={resetReason.trim().length < 10 || (!!resetTarget && actionLoading === resetTarget)} onClick={() => void handleResetAppraisal()}>
+            {!!resetTarget && actionLoading === resetTarget ? 'Resetting…' : 'Reset appraisal'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

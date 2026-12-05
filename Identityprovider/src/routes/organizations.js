@@ -1,25 +1,42 @@
 import express from 'express'
 import { Organization } from '../models/Organization.js'
 import { Account } from '../models/Account.js'
+import { Team } from '../models/Team.js'
 import {
   requireAuth,
   requireOrganizationMember,
-  requireOrganizationAdmin,
-  requireOrganizationOwner,
+  requireIdentityPermission,
   rateLimit
 } from '../middleware/permissions.js'
 import { requireAuthOrAPIToken, requireScopes } from '../middleware/apiAuth.js'
 import { invalidateClaimsCache } from '../index.js'
-import zulipService from '../services/zulipService.js'
 import { subscriptionService } from '../services/subscriptionService.js'
+import { deleteOrganizationCascade } from '../services/adminOrganizationManagementService.js'
+import { seedDefaultOrganizationTeams } from '../services/organizationStructureService.js'
 
 const router = express.Router()
 
-const requireOrganizationDepartmentManager = (req, res, next) => {
-  if (!['owner', 'admin', 'hr_manager'].includes(req.memberRole)) {
-    return res.status(403).json({ error: 'Admin, owner, or HR manager role required' })
-  }
-  next()
+const serializeBranch = (branch) => ({
+  id: branch._id,
+  name: branch.name,
+  code: branch.code || '',
+  address: branch.address || '',
+  city: branch.city || '',
+  state: branch.state || '',
+  country: branch.country || '',
+  countryCode: branch.countryCode || '',
+  stateCode: branch.stateCode || '',
+  managerAccount: branch.managerAccount || null,
+  isHeadOffice: !!branch.isHeadOffice
+})
+
+const invalidateOrganizationMemberClaims = async (organization) => {
+  const memberAccountIds = (organization.members || []).map((member) => member.account).filter(Boolean)
+  if (!memberAccountIds.length) return
+  const accounts = await Account.find({ _id: { $in: memberAccountIds } }).select('sub').lean()
+  accounts.forEach((account) => {
+    if (account?.sub) invalidateClaimsCache(account.sub)
+  })
 }
 
 // Helper: allow either session auth or API token with scopes for create
@@ -72,6 +89,14 @@ router.post('/',
         }]
       })
 
+      try {
+        await seedDefaultOrganizationTeams(organization)
+      } catch (structureError) {
+        await Team.deleteMany({ organization: organization._id }).catch(() => {})
+        await Organization.findByIdAndDelete(organization._id).catch(() => {})
+        throw structureError
+      }
+
       let trialSubscription = null
       try {
         trialSubscription = await subscriptionService.assignDefaultTrialToOrganization(
@@ -79,19 +104,9 @@ router.post('/',
           req.user._id
         )
       } catch (trialError) {
+        await Team.deleteMany({ organization: organization._id }).catch(() => {})
         await Organization.findByIdAndDelete(organization._id).catch(() => {})
         throw trialError
-      }
-
-      // Provision Zulip realm for the organization
-      let zulipRealmInfo = null
-      try {
-        zulipRealmInfo = await zulipService.createZulipRealm(organization, req.user)
-        console.log('✅ Zulip realm provisioned:', zulipRealmInfo)
-      } catch (zulipError) {
-        console.error('❌ Failed to provision Zulip realm:', zulipError)
-        // Continue without failing - organization was created successfully
-        // Zulip provisioning can be retried later
       }
 
       // Update user's organizations array and set as current organization
@@ -142,12 +157,7 @@ router.post('/',
           startDate: trialSubscription?.startDate || null,
           endDate: trialSubscription?.endDate || null
         },
-        trialWelcome,
-        zulip: zulipRealmInfo ? {
-          realmId: zulipRealmInfo.realmId,
-          realmStringId: zulipRealmInfo.realmStringId,
-          chatUrl: zulipRealmInfo.chatUrl
-        } : null
+        trialWelcome
       })
     } catch (error) {
       console.error('Create organization error:', error)
@@ -207,14 +217,6 @@ router.get('/:orgId',
         .populate('owner', 'email profile.name')
         .populate('members.account', 'email profile.name')
 
-      // Get Zulip realm info
-      let zulipInfo = null
-      try {
-        zulipInfo = await zulipService.getZulipRealmInfo(organization)
-      } catch (error) {
-        console.error('Error getting Zulip realm info:', error)
-      }
-
       res.json({
         id: organization._id,
         name: organization.name,
@@ -227,8 +229,7 @@ router.get('/:orgId',
         settings: organization.settings,
         memberCount: organization.members.filter(m => m.status === 'active').length,
         yourRole: req.memberRole,
-        createdAt: organization.createdAt,
-        zulip: zulipInfo
+        createdAt: organization.createdAt
       })
     } catch (error) {
       console.error('Get organization error:', error)
@@ -263,10 +264,11 @@ router.get('/:orgId/departments',
 router.post('/:orgId/departments',
   requireAuth,
   requireOrganizationMember,
-  requireOrganizationDepartmentManager,
+  requireIdentityPermission('departments.manage'),
   async (req, res) => {
     try {
       const department = await req.organization.addDepartment(req.body || {}, req.user._id)
+      await invalidateOrganizationMemberClaims(req.organization)
       res.status(201).json({
         id: department._id,
         name: department.name,
@@ -284,10 +286,11 @@ router.post('/:orgId/departments',
 router.put('/:orgId/departments/:departmentId',
   requireAuth,
   requireOrganizationMember,
-  requireOrganizationDepartmentManager,
+  requireIdentityPermission('departments.manage'),
   async (req, res) => {
     try {
       const department = await req.organization.updateDepartment(req.params.departmentId, req.body || {})
+      await invalidateOrganizationMemberClaims(req.organization)
       res.json({
         id: department._id,
         name: department.name,
@@ -302,6 +305,103 @@ router.put('/:orgId/departments/:departmentId',
   }
 )
 
+router.delete('/:orgId/departments/:departmentId',
+  requireAuth,
+  requireOrganizationMember,
+  requireIdentityPermission('departments.manage'),
+  async (req, res) => {
+    try {
+      const department = req.organization.getDepartmentById(req.params.departmentId)
+      if (!department) {
+        return res.status(404).json({ error: 'Department not found' })
+      }
+      if (department.isSystem) {
+        return res.status(400).json({
+          error: 'The General department is the organization root and cannot be deleted'
+        })
+      }
+
+      const teamCount = await Team.countDocuments({
+        organization: req.organization._id,
+        department: department._id
+      })
+      if (teamCount > 0) {
+        return res.status(400).json({
+          error: `Move or delete ${teamCount} team${teamCount === 1 ? '' : 's'} before deleting this department`
+        })
+      }
+
+      await req.organization.removeDepartment(department._id)
+      await invalidateOrganizationMemberClaims(req.organization)
+      res.json({ message: 'Department deleted successfully' })
+    } catch (error) {
+      console.error('Delete department error:', error)
+      res.status(400).json({ error: error.message || 'Failed to delete department' })
+    }
+  }
+)
+
+router.get('/:orgId/branches',
+  requireAuth,
+  requireOrganizationMember,
+  async (req, res) => {
+    try {
+      res.json({ branches: (req.organization.branches || []).map(serializeBranch) })
+    } catch (error) {
+      console.error('Get branches error:', error)
+      res.status(500).json({ error: 'Failed to get branches' })
+    }
+  }
+)
+
+router.post('/:orgId/branches',
+  requireAuth,
+  requireOrganizationMember,
+  requireIdentityPermission('locations.manage'),
+  async (req, res) => {
+    try {
+      const branch = await req.organization.addBranch(req.body || {})
+      await invalidateOrganizationMemberClaims(req.organization)
+      res.status(201).json(serializeBranch(branch))
+    } catch (error) {
+      console.error('Create branch error:', error)
+      res.status(400).json({ error: error.message || 'Failed to create branch' })
+    }
+  }
+)
+
+router.put('/:orgId/branches/:branchId',
+  requireAuth,
+  requireOrganizationMember,
+  requireIdentityPermission('locations.manage'),
+  async (req, res) => {
+    try {
+      const branch = await req.organization.updateBranch(req.params.branchId, req.body || {})
+      await invalidateOrganizationMemberClaims(req.organization)
+      res.json(serializeBranch(branch))
+    } catch (error) {
+      console.error('Update branch error:', error)
+      res.status(400).json({ error: error.message || 'Failed to update branch' })
+    }
+  }
+)
+
+router.delete('/:orgId/branches/:branchId',
+  requireAuth,
+  requireOrganizationMember,
+  requireIdentityPermission('locations.manage'),
+  async (req, res) => {
+    try {
+      await req.organization.removeBranch(req.params.branchId)
+      await invalidateOrganizationMemberClaims(req.organization)
+      res.json({ message: 'Branch deleted successfully' })
+    } catch (error) {
+      console.error('Delete branch error:', error)
+      res.status(400).json({ error: error.message || 'Failed to delete branch' })
+    }
+  }
+)
+
 /**
  * Update organization
  * PUT /api/organizations/:orgId
@@ -310,7 +410,7 @@ router.put('/:orgId/departments/:departmentId',
 router.put('/:orgId',
   requireAuth,
   requireOrganizationMember,
-  requireOrganizationAdmin,
+  requireIdentityPermission('organization.manage'),
   async (req, res) => {
     try {
       const { name, description, settings } = req.body
@@ -388,36 +488,32 @@ router.put('/:orgId',
 router.delete('/:orgId',
   requireAuth,
   requireOrganizationMember,
-  requireOrganizationOwner,
+  requireIdentityPermission('organization.delete'),
   async (req, res) => {
     try {
       const organization = req.organization
+      const result = await deleteOrganizationCascade(organization, { deletedBy: req.user._id })
+      await invalidateOrganizationMemberClaims(organization)
+      const currentUserFallback = (result.fallbackAssignments || []).find(
+        assignment => assignment.accountId === req.user._id.toString()
+      )?.currentOrganization || null
 
-      // Delete Zulip realm first (if exists)
-      try {
-        await zulipService.deleteZulipRealm(organization)
-        console.log('✅ Zulip realm deleted for:', organization.name)
-      } catch (zulipError) {
-        console.error('❌ Failed to delete Zulip realm:', zulipError)
-        // Continue with organization deletion even if Zulip cleanup fails
+      if (req.session) {
+        req.session.currentOrganization = currentUserFallback
       }
 
-      // Remove organization from all members' accounts
-      const memberIds = organization.members.map(m => m.account)
-      await Account.updateMany(
-        { _id: { $in: memberIds } },
-        {
-          $pull: { organizations: { organization: organization._id } },
-          $unset: { currentOrganization: '' }
-        }
-      )
-
-      // Delete the organization
-      await Organization.findByIdAndDelete(req.params.orgId)
+      const fallbackOrganization = currentUserFallback
+        ? await Organization.findById(currentUserFallback).select('name').lean()
+        : null
 
       console.log('✅ Organization deleted:', organization.name, 'by', req.user.email)
 
-      res.json({ message: 'Organization deleted successfully' })
+      res.json({
+        message: 'Organization deleted successfully',
+        currentOrganization: fallbackOrganization
+          ? { id: fallbackOrganization._id, name: fallbackOrganization.name }
+          : null
+      })
     } catch (error) {
       console.error('Delete organization error:', error)
       res.status(500).json({ error: 'Failed to delete organization' })
@@ -471,7 +567,7 @@ router.post('/:orgId/switch',
 router.post('/:orgId/transfer-ownership',
   requireAuth,
   requireOrganizationMember,
-  requireOrganizationOwner,
+  requireIdentityPermission('owner.transfer'),
   async (req, res) => {
     try {
       const { newOwnerId } = req.body

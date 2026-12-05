@@ -12,13 +12,12 @@ import { signupVerifyAndOnboard } from './authTestHelper.js';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'seemplify-assistant-'));
 const files = {
   password: path.join(root, 'admin-password'), session: path.join(root, 'session-secret'),
-  terra: path.join(root, 'terra-secret'), xKey: path.join(root, 'x-key'),
+  xKey: path.join(root, 'x-key'),
   esignKey: path.join(root, 'esign-key'), nylasKey: path.join(root, 'nylas-key'),
   knowledge: path.join(root, 'knowledge-secret')
 };
 fs.writeFileSync(files.password, 'Assistant-Admin-Password-2026!');
 fs.writeFileSync(files.session, 'assistant-session-secret-longer-than-twenty-characters');
-fs.writeFileSync(files.terra, 'assistant-terra-secret-longer-than-twenty-characters');
 fs.writeFileSync(files.xKey, Buffer.alloc(32, 71).toString('base64url'));
 fs.writeFileSync(files.esignKey, Buffer.alloc(32, 72).toString('base64url'));
 fs.writeFileSync(files.nylasKey, Buffer.alloc(32, 73).toString('base64url'));
@@ -29,8 +28,7 @@ Object.assign(process.env, {
   SUBSCRIPTION_ENFORCEMENT_ENABLED: 'true',
   FRONTEND_DIST: path.join(root, 'missing-frontend'), PUBLIC_URL: 'http://127.0.0.1:5496',
   ADMIN_EMAIL: 'assistant-admin@example.test', ADMIN_PASSWORD_FILE: files.password,
-  SESSION_SECRET_FILE: files.session, TERRA_GATEWAY_SHARED_SECRET_FILE: files.terra,
-  TERRA_GATEWAY_BASE_URL: 'http://terra.test', AI_WORKER_CONCURRENCY: '1', EMAIL_MODE: 'log',
+  SESSION_SECRET_FILE: files.session, AI_WORKER_CONCURRENCY: '1', EMAIL_MODE: 'log',
   KNOWLEDGE_STORAGE_DIR: path.join(root, 'knowledge'),
   KNOWLEDGE_RUNTIME_BASE_URL: 'http://knowledge.test',
   KNOWLEDGE_RUNTIME_SHARED_SECRET_FILE: files.knowledge,
@@ -62,6 +60,7 @@ let knowledgeSourceRef = '';
 let invalidKnowledge = false;
 let nylasReadUnavailable = false;
 let nylasAuthorizationRejected = false;
+let nylasGrantCapacityFailuresRemaining = 0;
 let assistantKnowledgeBaseId = '';
 let assistantKnowledgeDocumentId = '';
 let assistantKnowledgeSourceRef = '';
@@ -131,7 +130,7 @@ globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => 
     });
   }
   if (url.origin === 'http://terra.test' && url.pathname === '/v1/status') {
-    return json({ runtimeProfile: 'experience-management', health: { ok: true }, providerLabel: 'Terra', model: 'gpt-5.6-terra' });
+    return json({ runtimeProfile: 'experience-management', health: { ok: true }, providerLabel: 'Terra', model: 'gpt-5.6-sol' });
   }
   if (url.origin === 'http://terra.test' && url.pathname === '/v1/complete') {
     let data: unknown;
@@ -191,8 +190,8 @@ globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => 
       };
     } else throw new Error(`Unexpected Terra activity ${String(body?.activity)}`);
     return json({
-      runtimeProfile: 'experience-management', data, provider: 'terra', providerLabel: 'Terra',
-      engine: 'codex', model: 'gpt-5.6-terra', usage: { inputTokens: 100, outputTokens: 30 },
+      runtimeProfile: 'experience-management', data, provider: 'codex', providerLabel: 'Terra',
+      engine: 'codex', model: 'gpt-5.6-sol', usage: { inputTokens: 100, outputTokens: 30 },
       metrics: { latencyMs: 50, queueWaitMs: 2 }
     });
   }
@@ -205,7 +204,20 @@ globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => 
     throw new Error('Nylas read endpoint is intentionally offline for idempotency replay.');
   }
   if (url.pathname === '/v3/connect/token' && method === 'POST') {
+    if (nylasGrantCapacityFailuresRemaining > 0) {
+      nylasGrantCapacityFailuresRemaining -= 1;
+      return json({ error: { type: 'invalid_request_error', message: 'Maximum number of grants reached for Organization authentication' } }, 400);
+    }
     return json({ data: { grant_id: 'grant-private-123', email: 'owner-mailbox@example.test', provider: 'google' } });
+  }
+  if (url.pathname === '/v3/grants' && method === 'GET') {
+    return json({ data: [{
+      id: 'grant-oldest-001', email: 'oldest@example.test', provider: 'microsoft',
+      grant_status: 'valid', created_at: 1_700_000_000
+    }] });
+  }
+  if (url.pathname === '/v3/grants/grant-oldest-001' && method === 'DELETE') {
+    return json({ data: { id: 'grant-oldest-001' } });
   }
   if (url.pathname === '/v3/grants/grant-private-123/threads' && method === 'GET') {
     return json({ data: [{
@@ -319,14 +331,17 @@ globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => 
 };
 
 const { app } = await import('../src/app.js');
-const { createJob, db, getJob, insertInsight, updateJob } = await import('../src/database.js');
+const { stopCodexClients } = await import('../src/codexAppServer.js');
+const { db, getJob, insertInsight, updateJob } = await import('../src/database.js');
+const { createAiJobFixture } = await import('./aiJobFixtures.js');
 const { executeAiJob } = await import('../src/aiJobs.js');
 const { assistantEmailExecutionSnapshot, publishAssistantChanged } = await import('../src/assistant.js');
 const { boundedEvidence } = await import('../src/assistantRoutes.js');
 const { assistantEmailSummaryResult } = await import('../src/assistantSchemas.js');
 const { createKnowledgeBase } = await import('../src/knowledgeRepository.js');
 
-after(() => {
+after(async () => {
+  await stopCodexClients();
   globalThis.fetch = originalFetch;
   db.close();
   fs.rmSync(root, { recursive: true, force: true });
@@ -342,7 +357,7 @@ async function finishJob(jobId: string) {
   return result;
 }
 
-test('Nylas assistant is durable, grounded, encrypted, isolated, and sends only explicitly reviewed replies', async () => {
+test('Nylas assistant is durable, grounded, encrypted, isolated, and sends only explicitly reviewed email', async () => {
   const longEmailSnapshot = assistantEmailExecutionSnapshot({
     thread: {
       id: 'long-thread',
@@ -425,6 +440,8 @@ test('Nylas assistant is durable, grounded, encrypted, isolated, and sends only 
   assert.equal(authorizeUrl.pathname, '/v3/connect/auth');
   assert.equal(authorizeUrl.searchParams.get('access_type'), 'online');
   assert.equal(authorizeUrl.searchParams.get('response_type'), 'code');
+  assert.equal(authorizeUrl.searchParams.has('code_challenge'), false);
+  assert.equal(authorizeUrl.searchParams.has('code_challenge_method'), false);
   const googleScopes = (authorizeUrl.searchParams.get('scope') || '').split(/\s+/u);
   assert.ok(googleScopes.includes('https://www.googleapis.com/auth/gmail.readonly'));
   assert.ok(googleScopes.includes('https://www.googleapis.com/auth/gmail.send'));
@@ -445,14 +462,28 @@ test('Nylas assistant is durable, grounded, encrypted, isolated, and sends only 
   assert.match(String(wrongState.headers.location), /nylas=error/u);
   assert.equal(fetchCalls.filter((call) => call.url.endsWith('/v3/connect/token')).length, tokenCallsBeforeWrongState);
 
+  nylasGrantCapacityFailuresRemaining = 1;
+  const tokenCallsBeforeCapacityRecovery = fetchCalls.filter((call) => call.url.endsWith('/v3/connect/token')).length;
   const callback = await request(app).get('/api/integrations/nylas/callback')
     .query({ state, code: 'oauth-code-1', userId: 'attacker', spaceId: 'attacker-space' }).redirects(0).expect(302);
   assert.match(String(callback.headers.location), /nylas=connected/u);
+  assert.equal(
+    fetchCalls.filter((call) => call.url.endsWith('/v3/connect/token')).length,
+    tokenCallsBeforeCapacityRecovery + 2
+  );
+  const oldestGrantLookup = fetchCalls.find((call) => new URL(call.url).pathname === '/v3/grants')!;
+  const oldestGrantLookupUrl = new URL(oldestGrantLookup.url);
+  assert.equal(oldestGrantLookupUrl.searchParams.get('limit'), '1');
+  assert.equal(oldestGrantLookupUrl.searchParams.get('sort_by'), 'created_at');
+  assert.equal(oldestGrantLookupUrl.searchParams.get('order_by'), 'asc');
+  assert.ok(fetchCalls.some((call) => call.method === 'DELETE'
+    && new URL(call.url).pathname === '/v3/grants/grant-oldest-001'));
   const exchange = fetchCalls.find((call) => call.url.endsWith('/v3/connect/token'))!;
+  assert.equal('code_verifier' in exchange.body, false);
   assert.deepEqual(exchange.body, {
     client_id: 'assistant-test-client', client_secret: 'assistant-test-api-key-not-live',
     grant_type: 'authorization_code', redirect_uri: 'http://127.0.0.1:5496/api/integrations/nylas/callback',
-    code: 'oauth-code-1', code_verifier: 'nylas'
+    code: 'oauth-code-1'
   });
   const connectionRow = db.prepare('SELECT * FROM assistant_nylas_connections').get() as any;
   assert.equal(connectionRow.user_id, ownerId); assert.equal(connectionRow.space_id, ownerSpace.id);
@@ -604,6 +635,21 @@ test('Nylas assistant is durable, grounded, encrypted, isolated, and sends only 
   assert.ok(calendarRead);
   assert.equal(new URL(calendarRead.url).searchParams.get('calendar_id'), 'calendar-1');
 
+  const connectedScopes = connectionRow.scopes_json;
+  db.prepare('UPDATE assistant_nylas_connections SET scopes_json=? WHERE id=?')
+    .run(JSON.stringify(['https://www.googleapis.com/auth/gmail.readonly']), firstConnectionId);
+  const calendarCallsBeforeScopeGuard = fetchCalls.filter((call) => /\/v3\/grants\/[^/]+\/(calendars|events)/u.test(call.url)).length;
+  const calendarScopeRequired = await owner.get('/api/assistant/calendar/calendars')
+    .query({ connectionId: firstConnectionId }).expect(409);
+  assert.equal(calendarScopeRequired.body.code, 'NYLAS_CALENDAR_SCOPE_REQUIRED');
+  assert.equal(calendarScopeRequired.body.error, 'Reconnect this mailbox to approve calendar access.');
+  assert.equal(
+    fetchCalls.filter((call) => /\/v3\/grants\/[^/]+\/(calendars|events)/u.test(call.url)).length,
+    calendarCallsBeforeScopeGuard
+  );
+  db.prepare('UPDATE assistant_nylas_connections SET scopes_json=? WHERE id=?')
+    .run(connectedScopes, firstConnectionId);
+
   const summaryIdempotency = '10000000-0000-4000-8000-000000000001';
   const summaryCreated = await owner.post('/api/assistant/runs/email-summary').set('idempotency-key', summaryIdempotency)
     .send({ connectionId: firstConnectionId, threadId: 'thread-1' }).expect(202);
@@ -634,7 +680,7 @@ test('Nylas assistant is durable, grounded, encrypted, isolated, and sends only 
   await finishJob(summaryCreated.body.jobId);
   const summaryRun = await owner.get(`/api/assistant/runs/${summaryCreated.body.run.id}`).expect(200);
   assert.equal(summaryRun.body.state, 'completed'); assert.equal(summaryRun.body.output.actionItems[0].sourceMessageId, 'msg-1');
-  assert.equal(summaryRun.body.runtime.model, 'gpt-5.6-terra');
+  assert.equal(summaryRun.body.runtime.model, 'gpt-5.6-sol');
   const summaryTerraCall = fetchCalls.find((call) => call.body?.activity === 'experience.assistant.email_summarise')!;
   const summaryPrompt = JSON.stringify(summaryTerraCall.body.messages);
   assert.match(summaryPrompt, new RegExp(distinctiveEmailSentence.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u'));
@@ -711,6 +757,53 @@ test('Nylas assistant is durable, grounded, encrypted, isolated, and sends only 
   }).expect(200);
   assert.equal(idempotentReply.body.idempotent, true);
   assert.equal(fetchCalls.filter((call) => new URL(call.url).pathname.endsWith('/messages/send')).length, 1);
+
+  const aiCompose = await owner.post('/api/assistant/runs/email-compose-draft')
+    .set('idempotency-key', '10000000-0000-4000-8000-000000000098').send({
+      connectionId: firstConnectionId,
+      to: [{ name: 'New Customer', email: 'new.customer@example.test' }],
+      cc: [], bcc: [], subject: 'Account review', tone: 'warm',
+      instructions: 'Invite the customer to review the attached account summary next Tuesday.'
+    }).expect(202);
+  assert.equal(aiCompose.body.run.subjectRef, null);
+  await finishJob(aiCompose.body.jobId);
+  const aiComposeDraft = await owner.get(`/api/assistant/runs/${aiCompose.body.run.id}`).expect(200);
+  assert.equal(aiComposeDraft.body.draft.revision, 1);
+  const composeAiCall = fetchCalls.filter((call) => call.body?.activity === 'experience.assistant.email_draft').at(-1)!;
+  assert.match(JSON.stringify(composeAiCall.body.messages), /Draft a new email for human review/u);
+  assert.match(JSON.stringify(composeAiCall.body.messages), /new\.customer@example\.test/u);
+
+  const composeKey = '10000000-0000-4000-8000-000000000099';
+  const composeInput = {
+    connectionId: firstConnectionId,
+    to: [{ name: 'New Customer', email: 'new.customer@example.test' }],
+    cc: [{ email: 'account.team@example.test' }],
+    bcc: [],
+    subject: 'Welcome to the account review',
+    body: '<p>Hello,</p><p>Your account review is ready.</p>',
+    confirmation: 'send'
+  };
+  const sentMessage = await owner.post('/api/assistant/mailbox/messages/send')
+    .set('idempotency-key', composeKey).send(composeInput).expect(201);
+  assert.equal(sentMessage.body.run.subjectRef, null);
+  assert.equal(sentMessage.body.run.externalDispatched, true);
+  assert.equal(sentMessage.body.delivery.mode, 'compose');
+  assert.deepEqual(sentMessage.body.delivery.recipients,
+    ['new.customer@example.test', 'account.team@example.test']);
+  const composeProviderCall = fetchCalls.filter((call) => new URL(call.url).pathname.endsWith('/messages/send')).at(-1)!;
+  assert.deepEqual(composeProviderCall.body.to, [{ name: 'New Customer', email: 'new.customer@example.test' }]);
+  assert.deepEqual(composeProviderCall.body.cc, [{ email: 'account.team@example.test' }]);
+  assert.equal('reply_to_message_id' in composeProviderCall.body, false);
+  const composeRow = db.prepare('SELECT input_snapshot_json FROM assistant_runs WHERE id=?')
+    .get(sentMessage.body.run.id) as { input_snapshot_json: string };
+  assert.equal(composeRow.input_snapshot_json.includes('new.customer@example.test'), false);
+  await owner.post('/api/assistant/mailbox/messages/send')
+    .set('idempotency-key', composeKey).send(composeInput).expect(200)
+    .expect(({ body }) => assert.equal(body.idempotent, true));
+  assert.equal(fetchCalls.filter((call) => new URL(call.url).pathname.endsWith('/messages/send')).length, 2);
+  await owner.post('/api/assistant/mailbox/messages/send')
+    .set('idempotency-key', composeKey).send({ ...composeInput, subject: 'Changed intent' }).expect(409);
+  assert.equal(fetchCalls.filter((call) => new URL(call.url).pathname.endsWith('/messages/send')).length, 2);
 
   const survey = await owner.post('/api/surveys').send({ title: 'Grounded assistant evidence', questions: [] }).expect(201);
   const insight = insertInsight(survey.body.id, 'ai_insights', {
@@ -1073,6 +1166,7 @@ test('Nylas assistant is durable, grounded, encrypted, isolated, and sends only 
   const auditActions = new Set(audit.body.items.map((item: any) => item.action));
   for (const expected of [
     'assistant.oauth.connected',
+    'assistant.oauth.capacity_rotated',
     'assistant.mailbox.threads_read',
     'assistant.mailbox.thread_read',
     'assistant.calendar.events_read',
@@ -1080,6 +1174,7 @@ test('Nylas assistant is durable, grounded, encrypted, isolated, and sends only 
     'assistant.run.completed',
     'assistant.draft.edited',
     'assistant.mailbox.reply_sent',
+    'assistant.mailbox.message_sent',
     'assistant.action.promoted',
     'assistant.action.updated',
     'assistant.reminder.created',
@@ -1091,13 +1186,13 @@ test('Nylas assistant is durable, grounded, encrypted, isolated, and sends only 
   const runs = await owner.get('/api/assistant/runs').expect(200);
   assert.ok(Array.isArray(runs.body)); assert.ok(runs.body.length >= 4);
   assert.ok(runs.body.every((run: any) => run.advisoryOnly === true));
-  assert.equal(runs.body.filter((run: any) => run.externalDispatched).length, 1);
+  assert.equal(runs.body.filter((run: any) => run.externalDispatched).length, 2);
 
   const monthStart = new Date(); monthStart.setUTCDate(1); monthStart.setUTCHours(0, 0, 0, 0);
   let monthlyJobs = Number((db.prepare('SELECT COUNT(*) count FROM ai_jobs WHERE space_id=? AND created_at>=?')
     .get(ownerSpace.id, monthStart.toISOString()) as any).count);
   while (monthlyJobs < 100) {
-    const filler = createJob('survey.improve', { quotaFixture: monthlyJobs }, ownerSpace.id, null, null, ownerId);
+    const filler = createAiJobFixture('survey.improve', { quotaFixture: monthlyJobs }, ownerSpace.id, null, null, ownerId);
     updateJob(filler.id, { state: 'completed', stage: 'completed', progress: 100, completedAt: new Date().toISOString() });
     monthlyJobs += 1;
   }
@@ -1208,6 +1303,7 @@ test('Nylas assistant is durable, grounded, encrypted, isolated, and sends only 
       && url.pathname !== '/v3/connect/token';
   });
   assert.deepEqual(providerWrites.map((call) => new URL(call.url).pathname), [
+    '/v3/grants/grant-private-123/messages/send',
     '/v3/grants/grant-private-123/messages/send'
   ]);
 

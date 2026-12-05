@@ -10,6 +10,8 @@ const {
   AppError,
 } = require('../middleware');
 const { logLeavePolicyUpdated } = require('../services/auditService');
+const { queueAttendanceEvent } = require('../services/attendanceIntegrationService');
+const { getPolicyLeaveTypes, LEGACY_POLICY_FIELDS } = require('../services/leaveEntitlementService');
 
 // Apply auth and org middleware to all routes
 router.use(requireAuth);
@@ -18,7 +20,16 @@ router.use(requireOrganization);
 // Get current organization's leave policy
 router.get('/', asyncHandler(async (req, res) => {
   const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
-  res.json({ policy });
+  const serializedPolicy = policy.toObject();
+  const requestRulesByKey = new Map(
+    getPolicyLeaveTypes(policy, { includeInactive: true })
+      .map((definition) => [definition.key, definition])
+  );
+  serializedPolicy.leaveTypes = serializedPolicy.leaveTypes.map((definition) => ({
+    ...definition,
+    ...requestRulesByKey.get(definition.key),
+  }));
+  res.json({ policy: serializedPolicy });
 }));
 
 // Get default policy values
@@ -77,8 +88,29 @@ router.put('/',
       }
     }
 
+    // Keep the canonical definitions aligned while legacy policy fields are
+    // still accepted during migration.
+    for (const [key, legacyField] of Object.entries(LEGACY_POLICY_FIELDS)) {
+      if (updates[legacyField] === undefined) continue;
+      const definition = policy.leaveTypes.find((item) => item.key === key);
+      if (definition) {
+        definition.defaultDays = Math.max(0, Number(updates[legacyField]));
+        definition.updatedAt = new Date();
+        definition.updatedBy = req.user.id;
+      }
+    }
+
     policy.updatedBy = req.user.id;
     await policy.save();
+    if (updates.holidays !== undefined || updates.holidayCalendar !== undefined) {
+      await queueAttendanceEvent('holiday.calendar.updated', {
+        organizationId: req.organizationId,
+        holidayId: 'calendar',
+        calendar: policy.holidayCalendar,
+        holidays: policy.holidays.map(holiday => ({ holidayId: holiday._id, name: holiday.name, date: holiday.date, isRecurring: holiday.isRecurring })),
+        updatedAt: policy.updatedAt,
+      });
+    }
 
     // Log audit
     await logLeavePolicyUpdated(policy, req.user, req, previousPolicy);
@@ -125,6 +157,16 @@ router.post('/holidays',
 
     policy.updatedBy = req.user.id;
     await policy.save();
+    const addedHoliday = policy.holidays[policy.holidays.length - 1];
+    await queueAttendanceEvent('holiday.updated', {
+      organizationId: req.organizationId,
+      holidayId: addedHoliday._id.toString(),
+      name: addedHoliday.name,
+      date: addedHoliday.date,
+      isRecurring: addedHoliday.isRecurring,
+      status: 'active',
+      updatedAt: policy.updatedAt,
+    });
 
     res.json({
       success: true,
@@ -151,6 +193,10 @@ router.delete('/holidays',
 
     const holidayDate = new Date(date).toISOString().split('T')[0];
 
+    const removedHoliday = policy.holidays.find(h => {
+      const existingDate = new Date(h.date).toISOString().split('T')[0];
+      return existingDate === holidayDate;
+    });
     policy.holidays = policy.holidays.filter(h => {
       const existingDate = new Date(h.date).toISOString().split('T')[0];
       return existingDate !== holidayDate;
@@ -158,6 +204,15 @@ router.delete('/holidays',
 
     policy.updatedBy = req.user.id;
     await policy.save();
+    if (removedHoliday) await queueAttendanceEvent('holiday.cancelled', {
+      organizationId: req.organizationId,
+      holidayId: removedHoliday._id.toString(),
+      name: removedHoliday.name,
+      date: removedHoliday.date,
+      isRecurring: removedHoliday.isRecurring,
+      status: 'cancelled',
+      updatedAt: policy.updatedAt,
+    });
 
     res.json({
       success: true,
@@ -205,17 +260,12 @@ router.get('/holidays', asyncHandler(async (req, res) => {
 router.get('/entitlements', asyncHandler(async (req, res) => {
   const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
 
-  const entitlements = {
-    annual: policy.annualLeaveDays,
-    sick: policy.sickLeaveDays,
-    personal: policy.personalLeaveDays,
-    maternity: policy.maternityLeaveDays,
-    paternity: policy.paternityLeaveDays,
-    unpaid: policy.unpaidLeaveDays,
-  };
+  const leaveTypes = getPolicyLeaveTypes(policy);
+  const entitlements = Object.fromEntries(leaveTypes.map((definition) => [definition.key, definition.defaultDays]));
 
   res.json({
     entitlements,
+    leaveTypes,
     requiresApproval: policy.requiresApproval,
     autoApproveTypes: policy.autoApproveTypes,
     maxConsecutiveDays: policy.maxConsecutiveDays,

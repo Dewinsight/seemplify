@@ -7,6 +7,7 @@ const {
   requireAuth,
   requireOrganization,
   requireLeavePermission,
+  canApproveLeaveForUser,
   requireApprovalPermission,
   createLeaveRequestLimiter,
   approvalLimiter,
@@ -25,6 +26,14 @@ const {
   logLeaveRequestCancelled,
 } = require('../services/auditService');
 const emailService = require('../services/emailService');
+const { queueLeaveEvent } = require('../services/attendanceIntegrationService');
+const { normalizeLeaveTypeKey } = require('../services/leaveEntitlementService');
+const { fetchOrganizationRoster } = require('../services/rosterService');
+const { buildCalendarAnalytics, daysInRange } = require('../services/calendarAnalyticsService');
+const {
+  persistLeaveRequestAndBalance,
+  runWithTransactionFallback,
+} = require('../services/leaveRequestPersistence');
 
 // Apply auth and org middleware to all routes
 router.use(requireAuth);
@@ -111,7 +120,7 @@ router.get('/approvals',
     };
 
     // If user has full org permissions, show all pending
-    if (req.hasFullAccess || req.organizationRole === 'admin' || req.organizationRole === 'hr_manager') {
+    if (req.hasFullAccess || (!req.hasCentralAuthorization && (req.organizationRole === 'admin' || req.organizationRole === 'hr_manager'))) {
       // Show all pending requests for org
     } else if (req.hasDepartmentHeadAccess) {
       query.userId = { $in: req.scopedEmployeeIds || [] };
@@ -182,7 +191,7 @@ router.get('/team',
     };
 
     // If not full access, filter to team members
-    if (!req.hasFullAccess && req.organizationRole !== 'admin' && req.organizationRole !== 'hr_manager') {
+    if (!req.hasFullAccess && (req.hasCentralAuthorization || (req.organizationRole !== 'admin' && req.organizationRole !== 'hr_manager'))) {
       if (req.hasDepartmentHeadAccess) {
         query.userId = { $in: req.scopedEmployeeIds || [] };
       } else {
@@ -244,7 +253,7 @@ router.get('/all',
     };
 
     // Only admins and HR managers can use this endpoint
-    if (req.organizationRole !== 'admin' && req.organizationRole !== 'hr_manager' && !req.hasFullAccess) {
+    if (!req.hasFullAccess && (req.hasCentralAuthorization || (req.organizationRole !== 'admin' && req.organizationRole !== 'hr_manager'))) {
       return res.status(403).json({
         error: 'Admin or HR Manager role required',
         code: 'PERMISSION_DENIED',
@@ -280,9 +289,47 @@ router.get('/all',
   })
 );
 
-// Get calendar data (all approved leaves for the org)
+// Management calendar: organization requests plus workforce coverage analytics.
+router.get('/calendar/organization', requireLeavePermission('view_all_leaves'), asyncHandler(async (req, res) => {
+  const { startDate, endDate } = req.query;
+  if (!startDate || !endDate) {
+    throw new AppError('startDate and endDate are required', 400, 'INVALID_PARAMS');
+  }
+  try {
+    daysInRange(startDate, endDate);
+  } catch (error) {
+    throw new AppError(error.message, 400, 'INVALID_DATE_RANGE');
+  }
+
+  const [rawRequests, roster] = await Promise.all([
+    LeaveRequest.find({
+      organizationId: req.organizationId,
+      status: { $in: ['pending', 'approved'] },
+      startDate: { $lte: new Date(endDate) },
+      endDate: { $gte: new Date(startDate) },
+    }).select('userId userName userEmail leaveType leaveTypeName startDate endDate numberOfDays status teamId teamName reason assignedApprover approvedBy createdAt timezone').sort({ startDate: 1 }).lean(),
+    fetchOrganizationRoster(req.organizationId),
+  ]);
+  const rosterByUserId = new Map(roster.map((member) => [String(member.userId), member]));
+  const requests = rawRequests.map((request) => {
+    const member = rosterByUserId.get(String(request.userId));
+    const teamIds = new Set(member?.teamIds || []);
+    for (const assignment of member?.teamAssignments || []) {
+      if (assignment?.teamId) teamIds.add(String(assignment.teamId));
+    }
+    if (request.teamId) teamIds.add(String(request.teamId));
+    return { ...request, teamIds: Array.from(teamIds) };
+  });
+
+  res.json({
+    requests,
+    ...buildCalendarAnalytics({ startDate, endDate, roster, requests }),
+  });
+}));
+
+// Personal calendar: only the signed-in employee's active leave requests.
 router.get('/calendar', asyncHandler(async (req, res) => {
-  const { startDate, endDate, teamId } = req.query;
+  const { startDate, endDate } = req.query;
 
   if (!startDate || !endDate) {
     throw new AppError('startDate and endDate are required', 400, 'INVALID_PARAMS');
@@ -290,17 +337,14 @@ router.get('/calendar', asyncHandler(async (req, res) => {
 
   const query = {
     organizationId: req.organizationId,
-    status: 'approved',
+    userId: req.user.id,
+    status: { $in: ['pending', 'approved'] },
     startDate: { $lte: new Date(endDate) },
     endDate: { $gte: new Date(startDate) },
   };
 
-  if (teamId) {
-    query.teamId = teamId;
-  }
-
   const requests = await LeaveRequest.find(query)
-    .select('userId userName leaveType startDate endDate numberOfDays teamName')
+    .select('userId userName userEmail leaveType leaveTypeName startDate endDate numberOfDays status teamName reason assignedApprover approvedBy createdAt timezone')
     .sort({ startDate: 1 });
 
   res.json({ requests });
@@ -322,25 +366,48 @@ router.get('/:id', asyncHandler(async (req, res) => {
   // Verify access (own request or has view permission)
   if (request.userId !== req.user.id) {
     // Check if user has permission to view others' requests
-    const hasPermission = req.hasFullAccess ||
-      req.organizationRole === 'admin' ||
-      req.organizationRole === 'hr_manager' ||
-      req.hasDepartmentHeadAccess ||
-      req.teamPermissions?.includes('view_team_leaves');
+    const centrallyScopedIds = new Set((req.teamPermissionRows || [])
+      .flatMap((row) => row.directReports || row.directReportAccountIds || [])
+      .map(String));
+    const centralCanView = req.hasCentralAuthorization && (
+      req.organizationPermissions?.includes('view_all_leaves') ||
+      ((req.organizationPermissions?.includes('view_team_leaves') ||
+        req.organizationPermissions?.includes('view_direct_reports_leaves')) &&
+        centrallyScopedIds.has(String(request.userId)))
+    );
+    const hasPermission = req.hasFullAccess || centralCanView ||
+      (!req.hasCentralAuthorization && (
+        req.organizationRole === 'admin' ||
+        req.organizationRole === 'hr_manager' ||
+        req.hasDepartmentHeadAccess ||
+        req.teamPermissions?.includes('view_team_leaves')
+      ));
 
     if (!hasPermission) {
       throw new AppError('Access denied', 403, 'ACCESS_DENIED');
     }
   }
 
-  res.json({ request });
+  const userinfo = req.user?.userinfo || req.user;
+  const approvalCheck = request.status === 'pending'
+    ? await canApproveLeaveForUser(req.user.id, request.userId, request.organizationId, userinfo)
+    : { canApprove: false };
+
+  res.json({
+    request,
+    permissions: {
+      canApprove: Boolean(approvalCheck.canApprove),
+      canReject: Boolean(approvalCheck.canApprove),
+    },
+  });
 }));
 
 // Create leave request
 router.post('/',
   createLeaveRequestLimiter,
   asyncHandler(async (req, res) => {
-    const { leaveType, startDate, endDate, reason, teamId } = req.body;
+    const { startDate, endDate, reason, teamId } = req.body;
+    const leaveType = normalizeLeaveTypeKey(req.body.leaveType);
 
     // Validate required fields
     if (!leaveType || !startDate || !endDate) {
@@ -349,9 +416,16 @@ router.post('/',
 
     // Get policy for validation
     const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
+    const leaveTypeDefinition = policy.getLeaveType(leaveType);
+    if (!leaveTypeDefinition) {
+      throw new AppError('This leave type is not available for requests', 400, 'LEAVE_TYPE_NOT_AVAILABLE');
+    }
 
     // Validate dates
-    const validation = validateLeaveDates(startDate, endDate, policy);
+    const validation = validateLeaveDates(startDate, endDate, policy, {
+      maxConsecutiveDays: leaveTypeDefinition.effectiveMaxConsecutiveDays,
+      leaveTypeName: leaveTypeDefinition.name,
+    });
     if (!validation.isValid) {
       throw new AppError(validation.errors.join(', '), 400, 'VALIDATION_ERROR');
     }
@@ -363,7 +437,8 @@ router.post('/',
       req.user.id,
       req.user.email,
       req.user.name,
-      req.organizationId
+      req.organizationId,
+      new Date(startDate).getFullYear()
     );
 
     // Check balance
@@ -414,6 +489,7 @@ router.post('/',
       teamName: userTeam?.name,
       teamHierarchyPath: userTeam?.hierarchyPath || [],
       leaveType,
+      leaveTypeName: leaveTypeDefinition.name,
       startDate: new Date(startDate),
       endDate: new Date(endDate),
       numberOfDays,
@@ -440,27 +516,18 @@ router.post('/',
 
     // Reserve balance for pending request
     balance.reserveBalance(leaveType, numberOfDays);
+    if (leaveRequest.status === 'approved') balance.useBalance(leaveType, numberOfDays);
 
-    // Save both in transaction
-    const session = await mongoose.startSession();
-    session.startTransaction();
-
-    try {
-      await leaveRequest.save({ session });
-      await balance.save({ session });
-      await session.commitTransaction();
-    } catch (error) {
-      await session.abortTransaction();
-      throw error;
-    } finally {
-      session.endSession();
-    }
+    // Use a transaction on replica sets and a compensating write on the
+    // standalone MongoDB topology used by the production core stack.
+    await persistLeaveRequestAndBalance(leaveRequest, balance);
 
     // Log audit
     await logLeaveRequestCreated(leaveRequest, req.user, req);
+    if (leaveRequest.status === 'approved') await queueLeaveEvent(leaveRequest, 'leave.approved');
 
     // Email notifications
-    if (policy.notifyApproversOnRequest) {
+    if (policy.notifyApproversOnRequest && leaveRequest.status === 'pending') {
       const lineManagerRecipients = collectLineManagerRecipients(
         userinfo,
         req.organizationId,
@@ -536,16 +603,32 @@ router.post('/:id/approve',
       }
     }
 
-    const session = await mongoose.startSession();
-    session.startTransaction();
+    const { result: approvedRequest } = await runWithTransactionFallback(async (session) => {
+      // A failed transaction can leave the in-memory document dirty. Reload it
+      // before the standalone retry so the operation starts from persisted state.
+      const requestToApprove = session
+        ? leaveRequest
+        : await LeaveRequest.findById(leaveRequest._id);
 
-    try {
+      if (!requestToApprove) {
+        throw new AppError('Leave request not found', 404, 'REQUEST_NOT_FOUND');
+      }
+      if (requestToApprove.status !== 'pending') {
+        throw new AppError(
+          `Cannot approve request with status: ${requestToApprove.status}`,
+          400,
+          'INVALID_STATUS'
+        );
+      }
+
       // Get balance
-      const balance = await LeaveBalance.findOne({
+      let balanceQuery = LeaveBalance.findOne({
         userId: leaveRequest.userId,
         organizationId: leaveRequest.organizationId,
         year: new Date(leaveRequest.startDate).getFullYear(),
-      }).session(session);
+      });
+      if (session) balanceQuery = balanceQuery.session(session);
+      const balance = await balanceQuery;
 
       if (!balance) {
         throw new AppError('Leave balance not found', 404, 'BALANCE_NOT_FOUND');
@@ -555,8 +638,8 @@ router.post('/:id/approve',
       balance.useBalance(leaveRequest.leaveType, leaveRequest.numberOfDays);
 
       // Update request
-      leaveRequest.status = 'approved';
-      leaveRequest.approvedBy = {
+      requestToApprove.status = 'approved';
+      requestToApprove.approvedBy = {
         userId: req.user.id,
         userName: req.user.name,
         userEmail: req.user.email,
@@ -570,38 +653,53 @@ router.post('/:id/approve',
       };
 
       if (idempotencyKey) {
-        leaveRequest.approvalIdempotencyKey = idempotencyKey;
+        requestToApprove.approvalIdempotencyKey = idempotencyKey;
       }
 
-      leaveRequest.addAuditLog(
+      requestToApprove.addAuditLog(
         'approved',
         req.user.id,
         req.user.name,
         `Approved by ${req.user.name} (${approvalContext.reason})`
       );
 
-      await leaveRequest.save({ session });
-      await balance.save({ session });
-      await session.commitTransaction();
-    } catch (error) {
-      await session.abortTransaction();
-      throw error;
-    } finally {
-      session.endSession();
-    }
+      if (session) {
+        await requestToApprove.save({ session });
+        await balance.save({ session });
+      } else {
+        const originalRequest = await LeaveRequest.findById(requestToApprove._id).lean();
+        await requestToApprove.save();
+        try {
+          await balance.save();
+        } catch (error) {
+          // Compensate if the second standalone write fails.
+          if (originalRequest) {
+            try {
+              await LeaveRequest.replaceOne({ _id: requestToApprove._id }, originalRequest);
+            } catch (rollbackError) {
+              error.rollbackError = rollbackError;
+            }
+          }
+          throw error;
+        }
+      }
+
+      return requestToApprove;
+    });
 
     // Log audit
-    await logLeaveRequestApproved(leaveRequest, req.user, req, comment);
+    await logLeaveRequestApproved(approvedRequest, req.user, req, comment);
+    await queueLeaveEvent(approvedRequest, 'leave.updated');
 
     // Email notifications
     const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
     if (policy.notifyRequesterOnDecision) {
-      await emailService.sendLeaveRequestApproved(leaveRequest);
+      await emailService.sendLeaveRequestApproved(approvedRequest);
     }
 
     res.json({
       success: true,
-      request: leaveRequest,
+      request: approvedRequest,
     });
   })
 );
@@ -755,6 +853,7 @@ router.delete('/:id', asyncHandler(async (req, res) => {
 
   // Log audit
   await logLeaveRequestCancelled(leaveRequest, req.user, req, reason);
+  await queueLeaveEvent(leaveRequest, 'leave.cancelled');
 
   // Email notifications
   const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);

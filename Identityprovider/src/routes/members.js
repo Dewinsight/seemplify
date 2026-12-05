@@ -3,33 +3,39 @@ import { Account } from '../models/Account.js'
 import { Organization } from '../models/Organization.js'
 import { OrganizationInvite } from '../models/OrganizationInvite.js'
 import { Team } from '../models/Team.js'
-import { getHubApps } from '../config/hubApps.js'
-import {
-  getPayrollBankAccountTypes,
-  normalizePayrollBankCountry
-} from '../config/payrollBankJurisdictions.js'
+import { getOrganizationManagedHubApps } from '../config/hubApps.js'
 import {
   APP_ACCESS_MODE_SELECTED,
   buildValidAppIdSet,
   normalizeAppAccess
 } from '../utils/appAccess.js'
 import { buildMemberStructureMap, getMemberStructure } from '../utils/memberStructure.js'
+import {
+  classifyMemberUpdateError,
+  serializeMemberUpdateError
+} from '../utils/memberUpdateErrors.js'
 import { OnboardingAssignment } from '../models/OnboardingAssignment.js'
 import { buildOnboardingStateMap, getMemberOnboardingState } from '../utils/onboardingStatus.js'
 import { buildPayrollProfileSyncData, getProfileCompletionForAccount } from '../utils/profileCompletion.js'
 import { sendProfileCompletionRemindersForAccounts } from '../jobs/profileCompletionReminders.js'
 import { emailService } from '../services/emailService.js'
+import webhookService from '../services/webhookService.js'
+import { sendWebhook } from '../services/webhookService.js'
+import { invalidateClaimsCache } from '../index.js'
 import {
   requireAuth,
   requireOrganizationMember,
-  requireOrganizationAdmin
+  requestHasIdentityPermission,
+  requireIdentityPermission
 } from '../middleware/permissions.js'
 import { requireAuthOrAPIToken } from '../middleware/apiAuth.js'
+import { resolveOrganizationAuthorization } from '../services/accessControlService.js'
+import { buildPerformanceColleagues } from '../utils/performanceColleagues.js'
 
 const router = express.Router()
 
 function getHubAppMetadata() {
-  const apps = getHubApps().map(app => ({
+  const apps = getOrganizationManagedHubApps().map(app => ({
     appId: app.appId,
     name: app.name
   }))
@@ -93,10 +99,6 @@ function normalizeText(value = '') {
   return String(value || '').trim()
 }
 
-function normalizeDigits(value = '') {
-  return normalizeText(value).replace(/\D+/g, '')
-}
-
 function normalizeDateValue(value) {
   if (value === undefined) return undefined
   if (value === null || value === '') return null
@@ -142,50 +144,6 @@ function emergencyContactHasValues(input = {}) {
   ].some(hasText)
 }
 
-function bankingAccountHasValues(input = {}) {
-  return [
-    input.bankName,
-    input.accountHolderName,
-    input.accountNumber,
-    input.routingNumber,
-    input.sortCode,
-    input.iban,
-    input.bicSwift,
-    input.bankCode
-  ].some(hasText)
-}
-
-function normalizeBankingAccount(country = '', input = {}, fallback = {}) {
-  const resolvedCountry = normalizePayrollBankCountry(input.country ?? country ?? fallback.country ?? 'Other') || 'Other'
-  const normalizedPercentage = Number.parseInt(input.percentage ?? fallback.percentage ?? 100, 10)
-  const availableAccountTypes = getPayrollBankAccountTypes(resolvedCountry)
-  const requestedAccountType = normalizeText(input.accountType ?? fallback.accountType).toLowerCase()
-  const accountType = availableAccountTypes.some((item) => item.value === requestedAccountType)
-    ? requestedAccountType
-    : (availableAccountTypes[0]?.value || 'current')
-  const accountNumber = resolvedCountry === 'Nigeria'
-    ? normalizeDigits(input.accountNumber ?? fallback.accountNumber)
-    : normalizeText(input.accountNumber ?? fallback.accountNumber)
-  const bankCode = resolvedCountry === 'Nigeria'
-    ? normalizeDigits(input.bankCode ?? fallback.bankCode)
-    : normalizeText(input.bankCode ?? fallback.bankCode)
-
-  return {
-    country: resolvedCountry,
-    bankName: normalizeText(input.bankName ?? fallback.bankName),
-    accountHolderName: normalizeText(input.accountHolderName ?? fallback.accountHolderName),
-    accountNumber,
-    routingNumber: normalizeDigits(input.routingNumber ?? fallback.routingNumber),
-    sortCode: normalizeText(input.sortCode ?? fallback.sortCode),
-    iban: normalizeText(input.iban ?? fallback.iban),
-    bicSwift: normalizeText(input.bicSwift ?? fallback.bicSwift),
-    bankCode,
-    accountType,
-    percentage: Number.isFinite(normalizedPercentage) ? normalizedPercentage : 100,
-    isActive: input.isActive !== false
-  }
-}
-
 function cloneDocument(value = {}) {
   if (!value) return {}
   if (typeof value.toObject === 'function') {
@@ -228,13 +186,37 @@ async function updateCompletionTracking(account, organizationId) {
  * GET /api/organizations/:orgId/members
  * Accepts both session auth and Bearer token (for API calls from SmartHR)
  */
+router.get('/:orgId/performance-colleagues', requireAuthOrAPIToken, requireOrganizationMember, async (req, res) => {
+  try {
+    const organization = await Organization.findById(req.params.orgId)
+      .populate('members.account', 'sub email profile.name isActive').lean()
+    return res.json(buildPerformanceColleagues({ organization, actorId: req.user._id,
+      authorization: req.organizationAuthorization, q: req.query.q, userId: req.query.userId, action: req.query.action, limit: req.query.limit }))
+  } catch (error) {
+    return res.status([400, 403].includes(error.status) ? error.status : 503)
+      .json({ error: [400, 403].includes(error.status) ? error.message : 'Could not refresh Performance colleagues. Please retry.' })
+  }
+})
+
+router.get('/:orgId/performance-directory', requireAuthOrAPIToken, requireOrganizationMember, async (req, res) => {
+  try {
+    const { buildPerformanceDirectory } = await import('../utils/performanceDirectory.js')
+    const organization = await Organization.findById(req.params.orgId)
+      .populate('members.account', 'sub email profile.name').lean()
+    const teams = await Team.find({ organization: req.params.orgId }).select('organization name parentTeam department members').lean()
+    return res.json(buildPerformanceDirectory({ organization, teams, actorId: req.user._id, view: req.query.scope }))
+  } catch (error) {
+    return res.status(error.status || 500).json({ error: error.status ? error.message : 'Could not load Performance directory' })
+  }
+})
+
 router.get('/:orgId/members',
   requireAuthOrAPIToken,
   requireOrganizationMember,
   async (req, res) => {
     try {
       const organization = await Organization.findById(req.params.orgId)
-        .populate('members.account', 'sub email profile.name emailVerified createdAt')
+        .populate('members.account', 'sub email profile.name profile.picture emailVerified createdAt isSuperAdmin authorizationRevision')
         .populate('members.invitedBy', 'email profile.name')
       await organization.save()
       const { appIdSet, appNameById } = getHubAppMetadata()
@@ -255,11 +237,16 @@ router.get('/:orgId/members',
         workflowType: 'onboarding'
       })
 
-      const members = organization.members
+      const members = (await Promise.all(organization.members
         .filter(m => m.status === 'active')
-        .map((m) => {
+        .map(async (m) => {
           const structure = getMemberStructure(memberStructure, m.account._id, organization)
           const onboardingState = getMemberOnboardingState(m.account._id, onboardingStateByMember)
+          const authorization = await resolveOrganizationAuthorization({
+            account: m.account,
+            organization,
+            member: m
+          })
           return {
             departmentId: structure.departmentId,
             departmentName: structure.departmentName,
@@ -269,6 +256,7 @@ router.get('/:orgId/members',
             sub: m.account.sub,
             email: m.account.email,
             name: m.account.profile?.name,
+            picture: m.account.profile?.picture || null,
             designation: m.designation || '',
             employeeId: m.employeeId || '',
             emailVerified: m.account.emailVerified,
@@ -282,9 +270,10 @@ router.get('/:orgId/members',
             onboardingStatus: onboardingState.status,
             onboardingStatusSource: onboardingState.source,
             onboardingLatestAssignmentId: onboardingState.latestAssignment?._id || null,
+            authorization,
             ...getMemberAppAccessSummary(m, appNameById, appIdSet)
           }
-        })
+        })))
         .sort((a, b) => {
           const rolePriority = { owner: 0, admin: 1, hr_manager: 2, recruiter: 3, interviewer: 4, staff: 5 }
           return (rolePriority[a.role] || 6) - (rolePriority[b.role] || 6)
@@ -387,12 +376,9 @@ router.get('/:orgId/members/:memberId',
 router.get('/:orgId/members/:memberId/payroll-sync',
   requireAuthOrAPIToken,
   requireOrganizationMember,
+  requireIdentityPermission('members.view'),
   async (req, res) => {
     try {
-      if (!['owner', 'admin', 'hr_manager'].includes(req.memberRole)) {
-        return res.status(403).json({ error: 'Admin, owner, or HR manager role required' })
-      }
-
       const organization = await Organization.findById(req.params.orgId)
         .populate('members.account', 'sub email profile')
 
@@ -470,12 +456,9 @@ router.get('/:orgId/members/:memberId/payroll-sync',
 router.put('/:orgId/members/:memberId/payroll-sync',
   requireAuthOrAPIToken,
   requireOrganizationMember,
+  requireIdentityPermission('members.manage'),
   async (req, res) => {
     try {
-      if (!['owner', 'admin', 'hr_manager'].includes(req.memberRole)) {
-        return res.status(403).json({ error: 'Admin, owner, or HR manager role required' })
-      }
-
       const organization = await Organization.findById(req.params.orgId)
         .populate('members.account', 'sub email profile')
 
@@ -496,8 +479,27 @@ router.put('/:orgId/members/:memberId/payroll-sync',
       const hasDesignation = Object.prototype.hasOwnProperty.call(body, 'designation')
       const hasEmployeeId = Object.prototype.hasOwnProperty.call(body, 'employeeId')
       const hasPersonalInfo = body.personalInfo && typeof body.personalInfo === 'object'
+      const hasTaxInfo = body.taxInfo && typeof body.taxInfo === 'object'
       const hasBanking = body.banking && typeof body.banking === 'object'
       const hasDependentsDeclaration = body.dependentsDeclaration && typeof body.dependentsDeclaration === 'object'
+
+      if (hasBanking) {
+        const payrollUrl = process.env.PAYROLL_MANAGEMENT_URL || 'http://localhost:5007'
+        return res.status(410).json({
+          error: 'Banking and direct deposit are managed in Payroll.',
+          code: 'BANKING_MOVED_TO_PAYROLL',
+          location: `${payrollUrl.replace(/\/$/, '')}/banking`
+        })
+      }
+
+      if (hasDependentsDeclaration) {
+        const payrollUrl = process.env.PAYROLL_MANAGEMENT_URL || 'http://localhost:5007'
+        return res.status(410).json({
+          error: 'Dependents are managed in Payroll for benefits and tax processing.',
+          code: 'DEPENDENTS_MOVED_TO_PAYROLL',
+          location: `${payrollUrl.replace(/\/$/, '')}/dependents`
+        })
+      }
 
       if (hasEmployeeId && await hasPendingInviteWithEmployeeId(req.params.orgId, body.employeeId)) {
         return res.status(400).json({ error: 'Employee ID is already pending on another invitation' })
@@ -596,51 +598,14 @@ router.put('/:orgId/members/:memberId/payroll-sync',
         }
       }
 
-      if (hasBanking) {
-        const banking = body.banking || {}
-        const currentBanking = accountSnapshot.profile.banking || {}
-        const currentAccount = Array.isArray(currentBanking.accounts) ? currentBanking.accounts[0] || {} : {}
-        const rawIncomingAccount = banking.account || {}
-        const clearBankingAccount = Object.prototype.hasOwnProperty.call(banking, 'account')
-          && !bankingAccountHasValues(rawIncomingAccount)
-        const normalizedAccount = clearBankingAccount
-          ? normalizeBankingAccount(banking.country, rawIncomingAccount, {})
-          : normalizeBankingAccount(banking.country, rawIncomingAccount, currentAccount)
-
-        const normalizedBanking = {
-          ...(currentBanking || {}),
-          country: normalizeText(banking.country ?? currentBanking.country ?? normalizedAccount.country) || normalizedAccount.country,
-          accounts: !clearBankingAccount && bankingAccountHasValues(normalizedAccount)
-            ? [{
-                ...normalizedAccount,
-                createdAt: currentAccount?.createdAt || new Date()
-              }]
-            : []
+      if (hasTaxInfo) {
+        const currentTaxInfo = accountSnapshot.profile.taxInfo || {}
+        accountSnapshot.profile.taxInfo = {
+          ...currentTaxInfo,
+          taxId: normalizeText(body.taxInfo.taxId ?? currentTaxInfo.taxId),
+          lastUpdated: new Date()
         }
-        accountSnapshot.profile.banking = normalizedBanking
-        accountUpdateSet['profile.banking.country'] = normalizedBanking.country
-        accountUpdateSet['profile.banking.accounts'] = normalizedBanking.accounts
-      }
-
-      if (hasDependentsDeclaration) {
-        const nextStatus = normalizeText(body.dependentsDeclaration.status).toLowerCase()
-        if (!['pending', 'none'].includes(nextStatus)) {
-          return res.status(400).json({ error: 'Dependents declaration status must be pending or none' })
-        }
-
-        const dependentsDeclaration = nextStatus === 'none'
-          ? {
-              status: 'none',
-              confirmedAt: new Date(),
-              lastUpdated: new Date()
-            }
-          : {
-              status: 'pending',
-              confirmedAt: null,
-              lastUpdated: new Date()
-            }
-        accountSnapshot.profile.dependentsDeclaration = dependentsDeclaration
-        accountUpdateSet['profile.dependentsDeclaration'] = dependentsDeclaration
+        accountUpdateSet['profile.taxInfo'] = accountSnapshot.profile.taxInfo
       }
 
       const completion = await updateCompletionTracking(accountSnapshot, req.params.orgId)
@@ -722,10 +687,10 @@ router.put('/:orgId/members/:memberId/payroll-sync',
 router.post('/:orgId/members/profile-reminders',
   requireAuth,
   requireOrganizationMember,
-  requireOrganizationAdmin,
+  requireIdentityPermission('notifications.send'),
   async (req, res) => {
     try {
-      if (!emailService.apiKey) {
+      if (!emailService.isConfigured()) {
         return res.status(503).json({ error: 'Email service is not configured' })
       }
 
@@ -785,21 +750,27 @@ router.put('/:orgId/members/:memberId',
       const hasEmployeeId = Object.prototype.hasOwnProperty.call(body, 'employeeId')
       const hasAppAccess = Object.prototype.hasOwnProperty.call(body, 'appAccess')
       const hasDepartment = Object.prototype.hasOwnProperty.call(body, 'department')
-      const { role, designation, employeeId, appAccess } = body
+      const hasBranch = Object.prototype.hasOwnProperty.call(body, 'branch')
+      const { role, designation, employeeId, appAccess, branch } = body
 
-      const canManageRole = ['owner', 'admin'].includes(req.memberRole)
-      const canManageMemberMetadata = ['owner', 'admin', 'hr_manager'].includes(req.memberRole)
+      const canManageRole = requestHasIdentityPermission(req, 'roles.assign')
+      const canManageMemberMetadata = requestHasIdentityPermission(req, 'members.manage')
+      const canManageAppAccess = requestHasIdentityPermission(req, 'apps.assign')
 
-      if (!hasRole && !hasDesignation && !hasEmployeeId && !hasDepartment && !hasAppAccess) {
-        return res.status(400).json({ error: 'At least one of role, designation, employeeId, or appAccess is required' })
+      if (!hasRole && !hasDesignation && !hasEmployeeId && !hasDepartment && !hasBranch && !hasAppAccess) {
+        return res.status(400).json({ error: 'At least one member field is required' })
       }
 
       if (hasRole && !canManageRole) {
         return res.status(403).json({ error: 'Admin or owner role required to update role' })
       }
 
-      if ((hasDesignation || hasEmployeeId || hasDepartment || hasAppAccess) && !canManageMemberMetadata) {
+      if ((hasDesignation || hasEmployeeId || hasDepartment || hasBranch) && !canManageMemberMetadata) {
         return res.status(403).json({ error: 'Admin, owner, or HR manager role required to update member details' })
+      }
+
+      if (hasAppAccess && !canManageAppAccess) {
+        return res.status(403).json({ error: 'Product assignment permission is required to update app access' })
       }
 
       if (hasDepartment) {
@@ -813,7 +784,7 @@ router.put('/:orgId/members/:memberId',
         }
       }
 
-      if (hasRole && role === 'owner' && req.memberRole !== 'owner') {
+      if (hasRole && role === 'owner' && !requestHasIdentityPermission(req, 'owner.transfer')) {
         return res.status(403).json({ error: 'Only owner can assign owner role' })
       }
 
@@ -831,9 +802,45 @@ router.put('/:orgId/members/:memberId',
         return res.status(400).json({ error: 'Employee ID is already pending on another invitation' })
       }
 
+      const targetAccount = (hasRole || hasAppAccess)
+        ? await Account.findById(req.params.memberId).select('sub email').lean()
+        : null
+      const targetMember = req.organization.members.find(member => (
+        member.account?.toString() === req.params.memberId
+      ))
+
+      if ((hasRole || hasAppAccess) && (!targetAccount || !targetMember)) {
+        return res.status(404).json({
+          error: 'This member could not be found in the organization.',
+          code: 'MEMBER_NOT_FOUND'
+        })
+      }
+
       try {
         if (hasRole) {
-          await req.organization.updateMemberRole(req.params.memberId, role, req.user._id)
+          const previousRole = targetMember?.role || null
+          await webhookService.runAuthorizationMutationWithWebhook({
+            event: 'organization.member.role_changed',
+            data: {
+              userId: targetAccount?.sub,
+              subject: targetAccount?.sub,
+              email: targetAccount?.email,
+              organizationId: req.organization._id.toString(),
+              memberId: targetMember?._id?.toString(),
+              accountId: req.params.memberId,
+              oldRole: previousRole,
+              newRole: role,
+              changedBy: req.user._id.toString(),
+              action: 'role_changed'
+            },
+            mutation: (session) => req.organization.updateMemberRole(
+              req.params.memberId,
+              role,
+              req.user._id,
+              session ? { session } : undefined
+            )
+          })
+          if (targetAccount?.sub) invalidateClaimsCache(targetAccount.sub)
         }
         if (hasDesignation) {
           await req.organization.updateMemberDetails(
@@ -849,21 +856,80 @@ router.put('/:orgId/members/:memberId',
             req.user._id
           )
         }
-        if (hasAppAccess) {
+        if (hasBranch) {
           await req.organization.updateMemberDetails(
             req.params.memberId,
-            { appAccess: normalizedAppAccess },
+            { branch: branch || null },
             req.user._id
           )
         }
+        if (hasAppAccess) {
+          await webhookService.runAuthorizationMutationWithWebhook({
+            event: 'organization.member.app_access_changed',
+            data: {
+              userId: targetAccount?.sub,
+              organizationId: req.organization._id.toString(),
+              memberId: targetMember?._id?.toString(),
+              accountId: req.params.memberId,
+              subject: targetAccount?.sub,
+              email: targetAccount?.email,
+              appAccess: normalizedAppAccess,
+              changedBy: req.user._id.toString(),
+              action: 'app_access_changed'
+            },
+            mutation: (session) => req.organization.updateMemberDetails(
+              req.params.memberId,
+              { appAccess: normalizedAppAccess },
+              req.user._id,
+              session ? { session } : undefined
+            )
+          })
+          if (targetAccount?.sub) invalidateClaimsCache(targetAccount.sub)
+        }
       } catch (err) {
-        return res.status(400).json({ error: err.message })
+        const classified = classifyMemberUpdateError(err)
+        const requestId = req.get('x-request-id') || req.id || null
+        console.error('Member update mutation failed', {
+          organizationId: req.params.orgId,
+          memberId: req.params.memberId,
+          attemptedFields: Object.keys(body).filter(field => [
+            'role',
+            'designation',
+            'employeeId',
+            'appAccess',
+            'branch'
+          ].includes(field)),
+          requestId,
+          error: serializeMemberUpdateError(err)
+        })
+        return res.status(classified.status).json({
+          error: classified.publicMessage,
+          code: classified.code,
+          ...(requestId ? { requestId } : {})
+        })
       }
 
       console.log('Member updated in', req.organization.name, 'by', req.user.email, {
         role: hasRole ? role : undefined,
         designation: hasDesignation ? String(designation || '').trim() : undefined,
         employeeId: hasEmployeeId ? normalizedEmployeeId : undefined
+      })
+      const updatedMemberEntry = req.organization.members.find(
+        member => member.account.toString() === req.params.memberId
+      )
+      const updatedAccount = await Account.findById(req.params.memberId).select('sub email profile').lean()
+      await sendWebhook('organization.member.updated', {
+        eventId: `member-update:${req.organization._id}:${req.params.memberId}:${Date.now()}`,
+        userId: req.params.memberId,
+        idpSubject: updatedAccount?.sub,
+        email: updatedAccount?.email,
+        name: updatedAccount?.profile?.name,
+        organizationId: req.organization._id.toString(),
+        role: updatedMemberEntry?.role,
+        employeeId: updatedMemberEntry?.employeeId,
+        departmentId: updatedMemberEntry?.department?.toString?.() || updatedMemberEntry?.department,
+        appAccess: updatedMemberEntry?.appAccess,
+        effectiveAt: new Date().toISOString()
       })
 
       res.json({
@@ -872,6 +938,7 @@ router.put('/:orgId/members/:memberId',
         newRole: hasRole ? role : undefined,
         designation: hasDesignation ? String(designation || '').trim() : undefined,
         employeeId: hasEmployeeId ? normalizedEmployeeId : undefined,
+        branch: hasBranch ? (branch || null) : undefined,
         appAccess: hasAppAccess ? normalizedAppAccess : undefined
       })
     } catch (error) {
@@ -889,7 +956,7 @@ router.put('/:orgId/members/:memberId',
 router.delete('/:orgId/members/:memberId',
   requireAuth,
   requireOrganizationMember,
-  requireOrganizationAdmin,
+  requireIdentityPermission('members.remove'),
   async (req, res) => {
     try {
       const memberId = req.params.memberId
@@ -903,17 +970,47 @@ router.delete('/:orgId/members/:memberId',
         return res.status(404).json({ error: 'Member not found' })
       }
 
-      if (targetMember.role === 'owner' && req.memberRole !== 'owner' && !isSelf) {
+      if (targetMember.role === 'owner' && !requestHasIdentityPermission(req, 'owner.transfer') && !isSelf) {
         return res.status(403).json({ error: 'Only owner can remove other owners' })
       }
 
-      try {
-        await req.organization.removeMember(memberId)
-      } catch (err) {
-        return res.status(400).json({ error: err.message })
-      }
+      const targetAccount = await Account.findById(memberId).select('sub email').lean()
 
+      try {
+        await webhookService.runAuthorizationMutationWithWebhook({
+          event: 'organization.member.removed',
+          data: {
+            userId: targetAccount?.sub,
+            subject: targetAccount?.sub,
+            email: targetAccount?.email,
+            accountId: memberId,
+            memberId: targetMember._id?.toString(),
+            organizationId: req.organization._id.toString(),
+            action: 'removed'
+          },
+          mutation: (session) => req.organization.removeMember(
+            memberId,
+            session ? { session } : undefined
+          )
+        })
+      } catch (err) {
+        const classified = classifyMemberUpdateError(err)
+        const requestId = req.get('x-request-id') || req.id || null
+        console.error('Member removal mutation failed', {
+          organizationId: req.params.orgId,
+          memberId,
+          requestId,
+          error: serializeMemberUpdateError(err)
+        })
+        return res.status(classified.status).json({
+          error: classified.publicMessage,
+          code: classified.code,
+          ...(requestId ? { requestId } : {})
+        })
+      }
       console.log('Member removed from', req.organization.name, 'by', req.user.email)
+
+      if (targetAccount?.sub) invalidateClaimsCache(targetAccount.sub)
 
       res.json({
         message: 'Member removed successfully',
@@ -950,13 +1047,31 @@ router.post('/:orgId/leave',
         })
       }
 
+      const leavingAccount = await Account.findById(memberId).select('sub email').lean()
+
       try {
-        await req.organization.removeMember(memberId)
+        await webhookService.runAuthorizationMutationWithWebhook({
+          event: 'organization.member.removed',
+          data: {
+            userId: leavingAccount?.sub,
+            subject: leavingAccount?.sub,
+            email: leavingAccount?.email,
+            accountId: memberId,
+            memberId: member._id?.toString(),
+            organizationId: req.organization._id.toString(),
+            action: 'removed'
+          },
+          mutation: (session) => req.organization.removeMember(
+            memberId,
+            session ? { session } : undefined
+          )
+        })
       } catch (err) {
         return res.status(400).json({ error: err.message })
       }
 
       console.log('User left organization:', req.organization.name, 'by', req.user.email)
+      if (leavingAccount?.sub) invalidateClaimsCache(leavingAccount.sub)
 
       res.json({
         message: 'Successfully left the organization',

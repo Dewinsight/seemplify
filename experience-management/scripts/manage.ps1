@@ -31,14 +31,16 @@ $PostgresContainer = 'xplorer-postgres'
 $PostgresDatabase = 'seemplify_experience'
 $PostgresRole = 'seemplify_experience_app'
 $PostgresOwnerRole = 'seemplify_experience_owner'
-$PostgresRuntimeSchemaVersion = 7
 $PostgresCutoverMarker = Join-Path $RuntimeDir 'postgres-cutover-v1'
 $PostgresCutoverState = Join-Path $RuntimeDir 'postgres-cutover-state-v1'
-$PostgresRuntimeUpgradeMarker = Join-Path $RuntimeDir 'postgres-runtime-schema-v7-started'
 $PostgresMigrationLog = Join-Path $RuntimeDir 'postgres-migration.log'
 $PidFile = Join-Path $RuntimeDir 'server.pid'
 $PasswordFile = Join-Path $RuntimeDir 'admin-password'
 $SessionSecretFile = Join-Path $RuntimeDir 'session-secret'
+$ConfiguredJourneyIdentityHashKeyFile = [string][Environment]::GetEnvironmentVariable('JOURNEY_IDENTITY_HASH_KEY_FILE')
+$JourneyIdentityHashKeyFile = if ([string]::IsNullOrWhiteSpace($ConfiguredJourneyIdentityHashKeyFile)) {
+  Join-Path $RuntimeDir 'journey-identity-hash-key'
+} else { [IO.Path]::GetFullPath($ConfiguredJourneyIdentityHashKeyFile) }
 $BrevoWebhookSecretFile = Join-Path $RuntimeDir 'brevo-webhook-secret'
 $XCredentialEncryptionKeyFile = Join-Path $RuntimeDir 'x-credential-encryption-key'
 $NylasCredentialEncryptionKeyFile = Join-Path $RuntimeDir 'nylas-credential-encryption-key'
@@ -98,6 +100,38 @@ $EmbeddingProfiles = [ordered]@{
   }
 }
 New-Item -ItemType Directory -Force $RuntimeDir | Out-Null
+
+function Get-PostgresRuntimeCompatibilityMetadata([string]$ProjectDir) {
+  $metadataPath = Join-Path $ProjectDir 'backend\migrations\postgres\runtime-compatibility.json'
+  if (-not (Test-Path -LiteralPath $metadataPath -PathType Leaf)) {
+    throw "PostgreSQL runtime compatibility metadata is missing: $metadataPath"
+  }
+  try { return Get-Content -LiteralPath $metadataPath -Raw | ConvertFrom-Json }
+  catch { throw "PostgreSQL runtime compatibility metadata is malformed: $metadataPath" }
+}
+
+function Get-ManagedPostgresRuntimeSchemaVersion([string]$ProjectDir) {
+  $metadata = Get-PostgresRuntimeCompatibilityMetadata $ProjectDir
+  $maximum = [int]$metadata.maximumRuntimeSchemaVersion
+  if ($maximum -lt 1) { throw 'maximumRuntimeSchemaVersion must be a positive integer.' }
+  return $maximum
+}
+
+function Get-PostgresRuntimeUpgradeMarkerPath([string]$ProjectDir) {
+  $version = Get-ManagedPostgresRuntimeSchemaVersion $ProjectDir
+  return Join-Path $RuntimeDir "postgres-runtime-schema-v$version-started"
+}
+
+function Get-HighestStartedPostgresRuntimeVersion() {
+  $maximum = 0
+  foreach ($path in @(Get-ChildItem -LiteralPath $RuntimeDir -File -Filter 'postgres-runtime-schema-v*-started' -ErrorAction SilentlyContinue)) {
+    $match = [regex]::Match($path.Name, '^postgres-runtime-schema-v(\d+)-started$')
+    if (-not $match.Success) { continue }
+    $value = [int]$match.Groups[1].Value
+    if ($value -gt $maximum) { $maximum = $value }
+  }
+  return $maximum
+}
 
 function Get-ProjectDir {
   if (-not (Test-Path -LiteralPath $ActiveProjectFile)) { return $SourceProjectDir }
@@ -227,6 +261,10 @@ function Get-NylasEnvironmentFile {
 function Initialize-Runtime {
   if (-not (Test-Path -LiteralPath $PasswordFile)) { Set-Content -LiteralPath $PasswordFile -Value (New-RandomSecret 24) -Encoding ascii }
   if (-not (Test-Path -LiteralPath $SessionSecretFile)) { Set-Content -LiteralPath $SessionSecretFile -Value (New-RandomSecret 48) -Encoding ascii }
+  if (-not (Test-Path -LiteralPath $JourneyIdentityHashKeyFile)) {
+    New-Item -ItemType Directory -Force (Split-Path -Parent $JourneyIdentityHashKeyFile) | Out-Null
+    Set-Content -LiteralPath $JourneyIdentityHashKeyFile -Value (New-RandomSecret 48) -Encoding ascii
+  }
   if (-not (Test-Path -LiteralPath $PostgresPasswordFile)) { Set-Content -LiteralPath $PostgresPasswordFile -Value (New-RandomSecret 48) -Encoding ascii }
   if (-not (Test-Path -LiteralPath $PostgresOwnerPasswordFile)) { Set-Content -LiteralPath $PostgresOwnerPasswordFile -Value (New-RandomSecret 48) -Encoding ascii }
   if (-not (Test-Path -LiteralPath $BrevoWebhookSecretFile)) { Set-Content -LiteralPath $BrevoWebhookSecretFile -Value (New-RandomSecret 48) -Encoding ascii }
@@ -237,7 +275,7 @@ function Initialize-Runtime {
   New-Item -ItemType Directory -Force $KnowledgeStorageDir | Out-Null
   New-Item -ItemType Directory -Force $KnowledgeRuntimeDir | Out-Null
   foreach ($secretFile in @(
-    $PasswordFile, $SessionSecretFile, $PostgresPasswordFile, $PostgresOwnerPasswordFile, $BrevoWebhookSecretFile, $XCredentialEncryptionKeyFile, $NylasCredentialEncryptionKeyFile, $EsignEncryptionKeyFile,
+    $PasswordFile, $SessionSecretFile, $JourneyIdentityHashKeyFile, $PostgresPasswordFile, $PostgresOwnerPasswordFile, $BrevoWebhookSecretFile, $XCredentialEncryptionKeyFile, $NylasCredentialEncryptionKeyFile, $EsignEncryptionKeyFile,
     $XConsumerKeyFile, $XConsumerSecretFile, $XBearerTokenFile, $XAccessTokenFile,
     $XAccessTokenSecretFile, $XClientIdFile, $XClientSecretFile, $CloudflareTunnelTokenFile, $ExperienceNylasEnvFile
   )) { Protect-RuntimeSecret $secretFile }
@@ -363,12 +401,13 @@ function Grant-PostgresRuntimePrivileges([string]$ProjectDir) {
   Invoke-PostgresAdminSql $identity $PostgresDatabase $privilegeSql
 }
 function Invoke-PostgresRuntimeUpgrade([string]$ProjectDir, [System.Management.Automation.ApplicationInfo]$Node, [string]$SourceSha256) {
+  $targetRuntimeSchemaVersion = Get-ManagedPostgresRuntimeSchemaVersion $ProjectDir
   $upgrader = Join-Path $ProjectDir 'scripts\upgrade-postgres-schema.mjs'
   if (-not (Test-Path -LiteralPath $upgrader -PathType Leaf)) { throw 'The PostgreSQL runtime upgrader is missing from this release.' }
   if ($SourceSha256 -notmatch '^[a-f0-9]{64}$') { throw 'The PostgreSQL runtime upgrader requires the committed source digest.' }
   Set-PostgresOwnerLogin $true
   try {
-    $upgradeOutput = @(& $Node.Source $upgrader --target-version $PostgresRuntimeSchemaVersion --expected-source-version 1 --expected-source-sha256 $SourceSha256 --pg-host 127.0.0.1 --pg-port 5432 --pg-database $PostgresDatabase --pg-user $PostgresOwnerRole --pg-password-file $PostgresOwnerPasswordFile --json 2>&1)
+    $upgradeOutput = @(& $Node.Source $upgrader --target-version $targetRuntimeSchemaVersion --expected-source-version 1 --expected-source-sha256 $SourceSha256 --pg-host 127.0.0.1 --pg-port 5432 --pg-database $PostgresDatabase --pg-user $PostgresOwnerRole --pg-password-file $PostgresOwnerPasswordFile --json 2>&1)
     $upgradeExitCode = $LASTEXITCODE
   } finally { Set-PostgresOwnerLogin $false }
   foreach ($line in $upgradeOutput) { Add-Content -LiteralPath $PostgresMigrationLog -Value ([string]$line) }
@@ -390,18 +429,23 @@ function Write-PostgresCutoverDocument([string]$Path, [System.Collections.IDicti
   } finally { Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue }
 }
 function Get-PostgresRuntimeUpgradeMarker {
-  if (-not (Test-Path -LiteralPath $PostgresRuntimeUpgradeMarker -PathType Leaf)) { return $null }
-  try { $marker = Get-Content -LiteralPath $PostgresRuntimeUpgradeMarker -Raw | ConvertFrom-Json } catch { throw 'The PostgreSQL runtime-upgrade marker is malformed.' }
-  if ([int]$marker.runtimeSchemaVersion -ne $PostgresRuntimeSchemaVersion -or [string]$marker.database -ne $PostgresDatabase) {
+  $markerPath = Get-PostgresRuntimeUpgradeMarkerPath (Get-ProjectDir)
+  $targetRuntimeSchemaVersion = Get-ManagedPostgresRuntimeSchemaVersion (Get-ProjectDir)
+  if (-not (Test-Path -LiteralPath $markerPath -PathType Leaf)) { return $null }
+  try { $marker = Get-Content -LiteralPath $markerPath -Raw | ConvertFrom-Json } catch { throw 'The PostgreSQL runtime-upgrade marker is malformed.' }
+  if ([int]$marker.runtimeSchemaVersion -ne $targetRuntimeSchemaVersion -or [string]$marker.database -ne $PostgresDatabase) {
     throw 'The PostgreSQL runtime-upgrade marker does not match the managed runtime.'
   }
   return $marker
 }
 function Start-PostgresRuntimeUpgrade {
+  $projectDir = Get-ProjectDir
+  $targetRuntimeSchemaVersion = Get-ManagedPostgresRuntimeSchemaVersion $projectDir
+  $markerPath = Get-PostgresRuntimeUpgradeMarkerPath $projectDir
   $existing = Get-PostgresRuntimeUpgradeMarker
   if ($existing) { return }
-  $value = [ordered]@{ runtimeSchemaVersion=$PostgresRuntimeSchemaVersion; database=$PostgresDatabase; startedAt=[DateTime]::UtcNow.ToString('o') }
-  Write-PostgresCutoverDocument $PostgresRuntimeUpgradeMarker $value
+  $value = [ordered]@{ runtimeSchemaVersion=$targetRuntimeSchemaVersion; database=$PostgresDatabase; startedAt=[DateTime]::UtcNow.ToString('o') }
+  Write-PostgresCutoverDocument $markerPath $value
 }
 function Get-PostgresCutoverState {
   if (-not (Test-Path -LiteralPath $PostgresCutoverState -PathType Leaf)) { return $null }
@@ -428,6 +472,7 @@ function Complete-PostgresCutover([string]$SourceSha256) {
   Remove-Item -LiteralPath $PostgresCutoverState -Force -ErrorAction SilentlyContinue
 }
 function Set-PostgresRuntimeEnvironment([string]$SourceSha256 = '') {
+  $targetRuntimeSchemaVersion = Get-ManagedPostgresRuntimeSchemaVersion (Get-ProjectDir)
   $env:DATABASE_PROVIDER='postgres'
   $env:POSTGRES_HOST='127.0.0.1'
   $env:POSTGRES_PORT='5432'
@@ -436,7 +481,7 @@ function Set-PostgresRuntimeEnvironment([string]$SourceSha256 = '') {
   $env:POSTGRES_PASSWORD_FILE=$PostgresPasswordFile
   $env:POSTGRES_SSL='false'
   $env:POSTGRES_SCHEMA_VERSION='1'
-  $env:POSTGRES_RUNTIME_SCHEMA_VERSION=[string]$PostgresRuntimeSchemaVersion
+  $env:POSTGRES_RUNTIME_SCHEMA_VERSION=[string]$targetRuntimeSchemaVersion
   $env:SUBSCRIPTION_ENFORCEMENT_ENABLED='true'
   if ($SourceSha256) { $env:POSTGRES_SOURCE_SHA256=$SourceSha256 } else { Remove-Item Env:POSTGRES_SOURCE_SHA256 -ErrorAction SilentlyContinue }
   # Retained as the immutable migration/rollback source. PostgreSQL is the
@@ -450,7 +495,8 @@ function Initialize-PostgresCutover([string]$ProjectDir) {
   $verifier = Join-Path $ProjectDir 'scripts\verify-postgres-runtime.mjs'
   $postgresCapable = (Test-Path -LiteralPath $migrator -PathType Leaf) -and (Test-Path -LiteralPath $adapter -PathType Leaf) -and
     (Test-Path -LiteralPath $bootstrapper -PathType Leaf) -and (Test-Path -LiteralPath $verifier -PathType Leaf)
-  $runtimeUpgradeCapable = Test-ProjectSupportsPostgresRuntimeVersion $ProjectDir $PostgresRuntimeSchemaVersion
+  $targetRuntimeSchemaVersion = Get-ManagedPostgresRuntimeSchemaVersion $ProjectDir
+  $runtimeUpgradeCapable = Test-ProjectSupportsPostgresRuntimeVersion $ProjectDir $targetRuntimeSchemaVersion
   if (-not $postgresCapable) {
     if ((Get-PostgresCutoverMarker) -or (Get-PostgresCutoverState) -or (Get-PostgresRuntimeUpgradeMarker)) { throw 'This release predates the started PostgreSQL cutover and cannot be started safely.' }
     # Old isolated releases remain rollback-compatible with the untouched
@@ -466,7 +512,7 @@ function Initialize-PostgresCutover([string]$ProjectDir) {
   if ($marker) {
     $runtimeUpgradeStarted = Get-PostgresRuntimeUpgradeMarker
     if (-not $runtimeUpgradeCapable) {
-      if ($runtimeUpgradeStarted) { throw "PostgreSQL runtime schema $PostgresRuntimeSchemaVersion has started; this release only supports the legacy runtime schema and cannot be started." }
+      if ($runtimeUpgradeStarted) { throw "PostgreSQL runtime schema $targetRuntimeSchemaVersion has started; this release only supports the legacy runtime schema and cannot be started." }
       # Runtime schema 2 has not started, so a legacy PostgreSQL-v1 release may
       # continue serving until a runtime-2-capable release begins the upgrade.
       Set-PostgresRuntimeEnvironment ([string]$marker.sourceSha256)
@@ -545,6 +591,7 @@ function Start-Server {
   Initialize-PostgresCutover $ProjectDir
   $env:HOST='127.0.0.1'; $env:PORT='5410'; $env:PUBLIC_URL='https://experience.aiinnigeria.com'
   $env:ADMIN_PASSWORD_FILE=$PasswordFile; $env:SESSION_SECRET_FILE=$SessionSecretFile
+  $env:JOURNEY_IDENTITY_HASH_KEY_FILE=$JourneyIdentityHashKeyFile
   $env:BREVO_WEBHOOK_SECRET_FILE=$BrevoWebhookSecretFile
   $env:X_CREDENTIAL_ENCRYPTION_KEY_FILE=$XCredentialEncryptionKeyFile
   $env:NYLAS_CREDENTIAL_ENCRYPTION_KEY_FILE=$NylasCredentialEncryptionKeyFile
@@ -560,12 +607,11 @@ function Start-Server {
   $env:X_SEED_BEARER_TOKEN_FILE=$XBearerTokenFile; $env:X_SEED_ACCESS_TOKEN_FILE=$XAccessTokenFile; $env:X_SEED_ACCESS_TOKEN_SECRET_FILE=$XAccessTokenSecretFile
   $env:X_SEED_CLIENT_ID_FILE=$XClientIdFile; $env:X_SEED_CLIENT_SECRET_FILE=$XClientSecretFile
   $env:UPLOAD_DIR=(Join-Path $RuntimeDir 'uploads')
-  $env:TERRA_GATEWAY_BASE_URL='http://127.0.0.1:11435'; $env:TERRA_GATEWAY_SHARED_SECRET_FILE=(Join-Path $RepositoryDir '.local-runtime\llm\service-secret')
-  # The shared CRM file supplies Brevo credentials only. Experience owns its
+  # The shared CRM file supplies the mail service credential only. Experience owns its
   # sender identity so an isolated deployment cannot inherit another product's branding.
-  $env:BREVO_FROM_NAME='Seemplify Experience'; $env:BREVO_FROM_EMAIL='no-reply@seemplifyai.com'
-  $sharedBrevo = Join-Path (Split-Path -Parent $RepositoryDir) 'crm\Xplorer-Full-backend\.env'
-  if (Test-Path -LiteralPath $sharedBrevo) { $env:BREVO_ENV_FILE=$sharedBrevo }
+  $env:MAIL_FROM_NAME='Seemplify Experience'; $env:MAIL_FROM_EMAIL='no-reply@seemplifyai.com'
+  $sharedMailEnv = Join-Path (Split-Path -Parent $RepositoryDir) 'crm\Xplorer-Full-backend\.env'
+  if (Test-Path -LiteralPath $sharedMailEnv) { $env:MAIL_ENV_FILE=$sharedMailEnv }
   $process = Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList @('backend/dist/server.js') -WorkingDirectory $ProjectDir -WindowStyle Hidden -RedirectStandardOutput $StdoutLog -RedirectStandardError $StderrLog -PassThru
   Set-Content -LiteralPath $PidFile -Value $process.Id -Encoding ascii
   $deadline = (Get-Date).AddSeconds(20); do { Start-Sleep -Milliseconds 400; try { if ((Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:5410/health' -TimeoutSec 2).StatusCode -eq 200) { return } } catch {} } while ((Get-Date) -lt $deadline)
@@ -595,7 +641,9 @@ function Get-Status {
     } catch {}
   }
   $project = Get-ProjectDir
-  return [ordered]@{ installed=$true; running=[bool]$process; pid=if($process){$process.ProcessId}else{$null}; healthy=$healthy; url='http://127.0.0.1:5410'; publicUrl='https://experience.aiinnigeria.com'; projectDir=$project; isolatedDeployment=($project -ne $SourceProjectDir); databaseProvider=if($health){$health.database}else{'unknown'}; databaseReady=if($health){$reportedDatabaseReady}else{$false}; databaseSchemaVersion=if($health){$health.databaseSchemaVersion}else{$null}; databaseRuntimeSchemaVersion=if($health){$health.databaseRuntimeSchemaVersion}else{$null}; postgresDatabase=$PostgresDatabase; postgresRole=$PostgresRole; postgresOwnerRole=$PostgresOwnerRole; postgresCutoverCommitted=(Test-Path $PostgresCutoverMarker); postgresCutoverStaged=(Test-Path $PostgresCutoverState); postgresRuntimeUpgradeStarted=(Test-Path $PostgresRuntimeUpgradeMarker); postgresCredentialConfigured=((Test-Path $PostgresPasswordFile) -and (Test-Path $PostgresOwnerPasswordFile)); sqliteRecoverySource=$SqliteDatabasePath; authConfigured=((Test-Path $PasswordFile) -and (Test-Path $SessionSecretFile)); brevoWebhookSecretConfigured=(Test-Path $BrevoWebhookSecretFile); xCredentialEncryptionConfigured=(Test-Path $XCredentialEncryptionKeyFile); nylasCredentialEncryptionConfigured=(Test-Path $NylasCredentialEncryptionKeyFile); nylasCredentialsConfigured=([bool]$nylasEnvironmentFile -or $nylasProcessConfigured); nylasEnvironmentSource=if($nylasEnvironmentFile){$nylasEnvironmentFile}else{$null}; esignEncryptionConfigured=(Test-Path $EsignEncryptionKeyFile); knowledgeRuntimeConfigured=(Test-Path $KnowledgeRuntimeSecretFile); knowledgeRuntimeUrl='http://127.0.0.1:11540'; knowledgeStorageDir=$KnowledgeStorageDir; embeddingConfiguration=$embeddingConfiguration; knowledgeRuntimeStatus=$knowledgeRuntimeStatus; xSeedCredentialsConfigured=((Test-Path $XConsumerKeyFile) -and (Test-Path $XConsumerSecretFile) -and (Test-Path $XBearerTokenFile)); adminEmail='admin@seemplify.local'; passwordFile=$PasswordFile; autoStart=(Test-Path $StartupShortcut); stdoutLog=$StdoutLog; stderrLog=$StderrLog }
+  $targetRuntimeSchemaVersion = Get-ManagedPostgresRuntimeSchemaVersion $project
+  $runtimeUpgradeMarkerPath = Get-PostgresRuntimeUpgradeMarkerPath $project
+  return [ordered]@{ installed=$true; running=[bool]$process; pid=if($process){$process.ProcessId}else{$null}; healthy=$healthy; url='http://127.0.0.1:5410'; publicUrl='https://experience.aiinnigeria.com'; projectDir=$project; isolatedDeployment=($project -ne $SourceProjectDir); databaseProvider=if($health){$health.database}else{'unknown'}; databaseReady=if($health){$reportedDatabaseReady}else{$false}; databaseSchemaVersion=if($health){$health.databaseSchemaVersion}else{$null}; databaseRuntimeSchemaVersion=if($health){$health.databaseRuntimeSchemaVersion}else{$null}; managedRuntimeSchemaVersion=$targetRuntimeSchemaVersion; postgresDatabase=$PostgresDatabase; postgresRole=$PostgresRole; postgresOwnerRole=$PostgresOwnerRole; postgresCutoverCommitted=(Test-Path $PostgresCutoverMarker); postgresCutoverStaged=(Test-Path $PostgresCutoverState); postgresRuntimeUpgradeStarted=(Test-Path $runtimeUpgradeMarkerPath); postgresCredentialConfigured=((Test-Path $PostgresPasswordFile) -and (Test-Path $PostgresOwnerPasswordFile)); sqliteRecoverySource=$SqliteDatabasePath; authConfigured=((Test-Path $PasswordFile) -and (Test-Path $SessionSecretFile)); brevoWebhookSecretConfigured=(Test-Path $BrevoWebhookSecretFile); xCredentialEncryptionConfigured=(Test-Path $XCredentialEncryptionKeyFile); nylasCredentialEncryptionConfigured=(Test-Path $NylasCredentialEncryptionKeyFile); nylasCredentialsConfigured=([bool]$nylasEnvironmentFile -or $nylasProcessConfigured); nylasEnvironmentSource=if($nylasEnvironmentFile){$nylasEnvironmentFile}else{$null}; esignEncryptionConfigured=(Test-Path $EsignEncryptionKeyFile); knowledgeRuntimeConfigured=(Test-Path $KnowledgeRuntimeSecretFile); knowledgeRuntimeUrl='http://127.0.0.1:11540'; knowledgeStorageDir=$KnowledgeStorageDir; embeddingConfiguration=$embeddingConfiguration; knowledgeRuntimeStatus=$knowledgeRuntimeStatus; xSeedCredentialsConfigured=((Test-Path $XConsumerKeyFile) -and (Test-Path $XConsumerSecretFile) -and (Test-Path $XBearerTokenFile)); adminEmail='admin@seemplify.local'; passwordFile=$PasswordFile; autoStart=(Test-Path $StartupShortcut); stdoutLog=$StdoutLog; stderrLog=$StderrLog }
 }
 switch ($Action) { 'initialize' { Initialize-Runtime; Initialize-Postgres }; 'start' { Start-Server }; 'stop' { Stop-Server }; 'restart' { Stop-Server; Start-Server }; 'enable-auto-start' { Initialize-Runtime; Initialize-Postgres; Set-AutoStart $true }; 'disable-auto-start' { Set-AutoStart $false }; 'status' {} }
 $status = Get-Status; if ($Json) { $status | ConvertTo-Json -Depth 16 -Compress } else { [pscustomobject]$status | Format-List }

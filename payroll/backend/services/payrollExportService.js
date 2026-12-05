@@ -15,6 +15,7 @@ const BONUS_AND_COMMISSION_TYPES = new Set([
 ]);
 
 const REIMBURSEMENT_TYPES = new Set(['reimbursement']);
+const ExcelJS = require('exceljs');
 
 const OTHER_EARNING_EXCLUDED_TYPES = new Set([
   'basic',
@@ -26,6 +27,7 @@ const OTHER_EARNING_EXCLUDED_TYPES = new Set([
 
 const OTHER_DEDUCTION_EXCLUDED_TYPES = new Set([
   'income_tax',
+  'payroll_tax',
   'social_security',
   'pension',
   'health_insurance',
@@ -41,6 +43,7 @@ const OTHER_DEDUCTION_EXCLUDED_TYPES = new Set([
 ]);
 
 const OTHER_EMPLOYER_CONTRIBUTION_EXCLUDED_TYPES = new Set([
+  'payroll_tax',
   'social_security',
   'pension_match',
   'health_insurance',
@@ -68,6 +71,13 @@ const COLUMN_DEFINITIONS = [
   { key: 'team', header: 'Team' },
   { key: 'designation', header: 'Designation' },
   { key: 'employmentType', header: 'Employment Type' },
+  { key: 'payBasis', header: 'Pay Basis' },
+  { key: 'payRate', header: 'Pay Rate' },
+  { key: 'workUnits', header: 'Work Units' },
+  { key: 'workUnitLabel', header: 'Work Unit' },
+  { key: 'contractReference', header: 'Contract Reference' },
+  { key: 'contractStartDate', header: 'Contract Start' },
+  { key: 'contractEndDate', header: 'Contract End' },
   { key: 'costCenter', header: 'Cost Center' },
   { key: 'workLocation', header: 'Work Location' },
   { key: 'managerName', header: 'Manager Name' },
@@ -80,6 +90,7 @@ const COLUMN_DEFINITIONS = [
   { key: 'otherEarnings', header: 'Other Earnings' },
   { key: 'grossPay', header: 'Gross Pay' },
   { key: 'incomeTax', header: 'Income Tax' },
+  { key: 'payrollTaxEmployee', header: 'Payroll Tax / Levy (Employee)' },
   { key: 'socialSecurityEmployee', header: 'Social Security (Employee)' },
   { key: 'pensionEmployee', header: 'Pension (Employee)' },
   { key: 'healthInsuranceEmployee', header: 'Health Insurance (Employee)' },
@@ -95,6 +106,7 @@ const COLUMN_DEFINITIONS = [
   { key: 'otherDeductions', header: 'Other Deductions' },
   { key: 'totalDeductions', header: 'Total Deductions' },
   { key: 'employerSocialSecurity', header: 'Employer Social Security' },
+  { key: 'employerPayrollTax', header: 'Payroll Tax / Levy (Employer)' },
   { key: 'employerPension', header: 'Employer Pension' },
   { key: 'employerHealthInsurance', header: 'Employer Health Insurance' },
   { key: 'employerLifeInsurance', header: 'Employer Life Insurance' },
@@ -117,11 +129,14 @@ const COLUMN_DEFINITIONS = [
   { key: 'taxYearLabel', header: 'Tax Year' },
   { key: 'taxCalculationMode', header: 'Tax Calculation Mode' },
   { key: 'taxMethod', header: 'Tax Method' },
+  { key: 'statutoryLiabilityDetails', header: 'Statutory Liability Details' },
   { key: 'paymentReference', header: 'Payment Reference' },
   { key: 'transactionId', header: 'Transaction ID' },
 ];
 
 const NUMERIC_COLUMNS = [
+  'payRate',
+  'workUnits',
   'basicSalary',
   'allowances',
   'overtime',
@@ -130,6 +145,7 @@ const NUMERIC_COLUMNS = [
   'otherEarnings',
   'grossPay',
   'incomeTax',
+  'payrollTaxEmployee',
   'socialSecurityEmployee',
   'pensionEmployee',
   'healthInsuranceEmployee',
@@ -145,6 +161,7 @@ const NUMERIC_COLUMNS = [
   'otherDeductions',
   'totalDeductions',
   'employerSocialSecurity',
+  'employerPayrollTax',
   'employerPension',
   'employerHealthInsurance',
   'employerLifeInsurance',
@@ -158,12 +175,25 @@ function toNumber(value, fallback = 0) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function roundMoney(value) {
-  return Math.round((toNumber(value) + Number.EPSILON) * 100) / 100;
+function currencyMinorUnits(code) {
+  try {
+    return new Intl.NumberFormat('en', {
+      style: 'currency',
+      currency: String(code || 'USD').toUpperCase(),
+    }).resolvedOptions().maximumFractionDigits;
+  } catch (_error) {
+    return 2;
+  }
 }
 
-function formatAmount(value) {
-  return roundMoney(value).toFixed(2);
+function roundMoney(value, currency = 'USD') {
+  const factor = 10 ** currencyMinorUnits(currency);
+  return Math.round((toNumber(value) + Number.EPSILON) * factor) / factor;
+}
+
+function formatAmount(value, currency = 'USD') {
+  const precision = currencyMinorUnits(currency);
+  return roundMoney(value, currency).toFixed(precision);
 }
 
 function csvEscape(value) {
@@ -251,6 +281,7 @@ function buildDetailRow(payslip, run, profile) {
     ? payslip.employerContributions
     : [];
   const bankAccount = getPrimaryBankAccount(profile, payslip) || {};
+  const currency = payslip?.currency || run?.summary?.currency || profile?.currency || 'USD';
 
   const basicSalary = earnings.length
     ? sumByType(earnings, 'basic')
@@ -279,6 +310,7 @@ function buildDetailRow(payslip, run, profile) {
     payslip?.taxBreakdown?.taxAmount ??
     sumByType(deductions, 'income_tax')
   );
+  const payrollTaxEmployee = sumByType(deductions, 'payroll_tax');
   const socialSecurityEmployee = sumByType(deductions, 'social_security');
   const pensionEmployee = sumByType(deductions, 'pension');
   const healthInsuranceEmployee = sumByType(deductions, 'health_insurance');
@@ -302,6 +334,7 @@ function buildDetailRow(payslip, run, profile) {
         0,
         totalDeductions
           - incomeTax
+          - payrollTaxEmployee
           - socialSecurityEmployee
           - pensionEmployee
           - healthInsuranceEmployee
@@ -318,6 +351,7 @@ function buildDetailRow(payslip, run, profile) {
     );
 
   const employerSocialSecurity = sumByType(employerContributions, 'social_security');
+  const employerPayrollTax = sumByType(employerContributions, 'payroll_tax');
   const employerPension = sumByType(employerContributions, 'pension_match');
   const employerHealthInsurance = sumByType(employerContributions, 'health_insurance');
   const employerLifeInsurance = sumByType(employerContributions, 'life_insurance');
@@ -332,6 +366,7 @@ function buildDetailRow(payslip, run, profile) {
         0,
         totalEmployerContributions
           - employerSocialSecurity
+          - employerPayrollTax
           - employerPension
           - employerHealthInsurance
           - employerLifeInsurance
@@ -353,7 +388,7 @@ function buildDetailRow(payslip, run, profile) {
     ),
     month: payPeriod.month || '',
     year: payPeriod.year || '',
-    currency: payslip?.currency || run?.summary?.currency || profile?.currency || 'USD',
+    currency,
     employeeId: employeeSnapshot.employeeId || employeeInfo.employeeId || payslip?.userId || '',
     employeeName: employeeSnapshot.name || employeeInfo.name || '',
     employeeEmail: employeeSnapshot.email || employeeInfo.email || '',
@@ -361,6 +396,13 @@ function buildDetailRow(payslip, run, profile) {
     team: employeeSnapshot.teamName || employeeInfo.teamName || '',
     designation: employeeSnapshot.designation || employeeInfo.designation || '',
     employmentType: employeeSnapshot.employmentType || employeeInfo.employmentType || '',
+    payBasis: payslip?.calculationBasis?.payBasis || profile?.workTerms?.payBasis || 'salary',
+    payRate: roundMoney(payslip?.calculationBasis?.rate),
+    workUnits: roundMoney(payslip?.calculationBasis?.units),
+    workUnitLabel: payslip?.calculationBasis?.unitLabel || '',
+    contractReference: payslip?.calculationBasis?.contractReference || profile?.workTerms?.contractReference || '',
+    contractStartDate: formatDateOnly(payslip?.calculationBasis?.contractStartDate || profile?.workTerms?.contractStartDate),
+    contractEndDate: formatDateOnly(payslip?.calculationBasis?.contractEndDate || profile?.workTerms?.contractEndDate),
     costCenter: employeeSnapshot.costCenter || employeeInfo.costCenter || '',
     workLocation: employeeSnapshot.location || employeeInfo.workLocation || '',
     managerName: employeeSnapshot.managerName || employeeInfo.managerName || '',
@@ -373,6 +415,7 @@ function buildDetailRow(payslip, run, profile) {
     otherEarnings,
     grossPay,
     incomeTax,
+    payrollTaxEmployee,
     socialSecurityEmployee,
     pensionEmployee,
     healthInsuranceEmployee,
@@ -388,6 +431,7 @@ function buildDetailRow(payslip, run, profile) {
     otherDeductions,
     totalDeductions,
     employerSocialSecurity,
+    employerPayrollTax,
     employerPension,
     employerHealthInsurance,
     employerLifeInsurance,
@@ -410,6 +454,14 @@ function buildDetailRow(payslip, run, profile) {
     taxYearLabel: payslip?.taxBreakdown?.taxYearLabel || '',
     taxCalculationMode: payslip?.taxBreakdown?.calculationMode || '',
     taxMethod: payslip?.taxBreakdown?.method || '',
+    statutoryLiabilityDetails: [
+      ...deductions
+        .filter((item) => item?.metadata?.liabilityCode)
+        .map((item) => `employee|${item.metadata.liabilityCode}|${item.metadata.remittanceAuthority || ''}|${item.name}|${formatAmount(item.amount, currency)}`),
+      ...employerContributions
+        .filter((item) => item?.liabilityCode)
+        .map((item) => `employer|${item.liabilityCode}|${item.remittanceAuthority || ''}|${item.name}|${formatAmount(item.amount, currency)}`),
+    ].join('; '),
     paymentReference: payslip?.paymentDetails?.bankReference || run?.paymentBatch?.bankReference || '',
     transactionId: payslip?.paymentDetails?.transactionId || '',
   };
@@ -437,6 +489,11 @@ function buildControlRow(currency, totals) {
     team: '',
     designation: '',
     employmentType: '',
+    payBasis: '',
+    workUnitLabel: '',
+    contractReference: '',
+    contractStartDate: '',
+    contractEndDate: '',
     costCenter: '',
     workLocation: '',
     managerName: '',
@@ -457,12 +514,13 @@ function buildControlRow(currency, totals) {
     taxYearLabel: '',
     taxCalculationMode: '',
     taxMethod: '',
+    statutoryLiabilityDetails: '',
     paymentReference: '',
     transactionId: '',
   };
 
   NUMERIC_COLUMNS.forEach((key) => {
-    row[key] = roundMoney(totals[key]);
+    row[key] = roundMoney(totals[key], currency);
   });
 
   return row;
@@ -472,7 +530,7 @@ function serializeRow(row) {
   return COLUMN_DEFINITIONS
     .map(({ key }) => {
       if (NUMERIC_COLUMNS.includes(key)) {
-        return csvEscape(row[key] === '' || row[key] === null || row[key] === undefined ? '' : formatAmount(row[key]));
+        return csvEscape(row[key] === '' || row[key] === null || row[key] === undefined ? '' : formatAmount(row[key], row.currency));
       }
       return csvEscape(row[key] ?? '');
     })
@@ -522,6 +580,101 @@ function buildPayrollRegisterCsv({ payslips = [], runById = new Map(), profileBy
   };
 }
 
+async function buildPayrollRegisterWorkbook({ payslips = [], runById = new Map(), profileByUserId = new Map() }) {
+  const detailRows = payslips.map((payslip) => buildDetailRow(
+    payslip,
+    runById.get(mapKey(payslip?.payrollRunId)) || null,
+    profileByUserId.get(mapKey(payslip?.userId)) || null
+  ));
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'Seemplify Payroll';
+  workbook.created = new Date();
+  const registerRows = detailRows.map(row => Object.fromEntries(
+    COLUMN_DEFINITIONS.map(({ key, header }) => [header, row[key] ?? ''])
+  ));
+  const registerSheet = workbook.addWorksheet('Payroll register', { views: [{ state: 'frozen', ySplit: 1 }] });
+  registerSheet.columns = COLUMN_DEFINITIONS.map(({ header }) => ({ header, key: header, width: Math.min(34, Math.max(12, header.length + 2)) }));
+  registerSheet.addRows(registerRows);
+  registerSheet.autoFilter = { from: 'A1', to: { row: 1, column: COLUMN_DEFINITIONS.length } };
+  registerSheet.getRow(1).font = { bold: true };
+
+  const statutoryRows = [];
+  payslips.forEach((payslip) => {
+    const run = runById.get(mapKey(payslip?.payrollRunId)) || null;
+    const profile = profileByUserId.get(mapKey(payslip?.userId)) || null;
+    const currency = payslip?.currency || run?.summary?.currency || profile?.currency || 'USD';
+    const base = {
+      Period: getPeriodLabel(payslip?.payPeriod || run?.payPeriod || {}),
+      Currency: currency,
+      Payslip: payslip?.payslipNumber || '',
+      Employee: payslip?.employeeSnapshot?.name || profile?.employeeInfo?.name || payslip?.userId || '',
+    };
+    (payslip?.deductions || []).filter((item) => item?.metadata?.liabilityCode).forEach((item) => statutoryRows.push({
+      ...base,
+      Payer: 'Employee',
+      Type: item.type || '',
+      'Liability code': item.metadata.liabilityCode,
+      'Remittance authority': item.metadata.remittanceAuthority || '',
+      Liability: item.name || '',
+      Amount: roundMoney(item.amount, currency),
+    }));
+    (payslip?.employerContributions || []).filter((item) => item?.liabilityCode).forEach((item) => statutoryRows.push({
+      ...base,
+      Payer: 'Employer',
+      Type: item.type || '',
+      'Liability code': item.liabilityCode,
+      'Remittance authority': item.remittanceAuthority || '',
+      Liability: item.name || '',
+      Amount: roundMoney(item.amount, currency),
+    }));
+  });
+  const statutorySheet = workbook.addWorksheet('Statutory liabilities', { views: [{ state: 'frozen', ySplit: 1 }] });
+  const statutoryHeaders = ['Period', 'Currency', 'Payslip', 'Employee', 'Payer', 'Type', 'Liability code', 'Remittance authority', 'Liability', 'Amount'];
+  statutorySheet.columns = statutoryHeaders.map((header) => ({
+    header,
+    key: header,
+    width: Math.min(38, Math.max(14, header.length + 2)),
+  }));
+  statutorySheet.addRows(statutoryRows);
+  statutorySheet.getRow(1).font = { bold: true };
+
+  const summaries = new Map();
+  detailRows.forEach(row => {
+    const key = `${row.periodLabel}|${row.currency}`;
+    const current = summaries.get(key) || {
+      Period: row.periodLabel,
+      Currency: row.currency,
+      Employees: 0,
+      'Gross pay': 0,
+      Deductions: 0,
+      'Net pay': 0,
+      Tax: 0,
+      'Employer contributions': 0,
+    };
+    current.Employees += 1;
+    current['Gross pay'] = roundMoney(current['Gross pay'] + row.grossPay, row.currency);
+    current.Deductions = roundMoney(current.Deductions + row.totalDeductions, row.currency);
+    current['Net pay'] = roundMoney(current['Net pay'] + row.netPay, row.currency);
+    current.Tax = roundMoney(current.Tax + row.incomeTax + row.payrollTaxEmployee, row.currency);
+    current['Employer contributions'] = roundMoney(current['Employer contributions'] + row.totalEmployerContributions, row.currency);
+    summaries.set(key, current);
+  });
+  const summaryRows = Array.from(summaries.values());
+  const summarySheet = workbook.addWorksheet('Period summary', { views: [{ state: 'frozen', ySplit: 1 }] });
+  const summaryHeaders = ['Period', 'Currency', 'Employees', 'Gross pay', 'Deductions', 'Net pay', 'Tax', 'Employer contributions'];
+  summarySheet.columns = summaryHeaders.map(header => ({ header, key: header, width: Math.max(14, header.length + 2) }));
+  summarySheet.addRows(summaryRows);
+  summarySheet.getRow(1).font = { bold: true };
+
+  const contractRows = registerRows.filter(row => row['Employment Type'] === 'contract' || row['Pay Basis'] !== 'salary');
+  const contractSheet = workbook.addWorksheet('Contract work', { views: [{ state: 'frozen', ySplit: 1 }] });
+  contractSheet.columns = COLUMN_DEFINITIONS.map(({ header }) => ({ header, key: header, width: Math.min(34, Math.max(12, header.length + 2)) }));
+  contractSheet.addRows(contractRows);
+  contractSheet.getRow(1).font = { bold: true };
+  return Buffer.from(await workbook.xlsx.writeBuffer());
+}
+
 module.exports = {
   buildPayrollRegisterCsv,
+  buildPayrollRegisterWorkbook,
 };

@@ -12,7 +12,7 @@ const knowledgeJobId = '77777777-7777-4777-8777-777777777777';
 async function signIn(page: Page) {
   await page.goto('/login');
   await page.getByLabel('Email').fill('qa@seemplify.local');
-  await page.getByLabel('Password').fill('Playwright-Test-Password-2026!');
+  await page.getByLabel('Password', { exact: true }).fill('Playwright-Test-Password-2026!');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Experience overview' })).toBeVisible();
 }
@@ -71,12 +71,13 @@ async function selectMailbox(page: Page, id: string, accessibleName: RegExp) {
 test('personal assistant summarises mail, preserves an editable draft, and cites selected Experience evidence', async ({ page }, testInfo) => {
   let runs: any[] = [];
   let savedDraftBody = '';
+  let composedEmailSent = false;
   const overview = {
     configured: true,
     callbackUrl: 'http://127.0.0.1:5412/api/integrations/nylas/callback',
     connections: [{ id: connectionId, email: 'michael@example.com', displayName: 'Michael Egbo', provider: 'google', status: 'connected', scopes: ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/gmail.send'], lastHealthAt: now }],
     worker: { running: true, active: 0, queued: 0, concurrency: 4 },
-    terra: { ready: true, providerLabel: 'Terra (Experience managed)' }
+    ai: { ready: true, providerLabel: 'ChatGPT Connect' }
   };
   const thread = {
     id: 'thread-board-review', subject: 'Board pack review', snippet: 'Please confirm the revised customer-risk section by Friday.',
@@ -102,7 +103,7 @@ test('personal assistant summarises mail, preserves an editable draft, and cites
       id: summaryRunId, jobId: summaryJobId, kind: 'assistant.email_summary', state: 'completed', stage: 'completed', progress: 100,
       connectionId, subjectRef: thread.id,
       output: { summary: request.instructions ? 'The revised customer-risk section needs a reply by Friday.' : 'Ada needs confirmation of the revised customer-risk section by Friday.', keyPoints: ['The board pack is awaiting review.'], actionItems: [{ action: 'Confirm the revised section.', owner: 'Michael', dueDate: 'Friday', sourceMessageId: 'message-3' }], openQuestions: ['Which timezone applies to Friday?'] },
-      runtime: { provider: 'terra', model: 'gpt-5.6-terra', usage: { totalTokens: 412 }, latencyMs: 920 }, error: null,
+      runtime: { provider: 'codex', model: 'gpt-5.6-sol', usage: { totalTokens: 412 }, latencyMs: 920 }, error: null,
       createdAt: now, completedAt: now, updatedAt: now
     };
     runs = [run, ...runs];
@@ -116,7 +117,22 @@ test('personal assistant summarises mail, preserves an editable draft, and cites
       connectionId, subjectRef: thread.id,
       output: { subject: 'Re: Board pack review', body: 'Hi Ada,\n\nI will review the revised section and confirm by Friday.\n\nRegards,\nMichael', rationale: 'Answers the request without adding an unsupported commitment.', safetyFlags: [] },
       draft: { subject: 'Re: Board pack review', body: 'Hi Ada,\n\nI will review the revised section and confirm by Friday.\n\nRegards,\nMichael', revision: 1, updatedAt: now },
-      runtime: { provider: 'terra', model: 'gpt-5.6-terra', usage: { totalTokens: 355 }, latencyMs: 810 }, error: null,
+      runtime: { provider: 'codex', model: 'gpt-5.6-sol', usage: { totalTokens: 355 }, latencyMs: 810 }, error: null,
+      createdAt: now, completedAt: now, updatedAt: now
+    };
+    runs = [run, ...runs];
+    return json(route, { run, jobId: run.jobId, state: run.state, statusUrl: `/api/assistant/runs/${run.id}` }, 202);
+  });
+  await page.route(/\/api\/assistant\/runs\/email-compose-draft$/, async (route) => {
+    const request = await route.request().postDataJSON();
+    expect(request.connectionId).toBe(connectionId);
+    expect(request.to).toEqual([{ email: 'new.customer@example.com' }]);
+    const run = {
+      id: '88888888-8888-4888-8888-888888888880', jobId: '88888888-8888-4888-8888-888888888881',
+      kind: 'assistant.email_draft', state: 'completed', stage: 'completed', progress: 100,
+      connectionId, subjectRef: null,
+      draft: { subject: 'Customer account review', body: '<p>Hello,</p><p>Your account review is ready.</p>', revision: 1, updatedAt: now },
+      runtime: { provider: 'codex', model: 'gpt-5.6-sol' }, error: null,
       createdAt: now, completedAt: now, updatedAt: now
     };
     runs = [run, ...runs];
@@ -137,6 +153,20 @@ test('personal assistant summarises mail, preserves an editable draft, and cites
     run.delivery = { sentAt: now, messageId: 'sent-message-1', recipients: ['ada@example.com'], mode: 'reply' };
     return json(route, { run, delivery: run.delivery, idempotent: false }, 201);
   });
+  await page.route(/\/api\/assistant\/mailbox\/messages\/send$/, async (route) => {
+    const body = await route.request().postDataJSON();
+    expect(body).toMatchObject({
+      connectionId, to: [{ email: 'new.customer@example.com' }],
+      subject: 'Customer account review', confirmation: 'send'
+    });
+    expect(String(body.body)).toContain('Your account review is ready.');
+    composedEmailSent = true;
+    return json(route, {
+      run: { id: '88888888-8888-4888-8888-888888888882', externalDispatched: true },
+      delivery: { sentAt: now, messageId: 'new-message-1', recipients: ['new.customer@example.com'], mode: 'compose' },
+      idempotent: false
+    }, 201);
+  });
   await page.route(/\/api\/assistant\/runs\/knowledge-answer$/, async (route) => {
     const request = await route.request().postDataJSON();
     expect(request.sourceRefs).toEqual(['survey-insight:customer-risk']);
@@ -144,7 +174,7 @@ test('personal assistant summarises mail, preserves an editable draft, and cites
     const run = {
       id: knowledgeRunId, jobId: knowledgeJobId, kind: 'assistant.knowledge_answer', state: 'completed', stage: 'completed', progress: 100,
       sourceRefs: request.sourceRefs, output: { answer: 'Delayed issue resolution is the strongest supported risk.', citations: [{ sourceRef: sources[0].ref, excerpt: 'Customers report delayed issue resolution.' }] },
-      runtime: { provider: 'terra', model: 'gpt-5.6-terra', usage: { totalTokens: 288 }, latencyMs: 730 }, error: null,
+      runtime: { provider: 'codex', model: 'gpt-5.6-sol', usage: { totalTokens: 288 }, latencyMs: 730 }, error: null,
       createdAt: now, completedAt: now, updatedAt: now
     };
     runs = [run, ...runs];
@@ -158,7 +188,7 @@ test('personal assistant summarises mail, preserves an editable draft, and cites
   await openMailboxAssistant(page, thread.id);
 
   await page.getByLabel('Ask about this thread').fill('What needs a reply?');
-  await page.getByRole('button', { name: 'Ask Terra', exact: true }).click();
+  await page.getByRole('button', { name: 'Ask AI', exact: true }).click();
   await expect(page.getByText('The revised customer-risk section needs a reply by Friday.')).toBeVisible();
   await expect(page.getByText('412 tokens')).toBeVisible();
 
@@ -186,6 +216,22 @@ test('personal assistant summarises mail, preserves an editable draft, and cites
   await page.getByRole('button', { name: 'Send reply' }).click();
   await expect(page.getByTestId('assistant-run-detail').getByText('Reply sent', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close assistant' }).click();
+  const compose = page.getByRole('button', { name: 'Compose email' });
+  if (!await compose.isVisible()) await page.getByRole('button', { name: 'Back to conversations' }).click();
+  await compose.click();
+  await expect(page.getByRole('heading', { name: 'New email' })).toBeVisible();
+  await page.getByRole('textbox', { name: 'To', exact: true }).fill('new.customer@example.com');
+  await page.getByLabel('What should the email achieve?').fill('Tell the customer that their account review is ready.');
+  await page.getByRole('button', { name: 'Draft with AI', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Email body' })).toContainText('Your account review is ready.');
+  await expect(page.getByRole('toolbar', { name: 'Email body formatting' })).toBeVisible();
+  await page.getByRole('button', { name: 'Review email' }).click();
+  await expect(page.getByRole('heading', { name: 'Review email' })).toBeVisible();
+  await page.getByRole('button', { name: 'Send email' }).click();
+  await expect.poll(() => composedEmailSent).toBe(true);
+  if (!await page.getByRole('button', { name: 'Open assistant' }).isVisible()) {
+    await page.getByTestId(`assistant-thread-${thread.id}`).click();
+  }
   await expect(page.getByRole('button', { name: 'Open assistant' })).toBeVisible();
   await page.getByRole('button', { name: 'Open assistant' }).click();
   await expect(page.getByLabel('Mailbox assistant')).toBeVisible();
@@ -218,7 +264,7 @@ test('mailbox switching rejects late thread data and retries with the same idemp
       { id: connectionId, email: 'first@example.com', displayName: 'First mailbox', provider: 'google', status: 'connected' },
       { id: secondConnectionId, email: 'second@example.com', displayName: 'Second mailbox', provider: 'microsoft', status: 'connected' }
     ],
-    worker: { running: true, active: 0, queued: 0, concurrency: 1 }, terra: { ready: true, providerLabel: 'Terra' }
+    worker: { running: true, active: 0, queued: 0, concurrency: 1 }, ai: { ready: true, providerLabel: 'ChatGPT Connect' }
   }));
   await page.route(/\/api\/assistant\/runs(?:\?.*)?$/, (route) => json(route, []));
   await page.route(/\/api\/intelligence\/sources(?:\?.*)?$/, (route) => json(route, []));
@@ -274,7 +320,7 @@ test('revoked mailbox history cannot remain selected or retain actionable thread
       status: revoked ? 'revoked' : 'connected'
     }],
     worker: { running: true, active: 0, queued: 0, concurrency: 1 },
-    terra: { ready: true, providerLabel: 'Terra' }
+    ai: { ready: true, providerLabel: 'ChatGPT Connect' }
   }));
   await page.route(/\/api\/assistant\/runs(?:\?.*)?$/, (route) => json(route, []));
   await page.route(/\/api\/intelligence\/sources(?:\?.*)?$/, (route) => json(route, []));
@@ -308,7 +354,7 @@ test('personal assistant explains missing Nylas setup without exposing a doomed 
     callbackUrl: 'https://experience.aiinnigeria.com/api/integrations/nylas/callback',
     configurationError: 'Nylas application credentials are unavailable.',
     connections: [], worker: { running: true, active: 0, queued: 0, concurrency: 4 },
-    terra: { ready: true, providerLabel: 'Terra (Experience managed)' }
+    ai: { ready: true, providerLabel: 'ChatGPT Connect' }
   }));
   await page.route(/\/api\/assistant\/runs(?:\?.*)?$/, (route) => json(route, []));
   await page.route(/\/api\/intelligence\/sources(?:\?.*)?$/, (route) => json(route, []));
@@ -321,4 +367,40 @@ test('personal assistant explains missing Nylas setup without exposing a doomed 
   await expect(page.getByRole('button', { name: 'Connect Microsoft' })).toBeDisabled();
   await expect(page.getByRole('tab')).toHaveCount(0);
   await expect(page.getByLabel('Mailbox conversations')).toHaveCount(0);
+});
+
+test('calendar explains an older mailbox grant and offers reconnection', async ({ page }) => {
+  const mailbox = {
+    id: connectionId,
+    email: 'calendar-owner@example.com',
+    displayName: 'Calendar owner',
+    provider: 'google',
+    status: 'connected',
+    scopes: ['https://www.googleapis.com/auth/gmail.readonly']
+  };
+  await page.route(/\/api\/assistant\/overview(?:\?.*)?$/, (route) => json(route, {
+    configured: true,
+    callbackUrl: 'http://127.0.0.1:5412/api/integrations/nylas/callback',
+    connections: [mailbox],
+    worker: { running: true, active: 0, queued: 0, concurrency: 4 },
+    ai: { ready: true, providerLabel: 'ChatGPT Connect' }
+  }));
+  await page.route(/\/api\/assistant\/mailbox\/threads(?:\?.*)?$/, (route) => json(route, { items: [], nextCursor: null }));
+  await page.route(/\/api\/assistant\/runs(?:\?.*)?$/, (route) => json(route, []));
+  await page.route(/\/api\/assistant\/(actions|audit)(?:\?.*)?$/, (route) => json(route, { items: [] }));
+  await page.route(/\/api\/intelligence\/sources(?:\?.*)?$/, (route) => json(route, []));
+  await page.route(/\/api\/knowledge-bases(?:\?.*)?$/, (route) => json(route, { knowledgeBases: [] }));
+  await page.route(/\/api\/assistant\/calendar\/calendars(?:\?.*)?$/, (route) => json(route, {
+    error: 'Reconnect this mailbox to approve calendar access.',
+    code: 'NYLAS_CALENDAR_SCOPE_REQUIRED'
+  }, 409));
+
+  await signIn(page);
+  await openAssistant(page);
+  await page.getByRole('tab', { name: 'Calendar' }).click();
+
+  await expect(page.getByText('Calendar permission is not connected')).toBeVisible();
+  await expect(page.getByText(/Reconnect calendar-owner@example\.com and approve read-only calendar access/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reconnect mailbox' })).toBeEnabled();
+  await expect(page.getByText('Nylas rejected the request.')).toHaveCount(0);
 });

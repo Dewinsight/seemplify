@@ -1,3 +1,313 @@
+<%
+  const navOrganizations = (typeof organizations !== 'undefined' && Array.isArray(organizations)) ? organizations : [];
+  const navUserCurrentOrgId = user?.currentOrganization?._id?.toString?.()
+    || user?.currentOrganization?.toString?.()
+    || null;
+  const navRouteOrganization = typeof organization !== 'undefined' ? organization : null;
+  const navUserOrganization = user?.currentOrganization && typeof user.currentOrganization === 'object'
+    ? user.currentOrganization
+    : null;
+  const navCurrentOrganization = navOrganizations.find((item) => {
+    const itemId = item?.id?.toString?.() || item?._id?.toString?.() || null;
+    return item?.isCurrent || item?.isCurrentOrganization || (itemId && navUserCurrentOrgId && itemId === navUserCurrentOrgId);
+  }) || navRouteOrganization || navUserOrganization || null;
+  const navCurrentOrganizationId = navCurrentOrganization?.id?.toString?.()
+    || navCurrentOrganization?._id?.toString?.()
+    || null;
+  const navCurrentOrganizationRole = navCurrentOrganization?.role || null;
+  const navCurrentOrganizationRoleLabel = navCurrentOrganizationRole
+    ? String(navCurrentOrganizationRole).replace(/(^|[-_\s])\w/g, (character) => character.toUpperCase()).replace(/[-_]/g, ' ')
+    : 'Member';
+  const navHasIdentityPermissionMatrix = typeof identityPermissions !== 'undefined' && Array.isArray(identityPermissions);
+  const navIdentityPermissions = new Set(navHasIdentityPermissionMatrix ? identityPermissions : []);
+  const navCanViewMembers = navHasIdentityPermissionMatrix
+    ? navIdentityPermissions.has('members.view')
+    : true;
+  const navCanManageInvitations = navHasIdentityPermissionMatrix
+    ? (navIdentityPermissions.has('members.invite') || navIdentityPermissions.has('invitations.manage'))
+    : ['owner', 'admin', 'hr_manager'].includes(navCurrentOrganizationRole);
+  const navUserContext = navCurrentOrganization
+    ? `${navCurrentOrganizationRoleLabel} · ${navCurrentOrganization.name || 'Workspace'}`
+    : user.email;
+  const navUserDisplayName = user.profile?.firstName || user.profile?.name || user.email.split('@')[0];
+  const navUserInitials = String(navUserDisplayName)
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0))
+    .join('')
+    .toUpperCase() || 'U';
+%>
+<style>
+  /* One canonical authenticated navbar across every IDP page. */
+  html, body { margin: 0; }
+
+  body .top-nav.idp-global-nav {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+    min-height: 64px;
+    margin: 0;
+    padding: 0 max(32px, calc((100% - 1216px) / 2));
+    gap: 24px;
+    justify-content: flex-start;
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+    border: 0;
+    border-bottom: 1px solid var(--hub-line, var(--border));
+    border-radius: 0;
+    background: color-mix(in srgb, var(--hub-canvas, var(--bg)) 92%, transparent);
+    color: var(--hub-ink, var(--text));
+    box-shadow: none;
+    backdrop-filter: blur(4px);
+    transform: none;
+    will-change: auto;
+  }
+
+  body .idp-global-nav .top-nav-brand img,
+  body .idp-global-nav .top-nav-brand svg {
+    width: auto;
+    height: 28px !important;
+  }
+
+  body .idp-global-nav .top-nav-links {
+    align-self: center;
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+
+  body .idp-global-nav .top-nav-link {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    height: auto;
+    min-height: 37px;
+    padding: 8px 14px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--hub-ink-soft, var(--muted));
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 21px;
+  }
+
+  body .idp-global-nav .top-nav-link:hover {
+    border: 0;
+    background: transparent;
+    color: var(--hub-ink, var(--text));
+  }
+
+  body .idp-global-nav .top-nav-link.active {
+    height: auto;
+    min-height: 37px;
+    border: 0;
+    background: color-mix(in srgb, var(--hub-ink, var(--text)) 8%, transparent);
+    box-shadow: none;
+    color: var(--hub-ink, var(--text));
+  }
+
+  body .idp-global-nav .top-nav-link.active::after { display: none; }
+
+  body .idp-global-nav .top-nav-user { gap: 8px; margin-left: auto; }
+
+  body .idp-global-nav .theme-toggle,
+  body .idp-global-nav .notification-icon {
+    width: 34px;
+    height: 34px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  body .idp-global-nav .user-toggle {
+    gap: 10px;
+    min-height: 40px;
+    padding: 4px 10px 4px 4px;
+    border: 1px solid var(--hub-line, var(--border));
+    border-radius: 999px;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  body .idp-global-nav .user-avatar {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: var(--brand);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: 0.02em;
+  }
+  body .idp-global-nav img.user-avatar { object-fit: cover; }
+
+  body .idp-global-nav .user-toggle .top-nav-user-info {
+    min-width: 0;
+    text-align: left;
+  }
+
+  body .idp-global-nav .user-toggle .top-nav-user-name,
+  body .idp-global-nav .user-toggle .top-nav-user-email {
+    overflow: hidden;
+    max-width: 180px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  [data-theme="light"] body .idp-global-nav .user-avatar { background: var(--brand); color: #fff; }
+
+  body .idp-global-nav .theme-toggle:hover,
+  body .idp-global-nav .notification-icon:hover,
+  body .idp-global-nav .user-toggle:hover {
+    background: color-mix(in srgb, var(--hub-ink, var(--text)) 6%, transparent);
+  }
+
+  body .idp-global-nav .theme-toggle {
+    width: 44px;
+    height: 44px;
+  }
+
+  body .idp-global-nav .user-toggle:hover,
+  body .idp-global-nav .user-dropdown[open] .user-toggle {
+    border-color: var(--hub-line-strong, var(--border));
+  }
+
+  body .idp-global-nav .user-menu {
+    width: 292px;
+    min-width: 292px;
+    padding: 8px;
+    border-radius: 10px;
+    background: var(--panel-solid);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+    backdrop-filter: none;
+  }
+
+  body .idp-global-nav .user-menu-organization {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr);
+    gap: 10px;
+    align-items: center;
+    padding: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  body .idp-global-nav .user-menu-organization-mark {
+    display: grid;
+    width: 34px;
+    height: 34px;
+    place-items: center;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--hover-bg);
+    color: var(--brand);
+  }
+
+  body .idp-global-nav .user-menu-organization-mark svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  body .idp-global-nav .user-menu-organization-label {
+    margin-bottom: 3px;
+    color: var(--muted);
+    font-size: 11px;
+  }
+
+  body .idp-global-nav .user-menu-organization-name {
+    overflow: hidden;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 650;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  body .idp-global-nav .user-menu-organization-role {
+    margin-left: 6px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 500;
+    text-transform: capitalize;
+  }
+
+  body .idp-global-nav .user-menu-section {
+    display: grid;
+    gap: 2px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  body .idp-global-nav .user-menu-link,
+  body .idp-global-nav .user-menu-action {
+    width: 100%;
+    padding: 9px 10px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    text-decoration: none;
+  }
+
+  body .idp-global-nav .user-menu-link:hover,
+  body .idp-global-nav .user-menu-link.active,
+  body .idp-global-nav .user-menu-action:hover {
+    background: var(--hover-bg);
+    color: var(--text);
+  }
+
+  body .idp-global-nav .user-menu-action {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  body .idp-global-nav .user-menu-action svg {
+    width: 15px;
+    height: 15px;
+    color: var(--muted);
+  }
+
+  body .idp-global-nav .user-menu-logout {
+    margin-top: 0;
+    border: 0;
+    background: transparent;
+    color: var(--error);
+  }
+
+  @media (min-width: 769px) and (max-width: 960px) {
+    body .idp-global-nav .user-toggle .top-nav-user-info { display: none; }
+    body .idp-global-nav .user-toggle { padding-right: 4px; }
+  }
+
+  @media (max-width: 860px) {
+    body .top-nav.idp-global-nav { padding-right: 20px; padding-left: 20px; }
+  }
+
+  @media (max-width: 768px) {
+    body .top-nav.idp-global-nav {
+      min-height: 56px;
+      gap: 12px;
+    }
+
+    body .idp-global-nav .top-nav-brand img,
+    body .idp-global-nav .top-nav-brand svg {
+      height: 28px !important;
+    }
+  }
+</style>
+
 <!-- Mobile Nav Checkbox (CSS-only toggle) -->
 <input type="checkbox" id="mobile-nav-toggle" class="mobile-nav-checkbox">
 
@@ -27,16 +337,23 @@
       </div>
     </div>
     <div class="mobile-drawer-account">
+      <% if (navCurrentOrganization && navCurrentOrganizationId && navCanViewMembers) { %>
+        <a href="/organizations/<%= navCurrentOrganizationId %>/members?view=members" class="top-nav-link">Members</a>
+        <a href="/organizations/<%= navCurrentOrganizationId %>/members?view=structure" class="top-nav-link">Teams &amp; departments</a>
+      <% } %>
+      <% if (navCurrentOrganization && navCurrentOrganizationId && navCanManageInvitations) { %><a href="/organizations/<%= navCurrentOrganizationId %>/invitations" class="top-nav-link">Invitations</a><% } %>
       <a href="/notifications" class="top-nav-link<%= typeof activePage !== 'undefined' && activePage === 'notifications' ? ' active' : '' %>">Notifications</a>
       <a href="/profile" class="top-nav-link<%= typeof activePage !== 'undefined' && activePage === 'profile' ? ' active' : '' %>">Profile</a>
-      <a href="/invitations/pending" class="top-nav-link<%= typeof activePage !== 'undefined' && activePage === 'invitations' ? ' active' : '' %>">Invitations</a>
+      <a href="/invitations/pending" class="top-nav-link<%= typeof activePage !== 'undefined' && activePage === 'invitations' ? ' active' : '' %>">My invitations</a>
+      <a href="/organizations" class="top-nav-link">Manage organizations</a>
     </div>
     <a href="/logout" class="top-nav-logout">Sign out</a>
   </div>
 </div>
 
 <!-- Top Navigation -->
-<nav class="top-nav">
+<div class="route-progress" data-route-progress aria-hidden="true"><span></span></div>
+<nav class="top-nav idp-global-nav">
   <a href="<%- brand.name === 'Akwa Ibom State' ? 'https://akwaibom.aiinnigeria.com' : 'https://seemplifyai.com' %>" class="top-nav-brand">
     <%- brand.navLogoHtml %>
   </a>
@@ -100,12 +417,17 @@
     </a>
     <details class="user-dropdown">
       <summary class="user-toggle">
+        <% if (user.profile?.picture) { %>
+          <img class="user-avatar" src="<%= user.profile.picture %>" alt="">
+        <% } else { %>
+          <span class="user-avatar" aria-hidden="true"><%= navUserInitials %></span>
+        <% } %>
         <div class="top-nav-user-info">
           <div class="top-nav-user-name">
-            <%= user.profile?.firstName || user.profile?.name || user.email.split('@')[0] %>
+            <%= navUserDisplayName %>
           </div>
           <div class="top-nav-user-email">
-            <%= user.email %>
+            <%= navUserContext %>
           </div>
         </div>
         <svg class="user-toggle-caret" viewBox="0 0 20 20" fill="none">
@@ -113,52 +435,50 @@
         </svg>
       </summary>
       <div class="user-menu">
-        <a href="/notifications" class="user-menu-link<%= typeof activePage !== 'undefined' && activePage === 'notifications' ? ' active' : '' %>">Notifications</a>
-        <a href="/profile" class="user-menu-link<%= typeof activePage !== 'undefined' && activePage === 'profile' ? ' active' : '' %>">Profile</a>
-        <a href="/invitations/pending" class="user-menu-link<%= typeof activePage !== 'undefined' && activePage === 'invitations' ? ' active' : '' %>">Invitations</a>
+        <% if (navCurrentOrganization) { %>
+          <div class="user-menu-organization">
+            <span class="user-menu-organization-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M4 20h16M6 20V8l6-4 6 4v12M9 20v-5h6v5" />
+              </svg>
+            </span>
+            <div>
+              <div class="user-menu-organization-label">Current workspace</div>
+              <div class="user-menu-organization-name">
+                <%= navCurrentOrganization.name || 'Organization' %>
+                <% if (navCurrentOrganizationRole) { %>
+                  <span class="user-menu-organization-role"><%= navCurrentOrganizationRole %></span>
+                <% } %>
+              </div>
+            </div>
+          </div>
+        <% } %>
+        <% if (navCurrentOrganizationId && navCanViewMembers) { %>
+          <div class="user-menu-section">
+            <a href="/organizations/<%= navCurrentOrganizationId %>/members?view=members" class="user-menu-link">Members</a>
+            <a href="/organizations/<%= navCurrentOrganizationId %>/members?view=structure" class="user-menu-link">Teams &amp; departments</a>
+          </div>
+        <% } %>
+        <% if (navCurrentOrganizationId && navCanManageInvitations) { %><div class="user-menu-section"><a href="/organizations/<%= navCurrentOrganizationId %>/invitations" class="user-menu-link">Invitations</a></div><% } %>
+        <div class="user-menu-section">
+          <a href="/organizations" class="user-menu-link">Manage organizations</a>
+          <% if (navOrganizations.length > 1) { %>
+            <button type="button" class="user-menu-action" onclick="this.closest('details').open = false; if (typeof openOrgModal === 'function') { openOrgModal(); } else { window.location.href = '/organizations'; }">
+              <span>Switch organization</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+            </button>
+          <% } %>
+        </div>
+        <div class="user-menu-section">
+          <a href="/notifications" class="user-menu-link<%= typeof activePage !== 'undefined' && activePage === 'notifications' ? ' active' : '' %>">Notifications</a>
+          <a href="/profile" class="user-menu-link<%= typeof activePage !== 'undefined' && activePage === 'profile' ? ' active' : '' %>">Profile</a>
+          <a href="/invitations/pending" class="user-menu-link<%= typeof activePage !== 'undefined' && activePage === 'invitations' ? ' active' : '' %>">My invitations</a>
+        </div>
         <a href="/logout" class="user-menu-link user-menu-logout">Sign out</a>
       </div>
     </details>
   </div>
 </nav>
-<%
-  const navInitialPendingSignatureCount = Math.max(
-    0,
-    Number(
-      (typeof notificationSummary !== 'undefined' && notificationSummary?.pendingSignatureCount)
-      || (typeof pendingSignatureCount !== 'undefined' && pendingSignatureCount)
-      || 0
-    ) || 0
-  );
-  const navInitialNotificationTasks = (typeof notificationSummary !== 'undefined' && Array.isArray(notificationSummary?.tasks))
-    ? notificationSummary.tasks
-    : [];
-  const navInitialDocumentTask = navInitialNotificationTasks.find(task => task?.category === 'documents' && task?.actionUrl) || null;
-  const navPendingSignatureHref = navInitialDocumentTask?.actionUrl || '/notifications?category=documents';
-%>
-<div
-  class="top-action-strip"
-  data-pending-signature-banner
-  <%= navInitialPendingSignatureCount > 0 ? '' : 'hidden' %>
->
-  <div class="top-action-strip__content">
-    <div class="top-action-strip__eyebrow">Signature Required</div>
-    <div class="top-action-strip__title">You have pending documents to sign</div>
-    <div class="top-action-strip__meta" data-pending-signature-copy>
-      <%= navInitialPendingSignatureCount === 1
-        ? '1 document is waiting for your signature.'
-        : `${navInitialPendingSignatureCount} documents are waiting for your signature.` %>
-    </div>
-  </div>
-  <a
-    href="<%= navPendingSignatureHref %>"
-    class="btn btn-primary btn-sm"
-    data-pending-signature-link
-    data-fallback-href="/notifications?category=documents"
-  >
-    Review &amp; Sign
-  </a>
-</div>
 <%
   const navProfileCompletion = typeof profileCompletion === 'undefined' ? null : profileCompletion;
   const navCurrentProfileSection = typeof currentProfileSection === 'undefined' ? '' : currentProfileSection;
@@ -170,12 +490,47 @@
   profileCompletionEnforced: navProfileCompletionEnforced
 }) %>
 <script>
+  (function initRouteFeedback() {
+    const progress = document.querySelector('[data-route-progress]');
+    if (!progress) return;
+
+    let navigationStarted = false;
+    const start = () => {
+      if (navigationStarted) return;
+      navigationStarted = true;
+      progress.classList.add('is-active');
+    };
+
+    document.addEventListener('click', (event) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+      const link = event.target.closest('a[href]');
+      if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
+
+      let destination;
+      try {
+        destination = new URL(link.href, window.location.href);
+      } catch (_) {
+        return;
+      }
+
+      if (destination.origin !== window.location.origin) return;
+      if (destination.pathname === window.location.pathname && destination.search === window.location.search && destination.hash) return;
+      start();
+    });
+
+    document.addEventListener('submit', (event) => {
+      if (!event.defaultPrevented) start();
+    });
+    window.addEventListener('pageshow', () => {
+      navigationStarted = false;
+      progress.classList.remove('is-active');
+    });
+  })();
+
   (function initNotificationBadge() {
     const badges = Array.from(document.querySelectorAll('[data-notification-badge]'));
-    const pendingSignatureBanner = document.querySelector('[data-pending-signature-banner]');
-    const pendingSignatureCopy = document.querySelector('[data-pending-signature-copy]');
-    const pendingSignatureLink = document.querySelector('[data-pending-signature-link]');
-    if (!badges.length && !pendingSignatureBanner) return;
+    if (!badges.length) return;
 
     const setCount = (count) => {
       const safeCount = Number.isFinite(Number(count)) ? Math.max(0, Number(count)) : 0;
@@ -190,30 +545,6 @@
       });
     };
 
-    const setPendingSignatureBanner = (count) => {
-      if (!pendingSignatureBanner || !pendingSignatureCopy) return;
-
-      const safeCount = Number.isFinite(Number(count)) ? Math.max(0, Number(count)) : 0;
-      if (safeCount > 0) {
-        pendingSignatureBanner.hidden = false;
-        pendingSignatureCopy.textContent = safeCount === 1
-          ? '1 document is waiting for your signature.'
-          : `${safeCount} documents are waiting for your signature.`;
-      } else {
-        pendingSignatureBanner.hidden = true;
-        pendingSignatureCopy.textContent = '0 documents are waiting for your signature.';
-      }
-    };
-
-    const setPendingSignatureLink = (tasks) => {
-      if (!pendingSignatureLink) return;
-      const fallbackHref = pendingSignatureLink.dataset.fallbackHref || '/notifications?category=documents';
-      const nextHref = Array.isArray(tasks)
-        ? (tasks.find((task) => task && task.category === 'documents' && typeof task.actionUrl === 'string' && task.actionUrl.trim())?.actionUrl || fallbackHref)
-        : fallbackHref;
-      pendingSignatureLink.href = nextHref;
-    };
-
     fetch('/api/notifications/summary', {
       method: 'GET',
       credentials: 'same-origin',
@@ -224,13 +555,10 @@
         return response.json();
       })
       .then((payload) => {
-        setCount(payload?.totalUnread || 0);
-        setPendingSignatureBanner(payload?.pendingSignatureCount || 0);
-        setPendingSignatureLink(payload?.tasks || []);
+        setCount(payload?.counts?.simplePerformance || 0);
       })
       .catch(() => {
         setCount(0);
-        setPendingSignatureBanner(<%= navInitialPendingSignatureCount %>);
       });
   })();
 
@@ -259,3 +587,5 @@
     window.addEventListener('resize', requestUpdate, { passive: true });
   })();
 </script>
+<script src="/js/presence-reporter.js?v=1" defer></script>
+<script src="/js/seemplify-browser-realtime.js?v=1" defer></script>

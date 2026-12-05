@@ -1,28 +1,17 @@
 import type { Metadata } from "next";
-import { Manrope, Sora } from "next/font/google";
+import { performanceCssTokens } from "@/lib/performance-design";
 import "./globals.css";
 import ThemeRegistry from "./ThemeRegistry";
 import Providers from "./Providers";
 import ConditionalLayout from "@/components/ConditionalLayout";
-
-const bodyFont = Manrope({
-  subsets: ["latin"],
-  variable: "--font-body",
-  display: "swap",
-});
-
-const displayFont = Sora({
-  subsets: ["latin"],
-  variable: "--font-display",
-  display: "swap",
-});
+import { themeInitScript } from "@/lib/theme-sync";
 
 // Force all pages to be dynamic
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 export const metadata: Metadata = {
-  title: "Performance Management - SmartHR",
+  title: "Performance Management - Seemplify",
   description: "AI-powered performance conversations, reviews, and growth planning.",
 };
 
@@ -33,7 +22,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={`${bodyFont.variable} ${displayFont.variable}`} suppressHydrationWarning>
+      <head>
+        <style dangerouslySetInnerHTML={{ __html: performanceCssTokens }} />
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
+      <body>
         <Providers>
           <ThemeRegistry>
             <ConditionalLayout>{children}</ConditionalLayout>

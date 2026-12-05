@@ -143,7 +143,7 @@ function seedStore() {
     candidateCount: 1,
     questionCount: questions.length,
     totalMinutes: 45,
-    voiceId: 'en-US-JennyMultilingualNeural',
+    voiceId: 'en-NG-EzinneNeural',
     unitPriceCents: AI_INTERVIEW_PRICE_CENTS
   });
   const openingBalanceCents = 10000;
@@ -178,7 +178,7 @@ function seedStore() {
       ledgerEntryId: demoDebitLedgerId
     },
     costEstimate: estimate,
-    voice: findAIInterviewVoiceOption('en-US-JennyMultilingualNeural'),
+    voice: findAIInterviewVoiceOption('en-NG-EzinneNeural'),
     stats: { sent: 1, opened: 0, inProgress: 0, completed: 0, blocked: 0, failed: 0, proctorFailed: 0 },
     createdBy: 'user_recruiter',
     createdAt: nowText,
@@ -253,6 +253,7 @@ function seedStore() {
       }
     ],
     cvProcessingJobs: [],
+    cvProcessingIntakes: [],
     cvStorageCleanupTasks: [],
     users: seedUsers(nowText),
     generatedAt: nowText
@@ -326,7 +327,10 @@ function buildCandidateDeltaOperations(previousCandidates = [], nextCandidates =
     if (Object.keys(set).length || Object.keys(unset).length) {
       operations.push({
         updateOne: {
-          filter: { _id: candidateId },
+          filter: {
+            _id: candidateId,
+            cvDeletionRequestedAt: { $exists: false }
+          },
           update: {
             ...(Object.keys(set).length ? { $set: set } : {}),
             ...(Object.keys(unset).length ? { $unset: unset } : {})
@@ -425,6 +429,10 @@ function canAccessOwnedResource(user, item) {
   return !item.createdBy || item.createdBy === user._id;
 }
 
+function isVisibleCandidate(candidate) {
+  return Boolean(candidate && !candidate.cvDeletionRequestedAt);
+}
+
 function getOptionsPayload(store, user = null) {
   const voices = getAIInterviewVoiceOptions();
   const tiers = Object.values(voices.reduce((acc, voice) => {
@@ -447,7 +455,9 @@ function getOptionsPayload(store, user = null) {
     tiers,
     defaultVoiceId: voices.find((voice) => voice.isDefault)?.id || voices[0]?.id,
     jobs: store.jobs.filter((item) => canAccessOwnedResource(user, item)),
-    candidates: store.candidates.filter((item) => canAccessOwnedResource(user, item)),
+    candidates: store.candidates.filter((item) => (
+      isVisibleCandidate(item) && canAccessOwnedResource(user, item)
+    )),
     questions: store.questions.filter((item) => canAccessOwnedResource(user, item)),
     settings: store.settings,
     pricing: {
@@ -465,11 +475,27 @@ function makePublicState(store, session, actionExtras = {}) {
   const currentQuestion = interview?.questionSnapshots?.[session.currentQuestionIndex];
   const speechConfigured = Boolean((process.env.AZURE_SPEECH_KEY || process.env.AZURE_VOICELIVE_API_KEY) && (process.env.AZURE_SPEECH_REGION || process.env.AZURE_LOCATION));
 
+  const publicMessages = (session.messages || []).map((message) => {
+    const questionIndex = message.questionIndex == null ? null : Number(message.questionIndex);
+    const canonicalQuestion = message.messageType === 'question' && questionIndex != null
+      ? interview?.questionSnapshots?.[questionIndex]?.question
+      : '';
+    return {
+      _id: message._id,
+      role: message.role,
+      content: canonicalQuestion || message.content,
+      questionIndex: message.questionIndex,
+      messageType: message.messageType,
+      createdAt: message.createdAt
+    };
+  });
+
   return {
     success: true,
     ...actionExtras,
     session: {
       ...session,
+      messages: publicMessages,
       aiInterview: interview?._id,
       candidate: session.candidateId
     },
@@ -519,6 +545,7 @@ module.exports = {
   connectMongo,
   getMongoDbName,
   canAccessOwnedResource,
+  isVisibleCandidate,
   buildCandidateDeltaOperations,
   // Exposed for focused persistence-boundary tests.
   STORE_COLLECTIONS: Object.freeze([...COLLECTIONS])

@@ -14,25 +14,39 @@ secrets/
 *.secret
 *credentials*
 *token*
+!experience-management/packages/journey-event-protocol/src/credentials.ts
+!experience-management/packages/journey-event-protocol/test/credentials.test.ts
+!experience-management/frontend/src/components/journey-events/CredentialSecretDialog.tsx
+!experience-management/frontend/src/components/journey-events/EventSourceCredentials.tsx
 !recruiter/frontend/app/public/ai-interview/\[token\]/
 !recruiter/frontend/app/public/ai-interview/\[token\]/page.tsx
+!recruiter/candidates/app/reset-password/\[token\]/
+!recruiter/candidates/app/reset-password/\[token\]/page.tsx
 !ai-interview/frontend/app/public/ai-interview/\[token\]/
 !ai-interview/frontend/app/public/ai-interview/\[token\]/page.tsx
+# Local plaintext access vault. Never commit this directory.
 access/
 
 # Logs
 *.log
 logs/
+**/latest-logs/
+**/idp-logs-new/
 .playwright-cli/
 
 # Local test and automation artifacts
 .codex-temp/
 .local-runtime/
+__pycache__/
+*.py[cod]
+/tmp/
+platform/email/.env.runtime
 **/eng.traineddata
 output/
 test-results/
 playwright-report/
 .playwright/
+*.inspect.ndjson
 
 # OS files
 .DS_Store
@@ -66,3 +80,8 @@ lms/docker/lms-prod-dump.sql
 
 # CV Files
 cv/
+
+# Operational credential archives belong in the sibling access workspace.
+access.rar
+# Local agent checkouts are not repository submodules.
+.codex-worktrees/

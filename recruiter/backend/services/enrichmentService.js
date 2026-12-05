@@ -5,21 +5,25 @@ const creditsService = require('./creditsService');
 const embeddingService = require('./embeddingService');
 const gptAnalysisService = require('./gptAnalysisService');
 const { runWithAIRequestContext } = require('./aiRuntime/requestContext');
+const { hydrateCanonicalAIContext } = require('./aiRuntime/canonicalAIContext');
+const {
+  candidateIdFromMatch,
+  selectAuthoritativeMatches
+} = require('./matchingEnrichmentInputService');
+const { resolveEnrichmentRedisConnection } = require('../config/enrichmentRedis');
+const { MATCHING_CANDIDATE_PROJECTION } = require('./candidateMatchingProfileService');
 
-const REDIS_ENABLED = process.env.REDIS_ENABLED
-  ? process.env.REDIS_ENABLED !== 'false'
-  : process.env.NODE_ENV === 'production' || Boolean(process.env.REDIS_HOST);
-const REDIS_HOST = process.env.REDIS_HOST || (process.env.NODE_ENV === 'production' ? 'dokploy-redis' : '127.0.0.1');
-const REDIS_PORT = parseInt(process.env.REDIS_PORT || '6379', 10);
+const redisConfig = resolveEnrichmentRedisConnection();
+const REDIS_ENABLED = Boolean(redisConfig);
 const CONCURRENCY = parseInt(process.env.ENRICHMENT_CONCURRENCY || '2', 10);
 const BATCH_SIZE = 10;
 const QUEUE_NAME = 'candidate-enrichment';
 
-const connection = REDIS_ENABLED ? new IORedis(REDIS_PORT, REDIS_HOST, {
-  maxRetriesPerRequest: null,
-  enableReadyCheck: false,
-  lazyConnect: true,
-}) : null;
+const connection = REDIS_ENABLED
+  ? redisConfig.url
+    ? new IORedis(redisConfig.url, redisConfig.options)
+    : new IORedis(redisConfig.options)
+  : null;
 
 if (connection) {
   connection.on('error', (err) => {
@@ -54,6 +58,9 @@ function createGptExplanation(result, job) {
   const gpt = result.gptAnalysis || {};
   const candidateExperience = result.candidate?.experience || 0;
   const requiredExperience = job?.experience || 0;
+  const profile = result.candidate?.matchingProfile || {};
+  const companies = profile.companies || [];
+  const positions = profile.positions || [];
 
   return {
     skillsMatch: {
@@ -84,6 +91,17 @@ function createGptExplanation(result, job) {
       potentialFlags: gpt.skillGaps || [],
       strengthsCount: (gpt.technicalStrengths || []).length,
       flagsCount: (gpt.skillGaps || []).length,
+    },
+    careerFit: {
+      totalYearsExp: profile.totalYearsExp || candidateExperience,
+      hasCareerProgression: Boolean(profile.careerProgression),
+      hasAchievements: (profile.keyAchievements || []).length > 0,
+      companiesWorkedAt: companies.length,
+      positionsHeld: positions.length,
+      avgTenureYears: companies.length
+        ? Math.round(((profile.totalYearsExp || candidateExperience) / companies.length) * 10) / 10
+        : 0,
+      stabilityScore: companies.length && ((profile.totalYearsExp || candidateExperience) / companies.length) > 2 ? 'High' : 'Medium',
     },
     matchStrength: embeddingService.categorizeMatchStrength(score),
     overallScore: Math.round(score * 100),
@@ -117,6 +135,7 @@ function normalizeCandidateForGpt(match) {
   const name = candidate.name || metadata.name || `${metadata.firstName || ''} ${metadata.lastName || ''}`.trim() || 'Unknown';
   const skills = parseSkills(candidate.skills || metadata.skills);
   const experience = Number(candidate.experience ?? metadata.totalYearsExp ?? metadata.experience ?? 0) || 0;
+  const profile = metadata._matchingProfile;
 
   return {
     _id: String(candidateId),
@@ -128,7 +147,11 @@ function normalizeCandidateForGpt(match) {
     currentRole: candidate.position || metadata.currentPosition || metadata.position || '',
     education: candidate.education || metadata.education || '',
     bio: metadata.aiSummary || '',
-    score: Number(match.similarity ?? match.relevanceScore ?? 0) || 0,
+    profileText: profile?.profileText || '',
+    matchingProfile: profile,
+    matchingSignals: match.quickSignals || null,
+    deterministicScore: Number(match.relevanceScore ?? match.similarity ?? 0) || 0,
+    score: Number(match.vectorSimilarity ?? match.similarity ?? match.relevanceScore ?? 0) || 0,
   };
 }
 
@@ -285,9 +308,16 @@ async function persistFinalCache(status) {
   if (!status?.rankedMatches?.length) return;
   await aiMatchCacheService.setCachedBulkMatch(status.jobId, status.rankedMatches, {
     candidateCount: status.rankedMatches.length,
+    requestedTopK: status.totalCandidates,
     generationTime: Date.now() - new Date(status.startedAt).getTime(),
     modelUsed: gptAnalysisService.modelName || 'enrichment-service',
-    version: 2,
+    identity: {
+      provider: 'matching-enrichment',
+      model: gptAnalysisService.modelName || 'enrichment-service',
+      promptVersion: 'matching-v4',
+      routeVersion: 'background-v3'
+    },
+    version: 3,
   });
 }
 
@@ -299,7 +329,6 @@ async function processEnrichmentBatch(job) {
     jobId,
     organizationId,
     userId,
-    candidates,
     originalMatches,
   } = job.data;
 
@@ -312,12 +341,24 @@ async function processEnrichmentBatch(job) {
   }
 
   const Job = require('../models/Job');
-  const Organization = require('../models/Organization');
-  const User = require('../models/User');
+  const Candidate = require('../models/Candidate');
   const dbJob = await Job.findOne({ _id: jobId, organization: organizationId }).lean();
   if (!dbJob) {
     throw new Error(`Job ${jobId} not found for enrichment`);
   }
+
+  const candidateIds = (originalMatches || []).map(candidateIdFromMatch).filter(Boolean).map(String);
+  const dbCandidates = await Candidate.find({
+    _id: { $in: candidateIds },
+    organization: organizationId,
+    publicApplicationCommitState: { $nin: ['provisional', 'committing'] },
+    deletionState: { $ne: 'tombstoned' }
+  }).select(MATCHING_CANDIDATE_PROJECTION).lean();
+  const refreshedMatches = selectAuthoritativeMatches(originalMatches, dbCandidates, candidateIds);
+  if (refreshedMatches.length !== candidateIds.length) {
+    throw new Error('One or more enrichment candidates are no longer available in this organization');
+  }
+  const candidates = refreshedMatches.map(normalizeCandidateForGpt);
 
   await job.updateProgress(10);
 
@@ -342,28 +383,23 @@ async function processEnrichmentBatch(job) {
 
   await job.updateProgress(35);
 
-  const [organization, actor] = await Promise.all([
-    Organization.findById(organizationId).select('name').lean(),
-    User.findById(userId).select('email profile').lean()
-  ]);
+  const identityContext = await hydrateCanonicalAIContext({
+    actorId: userId,
+    organizationId
+  });
   const gptResults = await runWithAIRequestContext({
     sourceApp: 'recruiter-worker',
-    organizationId,
-    organizationName: organization?.name,
-    actorId: userId,
-    actorName: actor?.profile?.displayName
-      || `${actor?.profile?.firstName || ''} ${actor?.profile?.lastName || ''}`.trim(),
-    actorEmail: actor?.email,
+    ...identityContext,
     jobId,
     requestId: `matching-enrichment:${enrichmentId}:${batchIndex}`,
-    promptVersion: 'matching-v2'
+    promptVersion: 'matching-v4'
   }, () => gptAnalysisService.batchAnalyzeCandidates(dbJob, candidates));
   const resultById = mapResultsByCandidateId(gptResults);
 
   await job.updateProgress(75);
 
   const enrichedMatches = [];
-  for (const match of originalMatches) {
+  for (const match of refreshedMatches) {
     const result = getGptResultForMatch(resultById, match);
     if (!result) continue;
 
@@ -483,8 +519,11 @@ async function addEnrichmentJobs({
       userId,
       batchIndex: index + 1,
       batchSize: batch.length,
-      candidates: batch.map(normalizeCandidateForGpt),
-      originalMatches: batch,
+      originalMatches: batch.map((match) => ({
+        candidateId: String(candidateIdFromMatch(match)),
+        similarity: Number(match.similarity ?? match.relevanceScore ?? 0) || 0,
+        relevanceScore: Number(match.relevanceScore ?? match.similarity ?? 0) || 0
+      })),
     },
     opts: {
       attempts: 1,

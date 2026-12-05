@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const AIUsageEventSchema = new mongoose.Schema({
   // eventId is the idempotency boundary for a single provider outcome. A
   // request may legitimately have more than one event (for example, a local
-  // failure followed by a Groq success), so requestId alone is not unique.
+  // retries may produce more than one audited outcome, so requestId alone is not unique.
   eventId: String,
   eventFingerprint: String,
   // Monotonic sequence used as a projection watermark. ObjectIds are not a
@@ -22,7 +22,7 @@ const AIUsageEventSchema = new mongoose.Schema({
   gatewayExecutionId: { type: String, index: true },
   meteringOrigin: {
     type: String,
-    enum: ['local-gateway-at-source', 'backend-response', 'reconciled'],
+    enum: ['local-gateway-at-source', 'chatgpt-gateway-at-source', 'backend-response', 'reconciled'],
     index: true
   },
   atSourceOnly: { type: Boolean, default: false, index: true },
@@ -31,10 +31,12 @@ const AIUsageEventSchema = new mongoose.Schema({
   activity: { type: String, required: true, index: true },
   provider: { type: String, required: true, index: true },
   model: { type: String, required: true, index: true },
+  // Whose plan paid for the work: the platform's shared capacity or the
+  // acting user's own connected ChatGPT account.
+  runtimeOwner: { type: String, enum: ['platform', 'user'], default: 'platform', index: true },
   reasoningEffort: String,
   routeVersion: Number,
   promptVersion: { type: String, default: '1' },
-  credential: { type: mongoose.Schema.Types.ObjectId, ref: 'AIProviderCredential', index: true },
   credentialLabel: String,
   quotaGroup: { type: String, index: true },
   organizationId: { type: String, index: true },

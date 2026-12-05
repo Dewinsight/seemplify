@@ -1,56 +1,62 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import { useTheme } from 'next-themes';
 import { ThemeProvider as NextThemesProvider } from 'next-themes';
-import { getThemeConfig, getEffectiveTheme } from '@/utils/themeConfig';
+import { applyRecruiterTheme, RECRUITER_THEME } from '@/lib/theme-sync';
 
 interface ConfigThemeProviderProps {
   children: React.ReactNode;
   attribute?: string;
-  enableSystem?: boolean;
   disableTransitionOnChange?: boolean;
 }
 
 function ThemeEnforcer({ children }: { children: React.ReactNode }) {
-  const { theme, setTheme } = useTheme();
-
   useEffect(() => {
-    // Enforce theme settings on mount and when theme changes
-    const themeConfig = getThemeConfig();
-    const effectiveTheme = getEffectiveTheme(theme);
-    
-    // If current theme is not the effective theme, switch to it
-    if (theme && theme !== effectiveTheme) {
-      console.log(`🎨 Theme "${theme}" not available, switching to "${effectiveTheme}"`);
-      setTheme(effectiveTheme);
-    }
-  }, [theme, setTheme]);
+    const enforceLightTheme = () => {
+      const root = document.documentElement;
+      if (
+        root.classList.contains('dark') ||
+        !root.classList.contains(RECRUITER_THEME) ||
+        root.dataset.theme !== RECRUITER_THEME ||
+        root.dataset.themePreference !== RECRUITER_THEME ||
+        root.style.colorScheme !== RECRUITER_THEME
+      ) {
+        applyRecruiterTheme();
+      }
+    };
+
+    enforceLightTheme();
+    const observer = new MutationObserver(enforceLightTheme);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'data-theme', 'data-theme-preference', 'style'],
+    });
+
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
 
   return <>{children}</>;
 }
 
-export function ConfigThemeProvider({ 
-  children, 
+export function ConfigThemeProvider({
+  children,
   attribute = 'class',
-  enableSystem = true,
-  disableTransitionOnChange = true
+  disableTransitionOnChange = true,
 }: ConfigThemeProviderProps) {
-  const themeConfig = getThemeConfig();
-  
   return (
     <NextThemesProvider
-      attribute={attribute as any}
-      defaultTheme={themeConfig.defaultTheme}
-      enableSystem={enableSystem}
+      attribute={attribute as 'class'}
+      defaultTheme={RECRUITER_THEME}
+      forcedTheme={RECRUITER_THEME}
+      storageKey="seemplify_theme"
+      enableSystem={false}
       disableTransitionOnChange={disableTransitionOnChange}
     >
-      <ThemeEnforcer>
-        {children}
-      </ThemeEnforcer>
+      <ThemeEnforcer>{children}</ThemeEnforcer>
     </NextThemesProvider>
   );
 }
 
-// Backward compatibility export
 export { ConfigThemeProvider as EnvThemeProvider };

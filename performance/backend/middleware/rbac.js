@@ -13,7 +13,7 @@
  *    - Everything Employee can do
  *    - View team OKRs (read-only)
  *    - View team members
- *    - Cannot conduct performance reviews
+ *    - Conduct performance reviews when selected for people in their team hierarchy
  * 
  * 3. LINE_MANAGER
  *    - Everything Team Lead can do
@@ -46,6 +46,10 @@ const {
   getOrganizationRole: getOrganizationRoleFromSession,
   isHrPlusRole
 } = require('../services/appraisalAccessService');
+const {
+  sanitizePerformancePrincipal,
+  toOrganizationId
+} = require('../services/performanceOrganizationAccess');
 
 // Validate Bearer token by calling IdP userinfo endpoint
 const getUserInfoFromIdP = async (accessToken) => {
@@ -70,16 +74,60 @@ const getUserInfoFromIdP = async (accessToken) => {
 
 // Permission definitions
 const PERMISSIONS = {
+  // Competency actions mirror the central IdP catalogue; resource checks remain mandatory.
+  'competency.role.manage': ['hr_admin'],
+  'competency.framework.manage': ['hr_admin'],
+  'competency.cycle.manage': ['hr_admin', 'line_manager', 'team_lead'],
+  'competency.assessment.launch': ['team_lead', 'line_manager', 'hr_admin'],
+  'competency.assessment.view': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
+  'competency.assessment.edit': ['team_lead', 'line_manager', 'hr_admin'],
+  'competency.assessment.finalise': ['team_lead', 'line_manager', 'hr_admin'],
+  'competency.assessment.reopen': ['hr_admin'],
+  'competency.assessment.exception': ['hr_admin'],
+  'competency.evidence.view': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
+  'competency.evidence.create': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
+  'competency.evidence.delete': ['team_lead', 'line_manager', 'hr_admin'],
+  'competency.report.view': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
+  'competency.report.export': ['team_lead', 'line_manager', 'hr_admin'],
+  'competency.report.cohort': ['team_lead', 'line_manager', 'hr_admin'],
+  'competency.audit.view': ['hr_admin'],
+  'competency.ai.use': ['team_lead', 'line_manager', 'hr_admin'],
+  'competency.retention.manage': ['hr_admin'],
   // OKR Permissions
   'okr:view:own': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
   'okr:create:own': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
   'okr:edit:own': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
   'okr:view:team': ['team_lead', 'line_manager', 'hr_admin'],
+  'okr:view:department': ['line_manager', 'hr_admin'],
   'okr:view:direct_reports': ['team_lead', 'line_manager', 'hr_admin'],
   'okr:review:direct_reports': ['team_lead', 'line_manager', 'hr_admin'],
   'okr:view:all': ['hr_admin'],
+  'okr:view:organization': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
   'okr:create:team': ['line_manager', 'hr_admin'],
   'okr:create:organization': ['hr_admin'],
+  'okr:submit:own': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
+  'okr:acknowledge:own': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
+  'okr:request_change:own': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
+  'okr:checkin:own': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
+  'okr:checkin:direct_reports': ['team_lead', 'line_manager', 'hr_admin'],
+  'okr:assign:direct_reports': ['team_lead', 'line_manager', 'hr_admin'],
+  'okr:decide:direct_reports': ['team_lead', 'line_manager', 'hr_admin'],
+  'okr:bulk_assign': ['team_lead', 'line_manager', 'hr_admin'],
+  'okr:edit:all': ['hr_admin'],
+  'okr:decide:all': ['hr_admin'],
+  'okr:checkin:all': ['hr_admin'],
+  'okr:align': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
+  // Canonical goal permissions. The `okr:*` names above remain temporary
+  // compatibility aliases for older clients.
+  'goal:create:self': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
+  'goal:assign:direct_reports': ['team_lead', 'line_manager', 'hr_admin'],
+  'goal:assign:department': ['line_manager', 'hr_admin'],
+  'goal:assign:organization': ['hr_admin'],
+  'goal:assign:all': ['hr_admin'],
+
+  // Goal period permissions
+  'goal_period:view': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
+  'goal_period:manage': ['hr_admin'],
 
   // Review Permissions
   'review:view:own': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
@@ -101,6 +149,22 @@ const PERMISSIONS = {
   'feedback:request': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
   'feedback:view:direct_reports': ['team_lead', 'line_manager', 'hr_admin'],
   'feedback:view:all': ['hr_admin'],
+
+  // Continuous coaching permissions
+  'support_plan:view:own': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
+  'support_plan:manage:direct_reports': ['team_lead', 'line_manager', 'hr_admin'],
+  'support_plan:review:hr': ['hr_admin'],
+  'recognition:create': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
+  'recognition:moderate': ['hr_admin'],
+  'project_feedback:request': ['team_lead', 'line_manager', 'hr_admin'],
+  'manager_practice:view:team': ['team_lead', 'line_manager', 'hr_admin'],
+  'manager_practice:view:organization': ['hr_admin'],
+
+  // Talent review and succession permissions
+  'talent_review:view:team': ['team_lead', 'line_manager', 'hr_admin'],
+  'talent_review:manage:team': ['team_lead', 'line_manager', 'hr_admin'],
+  'talent_review:manage:organization': ['hr_admin'],
+  'succession:manage': ['hr_admin'],
 
   // Analytics Permissions
   'analytics:view:own': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
@@ -179,7 +243,10 @@ function getDirectReports(user) {
     if (!currentOrgId) return true;
     return !team.organizationId || team.organizationId === currentOrgId;
   });
-  const teamPermissions = user.idpTeamPermissions || user.userinfo?.team_permissions || [];
+  const teamPermissions = (user.idpTeamPermissions || user.userinfo?.team_permissions || []).filter((permission) => {
+    const permissionOrgId = permission?.organization_id || permission?.organizationId;
+    return !currentOrgId || !permissionOrgId || String(permissionOrgId) === String(currentOrgId);
+  });
   const departmentHeadPermissions = (user.organizations || user.userinfo?.organizations || [])
     .find((org) => org.id === currentOrgId)?.departmentHeadPermissions || [];
 
@@ -291,7 +358,21 @@ function getCurrentTeam(user) {
 /**
  * Check if user has a specific permission
  */
-function hasPermission(role, permission) {
+function claimedPermissions(user) {
+  if (!user) return null;
+  const current = getCurrentOrganization(user);
+  const currentId = current?.id || current?._id?.toString?.();
+  const organization = (user.organizations || user.userinfo?.organizations || []).find((item) =>
+    !currentId || String(item.id || item._id) === String(currentId)
+  ) || current;
+  const permissionsByApp = organization?.authorization?.permissionsByApp || organization?.appPermissions;
+  if (!permissionsByApp || !Object.prototype.hasOwnProperty.call(permissionsByApp, 'performance-management')) return null;
+  return new Set(permissionsByApp['performance-management'] || []);
+}
+
+function hasPermission(role, permission, user = null) {
+  const centralPermissions = claimedPermissions(user);
+  if (centralPermissions) return centralPermissions.has(permission);
   const allowedRoles = PERMISSIONS[permission];
   if (!allowedRoles) return false;
   return allowedRoles.includes(role);
@@ -302,9 +383,10 @@ function hasPermission(role, permission) {
  */
 function canAccessUserData(requestingUser, targetUserId) {
   const role = getUserRole(requestingUser);
+  const centralPermissions = claimedPermissions(requestingUser);
 
-  // HR Admin can access all
-  if (role === 'hr_admin') return true;
+  // Organization-wide access is authoritative when the IdP matrix is present.
+  if (centralPermissions?.has('user:view:all') || (!centralPermissions && role === 'hr_admin')) return true;
 
   // Can always access own data
   if (requestingUser.id === targetUserId || requestingUser.sub === targetUserId) {
@@ -312,7 +394,10 @@ function canAccessUserData(requestingUser, targetUserId) {
   }
 
   // Team appraisers can access direct reports
-  if (role === 'line_manager' || role === 'team_lead') {
+  if (
+    centralPermissions?.has('user:view:direct_reports') ||
+    (!centralPermissions && (role === 'line_manager' || role === 'team_lead'))
+  ) {
     const directReports = getDirectReports(requestingUser);
     return directReports.includes(targetUserId);
   }
@@ -328,12 +413,28 @@ const requireAuth = async (req, res, next) => {
   try {
     // 1. Check for session-based authentication first
     if (req.session?.user) {
-      req.userRole = getUserRole(req.session.user);
-      req.directReports = getDirectReports(req.session.user);
-      req.managedTeams = getManagedTeams(req.session.user);
-      req.userTeams = req.session.user.idpTeams || req.session.user.teams || req.session.user.userinfo?.teams || [];
-      req.currentOrganization = getCurrentOrganization(req.session.user);
-      req.currentTeam = getCurrentTeam(req.session.user);
+      const principal = sanitizePerformancePrincipal(
+        req.session.user,
+        req.session.currentOrganizationId
+      );
+      if (!principal.currentOrganization) {
+        return res.status(403).json({
+          success: false,
+          error: 'Performance Management is not assigned to you in an active organization',
+          code: 'PERFORMANCE_APP_ACCESS_REQUIRED'
+        });
+      }
+      req.session.user = principal;
+      req.session.currentOrganizationId = toOrganizationId(principal.currentOrganization);
+      // Keep a single normalized principal shape for legacy middleware that
+      // reads req.user and newer routes that read req.session.user.
+      req.user = principal;
+      req.userRole = getUserRole(principal);
+      req.directReports = getDirectReports(principal);
+      req.managedTeams = getManagedTeams(principal);
+      req.userTeams = principal.idpTeams || principal.teams || principal.userinfo?.teams || [];
+      req.currentOrganization = getCurrentOrganization(principal);
+      req.currentTeam = getCurrentTeam(principal);
       return next();
     }
 
@@ -347,7 +448,7 @@ const requireAuth = async (req, res, next) => {
         const userinfo = await getUserInfoFromIdP(accessToken);
 
         // Create session user from userinfo
-        req.session.user = {
+        const principal = sanitizePerformancePrincipal({
           id: userinfo.sub,
           sub: userinfo.sub,
           email: userinfo.email,
@@ -358,7 +459,17 @@ const requireAuth = async (req, res, next) => {
           currentOrganization: userinfo.current_organization || userinfo.currentOrganization,
           userinfo,
           accessToken,
-        };
+        });
+        if (!principal.currentOrganization) {
+          return res.status(403).json({
+            success: false,
+            error: 'Performance Management is not assigned to you in an active organization',
+            code: 'PERFORMANCE_APP_ACCESS_REQUIRED'
+          });
+        }
+        req.session.user = principal;
+        req.session.currentOrganizationId = toOrganizationId(principal.currentOrganization);
+        req.user = principal;
 
         // Attach role and permissions
         req.userRole = getUserRole(req.session.user);
@@ -410,7 +521,7 @@ const requirePermission = (permission) => {
 
     const role = getUserRole(req.session.user);
 
-    if (!hasPermission(role, permission)) {
+    if (!hasPermission(role, permission, req.session.user)) {
       return res.status(403).json({
         success: false,
         error: `Permission denied: ${permission}`,
@@ -423,7 +534,9 @@ const requirePermission = (permission) => {
     req.userRole = role;
     req.directReports = getDirectReports(req.session.user);
     req.managedTeams = getManagedTeams(req.session.user);
+    req.userTeams = req.session.user.idpTeams || req.session.user.teams || req.session.user.userinfo?.teams || [];
     req.currentOrganization = getCurrentOrganization(req.session.user);
+    req.currentTeam = getCurrentTeam(req.session.user);
 
     next();
   };
@@ -443,7 +556,7 @@ const requireAnyPermission = (...permissions) => {
     }
 
     const role = getUserRole(req.session.user);
-    const hasAny = permissions.some(p => hasPermission(role, p));
+    const hasAny = permissions.some(p => hasPermission(role, p, req.session.user));
 
     if (!hasAny) {
       return res.status(403).json({
@@ -511,7 +624,12 @@ const requireHRAdmin = (req, res, next) => {
 
   const role = getUserRole(req.session.user);
 
-  if (role !== 'hr_admin') {
+  const centralPermissions = claimedPermissions(req.session.user);
+  const allowed = centralPermissions
+    ? centralPermissions.has('admin:settings')
+    : role === 'hr_admin';
+
+  if (!allowed) {
     return res.status(403).json({
       success: false,
       error: 'HR Admin access required',
@@ -538,7 +656,13 @@ const requireManager = (req, res, next) => {
 
   const role = getUserRole(req.session.user);
 
-  if (role !== 'line_manager' && role !== 'team_lead' && role !== 'hr_admin') {
+  const centralPermissions = claimedPermissions(req.session.user);
+  const allowed = centralPermissions
+    ? ['review:conduct:direct_reports', 'analytics:view:team', 'analytics:view:organization']
+      .some((permission) => centralPermissions.has(permission))
+    : role === 'line_manager' || role === 'team_lead' || role === 'hr_admin';
+
+  if (!allowed) {
     return res.status(403).json({
       success: false,
       error: 'Manager or team lead access required',
@@ -565,8 +689,10 @@ const requireDirectReportAccess = (getTargetUserId) => {
 
     const role = getUserRole(req.session.user);
 
-    // HR Admin can access all
-    if (role === 'hr_admin') {
+    // Organization-wide access is permission-driven when the IdP supplied the
+    // canonical product matrix. Legacy sessions retain the historic role gate.
+    const centralPermissions = claimedPermissions(req.session.user);
+    if (centralPermissions?.has('user:view:all') || (!centralPermissions && role === 'hr_admin')) {
       return next();
     }
 
@@ -596,6 +722,7 @@ module.exports = {
   getManagedTeams,
   getCurrentOrganization,
   getCurrentTeam,
+  claimedPermissions,
   hasPermission,
   canAccessUserData,
   requireAuth,

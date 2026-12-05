@@ -5,6 +5,7 @@ import session from 'express-session'
 import { Provider } from 'oidc-provider'
 import mongoose from 'mongoose'
 import { MongoAdapter } from './adapter/mongoAdapter.js'
+import { workspaceOidcAccountSessionAllowed, workspaceOidcSessionPolicy } from './config/workspaceOidcSessionPolicy.js'
 import { Account } from './models/Account.js'
 import { Organization } from './models/Organization.js'
 import { OrganizationInvite } from './models/OrganizationInvite.js'
@@ -17,7 +18,21 @@ import { OnboardingActivity } from './models/OnboardingActivity.js'
 import PerformanceEvaluation from './models/PerformanceEvaluation.js'
 import SimplePerformanceEvaluationConfig from './models/SimplePerformanceEvaluationConfig.js'
 import AppLaunchActivity from './models/AppLaunchActivity.js'
-import { getHubApps, getAppById, getAppApiUrl, getComingSoonCards } from './config/hubApps.js'
+import {
+  getHubApps,
+  getAppById,
+  getAppApiUrl,
+  getComingSoonCards,
+  getOidcLaunchApiUrl,
+  getOidcLaunchPath,
+  appRequiresOrganization,
+  getOrganizationManagedHubApps,
+  getOrganizationScopedAutomationSurfaceUrls,
+  getOrganizationScopedDirectLaunchUrl,
+  resolveAutomationHubSurface
+} from './config/hubApps.js'
+import { getPlanFeatureKeyForApp } from './config/planFeatures.js'
+import { getN8nCandidateContext } from './utils/n8nCandidateAccess.js'
 import bcrypt from 'bcryptjs'
 import { readFileSync } from 'fs'
 import { fileURLToPath } from 'url'
@@ -25,6 +40,19 @@ import { dirname, join } from 'path'
 import crypto from 'crypto'
 import { SignJWT, jwtVerify } from 'jose'
 import { emailService } from './services/emailService.js'
+import { issueAttendanceHubToken } from './services/attendanceHubService.js'
+import { renderOidcRecoveryPage } from './services/oidcRecoveryPage.js'
+import { buildInternalLoginRedirect, normalizeInternalReturnTo, renderInternalReturnToInput, serializeForInlineScript } from './utils/authRedirects.js'
+import {
+  buildEmailVerificationPath,
+  buildInteractionVerificationPath,
+  getEmailVerificationErrorCode,
+  getInteractionSignupCredentialError,
+  isMatchingLoginInteraction,
+  normalizeInteractionUid
+} from './utils/oidcInteractionResume.js'
+import { isLegacyIdpOnboardingUiPath } from './utils/legacyUiRedirects.js'
+import { notifyOrgMemberAdded, startWebhookDeliveryWorker } from './services/webhookService.js'
 import { otpService } from './services/otpService.js'
 import MarketingVisit from './models/MarketingVisit.js'
 import { buildOrganizationClaims } from './utils/permissions.js'
@@ -47,14 +75,24 @@ import {
   memberCanAccessApp,
   normalizeAppAccess
 } from './utils/appAccess.js'
+import { externalProductAccessDecision } from './utils/externalProductAccess.js'
+import { matchesRegisteredUrl } from './utils/registeredUrlMatcher.js'
+import {
+  EXTERNAL_HUB_PINNED_APP_IDS,
+  buildKnownHubPinAppIdSet,
+  resolveHubPinnedAppIds,
+  sanitizeHubPinnedAppIds,
+  validateHubPinsPayload
+} from './utils/hubPins.js'
 import { initializeCleanupJobs } from './jobs/cleanupExpiredInvites.js'
 import { startCampaignWorker } from './jobs/campaignWorker.js'
+import {
+  probeWebhookTargets,
+  resolveWebhookSecret,
+  startWebhookOutboxWorker
+} from './services/webhookService.js'
 import { startSubscriptionLifecycleJobs } from './jobs/subscriptionLifecycle.js'
 import { getProfileCompletion, getProfileCompletionForAccount } from './utils/profileCompletion.js'
-import {
-  PAYROLL_BANK_JURISDICTIONS,
-  NIGERIAN_BANK_OPTIONS
-} from './config/payrollBankJurisdictions.js'
 
 // SAML 2.0 Support
 import samlRoutes, { setClaimsFunction, setSessionFunction } from './routes/samlRoutes.js'
@@ -67,6 +105,18 @@ import { registerCampaignConversion, resolveVisitorTouches } from './services/ma
 import { samlIdPService as samlService } from './services/samlService.js'
 import { subscriptionService } from './services/subscriptionService.js'
 import cloudinary, { isCloudinaryConfigured } from './services/cloudinaryService.js'
+import { hydrateMediaConfigurationEnvironment, seedMediaConfigurationFromEnvironment } from './services/mediaPlatformConfigurationService.js'
+import {
+  authorizationHasPermission,
+  resolveOrganizationAuthorization
+} from './services/accessControlService.js'
+import { claimsCacheEnabled } from './utils/claimsCachePolicy.js'
+import { createWebhookReadinessVerifier } from './middleware/webhookReadinessAuth.js'
+import { retiredAutomations } from './middleware/retiredAutomations.js'
+import {
+  createBrowserNotificationClientRouter,
+  createInternalBrowserNotificationRouter
+} from './routes/browserNotificationRelay.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -91,9 +141,10 @@ const DAY_IN_MS = 24 * 60 * 60 * 1000
  */
 async function getCachedClaims(acc) {
   const startTime = Date.now()
+  const cacheEnabled = claimsCacheEnabled()
   const currentOrgId = acc.currentOrganization?._id?.toString() || acc.currentOrganization?.toString() || 'none'
-  const cacheKey = `claims:${acc.sub}:${acc.updatedAt?.getTime() || 0}:${currentOrgId}`
-  const cached = claimsCache.get(cacheKey)
+  const cacheKey = `claims:${acc.sub}:${acc.updatedAt?.getTime() || 0}:${acc.authorizationRevision || 0}:${currentOrgId}`
+  const cached = cacheEnabled ? claimsCache.get(cacheKey) : null
 
   if (cached && (Date.now() - cached.timestamp) < CLAIMS_CACHE_TTL) {
     console.log(`⚡ [PERF] Claims cache HIT for ${acc.email} (${Date.now() - startTime}ms)`)
@@ -123,8 +174,16 @@ async function getCachedClaims(acc) {
       role: currentOrganizationClaim.role,
       departmentId: currentOrganizationClaim.departmentId || null,
       departmentName: currentOrganizationClaim.departmentName || null,
+      branchId: currentOrganizationClaim.branchId || null,
+      branchName: currentOrganizationClaim.branchName || null,
+      branchCode: currentOrganizationClaim.branchCode || null,
       designation: currentOrganizationClaim.designation || null,
-      employeeId: currentOrganizationClaim.employeeId || null
+      employeeId: currentOrganizationClaim.employeeId || null,
+      appAccess: currentOrganizationClaim.appAccess,
+      permissions: currentOrganizationClaim.permissions || [],
+      appPermissions: currentOrganizationClaim.appPermissions || {},
+      authorization: currentOrganizationClaim.authorization || null,
+      departmentHeadPermissions: currentOrganizationClaim.departmentHeadPermissions || []
     }
     : (acc.currentOrganization
       ? {
@@ -139,10 +198,17 @@ async function getCachedClaims(acc) {
     email_verified: acc.emailVerified,
     name: acc.profile?.name,
     preferred_username: acc.profile?.preferred_username,
+    picture: acc.profile?.picture || undefined,
     // Organization claims (with permissions)
     organizations: organizationClaims,
     current_organization: currentOrganization,
     currentOrganization: currentOrganization,
+    // Current-organization aliases make integration straightforward for
+    // products that cannot consume nested organization arrays. The nested
+    // organization claim remains the canonical multi-organization form.
+    authorization: currentOrganizationClaim?.authorization || null,
+    roles: currentOrganizationClaim?.authorization?.roleKeys || [],
+    product_permissions: currentOrganizationClaim?.authorization?.permissionsByApp || {},
     // Subscription claims (for current organization)
     subscription: subscriptionClaims,
     // Team claims (with hierarchy)
@@ -156,14 +222,21 @@ async function getCachedClaims(acc) {
         organization_id: t.organizationId,
         direct_reports: t.directReports,
         permissions: ['approve_leaves', 'view_team_leaves', 'view_direct_reports_leaves']
-      }))
+      })),
+    // System administration is separate from organization authorization.
+    platform_roles: acc.isSuperAdmin
+      ? ['idp_super_admin']
+      : (acc.isSystemAdmin ? ['idp_system_admin'] : []),
+    platform_permissions: acc.isSuperAdmin
+      ? ['*']
+      : (acc.isSystemAdmin ? ['access_policy.read', 'organizations.support', 'users.support'] : [])
   }
 
   // Cache the claims
-  claimsCache.set(cacheKey, { data: claims, timestamp: Date.now() })
+  if (cacheEnabled) claimsCache.set(cacheKey, { data: claims, timestamp: Date.now() })
 
   // Clean up old cache entries periodically (keep cache size manageable)
-  if (claimsCache.size > 1000) {
+  if (cacheEnabled && claimsCache.size > 1000) {
     const now = Date.now()
     for (const [key, value] of claimsCache.entries()) {
       if (now - value.timestamp > CLAIMS_CACHE_TTL) {
@@ -300,7 +373,7 @@ async function buildSubscriptionClaims(acc) {
 }
 
 async function getCurrentOrganizationSubscriptionAccessState(user, options = {}) {
-  const { includePendingRequest = false } = options
+  const { includePendingRequest = false, includeFeatures = false } = options
   const organizationId =
     user?.currentOrganization?._id?.toString() ||
     user?.currentOrganization?.toString() ||
@@ -350,6 +423,10 @@ async function getCurrentOrganizationSubscriptionAccessState(user, options = {})
       (subscription?.isInGracePeriod ? 'grace_period' : 'none')
     )
 
+  const features = includeFeatures && hasActiveAccess
+    ? await subscription.getEffectiveFeatures()
+    : null
+
   return {
     organizationId,
     organizationName: organization.name || 'Organization',
@@ -361,6 +438,7 @@ async function getCurrentOrganizationSubscriptionAccessState(user, options = {})
     gracePeriodEnd: subscription?.gracePeriodEnd || null,
     daysUntilExpiry,
     showExpiryReminder: Boolean(hasActiveAccess && daysUntilExpiry !== null && daysUntilExpiry <= 7),
+    features,
     pendingRequest: pendingRequest
       ? {
         id: pendingRequest._id?.toString?.() || '',
@@ -456,8 +534,10 @@ export function invalidateClaimsCache(accountSub) {
 }
 import { setProviderInstance } from './middleware/apiAuth.js'
 import organizationsRouter from './routes/organizations.js'
+import geographyRouter from './routes/geography.js'
 import invitationsRouter from './routes/invitations.js'
 import membersRouter from './routes/members.js'
+import memberImportsRouter from './routes/memberImports.js'
 import teamsRouter from './routes/teams.js'
 import notificationsRouter from './routes/notifications.js'
 import onboardingRouter from './routes/onboarding.js'
@@ -473,7 +553,19 @@ import publicMarketingRoutesRouter from './routes/publicMarketingRoutes.js'
 import publicRoutesRouter from './routes/publicRoutes.js'
 import organizationSubscriptionRouter from './routes/organizationSubscription.js'
 import adminUsersRouter from './routes/adminUsers.js'
+import {
+  adminAccessControlApi,
+  adminAccessControlViews
+} from './routes/adminAccessControl.js'
+import {
+  organizationAccessControlApi,
+  organizationAccessControlViews
+} from './routes/organizationAccessControl.js'
 import profileRouter from './routes/profile.js'
+import internalMembershipsRouter from './routes/internalMemberships.js'
+import productAccessControlRouter from './routes/productAccessControl.js'
+import platformIntegrationsRouter from './routes/platformIntegrations.js'
+import { startScheduledMembershipWorker } from './routes/internalMemberships.js'
 
 dotenv.config()
 
@@ -501,7 +593,7 @@ const seemplifyNavLogoImg = `
     loading="eager"
     decoding="async"
     class="seemplify-wordmark seemplify-wordmark--nav"
-    style="display:block;width:auto;max-width:100%;height:34px;"
+    style="display:block;width:auto;max-width:100%;height:51px;"
   />
 `
 
@@ -530,7 +622,7 @@ function getIdpBrand(req) {
         loading="eager"
         decoding="async"
         class="seemplify-wordmark seemplify-wordmark--nav"
-        style="display:block;width:auto;max-width:100%;height:34px;"
+        style="display:block;width:auto;max-width:100%;height:51px;"
       />
     `
     return {
@@ -625,9 +717,9 @@ function getIdpBrand(req) {
     themeClass: '',
     cssVars: '',
     marketing: {
-      pill: 'Enterprise-ready &bull; SOC 2 Ready',
-      heading: 'Your Workforce,<br/><span class="highlight">Supercharged.</span>',
-      desc: 'Seemplify gives your organization a unified identity platform that connects HR, learning, and collaboration tools &mdash; reducing friction while improving security.',
+      pill: 'One secure identity',
+      heading: 'One account for every<br/><span class="highlight">Seemplify workspace.</span>',
+      desc: 'Sign in once to move between the App Hub, people operations, payroll, performance, time, and every workspace your organization gives you access to.',
       features: [
         {
           title: 'Single Sign-On',
@@ -654,34 +746,23 @@ function getIdpBrand(req) {
 
 // Production environment detection
 const isProduction = process.env.NODE_ENV === 'production'
+const getProductionSafeUrl = (value, fallback) => {
+  const configured = String(value || '').trim()
+  if (!configured) return fallback
+  try {
+    const hostname = new URL(configured).hostname.toLowerCase()
+    if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1') return fallback
+  } catch {
+    return fallback
+  }
+  return configured
+}
 
 // Load clients configuration
 const clientsConfigPath = process.env.CLIENTS_CONFIG || join(__dirname, '../clients.json')
 const clientsData = JSON.parse(readFileSync(clientsConfigPath, 'utf-8'))
-
-// Helper function to validate redirect URI against patterns
-function validateRedirectUri(uri, patterns) {
-  return patterns.some(pattern => {
-    // Convert pattern to regex (simple wildcard support)
-    const regexPattern = pattern
-      .replace(/\*/g, '.*')
-      .replace(/\//g, '\\/')
-    const regex = new RegExp(`^${regexPattern}$`)
-    return regex.test(uri)
-  })
-}
-
-// Helper function to validate origin against allowed origins
-function validateOrigin(origin, allowedOrigins) {
-  if (!origin) return false
-  return allowedOrigins.some(allowed => {
-    const regexPattern = allowed
-      .replace(/\*/g, '.*')
-      .replace(/\//g, '\\/')
-    const regex = new RegExp(`^${regexPattern}$`)
-    return regex.test(origin)
-  })
-}
+const { applyOidcClientSecretOverrides } = await import('./config/oidcClients.js')
+const configuredOidcClients = applyOidcClientSecretOverrides(clientsData.clients)
 
 const SIGNUP_ATTRIBUTION_FIELDS = [
   ATTRIBUTION_QUERY_PARAM,
@@ -785,7 +866,7 @@ async function buildSignupAttributionState(req, email = '') {
 
 // Store clients metadata for later use (CORS, validation)
 const clientsMetadata = new Map()
-clientsData.clients.forEach(client => {
+configuredOidcClients.forEach(client => {
   clientsMetadata.set(client.client_id, {
     redirect_uri_patterns: client.redirect_uri_patterns,
     allowed_origins: client.allowed_origins
@@ -819,6 +900,18 @@ try {
   console.log('🔌 Connecting to MongoDB...')
   await mongoose.connect(MONGODB_URI)
   console.log('✅ MongoDB connected successfully')
+  const platformConfigurationAdmin = await Account.findOne({ isSuperAdmin: true }).select('_id')
+  if (platformConfigurationAdmin) {
+    try {
+      const seeded = await seedMediaConfigurationFromEnvironment(platformConfigurationAdmin._id)
+      if (seeded.cloudinary || seeded.azureSpeech) {
+        console.log('✅ Existing media service environment configuration imported into encrypted Identity settings')
+      }
+    } catch (seedError) {
+      console.warn('⚠️ Media service environment configuration could not be imported:', seedError.message)
+    }
+  }
+  await hydrateMediaConfigurationEnvironment()
 } catch (error) {
   console.error('❌ MongoDB connection failed:', error.message)
   console.error('Error details:', error)
@@ -826,9 +919,10 @@ try {
 }
 
 const config = {
+  ...workspaceOidcSessionPolicy,
   adapter: MongoAdapter,
-  proxy: true, // Enable proxy support for Azure Web Apps
-  clients: clientsData.clients.map(client => ({
+  proxy: true, // Enable proxy support behind Hostinger Traefik
+  clients: configuredOidcClients.map(client => ({
     client_id: client.client_id,
     client_secret: client.client_secret,
     redirect_uris: client.redirect_uri_patterns,
@@ -853,6 +947,10 @@ const config = {
     }
   },
   scopes: ['openid', 'offline_access', 'email', 'profile'],
+  clientBasedCORS: (ctx, origin, client) => {
+    const metadata = clientsMetadata.get(client?.clientId)
+    return matchesRegisteredUrl(origin, metadata?.allowed_origins)
+  },
   // Allow hub_token to be passed through the authorization request
   // This enables IdP-initiated SSO from the hub
   extraParams: ['hub_token'],
@@ -862,11 +960,11 @@ const config = {
     introspection: { enabled: true },
     userinfo: { enabled: true }
   },
-  // Make PKCE optional for clients that don't support it (like Outline, Zulip)
+  // Make PKCE optional for clients that don't support it.
   pkce: {
     required: (ctx, client) => {
       // List of clients that don't support PKCE
-      const noPkceClients = ['outline', 'openwebui', 'zulip'];
+      const noPkceClients = ['outline', 'openwebui'];
       return !noPkceClients.includes(client.clientId);
     }
   },
@@ -874,6 +972,24 @@ const config = {
     url(ctx, interaction) {
       return `/interaction/${interaction.uid}`;
     }
+  },
+  async renderError(ctx, out, error) {
+    const clientId = ctx.oidc?.params?.client_id || ctx.query?.client_id || ''
+    const recoveryApp = getHubApps().find(app => app.clientId === clientId || app.appId === clientId)
+    const requestId = ctx.get?.('x-request-id') || crypto.randomUUID()
+    const page = renderOidcRecoveryPage({
+      error: out?.error || error?.error || error?.name,
+      description: out?.error_description || error?.error_description || error?.message,
+      appId: recoveryApp?.appId,
+      appName: recoveryApp?.name,
+      requestId,
+      statusCode: error?.statusCode || ctx.status || 400
+    })
+    ctx.set('Cache-Control', 'no-store')
+    ctx.set('X-SSO-Request-ID', requestId)
+    ctx.type = 'html'
+    ctx.status = page.statusCode
+    ctx.body = page.html
   },
   // Load existing grant or return undefined to force consent interaction
   async loadExistingGrant(ctx) {
@@ -895,7 +1011,11 @@ const config = {
 
       // Grant all requested scopes
       grant.addOIDCScope('openid email profile offline_access');
-      grant.addOIDCClaims(['email', 'email_verified', 'name', 'preferred_username', 'organizations', 'teams', 'team_permissions', 'current_organization', 'currentOrganization']);
+      grant.addOIDCClaims([
+        'email', 'email_verified', 'name', 'preferred_username', 'picture', 'organizations', 'teams',
+        'team_permissions', 'current_organization', 'currentOrganization', 'authorization',
+        'roles', 'product_permissions', 'platform_roles', 'platform_permissions'
+      ]);
 
       await grant.save();
       return grant;
@@ -907,9 +1027,13 @@ const config = {
   claims: {
     openid: ['sub'],
     email: ['email', 'email_verified'],
-    profile: ['name', 'preferred_username', 'organizations', 'teams', 'team_permissions', 'current_organization', 'currentOrganization']
+    profile: [
+      'name', 'preferred_username', 'picture', 'organizations', 'teams', 'team_permissions',
+      'current_organization', 'currentOrganization', 'authorization', 'roles',
+      'product_permissions', 'platform_roles', 'platform_permissions'
+    ]
   },
-  findAccount: async (ctx, id) => {
+  findAccount: async (ctx, id, token) => {
     const findAccountStart = Date.now()
     // Use lean() for read-only query - significantly faster
     const acc = await Account.findOne({ sub: id })
@@ -917,23 +1041,52 @@ const config = {
       .populate('currentOrganization', 'name')
       .lean()
     console.log(`⏱️ [PERF] findAccount query: ${Date.now() - findAccountStart}ms`)
-    if (!acc) return undefined
+    if (!acc || !workspaceOidcAccountSessionAllowed(ctx, acc, token)) return undefined
+    const claims = await getCachedClaims(acc)
+    const externalProductAccess = externalProductAccessDecision({
+      clientId: ctx.oidc?.client?.clientId,
+      claims
+    })
+    if (!externalProductAccess.allowed) {
+      console.warn('OIDC product access denied:', {
+        accountId: acc.sub,
+        clientId: ctx.oidc?.client?.clientId,
+        appId: externalProductAccess.appId,
+        code: externalProductAccess.code
+      })
+      return undefined
+    }
     return {
       accountId: acc.sub,
-      claims: async () => {
-        // Use cached claims for performance
-        return getCachedClaims(acc)
-      }
+      claims: async () => claims
     }
   }
 }
 
 const provider = new Provider(ISSUER_URL, config)
 
+// oidc-provider performs exact redirect matching by default. Preserve that
+// behavior for normal registrations while honoring the deliberately narrow,
+// whole-host-label wildcards in the checked-in client catalog.
+const defaultRedirectUriAllowed = provider.Client.prototype.redirectUriAllowed
+const defaultPostLogoutRedirectUriAllowed = provider.Client.prototype.postLogoutRedirectUriAllowed
+provider.Client.prototype.redirectUriAllowed = function redirectUriAllowed(value) {
+  const patterns = clientsMetadata.get(this.clientId)?.redirect_uri_patterns
+  return patterns
+    ? matchesRegisteredUrl(value, patterns)
+    : defaultRedirectUriAllowed.call(this, value)
+}
+provider.Client.prototype.postLogoutRedirectUriAllowed = function postLogoutRedirectUriAllowed(value) {
+  const patterns = clientsMetadata.get(this.clientId)?.redirect_uri_patterns
+  return patterns
+    ? matchesRegisteredUrl(value, patterns)
+    : defaultPostLogoutRedirectUriAllowed.call(this, value)
+}
+
 // Set provider instance for API authentication middleware
 setProviderInstance(provider)
 
-// Set proxy on the Koa app directly for Azure and dev (behind Traefik)
+// Set proxy on the Koa app directly for Hostinger and local reverse proxies
 provider.proxy = true
 console.log('🔧 Provider proxy set to:', provider.proxy)
 
@@ -1016,12 +1169,12 @@ provider.on('userinfo.success', async (ctx) => {
 
 const app = express()
 
-// Trust proxy for Azure (required for secure cookies behind load balancer)
+// Trust Hostinger Traefik for secure cookies behind the reverse proxy
 app.set('trust proxy', 1)
 console.log('🔒 Trust proxy enabled for Azure')
 
-// CRITICAL: Force HTTPS detection for Azure Web Apps
-// Azure's proxy sets x-forwarded-proto but oidc-provider needs it to be present
+// Force HTTPS detection behind Hostinger Traefik.
+// The reverse proxy sets x-forwarded-proto but oidc-provider needs it to be present.
 // This middleware ensures HTTPS is detected correctly
 if (isProduction) {
   app.use((req, res, next) => {
@@ -1053,7 +1206,7 @@ app.use((req, res, next) => {
   }
 
   // Validate origin against all allowed origins
-  if (origin && validateOrigin(origin, allAllowedOrigins)) {
+  if (origin && matchesRegisteredUrl(origin, allAllowedOrigins)) {
     res.setHeader('Access-Control-Allow-Origin', origin)
     res.setHeader('Access-Control-Allow-Credentials', 'true')
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
@@ -1125,6 +1278,13 @@ app.use(session({
   }
 }))
 
+// Central browser notification relay. Workspace signs server-to-server writes;
+// browser reads are bound to the user's authoritative Seemplify Identity session.
+app.use('/api/internal/browser-notifications', createInternalBrowserNotificationRouter())
+app.use('/api/browser-notifications', createBrowserNotificationClientRouter({
+  resolveAccount: getSessionFromCookies
+}))
+
 // Set up EJS templating for organization management UI
 app.set('view engine', 'ejs')
 app.set('views', join(__dirname, 'views'))
@@ -1134,6 +1294,25 @@ app.use((req, res, next) => {
   console.log(`📨 ${req.method} ${req.path}`, req.query)
   next()
 })
+
+const verifyWebhookReadinessRequest = createWebhookReadinessVerifier({
+  resolveSecret: resolveWebhookSecret
+})
+// Retired before any legacy handler or authentication flow can run.
+app.all('/launch/automation-hub', retiredAutomations)
+app.use('/api/internal/automation', retiredAutomations)
+
+// Proves the running IdP loaded its current target-specific keys and every
+// deployed product receiver accepts them. No membership state is mutated.
+app.post('/api/internal/webhook-readiness', verifyWebhookReadinessRequest, async (_req, res) => {
+  try {
+    const result = await probeWebhookTargets()
+    return res.json({ ok: true, targets: result.results.map(item => item.name), eventId: result.eventId })
+  } catch (error) {
+    return res.status(503).json({ ok: false, message: error.message, results: error.results || [] })
+  }
+})
+
 
 // Interaction routes MUST come BEFORE provider.callback()
 app.get('/interaction/:uid', async (req, res) => {
@@ -1190,7 +1369,7 @@ app.get('/interaction/:uid', async (req, res) => {
             }
             console.log(`⏱️ Account DB lookup took ${Date.now() - dbLookupStart}ms`)
 
-            if (account) {
+            if (account?.emailVerified) {
               console.log('🎯 SSO: Hub token verified for', account.email, '- auto-completing login')
               console.log(`⏱️ Total SSO processing: ${Date.now() - interactionStartTime}ms`)
               const result = {
@@ -1201,8 +1380,10 @@ app.get('/interaction/:uid', async (req, res) => {
               }
               await provider.interactionFinished(req, res, result, { mergeWithLastSubmission: false })
               return
-            } else {
+            } else if (!account) {
               console.log('⚠️ Hub token valid but account not found:', decoded.email)
+            } else {
+              console.log('⚠️ Hub token account still requires email verification:', account.email)
             }
           }
         } catch (tokenErr) {
@@ -1213,7 +1394,7 @@ app.get('/interaction/:uid', async (req, res) => {
       // Fallback: Check for hub session cookie (same-domain only) - ONLY for IdP-initiated flows
       if (hubToken) {
         const account = await getSessionFromCookies(req)
-        if (account) {
+        if (account?.emailVerified) {
           console.log('🎯 SSO: Hub session cookie found for', account.email, '- auto-completing login (IdP-initiated)')
           const result = {
             login: {
@@ -1233,7 +1414,7 @@ app.get('/interaction/:uid', async (req, res) => {
     let lastLoggedInEmail = null
     if (session && session.accountId) {
       const acc = await Account.findOne({ sub: session.accountId })
-      if (acc) {
+      if (acc?.emailVerified) {
         lastLoggedInEmail = acc.email
         console.log('👤 Found existing OIDC session for:', lastLoggedInEmail)
       }
@@ -1243,6 +1424,7 @@ app.get('/interaction/:uid', async (req, res) => {
     const errorMessages = {
       account_not_found: 'Account not found. Please sign up first.',
       invalid_password: 'Invalid password. Please try again.',
+      email_unverified: 'Please sign in again to finish verifying your email.',
       login_failed: 'Login failed. Please try again.',
       session_expired: 'Session expired. Please try again.'
     }
@@ -1257,7 +1439,7 @@ app.get('/interaction/:uid', async (req, res) => {
         <title>${brand.name} - Sign in</title>
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <link rel="stylesheet" href="/css/idp-theme.css?v=6">
-        <link rel="stylesheet" href="/css/login.css?v=6">
+        <link rel="stylesheet" href="/css/login.css?v=8">
         <script src="/js/theme.js?v=5"></script>
         <style>
           body { visibility: hidden; }
@@ -1305,7 +1487,7 @@ app.get('/interaction/:uid', async (req, res) => {
               </div>
 
               <h1 class="login-heading">Welcome back</h1>
-              <p class="login-subheading">Sign in to access your AIIN workspace.</p>
+              <p class="login-subheading">Sign in with your Seemplify identity.</p>
 
               ${lastLoggedInEmail ? `
               <div id="quickLogin">
@@ -1521,7 +1703,7 @@ app.get('/interaction/:uid', async (req, res) => {
 
           // Theme Toggle Logic
           function toggleTheme() {
-            const current = window.ThemeManager?.getTheme() || 'dark';
+            const current = document.documentElement.getAttribute('data-theme') || window.ThemeManager?.getTheme() || 'dark';
             const next = current === 'dark' ? 'light' : 'dark';
             window.ThemeManager?.setTheme(next);
             updateThemeIcon(next);
@@ -1551,68 +1733,30 @@ app.get('/interaction/:uid', async (req, res) => {
   } catch (err) {
     console.error('Interaction error:', err)
 
-    // Handle expired or invalid interaction sessions
+    // Handle expired or invalid interaction sessions with the provider-level recovery UI.
     if (err.name === 'SessionNotFound' || err.error === 'invalid_request') {
-      return res.send(`
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <title>Session Expired - Seemplify Identity</title>
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <link rel="stylesheet" href="/css/idp-theme.css?v=6">
-          <script src="/js/theme.js?v=5"></script>
-          <style>
-            body { 
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              padding: 20px;
-            }
-            .container { 
-              background: var(--panel);
-              backdrop-filter: blur(16px);
-              padding: 48px;
-              border-radius: 24px;
-              border: 1px solid var(--border);
-              box-shadow: var(--card-shadow);
-              max-width: 440px;
-              width: 100%;
-              text-align: center;
-            }
-            .icon { font-size: 64px; margin-bottom: 24px; }
-            h1 { font-size: 24px; color: var(--text); margin-bottom: 16px; font-family: "Space Grotesk", system-ui, sans-serif; }
-            p { color: var(--muted); margin-bottom: 32px; line-height: 1.6; }
-            button { 
-              padding: 14px 32px;
-              background: #18181b;
-              color: #ffffff;
-              border: none;
-              border-radius: 999px;
-              font-size: 16px;
-              font-weight: 600;
-              cursor: pointer;
-              transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-              box-shadow: 0 0 30px rgba(15, 23, 42, 0.2);
-            }
-            button:hover { 
-              transform: translateY(-2px);
-              box-shadow: 0 0 40px rgba(15, 23, 42, 0.35);
-            }
-          </style>
-        </head>
-        <body>
-          <div class="container">
-            <div class="icon">⏱️</div>
-            <h1>Session Expired</h1>
-            <p>Your login session has expired. This can happen if you waited too long or used an old link. Please start the login process again.</p>
-            <button onclick="window.close()">Close Window</button>
-          </div>
-        </body>
-        </html>
-      `)
+      const requestId = crypto.randomUUID()
+      const page = renderOidcRecoveryPage({
+        error: err.error || err.name,
+        description: err.error_description || err.message || 'authorization request has expired',
+        requestId,
+        statusCode: err.statusCode || 400
+      })
+      res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('X-SSO-Request-ID', requestId)
+      return res.status(page.statusCode).send(page.html)
     }
 
-    res.status(500).send('Internal server error')
+    const requestId = crypto.randomUUID()
+    const page = renderOidcRecoveryPage({
+      error: err.error || err.name || 'server_error',
+      description: err.error_description || err.message || 'The sign-in request could not be completed.',
+      requestId,
+      statusCode: 500
+    })
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('X-SSO-Request-ID', requestId)
+    return res.status(page.statusCode).send(page.html)
   }
 })
 
@@ -1624,7 +1768,9 @@ app.get('/signup/:uid', async (req, res) => {
   const errorMessages = {
     account_exists: 'An account with this email already exists. Please sign in instead.',
     signup_failed: 'Signup failed. Please try again.',
-    passwords_mismatch: 'Passwords do not match.'
+    passwords_mismatch: 'Passwords do not match.',
+    invalid_email: 'Enter a valid email address.',
+    weak_password: 'Password must be at least 8 characters.'
   }
   const errorMsg = req.query.error ? errorMessages[req.query.error] || 'An error occurred' : ''
   const hiddenAttributionInputs = buildHiddenAttributionInputs(req.query)
@@ -1637,7 +1783,7 @@ app.get('/signup/:uid', async (req, res) => {
       <title>${brand.name} - Create account</title>
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
       <link rel="stylesheet" href="/css/idp-theme.css?v=6">
-      <link rel="stylesheet" href="/css/login.css?v=6">
+      <link rel="stylesheet" href="/css/login.css?v=8">
       <script src="/js/theme.js?v=5"></script>
       <style>
         body { visibility: hidden; }
@@ -1685,7 +1831,7 @@ app.get('/signup/:uid', async (req, res) => {
             </div>
 
             <h1 class="login-heading">Create your account</h1>
-            <p class="login-subheading">One identity for the hub and all connected apps.</p>
+            <p class="login-subheading">One identity for the App Hub and every connected workspace.</p>
 
             <div class="error" id="error"></div>
 
@@ -1820,7 +1966,7 @@ app.get('/signup/:uid', async (req, res) => {
         });
 
         function toggleTheme() {
-          const current = window.ThemeManager?.getTheme() || 'dark';
+          const current = document.documentElement.getAttribute('data-theme') || window.ThemeManager?.getTheme() || 'dark';
           const next = current === 'dark' ? 'light' : 'dark';
           window.ThemeManager?.setTheme(next);
           updateThemeIcon(next);
@@ -1848,6 +1994,40 @@ app.get('/signup/:uid', async (req, res) => {
   `)
 })
 
+async function requireMatchingLoginInteraction(req, res) {
+  const interactionUid = normalizeInteractionUid(req.params.uid)
+  if (!interactionUid) {
+    const error = new Error('Invalid authorization interaction')
+    error.error = 'invalid_request'
+    error.statusCode = 400
+    throw error
+  }
+
+  const details = await provider.interactionDetails(req, res)
+  if (!isMatchingLoginInteraction(interactionUid, details)) {
+    const error = new Error('Authorization interaction does not match the pending login')
+    error.error = 'invalid_request'
+    error.statusCode = 400
+    throw error
+  }
+
+  return { interactionUid, details }
+}
+
+function sendOidcInteractionRecovery(res, error, fallbackDescription) {
+  if (res.headersSent) return
+  const requestId = crypto.randomUUID()
+  const page = renderOidcRecoveryPage({
+    error: error?.error || error?.name || 'server_error',
+    description: error?.error_description || error?.message || fallbackDescription,
+    requestId,
+    statusCode: error?.statusCode || 400
+  })
+  res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('X-SSO-Request-ID', requestId)
+  return res.status(page.statusCode).send(page.html)
+}
+
 app.post('/interaction/:uid/continue', async (req, res) => {
   try {
     const details = await provider.interactionDetails(req, res)
@@ -1856,6 +2036,11 @@ app.post('/interaction/:uid/continue', async (req, res) => {
     if (!session || !session.accountId) {
       console.log('❌ No session found for continue')
       return res.redirect(`/interaction/${req.params.uid}?error=session_expired`)
+    }
+
+    const account = await Account.findOne({ sub: session.accountId }).select('emailVerified')
+    if (!account?.emailVerified) {
+      return res.redirect(`/interaction/${req.params.uid}?error=email_unverified`)
     }
 
     console.log('✅ Continuing with existing session:', session.accountId)
@@ -1877,27 +2062,82 @@ app.post('/interaction/:uid/continue', async (req, res) => {
 })
 
 app.post('/interaction/:uid/login', async (req, res) => {
+  let interactionUid
+  try {
+    ({ interactionUid } = await requireMatchingLoginInteraction(req, res))
+  } catch (error) {
+    console.error('OIDC login interaction validation error:', error)
+    return sendOidcInteractionRecovery(res, error, 'The sign-in request has expired or is no longer valid.')
+  }
+
   try {
     console.log('🔐 Login attempt for:', req.body.email)
-    const { email, password, remember } = req.body
+    const email = String(req.body?.email || '').trim().toLowerCase()
+    const password = String(req.body?.password || '')
+    const remember = req.body?.remember
     const acc = await Account.findOne({ email })
 
     if (!acc) {
       console.log('❌ Account not found:', email)
       // Redirect back to login with error
-      return res.redirect(`/interaction/${req.params.uid}?error=account_not_found`)
+      return res.redirect(`/interaction/${interactionUid}?error=account_not_found`)
     }
 
     const ok = await bcrypt.compare(password, acc.passwordHash)
     if (!ok) {
       console.log('❌ Invalid password for:', email)
       // Redirect back to login with error
-      return res.redirect(`/interaction/${req.params.uid}?error=invalid_password`)
+      return res.redirect(`/interaction/${interactionUid}?error=invalid_password`)
+    }
+
+    if (!acc.emailVerified) {
+      let verificationError = ''
+      const lockedUntil = acc.security?.otpLockedUntil
+        ? new Date(acc.security.otpLockedUntil)
+        : null
+      if (lockedUntil && lockedUntil > new Date()) {
+        return res.redirect(buildEmailVerificationPath({
+          accountId: acc.sub,
+          email: acc.email,
+          interactionUid,
+          error: 'account_locked'
+        }))
+      }
+
+      if (!otpService.hasActiveOTP(acc.sub, 'email_verification')) {
+        const otp = otpService.generateOTP()
+        otpService.storeOTP(acc.sub, otp, 'email_verification')
+        acc.security = acc.security || {}
+        acc.security.lastOtpSent = new Date()
+        await acc.save()
+
+        try {
+          await emailService.sendEmailVerificationOTP(acc.email, otp, acc.profile?.name)
+          console.log('✉️ Verification OTP sent while resuming sign-in for:', acc.email)
+        } catch (emailError) {
+          console.error('❌ Failed to send resumed verification email:', emailError.message)
+          otpService.clearOTP(acc.sub, 'email_verification')
+          acc.security.lastOtpSent = null
+          try {
+            await acc.save()
+          } catch (resetError) {
+            console.error('❌ Failed to reset verification delivery state:', resetError.message)
+          }
+          verificationError = 'delivery_failed'
+        }
+      }
+
+      return res.redirect(buildEmailVerificationPath({
+        accountId: acc.sub,
+        email: acc.email,
+        interactionUid,
+        error: verificationError
+      }))
     }
 
     console.log('✅ Login successful for:', email)
     console.log('📍 Remember me:', remember === 'true' ? 'Yes' : 'No')
-    console.log('📍 Finishing interaction for UID:', req.params.uid)
+    console.log('📍 Finishing interaction for UID:', interactionUid)
     console.log('📍 Account sub:', acc.sub)
 
     const result = {
@@ -1916,24 +2156,33 @@ app.post('/interaction/:uid/login', async (req, res) => {
     console.error('💥 Error stack:', err.stack)
     if (!res.headersSent) {
       // Redirect back with error instead of JSON
-      res.redirect(`/interaction/${req.params.uid}?error=login_failed`)
+      res.redirect(`/interaction/${interactionUid}?error=login_failed`)
     }
   }
 })
 
 app.post('/interaction/:uid/signup', async (req, res) => {
+  const attributionQuery = collectSignupAttribution(req.body)
+  let interactionUid
+  try {
+    ({ interactionUid } = await requireMatchingLoginInteraction(req, res))
+  } catch (error) {
+    console.error('OIDC signup interaction validation error:', error)
+    return sendOidcInteractionRecovery(res, error, 'The account creation request has expired or is no longer valid.')
+  }
+
   try {
     const email = String(req.body?.email || '').trim().toLowerCase()
     const password = String(req.body?.password || '')
     const confirmPassword = String(req.body?.confirmPassword || '')
     const name = String(req.body?.name || '').trim()
-    const attributionQuery = collectSignupAttribution(req.body)
 
     console.log('📝 Signup attempt for:', email)
 
-    if (password !== confirmPassword) {
-      return res.redirect(buildPathWithQuery(`/signup/${req.params.uid}`, attributionQuery, {
-        error: 'passwords_mismatch'
+    const credentialError = getInteractionSignupCredentialError({ email, password, confirmPassword })
+    if (credentialError) {
+      return res.redirect(buildPathWithQuery(`/signup/${interactionUid}`, attributionQuery, {
+        error: credentialError
       }))
     }
 
@@ -1941,7 +2190,7 @@ app.post('/interaction/:uid/signup', async (req, res) => {
     const existing = await Account.findOne({ email })
     if (existing) {
       console.log('❌ Account already exists:', email)
-      return res.redirect(buildPathWithQuery(`/signup/${req.params.uid}`, attributionQuery, {
+      return res.redirect(buildPathWithQuery(`/signup/${interactionUid}`, attributionQuery, {
         error: 'account_exists'
       }))
     }
@@ -2019,22 +2268,36 @@ app.post('/interaction/:uid/signup', async (req, res) => {
     await acc.save()
 
     // Send verification email
+    let verificationError = ''
     try {
       await emailService.sendEmailVerificationOTP(email, otp, name || email.split('@')[0])
       console.log('✉️ Verification OTP sent to:', email)
     } catch (emailError) {
       console.error('❌ Failed to send verification email:', emailError.message)
-      // Continue anyway - user can resend
+      otpService.clearOTP(acc.sub, 'email_verification')
+      acc.security.lastOtpSent = null
+      try {
+        await acc.save()
+      } catch (resetError) {
+        console.error('❌ Failed to reset verification delivery state:', resetError.message)
+      }
+      verificationError = 'delivery_failed'
     }
 
-    // Redirect to verification page instead of logging in
-    res.redirect(`/verify-email/${acc.sub}?email=${encodeURIComponent(email)}`)
+    // Keep the provider interaction attached to verification so successful
+    // signup can return to the original OIDC client authorization request.
+    res.redirect(buildEmailVerificationPath({
+      accountId: acc.sub,
+      email,
+      interactionUid,
+      error: verificationError
+    }))
 
   } catch (err) {
     console.error('💥 Signup error:', err)
     console.error('💥 Error stack:', err.stack)
     if (!res.headersSent) {
-      res.redirect(buildPathWithQuery(`/signup/${req.params.uid}`, req.body, {
+      res.redirect(buildPathWithQuery(`/signup/${interactionUid}`, attributionQuery, {
         error: 'signup_failed'
       }))
     }
@@ -2050,22 +2313,33 @@ app.get('/verify-email/:accountId', async (req, res) => {
   const { accountId } = req.params
   const email = req.query.email || ''
   const error = req.query.error
+  const interactionUid = normalizeInteractionUid(req.query.interaction_uid)
+  const interactionVerificationPath = buildInteractionVerificationPath(interactionUid)
+  const safeEmail = escapeAttribute(email)
+  const safeInteractionVerificationPath = escapeAttribute(interactionVerificationPath)
+  const safeAccountId = escapeAttribute(accountId)
+  const serializedAccountId = serializeForInlineScript(accountId)
+  const serializedIssuerUrl = serializeForInlineScript(ISSUER_URL)
+  const serializedInteractionResume = interactionUid ? 'true' : 'false'
 
   const errorMessages = {
     invalid_code: 'Invalid verification code. Please try again.',
     expired_code: 'Verification code has expired. Please request a new one.',
     too_many_attempts: 'Too many invalid attempts. Please request a new code.',
     account_locked: 'Account is temporarily locked. Please try again later.',
+    delivery_failed: 'We could not send the code. Select Resend code to try again.',
     already_verified: 'This account is already verified!'
   }
   const errorMsg = error ? errorMessages[error] || 'An error occurred' : ''
 
+  res.setHeader('Cache-Control', 'no-store')
   res.send(`
     <!DOCTYPE html>
     <html>
     <head>
       <title>Verify Email - Seemplify Identity</title>
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <meta name="referrer" content="no-referrer">
       <link rel="stylesheet" href="/css/idp-theme.css?v=6">
       <script src="/js/theme.js?v=5"></script>
       <style>
@@ -2176,19 +2450,21 @@ app.get('/verify-email/:accountId', async (req, res) => {
           to { transform: rotate(360deg); }
         }
       </style>
+      <link rel="stylesheet" href="/css/login.css?v=8">
     </head>
-    <body>
+    <body class="auth-standalone auth-verify">
       <div class="container">
         <div class="logo">
           <div class="logo-icon">✉️</div>
           <h1>Verify Your Email</h1>
-          <p>We sent a 6-digit code to<br><strong>${email}</strong></p>
+          <p>We sent a 6-digit code to<br><strong>${safeEmail}</strong></p>
         </div>
 
         ${errorMsg ? `<div class="error">${errorMsg}</div>` : ''}
         <div class="success" id="success"></div>
 
-        <form id="verifyForm">
+        <form id="verifyForm"${interactionUid ? ` action="${safeInteractionVerificationPath}" method="POST"` : ''}>
+          ${interactionUid ? `<input type="hidden" name="accountId" value="${safeAccountId}" />` : ''}
           <div class="form-group">
             <label for="code">Enter Verification Code</label>
             <input 
@@ -2221,6 +2497,9 @@ app.get('/verify-email/:accountId', async (req, res) => {
         const submitBtn = document.getElementById('submitBtn');
         const btnText = document.getElementById('btnText');
         const resendLink = document.getElementById('resendLink');
+        const verificationAccountId = ${serializedAccountId};
+        const identityProviderUrl = ${serializedIssuerUrl};
+        const interactionResume = ${serializedInteractionResume};
 
         // Auto-submit when 6 digits entered
         codeInput.addEventListener('input', (e) => {
@@ -2231,11 +2510,15 @@ app.get('/verify-email/:accountId', async (req, res) => {
         });
 
         form.addEventListener('submit', async (e) => {
-          e.preventDefault();
-          
           submitBtn.disabled = true;
           btnText.innerHTML = '<span class="spinner"></span>Verifying...';
           successDiv.classList.remove('show');
+
+          // Interaction signups use a normal form POST. The server verifies the
+          // OTP and calls oidc-provider to resume the pending authorization.
+          if (interactionResume) return;
+
+          e.preventDefault();
 
           const formData = new FormData(e.target);
           
@@ -2244,7 +2527,7 @@ app.get('/verify-email/:accountId', async (req, res) => {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                accountId: '${accountId}',
+                accountId: verificationAccountId,
                 code: formData.get('code')
               })
             });
@@ -2260,7 +2543,7 @@ app.get('/verify-email/:accountId', async (req, res) => {
             successDiv.classList.add('show');
             
             setTimeout(() => {
-              window.location.href = '${ISSUER_URL}';
+              window.location.href = identityProviderUrl;
             }, 2000);
             
           } catch (error) {
@@ -2281,7 +2564,7 @@ app.get('/verify-email/:accountId', async (req, res) => {
             const response = await fetch('/resend-verification', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ accountId: '${accountId}' })
+              body: JSON.stringify({ accountId: verificationAccountId })
             });
 
             const result = await response.json();
@@ -2306,48 +2589,105 @@ app.get('/verify-email/:accountId', async (req, res) => {
   `)
 })
 
-// Verify email POST endpoint
+async function verifyPendingEmailAccount(accountId, code) {
+  if (!accountId || !code) {
+    return {
+      verified: false,
+      status: 400,
+      error: 'Account ID and code are required',
+      errorCode: 'invalid_code'
+    }
+  }
+
+  const account = await Account.findOne({ sub: accountId })
+  if (!account) {
+    return {
+      verified: false,
+      status: 404,
+      error: 'Account not found',
+      errorCode: 'invalid_code'
+    }
+  }
+
+  if (account.emailVerified) {
+    return {
+      verified: false,
+      alreadyVerified: true,
+      status: 200,
+      error: 'Email already verified',
+      errorCode: 'already_verified',
+      account
+    }
+  }
+
+  const result = otpService.verifyOTP(accountId, code, 'email_verification')
+  if (!result.valid) {
+    await otpService.updateOTPAttempts(account, true)
+    return {
+      verified: false,
+      status: 400,
+      error: result.reason,
+      errorCode: getEmailVerificationErrorCode(result.reason),
+      remainingAttempts: result.remainingAttempts,
+      account
+    }
+  }
+
+  account.emailVerified = true
+  await otpService.updateOTPAttempts(account, false)
+  await account.save()
+
+  console.log('✅ Email verified for:', account.email)
+  return { verified: true, status: 200, account }
+}
+
+// Complete email verification and resume the exact OIDC interaction that
+// initiated individual signup. A previously verified account is deliberately
+// not enough to finish login here; a fresh successful OTP is required.
+app.post('/interaction/:uid/verify-email', async (req, res) => {
+  const accountId = String(req.body?.accountId || '').trim()
+
+  try {
+    const { interactionUid } = await requireMatchingLoginInteraction(req, res)
+
+    const verification = await verifyPendingEmailAccount(accountId, req.body?.code)
+    if (!verification.verified) {
+      return res.redirect(buildEmailVerificationPath({
+        accountId: accountId || 'unknown',
+        email: verification.account?.email || '',
+        interactionUid,
+        error: verification.errorCode
+      }))
+    }
+
+    await provider.interactionFinished(req, res, {
+      login: {
+        accountId: verification.account.sub
+      }
+    }, { mergeWithLastSubmission: false })
+  } catch (error) {
+    console.error('Interaction email verification error:', error)
+    return sendOidcInteractionRecovery(res, error, 'The authorization request could not be resumed.')
+  }
+})
+
+// Standalone email verification retains its existing JSON contract.
 app.post('/verify-email', async (req, res) => {
   try {
-    const { accountId, code } = req.body
-
-    if (!accountId || !code) {
-      return res.status(400).json({ error: 'Account ID and code are required' })
-    }
-
-    // Find account
-    const account = await Account.findOne({ sub: accountId })
-    if (!account) {
-      return res.status(404).json({ error: 'Account not found' })
-    }
-
-    // Check if already verified
-    if (account.emailVerified) {
+    const verification = await verifyPendingEmailAccount(req.body?.accountId, req.body?.code)
+    if (verification.alreadyVerified) {
       return res.json({ message: 'Email already verified' })
     }
-
-    // Verify OTP
-    const result = otpService.verifyOTP(accountId, code, 'email_verification')
-
-    if (!result.valid) {
-      await otpService.updateOTPAttempts(account, true)
-      return res.status(400).json({
-        error: result.reason,
-        remainingAttempts: result.remainingAttempts
+    if (!verification.verified) {
+      return res.status(verification.status).json({
+        error: verification.error,
+        remainingAttempts: verification.remainingAttempts
       })
     }
-
-    // Mark as verified
-    account.emailVerified = true
-    await otpService.updateOTPAttempts(account, false)
-    await account.save()
-
-    console.log('✅ Email verified for:', account.email)
-
-    res.json({ message: 'Email verified successfully' })
+    return res.json({ message: 'Email verified successfully' })
   } catch (error) {
     console.error('Email verification error:', error)
-    res.status(500).json({ error: 'Verification failed' })
+    return res.status(500).json({ error: 'Verification failed' })
   }
 })
 
@@ -2424,6 +2764,7 @@ app.post('/interaction/:uid/abort', async (req, res) => {
 
 // Forgot password page (GET - show email form)
 app.get('/forgot-password', async (req, res) => {
+  const safeIssuerUrl = escapeAttribute(ISSUER_URL)
   res.send(`
     <!DOCTYPE html>
     <html>
@@ -2431,6 +2772,7 @@ app.get('/forgot-password', async (req, res) => {
       <title>Forgot Password - Seemplify</title>
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
       <link rel="stylesheet" href="/css/idp-theme.css?v=6">
+      <link rel="stylesheet" href="/css/login.css?v=8">
       <script src="/js/theme.js?v=5"></script>
       <style>
         body { 
@@ -2596,7 +2938,7 @@ app.get('/forgot-password', async (req, res) => {
         </form>
         
         <div class="back-link">
-          <a href="${ISSUER_URL}">← Back to login</a>
+          <a href="${safeIssuerUrl}">← Back to login</a>
         </div>
       </div>
       
@@ -2735,12 +3077,15 @@ app.post('/reset-password/:token', async (req, res) => {
 
 // Reset password success page
 app.get('/reset-password/:token/success', async (req, res) => {
+  const safeIssuerUrl = escapeAttribute(ISSUER_URL)
   res.send(`
     <!DOCTYPE html>
     <html>
     <head>
       <title>Password Reset Successful - Seemplify</title>
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <link rel="stylesheet" href="/css/idp-theme.css?v=6">
+      <script src="/js/theme.js?v=5"></script>
       <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { 
@@ -2787,13 +3132,14 @@ app.get('/reset-password/:token/success', async (req, res) => {
           box-shadow: 0 4px 12px rgba(15, 23, 42, 0.35);
         }
       </style>
+      <link rel="stylesheet" href="/css/login.css?v=8">
     </head>
-    <body>
+    <body class="auth-standalone auth-reset-success">
       <div class="container">
         <div class="icon">✅</div>
         <h1>Password Reset Successful!</h1>
         <p>Your password has been changed successfully. You can now sign in with your new password.</p>
-        <a href="${ISSUER_URL}" style="padding: 14px 32px; background: #18181b; color: white; border: none; border-radius: 8px; font-size: 16px; font-weight: 600; text-decoration: none; display: inline-block;">
+        <a href="${safeIssuerUrl}" style="padding: 14px 32px; background: #18181b; color: white; border: none; border-radius: 8px; font-size: 16px; font-weight: 600; text-decoration: none; display: inline-block;">
           Go to Login
         </a>
       </div>
@@ -2806,6 +3152,8 @@ app.get('/reset-password/:token/success', async (req, res) => {
 app.get('/reset-password/:token', async (req, res) => {
   const { token } = req.params
   const error = req.query.error
+  const serializedResetToken = serializeForInlineScript(token)
+  const safeIssuerUrl = escapeAttribute(ISSUER_URL)
 
   const errorMessages = {
     invalid_token: 'This password reset link is invalid or has expired. Please request a new one.',
@@ -2821,6 +3169,8 @@ app.get('/reset-password/:token', async (req, res) => {
     <head>
       <title>Reset Password - Seemplify</title>
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <link rel="stylesheet" href="/css/idp-theme.css?v=6">
+      <script src="/js/theme.js?v=5"></script>
       <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { 
@@ -2980,8 +3330,9 @@ app.get('/reset-password/:token', async (req, res) => {
           to { transform: rotate(360deg); }
         }
       </style>
+      <link rel="stylesheet" href="/css/login.css?v=8">
     </head>
-    <body>
+    <body class="auth-standalone auth-reset">
       <div class="container">
         <div class="logo">
           <div class="logo-icon">🔑</div>
@@ -3012,7 +3363,7 @@ app.get('/reset-password/:token', async (req, res) => {
         </form>
         
         <div class="back-link">
-          <a href="${ISSUER_URL}">← Back to login</a>
+          <a href="${safeIssuerUrl}">← Back to login</a>
         </div>
       </div>
       
@@ -3025,6 +3376,8 @@ app.get('/reset-password/:token', async (req, res) => {
         const confirmPasswordInput = document.getElementById('confirmPassword');
         const strengthBar = document.getElementById('strengthBar');
         const strengthText = document.getElementById('strengthText');
+        const resetToken = ${serializedResetToken};
+        const resetPath = '/reset-password/' + encodeURIComponent(resetToken);
         
         // Show error if present
         const urlParams = new URLSearchParams(window.location.search);
@@ -3086,7 +3439,7 @@ app.get('/reset-password/:token', async (req, res) => {
           const formData = new FormData(e.target);
           
           // Submit via POST
-          const response = await fetch('/reset-password/${token}', {
+          const response = await fetch(resetPath, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ password: formData.get('password') })
@@ -3103,7 +3456,7 @@ app.get('/reset-password/:token', async (req, res) => {
           }
           
           // Success - redirect to success page
-          window.location.href = '/reset-password/${token}/success';
+          window.location.href = resetPath + '/success';
         });
       </script>
     </body>
@@ -3228,8 +3581,7 @@ async function getSessionFromCookies(req) {
     if (sessionData && sessionData.accountId) {
       const accountLookupStart = Date.now()
       // IMPORTANT: Populate currentOrganization to ensure organization context is available
-      // This is critical for tenant isolation - apps like Zulip use currentOrganization.name
-      // to determine which organization subdomain to redirect to
+      // This is critical for tenant isolation in downstream applications.
       const account = await Account.findOne({ sub: sessionData.accountId })
         .populate('currentOrganization', 'name')
         .populate('organizations.organization', 'name')
@@ -3243,8 +3595,8 @@ async function getSessionFromCookies(req) {
   }
 }
 
-function getHubAppMetadata() {
-  const apps = getHubApps().map(app => ({
+function getHubAppMetadata(options = {}) {
+  const apps = getOrganizationManagedHubApps(options).map(app => ({
     appId: app.appId,
     name: app.name,
     description: app.description || ''
@@ -3255,6 +3607,83 @@ function getHubAppMetadata() {
     appIdSet: buildValidAppIdSet(apps),
     appNameById: new Map(apps.map(app => [app.appId, app.name]))
   }
+}
+
+function getPinEligibleHubApps(req, candidateContext) {
+  const hubBrand = getIdpBrand(req)
+  const isAkwaIbomHub = hubBrand.name === 'Akwa Ibom State'
+
+  return getHubApps({ isAkwaIbom: isAkwaIbomHub, candidateContext })
+    .filter(app => app.appId !== 'lms')
+    .flatMap(app => {
+      if (app.appId !== 'smarthr') return [app]
+
+      return [
+        app,
+        {
+          ...app,
+          appId: 'people-transitions',
+          accessAppId: 'smarthr',
+          launchAppId: 'smarthr',
+          launchWorkspace: 'people-transitions',
+          name: 'People Transitions',
+          description: 'Onboarding, exits, retirement, documents, signatures, and employee handoffs',
+          icon: 'users',
+          color: '#0f766e',
+          order: Number(app.order || 1) + 0.1
+        }
+      ]
+    })
+}
+
+function getKnownHubPinAppIdSet(req, candidateContext) {
+  return buildKnownHubPinAppIdSet(getPinEligibleHubApps(req, candidateContext))
+}
+
+async function getVisibleHubPinAppIdSet(req, account, organization) {
+  const currentOrgId = account?.currentOrganization?._id?.toString()
+    || account?.currentOrganization?.toString()
+    || ''
+  if (!currentOrgId || !organization) return new Set()
+
+  const pinEligibleApps = getPinEligibleHubApps(req, getN8nCandidateContext(account, organization))
+  const validAppIds = buildValidAppIdSet(pinEligibleApps)
+  const member = organization.members?.find(item =>
+    item?.status === 'active' && item?.account?.toString() === account._id.toString()
+  )
+  if (!member) return new Set()
+
+  const memberAppAccess = normalizeAppAccess(member.appAccess, validAppIds)
+  let visibleApps = pinEligibleApps
+  if (memberAppAccess.mode === APP_ACCESS_MODE_SELECTED) {
+    const allowedAppIds = new Set(memberAppAccess.appIds)
+    visibleApps = visibleApps.filter(app =>
+      !appRequiresOrganization(app) || allowedAppIds.has(app.accessAppId || app.appId)
+    )
+  }
+
+  const subscriptionAccess = await getCurrentOrganizationSubscriptionAccessState(account)
+  if (!subscriptionAccess || subscriptionAccess.isLocked) {
+    return new Set(
+      visibleApps.filter(app => !appRequiresOrganization(app)).map(app => app.appId)
+    )
+  }
+
+  const subscription = await subscriptionService.getSubscriptionForOrg(currentOrgId)
+  const hiddenAppIds = new Set(
+    (Array.isArray(subscription?.plan?.hideHubCards) ? subscription.plan.hideHubCards : [])
+      .map(appId => String(appId || '').trim())
+      .filter(Boolean)
+  )
+  visibleApps = visibleApps.filter(app =>
+    !appRequiresOrganization(app)
+    || (!hiddenAppIds.has(app.appId) && !hiddenAppIds.has(app.accessAppId || ''))
+  )
+
+  return new Set([
+    ...visibleApps.map(app => app.appId),
+    ...EXTERNAL_HUB_PINNED_APP_IDS
+  ])
 }
 
 function getMemberAppAccessForOrganization(organizations, currentOrgId, accountId, validAppIds) {
@@ -3328,6 +3757,7 @@ async function logAppLaunchActivity({ req, account = null, app = null, appId = n
 
 // Public Plans Page - View available subscription plans
 app.get('/plans', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store')
   try {
     const sessionAccount = await getSessionFromCookies(req)
     const plans = await subscriptionService.getPublicPlans()
@@ -3366,6 +3796,7 @@ app.get('/plans', async (req, res) => {
 
 // Subscription Required Page - Redirect destination when app denies access due to subscription
 app.get('/subscription-required', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store')
   try {
     const sessionAccount = await getSessionFromCookies(req)
     const { app: appName, org: orgId, reason } = req.query
@@ -3392,6 +3823,8 @@ app.get('/subscription-required', async (req, res) => {
 
     let organization = null
     let subscription = null
+    let canRetryAccess = false
+    let retryLaunchUrl = null
     let plans = []
 
     // Get plans for the user to see upgrade options
@@ -3404,6 +3837,21 @@ app.get('/subscription-required', async (req, res) => {
 
         if (organization) {
           subscription = await subscriptionService.getSubscriptionForOrg(organization._id)
+
+          const launchApp = getAppById(appName)
+          const featureKey = getPlanFeatureKeyForApp(appName)
+          if (
+            launchApp?.isActive &&
+            subscription?.status === 'active' &&
+            subscription.endDate &&
+            new Date(subscription.endDate).getTime() >= Date.now()
+          ) {
+            const features = await subscription.getEffectiveFeatures()
+            canRetryAccess = !featureKey || features[featureKey] === true
+            if (canRetryAccess) {
+              retryLaunchUrl = `/launch/${encodeURIComponent(launchApp.appId)}`
+            }
+          }
         }
       } catch (e) {
         console.error('Error fetching org for subscription-required:', e.message)
@@ -3416,6 +3864,8 @@ app.get('/subscription-required', async (req, res) => {
       appKey: appName,
       organization,
       subscription,
+      canRetryAccess,
+      retryLaunchUrl,
       reason,
       reasonMessage: reasonMessages[reason] || reasonMessages['no_subscription'],
       plans,
@@ -3432,6 +3882,7 @@ app.get('/subscription-required', async (req, res) => {
 
 // Subscription Status Page - View current subscription and requests
 app.get('/subscription', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store')
   try {
     const sessionAccount = await getSessionFromCookies(req)
 
@@ -3559,8 +4010,65 @@ app.get('/request-plan/:planId', async (req, res) => {
   }
 })
 
+// Shared recovery destination for app backends that cannot start an OIDC request.
+app.get('/sso/recovery', (req, res) => {
+  const requestedAppId = String(req.query.app || '')
+  const recoveryApp = getAppById(requestedAppId)
+  const requestId = crypto.randomUUID()
+  const page = renderOidcRecoveryPage({
+    error: String(req.query.error || 'server_error'),
+    description: String(req.query.reason || 'Sign-in is temporarily unavailable'),
+    appId: recoveryApp?.appId,
+    appName: recoveryApp?.name,
+    requestId,
+    statusCode: 503
+  })
+  res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('X-SSO-Request-ID', requestId)
+  res.status(page.statusCode).send(page.html)
+})
+
+// Short-lived, self-service token for the hub's embedded attendance controls.
+// It grants no administrative access and is intentionally separate from the user's OIDC token.
+app.get('/api/hub/attendance-token', async (req, res) => {
+  try {
+    const sessionAccount = await getSessionFromCookies(req)
+    if (!sessionAccount) return res.status(401).json({ error: 'Authentication required' })
+
+    const account = await Account.findOne({ sub: sessionAccount.sub })
+      .populate('organizations.organization', 'name')
+      .populate('currentOrganization', 'name')
+    if (!account?.currentOrganization) return res.status(409).json({ error: 'Select an organization first' })
+
+    const currentId = account.currentOrganization._id.toString()
+    const membership = account.organizations.find(item =>
+      item.isActive !== false && (item.organization?._id || item.organization)?.toString() === currentId
+    )
+    if (!membership) return res.status(403).json({ error: 'Organization membership is not active' })
+    if (membership.appAccess?.mode === APP_ACCESS_MODE_SELECTED && !membership.appAccess.appIds?.includes('time-attendance')) {
+      return res.status(403).json({ error: 'Time & Attendance is not assigned to this account' })
+    }
+
+    const access = await getCurrentOrganizationSubscriptionAccessState(account)
+    if (access?.isLocked) return res.status(403).json({ error: 'Organization subscription is not active' })
+
+    const token = await issueAttendanceHubToken({
+      account,
+      organization: account.currentOrganization,
+      role: membership.role,
+      teams: account.teams.filter(team => team.isActive !== false && team.organization?.toString() === currentId)
+    })
+    res.setHeader('Cache-Control', 'no-store')
+    res.json({ token, expiresIn: 120, apiUrl: getAppApiUrl('time-attendance') })
+  } catch (err) {
+    console.error('Attendance hub token error:', err.message)
+    res.status(err.message.includes('not configured') ? 503 : 500).json({ error: 'Attendance controls are temporarily unavailable' })
+  }
+})
+
 // Hub Homepage - Main app launcher (root route)
 app.get('/', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store')
   try {
     // Check for authenticated session
     const sessionAccount = await getSessionFromCookies(req)
@@ -3591,13 +4099,15 @@ app.get('/', async (req, res) => {
         id: org._id.toString(),
         name: org.name,
         role: member?.role || 'member',
+        memberCount: org.members.filter(item => item.status === 'active').length,
         isCurrent: account.currentOrganization?._id?.toString() === org._id.toString()
       }
     })
 
-    const { appIdSet, appNameById } = getHubAppMetadata()
     const hasOrganizations = organizations.length > 0
     const currentOrgId = account.currentOrganization?._id?.toString() || account.currentOrganization?.toString()
+    const candidateContext = getN8nCandidateContext(account, userOrganizations.find(org => org._id?.toString() === currentOrgId))
+    const { appIdSet, appNameById } = getHubAppMetadata({ candidateContext })
     const currentSubscriptionAccess = await getCurrentOrganizationSubscriptionAccessState(account, {
       includePendingRequest: true
     })
@@ -3608,17 +4118,18 @@ app.get('/', async (req, res) => {
       appIdSet
     )
 
-    const hubBrand = getIdpBrand(req)
-    const isAkwaIbomHub = hubBrand.name === 'Akwa Ibom State'
-    let apps = getHubApps({ isAkwaIbom: isAkwaIbomHub }).map(app => ({
-      ...app,
-      iconSvg: getAppIcon(app.icon)
-    }))
+    let apps = getPinEligibleHubApps(req, candidateContext)
+      .map(app => ({
+        ...app,
+        iconSvg: getAppIcon(app.icon)
+      }))
 
     // Filter hub cards by per-member access scope
     if (memberAppAccess.mode === APP_ACCESS_MODE_SELECTED) {
       const allowedAppIds = new Set(memberAppAccess.appIds)
-      apps = apps.filter(app => allowedAppIds.has(app.appId))
+      apps = apps.filter(app =>
+        !appRequiresOrganization(app) || allowedAppIds.has(app.accessAppId || app.appId)
+      )
     }
 
     // Filter hub cards by plan's hideHubCards (dynamically hide cards per plan)
@@ -3629,7 +4140,10 @@ app.get('/', async (req, res) => {
       const hideHubCards = subscription?.plan?.hideHubCards
       if (hideHubCards && Array.isArray(hideHubCards) && hideHubCards.length > 0) {
         const hideSet = new Set(hideHubCards.map(id => String(id).trim()).filter(Boolean))
-        apps = apps.filter(app => !hideSet.has(app.appId))
+        apps = apps.filter(app =>
+          !appRequiresOrganization(app)
+          || (!hideSet.has(app.appId) && !hideSet.has(app.accessAppId || ''))
+        )
       }
       const showComingSoonCards = subscription?.plan?.showComingSoonCards
       if (showComingSoonCards && Array.isArray(showComingSoonCards) && showComingSoonCards.length > 0) {
@@ -3668,13 +4182,47 @@ app.get('/', async (req, res) => {
     }))
 
     if (!hasOrganizations || currentSubscriptionAccess?.isLocked) {
-      apps = []
+      apps = apps.filter(app => !appRequiresOrganization(app))
       comingSoonCards = []
     }
+
+    const visibleHubPinAppIds = new Set([
+      ...apps.map(app => app.appId),
+      ...(
+        hasOrganizations && !currentSubscriptionAccess?.isLocked
+          ? EXTERNAL_HUB_PINNED_APP_IDS
+          : []
+      )
+    ])
+    const pinnedAppIds = resolveHubPinnedAppIds({
+      account,
+      organizationId: currentOrgId,
+      knownAppIds: getKnownHubPinAppIdSet(req, candidateContext),
+      visibleAppIds: visibleHubPinAppIds
+    })
 
     const notificationSummary = await buildNotificationCenterData(account, {
       maxTasks: 12
     })
+    const recruiterTransitionResult = peopleTransitionCutoverEnabled(currentOrgId) && currentOrgId
+      ? await fetchRecruiterTransitionSummaries({ idpOrganizationId: currentOrgId, subjectIds: [account.sub] })
+      : { summaries: [] }
+    const recruiterTransitionSummary = recruiterTransitionResult.summaries?.[0] || null
+    if (recruiterTransitionSummary) {
+      notificationSummary.counts.documents = recruiterTransitionSummary.pendingTaskCount || 0
+      notificationSummary.pendingSignatureCount = recruiterTransitionSummary.pendingSignatureCount || 0
+      notificationSummary.pendingSignatureDocuments = (recruiterTransitionSummary.transitions || []).slice(0, 3).map(transition => ({
+        title: transition.title,
+        organizationName: account.currentOrganization?.name || 'Organization'
+      }))
+      notificationSummary.tasks = (notificationSummary.tasks || []).filter(task => task.category !== 'documents')
+      if (recruiterTransitionSummary.pendingTaskCount > 0) notificationSummary.tasks.unshift({
+        category: 'documents',
+        actionUrl: recruiterTransitionSummary.deepLink,
+        title: 'People Transition work'
+      })
+      notificationSummary.totalUnread = (notificationSummary.counts.simplePerformance || 0) + (recruiterTransitionSummary.pendingTaskCount || 0)
+    }
     const unreadPendingOnboardingAssignments = notificationSummary.unreadDocumentAssignments || []
     const latestReceivedEvaluationsWithMetrics = (notificationSummary.unreadPerformanceEvaluations || []).slice(0, 3)
     const receivedEvaluationCount = notificationSummary.counts?.simplePerformance || 0
@@ -3686,7 +4234,9 @@ app.get('/', async (req, res) => {
     res.render('home', {
       user: account,
       apps,
+      pinnedAppIds,
       comingSoonCards,
+      attendanceHubEnabled: apps.some(app => app.appId === 'time-attendance'),
       organizations,
       hasOrganizations,
       currentSubscriptionAccess,
@@ -3695,12 +4245,15 @@ app.get('/', async (req, res) => {
       accessError: req.query?.error === 'app_not_assigned'
         ? `${req.query?.app || 'This app'} is not assigned to your account for the current organization.`
         : null,
-      pendingOnboardingCount: notificationSummary.counts?.documents || unreadPendingOnboardingAssignments.length,
+      pendingOnboardingCount: recruiterTransitionSummary?.pendingTaskCount ?? notificationSummary.counts?.documents ?? unreadPendingOnboardingAssignments.length,
       pendingOnboardingAssignments: unreadPendingOnboardingAssignments,
+      peopleTransitionDeepLink: recruiterTransitionSummary?.deepLink || '/documents',
+      pendingSignatureCount: recruiterTransitionSummary?.pendingSignatureCount || 0,
+      pendingSignatureDocuments: notificationSummary.pendingSignatureDocuments || [],
+      firstDocumentNotificationActionUrl: recruiterTransitionSummary?.deepLink || '/documents',
       receivedEvaluationCount,
       latestReceivedEvaluations: latestReceivedEvaluationsWithMetrics,
       notificationSummary,
-      simpleLmsExternalWorkspaceUrl: SIMPLE_LMS_EXTERNAL_WORKSPACE_URL,
       profileCompletion,
       currentProfileSection: '',
       profileCompletionEnforced: !profileCompletion.complete,
@@ -3722,7 +4275,7 @@ app.get('/login', async (req, res) => {
   const errorMsg = req.query.error ? errorMessages[req.query.error] || 'An error occurred' : ''
 
   // Check if user is coming from an invitation link
-  const returnTo = req.query.return_to || ''
+  const returnTo = normalizeInternalReturnTo(req.query.return_to)
   let pendingInviteInfo = null
 
   if (returnTo.includes('/invitations/accept')) {
@@ -3761,17 +4314,18 @@ app.get('/login', async (req, res) => {
 // Hub Login Handler
 app.post('/login', async (req, res) => {
   try {
-    const { email, password, remember, return_to } = req.body
+    const { email, password, remember } = req.body
+    const returnTo = normalizeInternalReturnTo(req.body.return_to)
 
     const account = await Account.findOne({ email })
     if (!account) {
-      const returnQuery = return_to ? `&return_to=${encodeURIComponent(return_to)}` : ''
+      const returnQuery = returnTo ? `&return_to=${encodeURIComponent(returnTo)}` : ''
       return res.redirect(`/login?error=account_not_found${returnQuery}`)
     }
 
     const validPassword = await bcrypt.compare(password, account.passwordHash)
     if (!validPassword) {
-      const returnQuery = return_to ? `&return_to=${encodeURIComponent(return_to)}` : ''
+      const returnQuery = returnTo ? `&return_to=${encodeURIComponent(returnTo)}` : ''
       return res.redirect(`/login?error=invalid_password${returnQuery}`)
     }
 
@@ -3812,9 +4366,9 @@ app.post('/login', async (req, res) => {
       : `${profileCompletion?.nextIncompleteStep?.route || '/profile/personal'}?wizard=1`
 
     // Redirect to return_to URL if provided (e.g., for invitation acceptance), otherwise profile setup or home
-    if (return_to && return_to.startsWith('/')) {
-      console.log('Redirecting to return_to:', return_to)
-      res.redirect(return_to)
+    if (returnTo) {
+      console.log('Redirecting to return_to:', returnTo)
+      res.redirect(returnTo)
     } else {
       res.redirect(profileSetupRoute)
     }
@@ -3954,12 +4508,30 @@ app.post('/signup', async (req, res) => {
 app.get('/logout', async (req, res) => {
   try {
     const sessionCookie = req.cookies['_session']
+    const logoutAt = new Date()
     if (sessionCookie) {
       const adapter = new MongoAdapter('Session')
+      const sessionData = await adapter.find(sessionCookie)
+      if (sessionData?.accountId) {
+        await Account.updateOne(
+          { sub: sessionData.accountId },
+          { $max: { 'security.sessionInvalidBefore': logoutAt } }
+        )
+      }
       await adapter.destroy(sessionCookie)
     }
 
     res.clearCookie('_session')
+    // A parent-domain marker lets every Seemplify app reject browser tokens
+    // issued before this central logout, including already-open app tabs.
+    res.cookie('seemplify_logout_at', String(logoutAt.getTime()), {
+      domain: process.env.NODE_ENV === 'production' ? '.seemplifyai.com' : undefined,
+      path: '/',
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      httpOnly: false,
+      maxAge: 365 * 24 * 60 * 60 * 1000
+    })
     res.redirect('/login')
   } catch (err) {
     console.error('Hub logout error:', err)
@@ -3997,9 +4569,42 @@ app.get('/simple-lms', async (req, res) => {
 })
 
 
+const AUTOMATION_EDITOR_ALLOWED_FRAME_ORIGINS = new Set([
+  'https://workspace.seemplifyai.com',
+  'https://api-workspace.seemplifyai.com',
+  'http://localhost:4200',
+  'http://localhost:3333'
+])
+
+function setAutomationEditorResponseHeaders(res, frameOrigins = []) {
+  const safeFrameOrigins = frameOrigins.filter((origin) => AUTOMATION_EDITOR_ALLOWED_FRAME_ORIGINS.has(origin))
+  const frameSource = safeFrameOrigins.length
+    ? `frame-src 'self' ${safeFrameOrigins.join(' ')}`
+    : "frame-src 'none'"
+  res.set({
+    'Content-Security-Policy': [
+      "default-src 'self'",
+      frameSource,
+      "img-src 'self' data:",
+      "style-src 'self'",
+      "font-src 'self'",
+      "base-uri 'none'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+      "object-src 'none'"
+    ].join('; '),
+    'X-Frame-Options': 'DENY',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Cross-Origin-Opener-Policy': 'same-origin'
+  })
+}
+
 // Hub App Launch - Creates SSO token and redirects to app's auth endpoint
 // Supports both OIDC and SAML based on app.authType
 app.get('/launch/:appId', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store')
   const launchStartTime = Date.now()
   let account = null
   let app = null
@@ -4012,16 +4617,25 @@ app.get('/launch/:appId', async (req, res) => {
     console.log(`Hub session lookup took ${Date.now() - sessionStart}ms`)
 
     if (!account) {
-      await logAppLaunchActivity({
+      void logAppLaunchActivity({
         req,
         appId,
         status: 'no_session'
       })
-      return res.redirect('/login')
+      return res.redirect(buildInternalLoginRedirect(req.originalUrl || `/launch/${encodeURIComponent(appId)}`))
     }
 
-    app = getAppById(appId)
-    if (!app) {
+    const currentOrgId = account.currentOrganization?._id?.toString() || account.currentOrganization?.toString() || null
+    // Preview changes availability only after a fresh canonical membership read.
+    // It never skips the member-assignment or subscription checks below.
+    const candidateOrganization = appId === 'automation-hub' && currentOrgId
+      ? await Organization.findById(currentOrgId)
+        .select('name members.account members.status members.appAccess')
+        .lean()
+      : null
+    const candidateContext = getN8nCandidateContext(account, candidateOrganization)
+    app = getAppById(appId, { candidateContext })
+    if (!app || !app.isActive) {
       await logAppLaunchActivity({
         req,
         account,
@@ -4031,8 +4645,8 @@ app.get('/launch/:appId', async (req, res) => {
       return res.status(404).send('App not found')
     }
 
-    const currentOrgId = account.currentOrganization?._id?.toString() || account.currentOrganization?.toString() || null
-    if (!currentOrgId) {
+    const organizationRequired = appRequiresOrganization(app)
+    if (organizationRequired && !currentOrgId) {
       await logAppLaunchActivity({
         req,
         account,
@@ -4045,8 +4659,16 @@ app.get('/launch/:appId', async (req, res) => {
       return res.redirect('/')
     }
 
-    const currentSubscriptionAccess = await getCurrentOrganizationSubscriptionAccessState(account)
-    if (!currentSubscriptionAccess || currentSubscriptionAccess.isLocked) {
+    // Membership and subscription are independent reads; run them together to keep launches responsive.
+    const [currentSubscriptionAccess, currentOrganization] = organizationRequired
+      ? await Promise.all([
+        getCurrentOrganizationSubscriptionAccessState(account, { includeFeatures: true }),
+        candidateOrganization || Organization.findById(currentOrgId)
+          .select('name members.account members.status members.appAccess')
+          .lean()
+      ])
+      : [null, null]
+    if (organizationRequired && (!currentSubscriptionAccess || currentSubscriptionAccess.isLocked)) {
       await logAppLaunchActivity({
         req,
         account,
@@ -4060,16 +4682,13 @@ app.get('/launch/:appId', async (req, res) => {
       return res.redirect('/?subscription=locked')
     }
 
-    const { appIdSet } = getHubAppMetadata()
-    const currentOrganization = await Organization.findById(currentOrgId)
-      .select('members.account members.status members.appAccess')
-      .lean()
+    const { appIdSet } = getHubAppMetadata({ candidateContext })
 
     const currentMember = currentOrganization?.members?.find(
       m => m?.status === 'active' && m?.account?.toString() === account._id.toString()
     )
 
-    if (!currentMember) {
+    if (organizationRequired && !currentMember) {
       await logAppLaunchActivity({
         req,
         account,
@@ -4082,9 +4701,9 @@ app.get('/launch/:appId', async (req, res) => {
       return res.redirect('/')
     }
 
-    const currentMemberAppAccess = normalizeAppAccess(currentMember.appAccess, appIdSet)
+    const currentMemberAppAccess = normalizeAppAccess(currentMember?.appAccess, appIdSet)
 
-    if (!memberCanAccessApp(currentMemberAppAccess, appId)) {
+    if (organizationRequired && !memberCanAccessApp(currentMemberAppAccess, appId)) {
       await logAppLaunchActivity({
         req,
         account,
@@ -4101,27 +4720,15 @@ app.get('/launch/:appId', async (req, res) => {
       return res.redirect(`/?error=app_not_assigned&app=${redirectMessage}`)
     }
 
-    // Check subscription access for apps that require it
-    // Map app IDs to subscription feature keys
-    const appFeatureMap = {
-      'smarthr': 'recruiter',
-      'recruiter': 'recruiter',
-      'leave-management': 'leaveManagement',
-      'payroll-management': 'payrollManagement',
-      'performance-management': 'performanceManagement',
-      'time-attendance': 'timeAttendance',
-      'outline': 'outlineDocs',
-      'openwebui': 'aiChat',
-      'lms': 'lms'
-    }
-
-    const featureKey = appFeatureMap[appId]
-    if (!featureKey) {
+    // Check subscription access using the same app-to-feature catalog as the admin plan UI.
+    const featureKey = organizationRequired ? getPlanFeatureKeyForApp(appId) : null
+    if (organizationRequired && !featureKey) {
       console.warn(`No subscription feature mapping for appId: ${appId} - subscription check skipped`)
     }
 
-    if (featureKey && currentOrgId) {
-      const canAccess = await subscriptionService.canAccessApp(currentOrgId, featureKey)
+    if (organizationRequired && featureKey && currentOrgId) {
+      // Reuse the subscription loaded above instead of repeating the same database query.
+      const canAccess = currentSubscriptionAccess.features?.[featureKey] === true
 
       if (!canAccess) {
         console.log(`Subscription check failed for ${account.email} - ${appId} (feature: ${featureKey})`)
@@ -4153,7 +4760,7 @@ app.get('/launch/:appId', async (req, res) => {
     // Check if app uses SAML authentication
     if (app.authType === 'saml') {
       const samlSsoUrl = `/saml/sso?sp=${app.appId}`
-      await logAppLaunchActivity({
+      void logAppLaunchActivity({
         req,
         account,
         app,
@@ -4167,26 +4774,41 @@ app.get('/launch/:appId', async (req, res) => {
       return res.redirect(samlSsoUrl)
     }
 
+
     // Check if app uses direct link (no SSO)
     if (app.authType === 'direct') {
-      await logAppLaunchActivity({
+      const directLaunchUrl = getOrganizationScopedDirectLaunchUrl(app, currentOrgId)
+      if (!directLaunchUrl) {
+        await logAppLaunchActivity({
+          req,
+          account,
+          app,
+          status: 'blocked_invalid_launch_context',
+          details: {
+            organizationId: currentOrgId,
+            authType: 'direct'
+          }
+        })
+        return res.redirect('/?error=invalid_launch_context')
+      }
+      void logAppLaunchActivity({
         req,
         account,
         app,
         status: 'launched_direct',
         details: {
-          redirectUrl: app.url,
+          redirectUrl: directLaunchUrl,
           authType: 'direct',
           launchDurationMs: Date.now() - launchStartTime
         }
       })
-      return res.redirect(app.url)
+      return res.redirect(directLaunchUrl)
     }
 
     // Special handling for Outline - it uses direct OIDC, not backend-initiated
     if (app.appId === 'outline') {
       const outlineAuthUrl = `${app.url}/auth/oidc`
-      await logAppLaunchActivity({
+      void logAppLaunchActivity({
         req,
         account,
         app,
@@ -4203,7 +4825,7 @@ app.get('/launch/:appId', async (req, res) => {
     // Special handling for Open WebUI - it uses direct OIDC, not backend-initiated
     if (app.appId === 'openwebui') {
       const openwebuiAuthUrl = `${app.url}/oauth/oidc/login`
-      await logAppLaunchActivity({
+      void logAppLaunchActivity({
         req,
         account,
         app,
@@ -4215,23 +4837,6 @@ app.get('/launch/:appId', async (req, res) => {
         }
       })
       return res.redirect(openwebuiAuthUrl)
-    }
-
-    // Zulip uses a single realm instance with multi-org support via OIDC claims
-    if (app.appId === 'zulip') {
-      const zulipUrl = 'https://chat.seemplifyai.com/login/oidc/?next=/'
-      await logAppLaunchActivity({
-        req,
-        account,
-        app,
-        status: 'launched_zulip',
-        details: {
-          redirectUrl: zulipUrl,
-          authType: 'oidc',
-          launchDurationMs: Date.now() - launchStartTime
-        }
-      })
-      return res.redirect(zulipUrl)
     }
 
     // Special handling for LMS - Frappe uses Social Login Key for OIDC
@@ -4268,7 +4873,7 @@ app.get('/launch/:appId', async (req, res) => {
 
       const lmsAuthUrl = `${process.env.ISSUER_BASE_URL || 'https://auth.seemplifyai.com'}/auth?${authParams.toString()}`
 
-      await logAppLaunchActivity({
+      void logAppLaunchActivity({
         req,
         account,
         app,
@@ -4308,16 +4913,26 @@ app.get('/launch/:appId', async (req, res) => {
         apiUrl = process.env.LEAVE_MANAGEMENT_API_URL || 'http://localhost:5002'
         break
       case 'performance-management':
-        apiUrl = process.env.PERFORMANCE_MANAGEMENT_API_URL || 'http://localhost:5004'
+        apiUrl = isProduction
+          ? getProductionSafeUrl(process.env.PERFORMANCE_MANAGEMENT_API_URL, 'https://api-performance.seemplifyai.com')
+          : process.env.PERFORMANCE_MANAGEMENT_API_URL || 'http://localhost:5004'
         break
       case 'payroll-management':
-        apiUrl = process.env.PAYROLL_MANAGEMENT_API_URL || 'http://localhost:5006'
+        apiUrl = isProduction
+          ? getProductionSafeUrl(process.env.PAYROLL_MANAGEMENT_API_URL, 'https://api-payroll.seemplifyai.com')
+          : process.env.PAYROLL_MANAGEMENT_API_URL || 'http://localhost:5006'
         break
       case 'time-attendance':
         apiUrl = process.env.TIME_ATTENDANCE_API_URL || 'https://api-time.seemplifyai.com'
         break
+      case 'seemplify-learning':
+        apiUrl = app.apiUrl || app.url
+        break
       default:
-        apiUrl = process.env.SMARTHR_API_URL || 'http://localhost:5001'
+        apiUrl = getOidcLaunchApiUrl(
+          app,
+          process.env.SMARTHR_API_URL || 'http://localhost:5001'
+        )
     }
 
     const launchBrand = getIdpBrand(req)
@@ -4325,13 +4940,18 @@ app.get('/launch/:appId', async (req, res) => {
     if (launchBrand.name === 'Akwa Ibom State' && app.appId === 'smarthr') {
       frontendUrl = 'https://ibom.aiinnigeria.com'
     }
-    const redirectUrl = `${apiUrl}/api/auth/oidc/start?` + new URLSearchParams({
+    const requestedWorkspace = app.appId === 'smarthr' && req.query?.workspace === 'people-transitions'
+      ? 'people-transitions'
+      : null
+    const oidcStartParams = new URLSearchParams({
       idp_initiated: 'true',
       hub_token: ssoToken,
       returnTo: frontendUrl
-    }).toString()
+    })
+    if (requestedWorkspace) oidcStartParams.set('workspace', requestedWorkspace)
+    const redirectUrl = `${apiUrl}${getOidcLaunchPath(app)}?${oidcStartParams.toString()}`
 
-    await logAppLaunchActivity({
+    void logAppLaunchActivity({
       req,
       account,
       app,
@@ -4339,6 +4959,7 @@ app.get('/launch/:appId', async (req, res) => {
       details: {
         redirectUrl,
         authType: 'oidc',
+        workspace: requestedWorkspace || 'recruiter',
         launchDurationMs: Date.now() - launchStartTime
       }
     })
@@ -4357,7 +4978,18 @@ app.get('/launch/:appId', async (req, res) => {
         launchDurationMs: Date.now() - launchStartTime
       }
     })
-    res.status(500).send('Failed to launch app')
+    const requestId = crypto.randomUUID()
+    const page = renderOidcRecoveryPage({
+      error: 'server_error',
+      description: err.message,
+      appId: app?.appId || req.params?.appId,
+      appName: app?.name,
+      requestId,
+      statusCode: 500
+    })
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('X-SSO-Request-ID', requestId)
+    res.status(page.statusCode).send(page.html)
   }
 })
 // API: Get all apps (for potential SPA usage)
@@ -4380,23 +5012,14 @@ const getSessionUser = async (req, res, next) => {
     const profileCompletion = await getProfileCompletionForAccount(account, {
       organizationId: account?.currentOrganization?._id?.toString?.() || account?.currentOrganization?.toString?.() || req.session?.currentOrganization || null
     })
-    const nextIncompleteStepKey = String(profileCompletion?.nextIncompleteStep?.key || '').trim().toLowerCase()
     const isProfileRoute = req.path.startsWith('/profile')
-    const isDocumentWorkspaceRoute = req.path === '/documents'
-      || req.path.startsWith('/documents/')
-      || req.path === '/onboarding'
-      || req.path.startsWith('/onboarding/')
-    const isCurrentCompletionRoute = isProfileRoute
-      || (nextIncompleteStepKey === 'documents' && isDocumentWorkspaceRoute)
 
     req.profileCompletion = profileCompletion
     res.locals.user = account
     res.locals.profileCompletion = profileCompletion
-    res.locals.currentProfileSection = nextIncompleteStepKey === 'documents' && isDocumentWorkspaceRoute
-      ? 'documents'
-      : ''
+    res.locals.currentProfileSection = ''
     res.locals.activeProfileSection = res.locals.activeProfileSection || ''
-    res.locals.profileCompletionEnforced = !profileCompletion.complete && !isCurrentCompletionRoute
+    res.locals.profileCompletionEnforced = !profileCompletion.complete && !isProfileRoute
   }
 
   // Check if user has a session (set during login)
@@ -4450,6 +5073,85 @@ const getSessionUser = async (req, res, next) => {
   next()
 }
 
+app.put('/api/hub/pins', getSessionUser, async (req, res) => {
+  try {
+    const payloadValidation = validateHubPinsPayload(req.body)
+    if (!payloadValidation.valid) {
+      return res.status(400).json({ error: payloadValidation.error })
+    }
+
+    const currentOrgId = req.user?.currentOrganization?._id?.toString()
+      || req.user?.currentOrganization?.toString()
+      || ''
+    if (!currentOrgId) {
+      return res.status(409).json({ error: 'Select an organization first' })
+    }
+
+    const hasActiveAccountMembership = req.user.organizations?.some(item =>
+      item?.isActive !== false
+      && (item?.organization?._id || item?.organization)?.toString() === currentOrgId
+    )
+    if (!hasActiveAccountMembership) {
+      return res.status(403).json({ error: 'Organization membership is not active' })
+    }
+
+    const organization = await Organization.findOne({
+      _id: currentOrgId,
+      members: {
+        $elemMatch: {
+          account: req.user._id,
+          status: 'active'
+        }
+      }
+    }).select('members')
+    if (!organization) {
+      return res.status(403).json({ error: 'Organization membership is not active' })
+    }
+
+    const knownAppIds = getKnownHubPinAppIdSet(req, getN8nCandidateContext(req.user, organization))
+    const visibleAppIds = await getVisibleHubPinAppIdSet(req, req.user, organization)
+    const pinnedAppIds = sanitizeHubPinnedAppIds(payloadValidation.pinnedAppIds, {
+      knownAppIds,
+      visibleAppIds
+    })
+
+    const preferencePath = `hubPreferences.pinnedAppsByOrganization.${currentOrgId}`
+    const updateResult = await Account.updateOne(
+      {
+        _id: req.user._id,
+        currentOrganization: currentOrgId,
+        organizations: {
+          $elemMatch: {
+            organization: currentOrgId,
+            isActive: { $ne: false }
+          }
+        }
+      },
+      {
+        $set: {
+          [preferencePath]: {
+            pinnedAppIds,
+            updatedAt: new Date()
+          }
+        }
+      },
+      { runValidators: true }
+    )
+    if (updateResult.matchedCount !== 1) {
+      return res.status(409).json({ error: 'Organization context changed; reload and try again' })
+    }
+
+    res.setHeader('Cache-Control', 'no-store')
+    return res.json({
+      success: true,
+      pinnedAppIds
+    })
+  } catch (error) {
+    console.error('Hub pin update error:', error)
+    return res.status(500).json({ error: 'Failed to update pinned applications' })
+  }
+})
+
 const getCurrentOrganizationContext = async (user) => {
   const organizationId =
     user?.currentOrganization?._id?.toString() ||
@@ -4485,6 +5187,98 @@ const getCurrentOrganizationContext = async (user) => {
     memberRole: memberRecord.role
   }
 }
+
+const forwardIdpPresence = async (req, endpoint, payload = {}) => {
+  const context = await getCurrentOrganizationContext(req.user)
+  if (context.error) return { status: 400, body: { error: context.error } }
+  const body = {
+    ...payload,
+    appId: 'idp',
+    organizationId: context.organizationId,
+    userId: req.user.sub
+  }
+  const timestamp = new Date().toISOString()
+  const secret = process.env.INTERNAL_SERVICE_SECRET || process.env.PRESENCE_REPORTER_SERVICE_SECRET || ''
+  const signature = secret
+    ? crypto.createHmac('sha256', secret).update(`${timestamp}.${JSON.stringify(body)}`).digest('hex')
+    : ''
+  const configured = String(process.env.TIME_ATTENDANCE_API_URL || 'http://localhost:5010').replace(/\/$/, '')
+  const baseUrl = configured.endsWith('/api') ? configured : `${configured}/api`
+  try {
+    const response = await fetch(`${baseUrl}/internal/v1/presence${endpoint}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-service-id': 'idp',
+        'x-service-timestamp': timestamp,
+        'x-service-signature': signature ? `sha256=${signature}` : ''
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(Number(process.env.PRESENCE_REPORTER_TIMEOUT_MS || 5000))
+    })
+    const responseBody = await response.json().catch(() => ({ error: 'Presence service returned an invalid response' }))
+    return { status: response.status, body: responseBody }
+  } catch (error) {
+    return { status: 502, body: { error: 'Presence evidence is temporarily unavailable' } }
+  }
+}
+
+app.post('/api/presence/sessions', getSessionUser, async (req, res) => {
+  const clientSessionId = String(req.body?.clientSessionId || '')
+  if (!/^[a-zA-Z0-9_-]{12,128}$/.test(clientSessionId)) return res.status(400).json({ error: 'Invalid browser session identifier' })
+  const result = await forwardIdpPresence(req, '/sessions', {
+    clientSessionId,
+    visible: req.body?.visible !== false,
+    appVersion: String(process.env.APP_VERSION || 'web').slice(0, 80)
+  })
+  res.status(result.status).json(result.body)
+})
+
+app.post('/api/presence/sessions/:id/:action', getSessionUser, async (req, res) => {
+  if (!/^[a-f0-9]{24}$/i.test(req.params.id) || !['heartbeat', 'activity', 'end'].includes(req.params.action)) return res.status(400).json({ error: 'Invalid presence request' })
+  const payload = req.params.action === 'activity'
+    ? { activityKind: req.body?.activityKind, featureCode: req.body?.featureCode }
+    : req.params.action === 'heartbeat'
+      ? { visible: req.body?.visible !== false }
+      : { reason: String(req.body?.reason || 'client_end').slice(0, 80) }
+  const result = await forwardIdpPresence(req, `/sessions/${req.params.id}/${req.params.action}`, payload)
+  res.status(result.status).json(result.body)
+})
+
+const peopleTransitionCutoverEnabled = (organizationId = null) => {
+  if (process.env.RECRUITER_PEOPLE_TRANSITIONS_CUTOVER !== 'true') return false
+  const allowlist = String(process.env.RECRUITER_PEOPLE_TRANSITIONS_ORGANIZATION_IDS || '')
+    .split(',').map(value => value.trim()).filter(Boolean)
+  return allowlist.length === 0 || (organizationId && allowlist.includes(String(organizationId)))
+}
+
+const fetchRecruiterTransitionSummaries = async ({ idpOrganizationId, subjectIds }) => {
+  if (!idpOrganizationId || !subjectIds?.length) return { summaries: [] }
+  const body = { idpOrganizationId: String(idpOrganizationId), subjectIds: subjectIds.map(String) }
+  const timestamp = new Date().toISOString()
+  const secret = process.env.INTERNAL_SERVICE_SECRET || process.env.IDP_RECRUITER_SERVICE_SECRET || ''
+  const signature = secret ? crypto.createHmac('sha256', secret).update(`${timestamp}.${JSON.stringify(body)}`).digest('hex') : ''
+  const baseUrl = String(process.env.RECRUITER_API_URL || 'http://localhost:5001/api').replace(/\/$/, '').replace(/\/api$/, '')
+  try {
+    const response = await fetch(`${baseUrl}/api/internal/v1/people-transitions/summary`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-service-id': 'idp', 'x-service-timestamp': timestamp, 'x-service-signature': signature ? `sha256=${signature}` : '' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(Number(process.env.RECRUITER_TRANSITION_TIMEOUT_MS || 5000))
+    })
+    if (!response.ok) throw new Error(`Recruiter returned ${response.status}`)
+    return response.json()
+  } catch (error) {
+    console.error('Recruiter transition summary unavailable:', error.message)
+    return { summaries: [], unavailable: true }
+  }
+}
+
+app.post('/api/people-transitions/summary', getSessionUser, async (req, res) => {
+  const context = await getCurrentOrganizationContext(req.user)
+  if (context.error) return res.status(400).json({ error: context.error })
+  res.json(await fetchRecruiterTransitionSummaries({ idpOrganizationId: context.organizationId, subjectIds: [req.user.sub] }))
+})
 
 const DASHBOARD_NOTIFICATION_VIEW_PATHS = Object.freeze({
   documents: 'notificationViews.documentsByOrganization',
@@ -4747,91 +5541,6 @@ const buildNotificationCenterData = async (account, options = {}) => {
     })
   }
 
-  const pendingOnboardingAssignments = await OnboardingAssignment.find({
-    $or: buildOnboardingParticipantMatchClauses(account._id),
-    status: { $nin: ['completed', 'cancelled'] }
-  })
-    .select([
-      'organization',
-      'member',
-      'workflowType',
-      'status',
-      'dueAt',
-      'completedAt',
-      'createdAt',
-      'updatedAt',
-      'items._id',
-      'items.type',
-      'items.title',
-      'items.description',
-      'items.status',
-      'items.config.document',
-      'items.config.signers',
-      'items.config.signatureFields',
-      'items.data.esign.status',
-      'items.data.esign.signedAt',
-      'items.data.esign.signedUrl',
-      'items.data.esign.signedFileName',
-      'items.data.esign.signers'
-    ].join(' '))
-    .populate('organization', 'name')
-    .sort({ updatedAt: -1, createdAt: -1 })
-    .lean()
-
-  const pendingSignatureDocuments = buildProfileDocumentEntries(pendingOnboardingAssignments, account)
-    .filter(document => document.requiresSignature)
-
-  const pendingSignatureDocumentsByAssignmentId = new Map()
-  pendingSignatureDocuments.forEach(document => {
-    const assignmentId = String(document?.assignmentId || '').trim()
-    if (!assignmentId) return
-
-    const documentsForAssignment = pendingSignatureDocumentsByAssignmentId.get(assignmentId) || []
-    documentsForAssignment.push(document)
-    pendingSignatureDocumentsByAssignmentId.set(assignmentId, documentsForAssignment)
-  })
-
-  // Documents notifications represent pending work until explicitly read.
-  // A pending assignment reappears if it is updated after it was marked as read.
-  const unreadDocumentAssignments = pendingOnboardingAssignments.filter(assignment => {
-    const assignmentId = assignment?._id?.toString()
-    if (!assignmentId) return true
-
-    const signatureDocuments = pendingSignatureDocumentsByAssignmentId.get(assignmentId) || []
-    if (signatureDocuments.length > 0) {
-      return true
-    }
-
-    const assignmentOrganizationId =
-      assignment?.organization?._id?.toString() ||
-      assignment?.organization?.toString() ||
-      ''
-    const referenceTimestamp = assignment?.updatedAt || assignment?.createdAt
-      ? new Date(assignment.updatedAt || assignment.createdAt).getTime()
-      : 0
-
-    const entityReadAt = getNotificationEntityReadAt(
-      account,
-      NOTIFICATION_CATEGORY.documents,
-      assignmentId
-    )
-    if (entityReadAt && (!referenceTimestamp || entityReadAt.getTime() >= referenceTimestamp)) {
-      return false
-    }
-
-    // Backward compatibility: respect older category-level viewed checkpoints.
-    const categoryViewedAt = getDashboardNotificationViewedAt(
-      account,
-      NOTIFICATION_CATEGORY.documents,
-      assignmentOrganizationId
-    )
-    if (categoryViewedAt && referenceTimestamp && categoryViewedAt.getTime() >= referenceTimestamp) {
-      return false
-    }
-
-    return true
-  })
-
   const unreadPerformanceEvaluations = organizationIds.length === 0
       ? []
     : (await PerformanceEvaluation.find({
@@ -4879,57 +5588,6 @@ const buildNotificationCenterData = async (account, options = {}) => {
         averageRating: calculateAverageRating(entry.ratings)
       }))
 
-  const documentTasks = unreadDocumentAssignments.map(assignment => {
-    const organizationId =
-      assignment?.organization?._id?.toString() ||
-      assignment?.organization?.toString() ||
-      currentOrgId
-    const workflowType = normalizeWorkflowType(assignment.workflowType, { allowAll: false, fallback: 'onboarding' })
-    const workflowLabel = WORKFLOW_LABELS[workflowType] || WORKFLOW_LABELS.onboarding
-    const createdAt = assignment.updatedAt || assignment.createdAt || new Date()
-    const assignmentId = assignment?._id?.toString?.() || ''
-    const signatureDocuments = pendingSignatureDocumentsByAssignmentId.get(assignmentId) || []
-    const pendingSignatureCount = signatureDocuments.length
-    const primarySignatureDocument = signatureDocuments[0] || null
-    const organizationName = assignment?.organization?.name || organizationNameById.get(organizationId) || 'your organization'
-
-    return {
-      id: `documents:${assignment._id}`,
-      category: NOTIFICATION_CATEGORY.documents,
-      title: pendingSignatureCount === 1
-        ? 'Document signature pending'
-        : (pendingSignatureCount > 1 ? `${pendingSignatureCount} documents pending signature` : `${workflowLabel} task pending`),
-      message: pendingSignatureCount === 1
-        ? `${primarySignatureDocument?.title || 'A document'} is waiting for your signature for ${organizationName}.`
-        : (pendingSignatureCount > 1
-            ? `${pendingSignatureCount} documents are waiting for your signature in ${workflowLabel.toLowerCase()} for ${organizationName}.`
-            : `Complete your ${workflowLabel.toLowerCase()} step for ${organizationName}.`),
-      organizationId,
-      organizationName: assignment?.organization?.name || organizationNameById.get(organizationId) || 'Organization',
-      createdAt,
-      actionLabel: pendingSignatureCount > 0 ? 'Review & Sign' : 'Open task',
-      actionUrl: buildNotificationActionUrl(
-        pendingSignatureCount > 0
-          ? {
-              type: NOTIFICATION_CATEGORY.documents,
-              organizationId,
-              assignmentId: assignment._id,
-              workflowType,
-              itemId: primarySignatureDocument?.itemId,
-              action: 'sign'
-            }
-          : {
-              type: NOTIFICATION_CATEGORY.documents,
-              organizationId,
-              assignmentId: assignment._id,
-              workflowType
-            }
-      ),
-      pendingSignatureCount,
-      workflowType
-    }
-  })
-
   const performanceTasks = unreadPerformanceEvaluations.map(evaluation => {
     const organizationId =
       evaluation?.organization?._id?.toString() ||
@@ -4957,22 +5615,22 @@ const buildNotificationCenterData = async (account, options = {}) => {
     }
   })
 
-  const sortedTasks = [...documentTasks, ...performanceTasks]
+  const sortedTasks = [...performanceTasks]
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
   const tasks = includeAllTasks
     ? sortedTasks
     : sortedTasks.slice(0, maxTasks)
 
   return {
-    totalUnread: documentTasks.length + performanceTasks.length,
+    totalUnread: performanceTasks.length,
     counts: {
-      documents: documentTasks.length,
+      documents: 0,
       simplePerformance: performanceTasks.length
     },
     tasks,
-    pendingSignatureCount: pendingSignatureDocuments.length,
-    pendingSignatureDocuments,
-    unreadDocumentAssignments,
+    pendingSignatureCount: 0,
+    pendingSignatureDocuments: [],
+    unreadDocumentAssignments: [],
     unreadPerformanceEvaluations
   }
 }
@@ -5311,7 +5969,6 @@ const updateOnboardingAssignmentStatus = (assignment) => {
   }
 }
 
-const ONBOARDING_MANAGER_ROLES = ['owner', 'admin', 'hr_manager']
 const WORKFLOW_TYPES = ['onboarding', 'agreement', 'policy', 'general']
 const WORKFLOW_LABELS = {
   onboarding: 'Onboarding',
@@ -5451,9 +6108,13 @@ const loadOnboardingAdminContext = async (req, organizationId, options = {}) => 
     m => (m.account?._id || m.account).toString() === req.user._id.toString() && m.status === 'active'
   )
 
-  if (!member || !ONBOARDING_MANAGER_ROLES.includes(member.role)) {
-    throw new Error('Admin, owner, or HR manager role required')
+  if (!member) {
+    throw new Error('Active organization membership required')
   }
+  const organizationAuthorization = await resolveOrganizationAuthorization({ account: req.user, organization, member })
+  const canReadOnboarding = authorizationHasPermission(organizationAuthorization, 'identity', 'onboarding.read') ||
+    authorizationHasPermission(organizationAuthorization, 'identity', 'onboarding.manage')
+  if (!canReadOnboarding) throw new Error('Permission to view onboarding workflows is required')
 
   const templateQuery = { organization: organizationId }
   const assignmentQuery = { organization: organizationId }
@@ -5577,17 +6238,46 @@ const loadOnboardingAdminContext = async (req, organizationId, options = {}) => 
     workflowLabels: WORKFLOW_LABELS,
     workflowTypes: WORKFLOW_TYPES,
     workflowTypeFilter,
+    canManageOnboarding: authorizationHasPermission(organizationAuthorization, 'identity', 'onboarding.manage'),
+    identityPermissions: organizationAuthorization.permissionsByApp?.identity || [],
     yourRole: member.role
   }
 }
 
 // API Routes (JSON responses)
+app.use('/api/geography', geographyRouter)
 app.use('/api/organizations', organizationsRouter)
 app.use('/api/organizations', invitationsRouter) // Mount for /api/organizations/:orgId/invitations routes
 app.use('/api/invitations', invitationsRouter) // Mount for /api/invitations/:invitationId routes (delete, resend, accept, reject, pending)
 app.use('/api/organizations', membersRouter)
+app.use('/api/organizations', memberImportsRouter) // Bulk member creation/deactivation uploads
 app.use('/api/organizations', notificationsRouter) // Notification routes for /api/organizations/:orgId/notifications
-app.use('/api', onboardingRouter)
+app.use('/api', (req, res, next) => {
+  const routeOrganizationId = req.path.match(/^\/organizations\/([^/]+)\//)?.[1] || null
+  const isLegacyOnboardingApi = req.path === '/onboarding'
+    || req.path.startsWith('/onboarding/')
+    || /^\/organizations\/[^/]+\/onboarding(?:\/|$)/.test(req.path)
+  if (!peopleTransitionCutoverEnabled(routeOrganizationId) || !isLegacyOnboardingApi) return next()
+  return res.status(410).json({
+    error: 'IDP onboarding has moved to Recruiter People Transitions',
+    code: 'PEOPLE_TRANSITIONS_MOVED',
+    successor: `${String(process.env.RECRUITER_FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '')}/people-transitions`
+  })
+}, onboardingRouter)
+app.use('/api/internal/v1/memberships', internalMembershipsRouter)
+app.use('/api/internal/v1/product-access', productAccessControlRouter)
+app.use('/api/internal/v1/platform-integrations', platformIntegrationsRouter)
+
+app.use((req, res, next) => {
+  const routeOrganizationId = req.path.match(/^\/organizations\/([^/]+)\//)?.[1] || null
+  if (!peopleTransitionCutoverEnabled(routeOrganizationId) || req.method !== 'GET') return next()
+  const isLegacyTransitionView = req.path === '/onboarding'
+    || req.path.startsWith('/onboarding/')
+    || /^\/organizations\/[^/]+\/onboarding(?:\/|$)/.test(req.path)
+  if (!isLegacyTransitionView) return next()
+  const recruiter = String(process.env.RECRUITER_FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '')
+  return res.redirect(307, `${recruiter}/people-transitions/tasks?migratedFrom=idp`)
+})
 
 // Subscription Management API Routes
 app.use('/api/admin', adminCampaignApiRouter)
@@ -5595,6 +6285,8 @@ app.use('/api/admin/plans', adminPlansRouter)
 app.use('/api/admin/subscription-requests', adminSubscriptionRequestsRouter)
 app.use('/api/admin/subscriptions', adminSubscriptionsRouter)
 app.use('/api/admin/users', adminUsersRouter)
+app.use('/api/admin/access-control', adminAccessControlApi)
+app.use('/api/organizations', organizationAccessControlApi)
 app.use('/api/plans', publicPlansRouter)
 app.use('/api/organizations', organizationSubscriptionRouter)
 app.use('/api/public', publicMarketingRoutesRouter)
@@ -5673,7 +6365,9 @@ app.get('/admin/logout', (req, res, next) => {
 
 // Admin Panel View Routes
 app.use('/admin/campaigns', adminCampaignViewsRouter)
+app.use('/admin/access-control', adminAccessControlViews)
 app.use('/admin', adminViewsRouter)
+app.use('/organizations', organizationAccessControlViews)
 
 // SAML 2.0 Identity Provider Routes
 app.use('/saml', samlRoutes)
@@ -5691,7 +6385,8 @@ app.get('/api/profile', getSessionUser, async (req, res) => {
       emailVerified: req.user.emailVerified,
       profile: {
         name: req.user.profile?.name || null,
-        preferred_username: req.user.profile?.preferred_username || null
+        preferred_username: req.user.profile?.preferred_username || null,
+        picture: req.user.profile?.picture || null
       },
       createdAt: req.user.createdAt
     })
@@ -5767,6 +6462,15 @@ app.use('/api/teams', teamsRouter)
 app.use('/api', teamsRouter)
 
 // UI Routes (HTML pages)
+
+// Recruiter owns onboarding and document-management UI. Keep the legacy IDP
+// APIs and file endpoints available for existing service integrations, but
+// route old page bookmarks into Recruiter instead of rendering a second UI.
+app.use((req, res, next) => {
+  if (req.method !== 'GET') return next()
+  if (!isLegacyIdpOnboardingUiPath(req.path)) return next()
+  return res.redirect(302, '/launch/smarthr?workspace=people-transitions')
+})
 
 app.get('/api/notifications/summary', getSessionUser, async (req, res) => {
   try {
@@ -6090,7 +6794,7 @@ app.post('/organizations/:orgId/switch', getSessionUser, async (req, res) => {
 app.get('/organizations/:orgId/members', getSessionUser, async (req, res) => {
   try {
     const organization = await Organization.findById(req.params.orgId)
-      .populate('members.account', 'email profile.name profile.preferred_username emailVerified createdAt')
+      .populate('members.account', 'sub email profile.name profile.preferred_username emailVerified createdAt')
       .populate('members.invitedBy', 'email profile.name')
 
     if (!organization) {
@@ -6108,6 +6812,17 @@ app.get('/organizations/:orgId/members', getSessionUser, async (req, res) => {
 
     if (!member) {
       return res.redirect('/organizations?error=Not a member of this organization')
+    }
+
+    const organizationAuthorization = await resolveOrganizationAuthorization({
+      account: req.user,
+      organization,
+      member
+    })
+    const hasIdentityPermission = (permission) =>
+      authorizationHasPermission(organizationAuthorization, 'identity', permission)
+    if (!hasIdentityPermission('members.view')) {
+      return res.redirect('/organizations?error=Permission to view organization members is required')
     }
 
     const assignments = await OnboardingAssignment.find({ organization: req.params.orgId })
@@ -6136,6 +6851,13 @@ app.get('/organizations/:orgId/members', getSessionUser, async (req, res) => {
       assignments,
       workflowType: 'onboarding'
     })
+    const recruiterStateResult = peopleTransitionCutoverEnabled(req.params.orgId)
+      ? await fetchRecruiterTransitionSummaries({
+          idpOrganizationId: req.params.orgId,
+          subjectIds: organization.members.filter(m => m.status === 'active').map(m => m.account?.sub).filter(Boolean)
+        })
+      : { summaries: [] }
+    const recruiterStateBySubject = new Map((recruiterStateResult.summaries || []).map(summary => [String(summary.subjectId), summary]))
     const memberEntryById = new Map(
       organization.members
         .filter((m) => m.status === 'active')
@@ -6147,7 +6869,10 @@ app.get('/organizations/:orgId/members', getSessionUser, async (req, res) => {
       .map((m) => {
         const accountId = (m.account?._id || m.account).toString()
         const structure = getMemberStructure(memberStructure, accountId, organization)
-        const onboardingState = getMemberOnboardingState(accountId, onboardingStateByMember)
+        const onboardingState = peopleTransitionCutoverEnabled(req.params.orgId)
+          ? recruiterStateBySubject.get(String(m.account?.sub)) || { status: 'not_started', source: 'recruiter' }
+          : getMemberOnboardingState(accountId, onboardingStateByMember)
+        const branch = organization.getBranchById(m.branch)
         return {
           id: m.account?._id || m.account,
           name: m.account?.profile?.name || m.account?.profile?.preferred_username || m.account?.email?.split('@')[0] || 'Unknown',
@@ -6156,13 +6881,16 @@ app.get('/organizations/:orgId/members', getSessionUser, async (req, res) => {
           employeeId: m.employeeId || '',
           departmentId: structure.departmentId,
           departmentName: structure.departmentName || '',
+          branchId: branch?._id?.toString() || '',
+          branchName: branch?.name || '',
           role: m.role,
           ...getInvitationAccessSummary(m, appNameById, appIdSet),
+          teamIds: structure.teamIds || [],
           teamNames: teamNamesByMemberId.get(accountId) || [],
           joinedAt: m.joinedAt,
           isOwner: m.role === 'owner',
           onboardingStatus: onboardingState.status,
-          onboardingStatusSource: onboardingState.source
+          onboardingStatusSource: peopleTransitionCutoverEnabled(req.params.orgId) ? 'recruiter' : onboardingState.source
         }
       })
 
@@ -6175,7 +6903,9 @@ app.get('/organizations/:orgId/members', getSessionUser, async (req, res) => {
         id: m._id.toString(),
         email: m.email,
         name: m.profile?.name,
-        employeeId: memberEntryById.get(m._id.toString())?.employeeId || ''
+        employeeId: memberEntryById.get(m._id.toString())?.employeeId || '',
+        branchId: organization.getBranchById(memberEntryById.get(m._id.toString())?.branch)?._id?.toString() || '',
+        branchName: organization.getBranchById(memberEntryById.get(m._id.toString())?.branch)?.name || ''
       })),
       teams: teams.map((team) => ({
         id: team._id.toString(),
@@ -6205,13 +6935,41 @@ app.get('/organizations/:orgId/members', getSessionUser, async (req, res) => {
         description: department.description || '',
         headAccount: department.headAccount?.toString() || '',
         headName: orgMembers.find((orgMember) => orgMember._id.toString() === department.headAccount?.toString())?.profile?.name || '',
-        parentDepartment: department.parentDepartment?.toString() || ''
+        parentDepartment: department.parentDepartment?.toString() || '',
+        isSystem: !!department.isSystem
       })),
-      canManageMemberRoles: ['owner', 'admin'].includes(member.role),
-      canManageMemberMetadata: ['owner', 'admin', 'hr_manager'].includes(member.role),
-      canManageTeams: ['owner', 'admin'].includes(member.role) || organization.isDepartmentHead(req.user._id),
+      branches: (organization.branches || []).map((branch) => ({
+        id: branch._id.toString(),
+        name: branch.name,
+        code: branch.code || '',
+        address: branch.address || '',
+        city: branch.city || '',
+        state: branch.state || '',
+        country: branch.country || '',
+        countryCode: branch.countryCode || '',
+        stateCode: branch.stateCode || '',
+        managerAccount: branch.managerAccount?.toString() || '',
+        managerName: orgMembers.find((orgMember) => orgMember._id.toString() === branch.managerAccount?.toString())?.profile?.name || '',
+        isHeadOffice: !!branch.isHeadOffice,
+        memberCount: organization.members.filter((entry) => entry.status === 'active' && entry.branch?.toString() === branch._id.toString()).length
+      })),
+      canViewMembers: true,
+      canManageMemberRoles: hasIdentityPermission('roles.assign'),
+      canManageMemberMetadata: hasIdentityPermission('members.manage'),
+      canRemoveMembers: hasIdentityPermission('members.remove'),
+      canManageAppAccess: hasIdentityPermission('apps.assign'),
+      canManageDepartments: hasIdentityPermission('departments.manage'),
+      canManageTeams: hasIdentityPermission('teams.manage'),
+      canManageLocations: hasIdentityPermission('locations.manage'),
+      canInviteMembers: hasIdentityPermission('members.invite'),
+      canManageInvitations: hasIdentityPermission('invitations.manage'),
+      canViewAccessControl: hasIdentityPermission('access.read') || hasIdentityPermission('access.manage'),
+      canSendNotifications: hasIdentityPermission('notifications.send'),
+      canTransferOwnership: hasIdentityPermission('owner.transfer'),
+      identityPermissions: organizationAuthorization.permissionsByApp?.identity || [],
       yourRole: member.role,
       ownerCount: organization.getOwnerCount(),
+      activeView: ['members', 'branches'].includes(req.query.view) ? req.query.view : 'structure',
       user: req.user,
       error: req.query.error,
       success: req.query.success
@@ -6238,8 +6996,21 @@ app.get('/organizations/:orgId/invitations', getSessionUser, async (req, res) =>
       m => m.account.toString() === req.user._id.toString() && m.status === 'active'
     )
 
-    if (!member || !['owner', 'admin', 'hr_manager'].includes(member.role)) {
-      return res.redirect('/organizations?error=Admin, owner, or HR manager role required')
+    if (!member) {
+      return res.redirect('/organizations?error=Not a member of this organization')
+    }
+
+    const organizationAuthorization = await resolveOrganizationAuthorization({
+      account: req.user,
+      organization,
+      member
+    })
+    const hasIdentityPermission = (permission) =>
+      authorizationHasPermission(organizationAuthorization, 'identity', permission)
+    const canInviteMembers = hasIdentityPermission('members.invite')
+    const canManageInvitations = hasIdentityPermission('invitations.manage')
+    if (!canInviteMembers && !canManageInvitations) {
+      return res.redirect('/organizations?error=Permission to manage invitations is required')
     }
 
     const invitations = await OrganizationInvite.find({
@@ -6275,6 +7046,15 @@ app.get('/organizations/:orgId/invitations', getSessionUser, async (req, res) =>
         name: team.name,
         departmentId: team.department?.toString() || ''
       })),
+      canInviteMembers,
+      canManageInvitations,
+      canAssignRoles: hasIdentityPermission('roles.assign'),
+      canAssignApps: hasIdentityPermission('apps.assign'),
+      canManageDepartments: hasIdentityPermission('departments.manage'),
+      canManageTeams: hasIdentityPermission('teams.manage'),
+      canViewMembers: hasIdentityPermission('members.view'),
+      canViewAccessControl: hasIdentityPermission('access.read') || hasIdentityPermission('access.manage'),
+      identityPermissions: organizationAuthorization.permissionsByApp?.identity || [],
       yourRole: member.role,
       user: req.user,
       error: req.query.error,
@@ -6323,8 +7103,13 @@ app.get('/organizations/:orgId/onboarding/assignments/:assignmentId', getSession
       m => (m.account?._id || m.account).toString() === req.user._id.toString() && m.status === 'active'
     )
 
-    if (!member || !ONBOARDING_MANAGER_ROLES.includes(member.role)) {
-      return res.redirect(`/organizations/${req.params.orgId}/onboarding?error=Admin or HR role required`)
+    if (!member) {
+      return res.redirect(`/organizations/${req.params.orgId}/onboarding?error=Active organization membership required`)
+    }
+    const organizationAuthorization = await resolveOrganizationAuthorization({ account: req.user, organization, member })
+    if (!authorizationHasPermission(organizationAuthorization, 'identity', 'onboarding.read') &&
+        !authorizationHasPermission(organizationAuthorization, 'identity', 'onboarding.manage')) {
+      return res.redirect(`/organizations/${req.params.orgId}/onboarding?error=Permission to view onboarding workflows is required`)
     }
 
     const assignment = await OnboardingAssignment.findOne({
@@ -6345,6 +7130,7 @@ app.get('/organizations/:orgId/onboarding/assignments/:assignmentId', getSession
     res.render('onboarding-assignment', {
       organization,
       assignment,
+      identityPermissions: organizationAuthorization.permissionsByApp?.identity || [],
       yourRole: member.role,
       activePage: 'organizations',
       user: req.user,
@@ -6375,6 +7161,17 @@ app.get('/organizations/:orgId/notifications', getSessionUser, async (req, res) 
       return res.redirect('/organizations?error=Not a member of this organization')
     }
 
+    const organizationAuthorization = await resolveOrganizationAuthorization({
+      account: req.user,
+      organization,
+      member
+    })
+    const canReadNotifications = authorizationHasPermission(organizationAuthorization, 'identity', 'notifications.read')
+    const canSendNotifications = authorizationHasPermission(organizationAuthorization, 'identity', 'notifications.send')
+    if (!canReadNotifications && !canSendNotifications) {
+      return res.redirect('/organizations?error=Permission to access organization notifications is required')
+    }
+
     // Get teams for the dropdown
     const teams = await Team.find({ organization: req.params.orgId })
       .select('name members')
@@ -6400,14 +7197,18 @@ app.get('/organizations/:orgId/notifications', getSessionUser, async (req, res) 
     const limit = 10
     const skip = (page - 1) * limit
 
+    const notificationHistoryFilter = {
+      organization: req.params.orgId,
+      ...(canReadNotifications ? {} : { sentBy: req.user._id })
+    }
     const [notifications, totalNotifications] = await Promise.all([
-      Notification.find({ organization: req.params.orgId })
+      Notification.find(notificationHistoryFilter)
         .populate('sentBy', 'email profile.name')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
         .select('-recipients -htmlContent -textContent'),
-      Notification.countDocuments({ organization: req.params.orgId })
+      Notification.countDocuments(notificationHistoryFilter)
     ])
 
     res.render('notifications', {
@@ -6421,6 +7222,9 @@ app.get('/organizations/:orgId/notifications', getSessionUser, async (req, res) 
         total: totalNotifications,
         pages: Math.ceil(totalNotifications / limit)
       },
+      canReadNotifications,
+      canSendNotifications,
+      identityPermissions: organizationAuthorization.permissionsByApp?.identity || [],
       yourRole: member.role,
       user: req.user,
       error: req.query.error,
@@ -6562,6 +7366,15 @@ const resolveOnboardingDocumentPayload = (item, requestedVersion) => {
     return {
       docUrl,
       docPublicId: resolvedVersion === 'signed' ? signedPublicId : originalPublicId,
+      docStorageProvider: resolvedVersion === 'signed'
+        ? (item.data?.esign?.signedStorageProvider || 'cloudinary')
+        : (item.config?.document?.provider || 'cloudinary'),
+      docStorageKey: resolvedVersion === 'signed'
+        ? (item.data?.esign?.signedStorageKey || signedPublicId)
+        : (item.config?.document?.storageKey || originalPublicId),
+      docStorageContainer: resolvedVersion === 'signed'
+        ? item.data?.esign?.signedStorageContainer
+        : item.config?.document?.storageContainer,
       docType: 'pdf',
       subtitle: resolvedVersion === 'signed' ? 'Signed document' : 'Original document',
       docMimeType: normalizeMimeType(item.data?.esign?.signedMimeType) || 'application/pdf',
@@ -6585,6 +7398,9 @@ const resolveOnboardingDocumentPayload = (item, requestedVersion) => {
   return {
     docUrl,
     docPublicId,
+    docStorageProvider: upload.storageProvider || upload.provider || 'cloudinary',
+    docStorageKey: upload.storageKey || docPublicId,
+    docStorageContainer: upload.storageContainer,
     docType: isPdf ? 'pdf' : (isImage ? 'image' : 'unknown'),
     subtitle: 'Uploaded document',
     docMimeType: normalizedMimeType || 'application/octet-stream',
@@ -6926,14 +7742,19 @@ const resolveOnboardingDocumentAccess = async (assignmentId, itemId, userId) => 
   }
 
   const organizationId = assignment.organization?._id || assignment.organization
-  const organization = await Organization.findById(organizationId).select('members')
+  const organization = await Organization.findById(organizationId).select('members departments accessControl')
+  const account = await Account.findById(userId).select('teams')
   const userIdStr = userId.toString()
 
   const member = organization?.members?.find(
     m => m.account.toString() === userIdStr && m.status === 'active'
   )
 
-  const isManager = !!(member && ONBOARDING_MANAGER_ROLES.includes(member.role))
+  const authorization = member && account
+    ? await resolveOrganizationAuthorization({ account, organization, member })
+    : null
+  const isManager = authorizationHasPermission(authorization, 'identity', 'onboarding.read') ||
+    authorizationHasPermission(authorization, 'identity', 'onboarding.manage')
   const isAssignee = assignment.member?.toString() === userIdStr
   const isConfiguredSigner = item.type === 'esign'
     ? ensureArray(item?.config?.signers).some(signer => signer?.member?.toString() === userIdStr)
@@ -6969,6 +7790,9 @@ const resolveOnboardingBackUrl = (backParam, isManager, organizationId) => {
 }
 
 const buildOnboardingCloudinaryDownloadUrl = (payload = {}) => {
+  if (payload.docStorageProvider === 'azure-blob') {
+    return ''
+  }
   const publicId = (payload.docPublicId || inferCloudinaryPublicIdFromUrl(payload.docUrl)).toString().trim()
   if (!publicId || !isCloudinaryConfigured()) {
     return ''
@@ -7922,10 +8746,6 @@ const renderDocumentsWorkspacePage = async (req, res) => {
     return res.redirect(`/documents?error=${encodeURIComponent(orgContext.error)}`)
   }
 
-  if (!ONBOARDING_MANAGER_ROLES.includes(orgContext.memberRole)) {
-    return res.redirect('/documents?error=Document workspace is available to owners, admins, and HR managers only')
-  }
-
   const adminContext = await loadOnboardingAdminContext(req, orgContext.organizationId, { workflowType: 'all' })
 
   return res.render('onboarding-admin', {
@@ -7956,7 +8776,18 @@ app.get('/documents', getSessionUser, requireCurrentOrganizationActiveSubscripti
     }
 
     const orgContext = await getCurrentOrganizationContext(req.user)
-    const canAccessWorkspace = !orgContext.error && ONBOARDING_MANAGER_ROLES.includes(orgContext.memberRole)
+    let canAccessWorkspace = false
+    if (!orgContext.error) {
+      const currentOrganization = await Organization.findById(orgContext.organizationId)
+      const currentMember = currentOrganization?.members?.find((candidate) =>
+        candidate.status === 'active' && candidate.account.toString() === req.user._id.toString()
+      )
+      const authorization = currentMember
+        ? await resolveOrganizationAuthorization({ account: req.user, organization: currentOrganization, member: currentMember })
+        : null
+      canAccessWorkspace = authorizationHasPermission(authorization, 'identity', 'onboarding.read') ||
+        authorizationHasPermission(authorization, 'identity', 'onboarding.manage')
+    }
     const currentOrganizationName = orgContext.organizationName
       || req.user.currentOrganization?.name
       || 'Current organization'
@@ -8054,7 +8885,7 @@ app.get('/onboarding', getSessionUser, requireCurrentOrganizationActiveSubscript
 })
 
 app.get('/organizations/:orgId/teams', getSessionUser, async (req, res) => {
-  return res.redirect(`/organizations/${req.params.orgId}/members`)
+  return res.redirect(`/organizations/${req.params.orgId}/members?view=structure`)
 })
 
 // User's pending invitations page
@@ -8485,6 +9316,21 @@ app.post('/invitations/accept/do', getSessionUser, async (req, res) => {
       matchedInvite.role,
       matchedInvite.invitedBy,
       normalizeAppAccess(matchedInvite.appAccess)
+    )
+    await notifyOrgMemberAdded(
+      req.user.sub,
+      organization._id.toString(),
+      {
+        id: organization._id.toString(),
+        name: organization.name,
+        member: {
+          employeeId: matchedInvite.employeeId || req.user.sub,
+          name: req.user.profile?.name || req.user.email,
+          email: req.user.email,
+          onboardingTemplateId: 'standard'
+        }
+      },
+      matchedInvite.role
     )
 
     invalidateClaimsCache(req.user.sub)
@@ -8998,36 +9844,18 @@ function renderHubPage(account, apps, organizations = []) {
 function renderHubLoginPage(req, errorMsg, returnTo = '', pendingInviteInfo = null) {
   const brand = getIdpBrand(req)
   const inviteBanner = pendingInviteInfo ? `
-    <div style="
-      background: linear-gradient(135deg, rgba(139, 92, 246, 0.15), rgba(99, 102, 241, 0.15));
-      border: 1px solid rgba(139, 92, 246, 0.4);
-      border-radius: 12px;
-      padding: 16px 20px;
-      margin-bottom: 20px;
-      display: flex;
-      align-items: flex-start;
-      gap: 12px;
-    ">
-      <div style="
-        width: 40px;
-        height: 40px;
-        background: linear-gradient(135deg, #8b5cf6, #6366f1);
-        border-radius: 10px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        flex-shrink: 0;
-      ">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
+    <div class="auth-invite-notice" role="status">
+      <div class="auth-invite-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
         </svg>
       </div>
-      <div style="flex: 1;">
-        <div style="font-weight: 700; color: #bbf7d0; font-size: 15px; margin-bottom: 4px;">
-          📧 You have a pending invitation!
+      <div>
+        <div class="auth-invite-title">
+          You have a pending invitation
         </div>
-        <div style="color: #94a3b8; font-size: 14px; line-height: 1.5;">
-          You've been invited to join <strong style="color: #e2e8f0;">${pendingInviteInfo.organizationName}</strong> as <strong style="color: #a5b4fc;">${pendingInviteInfo.role}</strong>.
+        <div class="auth-invite-copy">
+          You've been invited to join <strong>${escapeAttribute(pendingInviteInfo.organizationName)}</strong> as <strong>${escapeAttribute(pendingInviteInfo.role)}</strong>.
           <br/>Sign in to accept the invitation.
         </div>
       </div>
@@ -9042,7 +9870,7 @@ function renderHubLoginPage(req, errorMsg, returnTo = '', pendingInviteInfo = nu
       <title>${brand.name} - Sign in</title>
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
       <link rel="stylesheet" href="/css/idp-theme.css?v=6">
-      <link rel="stylesheet" href="/css/login.css?v=6">
+      <link rel="stylesheet" href="/css/login.css?v=8">
       <script src="/js/theme.js?v=5"></script>
       <style>
         ${brand.cssVars}
@@ -9088,17 +9916,17 @@ function renderHubLoginPage(req, errorMsg, returnTo = '', pendingInviteInfo = nu
             </div>
 
             <h1 class="login-heading">Welcome back</h1>
-            <p class="login-subheading">Sign in to access your AIIN workspace.</p>
+              <p class="login-subheading">Sign in with your Seemplify identity.</p>
 
             ${inviteBanner}
             ${errorMsg ? `<div id="loginError" class="error show" role="alert" aria-live="polite">${errorMsg}</div>` : ''}
 
             <form id="loginForm" action="/login" method="POST">
-              ${returnTo ? `<input type="hidden" name="return_to" value="${returnTo}" />` : ''}
+              ${renderInternalReturnToInput(returnTo)}
               
               <div class="form-group">
                 <label for="email">Email address</label>
-                <input type="email" id="email" name="email" placeholder="name@example.com" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" required autofocus ${pendingInviteInfo ? `value="${pendingInviteInfo.email}"` : ''} />
+                <input type="email" id="email" name="email" placeholder="name@example.com" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" required autofocus ${pendingInviteInfo ? `value="${escapeAttribute(pendingInviteInfo.email)}"` : ''} />
               </div>
 
               <div class="form-group">
@@ -9243,7 +10071,7 @@ function renderHubLoginPage(req, errorMsg, returnTo = '', pendingInviteInfo = nu
         }
 
         function toggleTheme() {
-          const current = window.ThemeManager?.getTheme() || 'dark';
+          const current = document.documentElement.getAttribute('data-theme') || window.ThemeManager?.getTheme() || 'dark';
           const next = current === 'dark' ? 'light' : 'dark';
           window.ThemeManager?.setTheme(next);
           updateThemeIcon(next);
@@ -9294,7 +10122,7 @@ function renderHubSignupPage(req, errorMsg, attributionValues = {}) {
       <title>${brand.name} - Create account</title>
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
       <link rel="stylesheet" href="/css/idp-theme.css?v=6">
-      <link rel="stylesheet" href="/css/login.css?v=6">
+      <link rel="stylesheet" href="/css/login.css?v=8">
       <script src="/js/theme.js?v=5"></script>
       <style>
         ${brand.cssVars}
@@ -9511,7 +10339,7 @@ function renderHubSignupPage(req, errorMsg, attributionValues = {}) {
         });
 
         function toggleTheme() {
-          const current = window.ThemeManager?.getTheme() || 'dark';
+          const current = document.documentElement.getAttribute('data-theme') || window.ThemeManager?.getTheme() || 'dark';
           const next = current === 'dark' ? 'light' : 'dark';
           window.ThemeManager?.setTheme(next);
           updateThemeIcon(next);
@@ -9575,7 +10403,8 @@ function buildProfilePageViewModel(req, currentProfileSection) {
     currentProfileSection,
     activeProfileSection: currentProfileSection,
     profileCompletion: req.profileCompletion || getProfileCompletion(req.user),
-    profileCompletionEnforced: false
+    profileCompletionEnforced: false,
+    profileSetupMode: req.query?.wizard === '1'
   }
 }
 
@@ -9589,33 +10418,20 @@ app.get('/profile/personal', getSessionUser, async (req, res) => {
   }
 })
 
+app.get('/profile/avatar', getSessionUser, async (req, res) => {
+  try {
+    res.render('profile-avatar', buildProfilePageViewModel(req, 'avatar'))
+  } catch (error) {
+    console.error('Error loading profile picture page:', error)
+    res.status(500).send('Error loading page')
+  }
+})
+
 app.get('/profile/tax', getSessionUser, async (req, res) => {
   try {
     res.redirect('/profile/personal')
   } catch (error) {
     console.error('Error loading tax page:', error)
-    res.status(500).send('Error loading page')
-  }
-})
-
-app.get('/profile/banking', getSessionUser, async (req, res) => {
-  try {
-    res.render('profile-banking', {
-      ...buildProfilePageViewModel(req, 'banking'),
-      bankJurisdictions: PAYROLL_BANK_JURISDICTIONS,
-      nigerianBanks: NIGERIAN_BANK_OPTIONS
-    })
-  } catch (error) {
-    console.error('Error loading banking page:', error)
-    res.status(500).send('Error loading page')
-  }
-})
-
-app.get('/profile/dependents', getSessionUser, async (req, res) => {
-  try {
-    res.render('profile-dependents', buildProfilePageViewModel(req, 'dependents'))
-  } catch (error) {
-    console.error('Error loading dependents page:', error)
     res.status(500).send('Error loading page')
   }
 })
@@ -9672,7 +10488,7 @@ app.get('/profile/documents', getSessionUser, requireCurrentOrganizationActiveSu
 if (isProduction) {
   const providerCallback = provider.callback()
   app.use((req, res, next) => {
-    // Ensure x-forwarded-proto is set for Azure
+    // Ensure x-forwarded-proto is set behind Hostinger Traefik
     // This is critical for oidc-provider to generate https:// URLs
     req.headers['x-forwarded-proto'] = 'https'
     providerCallback(req, res, next)
@@ -9711,6 +10527,8 @@ app.use((err, req, res, next) => {
 })
 
 app.listen(PORT, async () => {
+  startWebhookDeliveryWorker()
+  startScheduledMembershipWorker()
   const baseUrl = isProduction ? process.env.ISSUER_URL : `http://localhost:${PORT}`
   console.log(`🚀 AIIN Identity Provider running on ${baseUrl}`)
   console.log(`🔐 OIDC discovery: ${baseUrl}/.well-known/openid-configuration`)
@@ -9745,5 +10563,12 @@ app.listen(PORT, async () => {
     console.log('✅ Campaign worker initialized')
   } catch (error) {
     console.error('⚠️ Failed to initialize campaign worker:', error)
+  }
+
+  try {
+    startWebhookOutboxWorker()
+    console.log('Webhook outbox worker initialized')
+  } catch (error) {
+    console.error('Failed to initialize webhook outbox worker:', error)
   }
 })

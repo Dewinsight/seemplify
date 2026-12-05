@@ -1,6 +1,13 @@
-<div class="profile-nav">
-    <a href="/profile/personal" class="<%= activeProfileSection === 'personal' ? 'active' : '' %>">Personal Info</a>
-    <a href="/profile/documents" class="<%= activeProfileSection === 'documents' ? 'active' : '' %>">Documents</a>
-    <a href="/profile/banking" class="<%= activeProfileSection === 'banking' ? 'active' : '' %>">Banking</a>
-    <a href="/profile/dependents" class="<%= activeProfileSection === 'dependents' ? 'active' : '' %>">Dependents</a>
+<% const personalStep = typeof profileCompletion !== 'undefined' ? profileCompletion?.steps?.find(step => step.key === 'personal') : null; %>
+<div class="profile-nav" aria-label="Profile sections">
+    <a href="/profile/avatar" class="<%= activeProfileSection === 'avatar' ? 'active' : '' %>">Profile Picture</a>
+    <a href="/profile/personal" class="<%= activeProfileSection === 'personal' ? 'active' : '' %>">
+        <span>Personal Info</span>
+        <% if (personalStep) { %>
+            <span class="profile-nav-status <%= personalStep.complete ? 'is-complete' : 'is-required' %>">
+                <span aria-hidden="true"><%= personalStep.complete ? '✓' : '!' %></span>
+                <%= personalStep.complete ? 'Complete' : 'Required' %>
+            </span>
+        <% } %>
+    </a>
 </div>

@@ -46,6 +46,7 @@ import {
 import { AIVoiceAvatar, AIVoiceWave } from "@/components/ai-voice-avatar";
 import { getAIInterviewVoiceAvatar } from "@/lib/aiVoiceAvatars";
 import aiInterviewService, { type AIInterviewProctoringEventType, type PublicAIInterviewState } from "@/services/aiInterviewService";
+import { CandidateChatgptGate } from "@/components/ui/candidate-chatgpt-gate";
 
 function formatSeconds(seconds: number) {
   const safe = Math.max(0, Math.floor(seconds));
@@ -410,6 +411,11 @@ function PublicAIInterviewExperience() {
   const [loading, setLoading] = useState(true);
   const [resettingDemo, setResettingDemo] = useState(false);
   const [starting, setStarting] = useState(false);
+  // The interview runs on the candidate's own ChatGPT account, so it cannot
+  // begin until they have connected one and acknowledged the data notice.
+  const [chatgptReady, setChatgptReady] = useState(false);
+  const [disconnectingChatgpt, setDisconnectingChatgpt] = useState(false);
+  const [chatgptDisconnected, setChatgptDisconnected] = useState(false);
   const [sending, setSending] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState("");
@@ -435,6 +441,24 @@ function PublicAIInterviewExperience() {
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
   const layoutRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const handleChatgptReady = useCallback(() => {
+    setChatgptReady(true);
+  }, []);
+
+  const disconnectChatgpt = useCallback(async () => {
+    if (disconnectingChatgpt) return;
+    setDisconnectingChatgpt(true);
+    try {
+      await aiInterviewService.disconnectPublicChatgpt(token);
+      setChatgptDisconnected(true);
+      toast.success("Your ChatGPT connection has been removed.");
+    } catch (reason: any) {
+      toast.error(reason?.message || "Your ChatGPT connection could not be removed yet.");
+    } finally {
+      setDisconnectingChatgpt(false);
+    }
+  }, [disconnectingChatgpt, token]);
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeTtsUrlRef = useRef("");
   const speechRequestIdRef = useRef(0);
@@ -981,7 +1005,7 @@ function PublicAIInterviewExperience() {
     // negatives for some messages.
     const audioBlob = await aiInterviewService.synthesizePublicSpeech(
       token,
-      options.messageId ? { messageId: options.messageId, text: cleaned } : { text: cleaned }
+      options.messageId ? { messageId: options.messageId } : { text: cleaned }
     );
     if (speechRequestIdRef.current !== requestId) return;
 
@@ -1664,7 +1688,7 @@ function PublicAIInterviewExperience() {
 
   if (loading) {
     return (
-      <main className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/60 to-indigo-50/70 p-4 md:p-8">
+      <main className="candidate-interview-page candidate-interview-state min-h-screen p-4 md:p-8">
         <div className="mx-auto flex max-w-5xl items-center gap-3 rounded-2xl border bg-white/90 p-5 text-sm text-muted-foreground shadow-lg">
           <Loader2 className="h-4 w-4 animate-spin" />
           Loading interview...
@@ -1675,7 +1699,7 @@ function PublicAIInterviewExperience() {
 
   if (!state || !interview || !session) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50/60 to-indigo-50/70 p-4 md:p-8">
+      <main className="candidate-interview-page candidate-interview-state flex min-h-screen items-center justify-center p-4 md:p-8">
         <div className="w-full max-w-2xl rounded-2xl border bg-white/95 p-8 shadow-xl">
           <Alert variant="destructive">
             <AlertCircle className="h-4 w-4" />
@@ -1688,7 +1712,7 @@ function PublicAIInterviewExperience() {
 
   if (session.status === "completed") {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50/60 to-indigo-50/70 p-4 md:p-8">
+      <main className="candidate-interview-page candidate-interview-state flex min-h-screen items-center justify-center p-4 md:p-8">
         <div className="w-full max-w-2xl rounded-2xl border bg-white/95 p-8 text-center shadow-xl">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
             <CheckCircle2 className="h-9 w-9" />
@@ -1697,6 +1721,20 @@ function PublicAIInterviewExperience() {
           <p className="mt-2 text-sm text-muted-foreground">
             Thank you, {state.candidate?.firstName || state.candidate?.name}. Your responses have been submitted.
           </p>
+          <div className="mx-auto mt-5 max-w-md rounded-xl border bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-700">
+            The connection gateway automatically removes your saved ChatGPT credential after scoring finishes.
+            You can also remove it immediately.
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-4"
+            disabled={disconnectingChatgpt || chatgptDisconnected}
+            onClick={() => void disconnectChatgpt()}
+          >
+            {disconnectingChatgpt && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {chatgptDisconnected ? "ChatGPT disconnected" : "Disconnect ChatGPT now"}
+          </Button>
         </div>
       </main>
     );
@@ -1704,7 +1742,7 @@ function PublicAIInterviewExperience() {
 
   if (session.status === "proctor_failed") {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 via-amber-50/60 to-rose-50/70 p-4 md:p-8">
+      <main className="candidate-interview-page candidate-interview-state flex min-h-screen items-center justify-center p-4 md:p-8">
         <div className="w-full max-w-2xl rounded-2xl border border-amber-200 bg-white/95 p-8 text-center shadow-xl">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-50 text-amber-700">
             <ShieldCheck className="h-9 w-9" />
@@ -1733,7 +1771,7 @@ function PublicAIInterviewExperience() {
 
   if (["expired", "cancelled"].includes(session.status)) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50/60 to-indigo-50/70 p-4 md:p-8">
+      <main className="candidate-interview-page candidate-interview-state flex min-h-screen items-center justify-center p-4 md:p-8">
         <div className="w-full max-w-2xl rounded-2xl border bg-white/95 p-8 text-center shadow-xl">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-100 text-slate-600">
             <AlertCircle className="h-9 w-9" />
@@ -1746,9 +1784,27 @@ function PublicAIInterviewExperience() {
   }
 
   return (
-    <main className="min-h-[100dvh] overflow-x-hidden bg-[radial-gradient(circle_at_top_left,rgba(37,99,235,0.10),transparent_34%),radial-gradient(circle_at_bottom_right,rgba(16,185,129,0.10),transparent_30%),linear-gradient(135deg,#f8fafc_0%,#eef6ff_54%,#f6f7fb_100%)]">
+    <main className="candidate-interview-page candidate-interview-page--live min-h-[100dvh] overflow-x-hidden">
       <audio ref={ttsAudioRef} preload="auto" className="hidden" />
       {renderProctoringModal()}
+      {session.status !== "in_progress" && !chatgptReady && (
+        <Dialog open>
+          <DialogContent
+            showCloseButton={false}
+            className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-[500px] overflow-x-hidden overflow-y-auto border-0 bg-transparent p-0 shadow-none outline-none"
+            onEscapeKeyDown={(event) => event.preventDefault()}
+            onInteractOutside={(event) => event.preventDefault()}
+          >
+            <DialogHeader className="sr-only">
+              <DialogTitle>Connect ChatGPT to begin the interview</DialogTitle>
+              <DialogDescription>
+                Sign in to the ChatGPT account that will run this interview.
+              </DialogDescription>
+            </DialogHeader>
+            <CandidateChatgptGate token={token} onReady={handleChatgptReady} />
+          </DialogContent>
+        </Dialog>
+      )}
       <div
         ref={layoutRef}
         style={layoutStyle}
@@ -2050,7 +2106,7 @@ function PublicAIInterviewExperience() {
             <div className="min-h-[100dvh] overflow-y-auto p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:min-h-[calc(100dvh-32px)] sm:p-5 lg:p-7">
               <div className="mx-auto grid max-w-7xl gap-3 lg:gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
                 <div className="overflow-hidden rounded-3xl border bg-white shadow-sm">
-                  <div className="border-b bg-slate-950 px-4 py-5 text-white sm:px-6 sm:py-6">
+                  <div className="candidate-interview-briefing__hero border-b bg-slate-950 px-4 py-5 text-white sm:px-6 sm:py-6">
                     <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                       <div className="min-w-0">
                         <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -2136,7 +2192,7 @@ function PublicAIInterviewExperience() {
                       </div>
                     </div>
 
-                    <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4 sm:p-5">
+                    <div className="candidate-interview-proctoring rounded-2xl border border-amber-200 bg-amber-50/80 p-4 sm:p-5">
                       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                         <div>
                           <div className="flex items-center gap-2 text-sm font-semibold text-amber-950">
@@ -2157,14 +2213,14 @@ function PublicAIInterviewExperience() {
                           "Keep this interview tab visible while the interview is in progress.",
                           "Leaving the tab or browser triggers warnings; the third screen-leave ends the interview."
                         ].map((rule) => (
-                          <div key={rule} className="rounded-2xl border border-amber-100 bg-white/85 p-3 text-sm font-medium leading-6 text-slate-900">
+                          <div key={rule} className="candidate-interview-proctoring__rule rounded-2xl border border-amber-100 bg-white/85 p-3 text-sm font-medium leading-6 text-slate-900">
                             {rule}
                           </div>
                         ))}
                       </div>
                     </div>
 
-                    <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 sm:p-5">
+                    <div className="candidate-interview-guidelines rounded-2xl border border-amber-200 bg-amber-50/70 p-4 sm:p-5">
                       <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-amber-950">
                         <ShieldCheck className="h-4 w-4" />
                         Guidelines from the recruiter
@@ -2217,7 +2273,7 @@ function PublicAIInterviewExperience() {
                     </div>
                   </div>
 
-                  <div className="rounded-3xl bg-slate-950 p-5 text-white shadow-xl xl:sticky xl:top-6">
+                  <div className="candidate-interview-start-panel rounded-3xl bg-slate-950 p-5 text-white shadow-xl xl:sticky xl:top-6">
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <div className="text-sm text-slate-300">Ready to begin</div>
@@ -2227,10 +2283,22 @@ function PublicAIInterviewExperience() {
                         {voiceEnabled ? <Mic className="h-5 w-5" /> : <Play className="h-5 w-5" />}
                       </span>
                     </div>
-                    <Button className="mt-5 h-12 w-full bg-white text-slate-950 hover:bg-slate-100" onClick={start} disabled={starting}>
-                      {starting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
-                      Start Interview
-                    </Button>
+                    {chatgptReady ? (
+                      <Button className="mt-5 h-12 w-full bg-white text-slate-950 hover:bg-slate-100" onClick={start} disabled={starting}>
+                        {starting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
+                        Start Interview
+                      </Button>
+                    ) : (
+                      <div className="mt-5 rounded-lg border border-white/15 bg-white/5 p-4" aria-live="polite">
+                        <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                          <Loader2 className="h-4 w-4 animate-spin text-emerald-300" />
+                          ChatGPT sign-in required
+                        </div>
+                        <p className="mt-2 text-xs leading-5 text-slate-300">
+                          Complete the secure sign-in window to unlock the interview.
+                        </p>
+                      </div>
+                    )}
                     <p className="mt-3 text-xs leading-5 text-slate-400">
                       Voice reads interviewer messages first, then opens your mic automatically for your answer.
                     </p>

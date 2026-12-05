@@ -3,7 +3,6 @@ node_modules/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-package-lock.json
 yarn.lock
 
 # Logs
@@ -25,6 +24,8 @@ pids/
 coverage/
 *.lcov
 .nyc_output/
+playwright-report/
+test-results/
 
 # Build artifacts
 dist/
@@ -34,7 +35,10 @@ build/
 # Local Netlify folder
 .netlify
 
-# Test files
+# Test files and Playwright scaffolding
+/test/
+/e2e/
+playwright*.config.*
 test_*.js
 *.test.js
 *.spec.js

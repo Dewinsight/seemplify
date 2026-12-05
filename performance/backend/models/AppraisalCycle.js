@@ -7,6 +7,8 @@ const mongoose = require('mongoose');
  */
 const appraisalCycleSchema = new mongoose.Schema({
   // Basic Info
+  defaultQuarterKey: { type: String },
+  retiredAt: { type: Date, default: null },
   name: {
     type: String,
     required: true,
@@ -49,6 +51,12 @@ const appraisalCycleSchema = new mongoose.Schema({
   periodEnd: {
     type: Date,
     required: true
+  },
+  // Response deadlines are independent of phase opening windows so a manager
+  // can review an early employee submission without waiting for a global phase.
+  responseDeadlines: {
+    selfAssessmentDue: Date,
+    managerReviewDue: Date
   },
 
   // Workflow Phases with Deadlines
@@ -135,6 +143,19 @@ const appraisalCycleSchema = new mongoose.Schema({
     max: 100
   },
 
+  // Versioned, configurable assessment design. The protected workflow state
+  // machine remains canonical; this definition controls which optional stages,
+  // sections, questions, evidence rules, and scoring components appear.
+  workflowDefinition: {
+    type: mongoose.Schema.Types.Mixed,
+    default: undefined
+  },
+  sourceTemplate: {
+    id: String,
+    name: String,
+    version: { type: Number, default: 1 }
+  },
+
   // Settings
   settings: {
     allowSelfRating: { type: Boolean, default: true },
@@ -174,6 +195,10 @@ const appraisalCycleSchema = new mongoose.Schema({
     userId: String,
     name: String,
     email: String
+  },
+  migration: {
+    legacyReviewCycleId: { type: mongoose.Schema.Types.ObjectId, index: true },
+    migratedAt: Date
   }
 }, {
   timestamps: true
@@ -181,6 +206,12 @@ const appraisalCycleSchema = new mongoose.Schema({
 
 // Indexes
 appraisalCycleSchema.index({ organizationId: 1, status: 1 });
+appraisalCycleSchema.add({
+  assessmentCycleId: String,
+  assessmentOccurrenceKey: String,
+});
+appraisalCycleSchema.index({ organizationId: 1, assessmentCycleId: 1, assessmentOccurrenceKey: 1 }, { unique: true, partialFilterExpression: { assessmentCycleId: { $type: 'string' } }, name: 'unified_cycle_occurrence' });
+appraisalCycleSchema.index({ organizationId: 1, defaultQuarterKey: 1 }, { unique: true, partialFilterExpression: { defaultQuarterKey: { $type: 'string' } } });
 appraisalCycleSchema.index({ organizationId: 1, periodStart: 1, periodEnd: 1 });
 
 // Default rating scale labels
@@ -196,7 +227,7 @@ appraisalCycleSchema.pre('save', function (next) {
   }
 
   // Default competencies
-  if (!this.competencies || this.competencies.length === 0) {
+  if (!this.assessmentCycleId && (!this.competencies || this.competencies.length === 0)) {
     this.competencies = [
       { id: 'communication', name: 'Communication', description: 'Ability to communicate effectively', weight: 1, category: 'core' },
       { id: 'teamwork', name: 'Teamwork', description: 'Ability to work effectively in a team', weight: 1, category: 'core' },

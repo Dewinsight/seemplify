@@ -5,6 +5,9 @@
   <meta charset="UTF-8">
   <title><%= brand.name %> - Your Apps</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;family=Instrument+Sans:ital,wght@0,400..700;1,400..700&amp;family=Instrument+Serif:ital@0;1&amp;display=swap" rel="stylesheet">
   <style>
     <%- include('../public/css/idp-theme.css') %>
   </style>
@@ -782,6 +785,118 @@
     [data-theme="light"] .celebration-footnote {
       color: #15803d;
     }
+
+    /* Light mode needs material contrast, not more decoration. */
+    [data-theme="light"] body {
+      --bg: #e9e7e2;
+      --panel: #f7f6f2;
+      --panel-solid: #fbfaf7;
+      --panel-strong: #eceae5;
+      --border: #d4d0c8;
+      --text: #1d1c1a;
+      --text-secondary: #56534d;
+      --muted: #706c64;
+      --input-bg: #f4f2ed;
+      --hover-bg: #efede8;
+      --card-bg: #fbfaf7;
+      --card-shadow: 0 2px 8px rgba(43, 39, 33, 0.08);
+      background: #e9e7e2;
+    }
+    [data-theme="light"] body::before {
+      display: none;
+    }
+    [data-theme="light"] .hub-content::before {
+      display: none;
+    }
+    [data-theme="light"] .top-nav {
+      background: #f1efe9;
+      border-color: #cbc6bc;
+      box-shadow: none;
+      backdrop-filter: none;
+    }
+    [data-theme="light"] .section-title::after {
+      background: #cfcbc3;
+    }
+    [data-theme="light"] .ghost-btn {
+      background: #f2f0eb;
+      border-color: #cfcbc3;
+      box-shadow: none;
+    }
+    [data-theme="light"] .ghost-btn:hover {
+      background: #e9e6df;
+      border-color: #aaa59c;
+      box-shadow: none;
+    }
+    [data-theme="light"] .hub-card {
+      background: #f7f6f2;
+      border-color: #d2cec6;
+      box-shadow: 0 2px 8px rgba(43, 39, 33, 0.08);
+    }
+    [data-theme="light"] .hub-card::after {
+      display: none;
+    }
+    [data-theme="light"] .org-top-strip {
+      background: #f8f7f4 !important;
+      border-bottom-color: #d2cec6 !important;
+    }
+    [data-theme="light"] .org-bottom-strip {
+      background: #efede8 !important;
+    }
+    [data-theme="light"] .settings-icon,
+    [data-theme="light"] .org-switch-btn,
+    [data-theme="light"] .org-count-badge {
+      background: #f8f7f4 !important;
+      border-color: #d2cec6 !important;
+      box-shadow: none;
+    }
+    [data-theme="light"] .org-switch-btn:hover {
+      transform: none;
+      border-color: #aaa59c !important;
+      box-shadow: none;
+    }
+    [data-theme="light"] .org-divider {
+      background: #cfcbc3 !important;
+    }
+    [data-theme="light"] .app-card {
+      background: #fbfaf7;
+      border-color: #d2cec6;
+      box-shadow: 0 1px 2px rgba(43, 39, 33, 0.06), 0 2px 8px rgba(43, 39, 33, 0.05);
+    }
+    [data-theme="light"] .app-card:hover {
+      transform: none;
+      background: #ffffff;
+      border-color: #aaa59c;
+      box-shadow: 0 2px 8px rgba(43, 39, 33, 0.1);
+    }
+    [data-theme="light"] .app-card--primary {
+      border-color: rgba(99, 102, 241, 0.5);
+      box-shadow: 0 1px 2px rgba(43, 39, 33, 0.06), inset 3px 0 rgba(99, 102, 241, 0.72);
+    }
+    [data-theme="light"] .app-card--primary:hover {
+      border-color: rgba(99, 102, 241, 0.68);
+      box-shadow: 0 2px 8px rgba(43, 39, 33, 0.1), inset 3px 0 rgba(99, 102, 241, 0.82);
+    }
+    [data-theme="light"] .app-card__icon {
+      border-color: color-mix(in srgb, var(--app-color, var(--brand)) 28%, #d2cec6);
+      box-shadow: none;
+    }
+    [data-theme="light"] .app-card__desc {
+      color: #625f58;
+    }
+    [data-theme="light"] .pill,
+    [data-theme="light"] .pill--soft {
+      background: #f0eee9;
+      border-color: #d6d2ca;
+      color: #5f5b54;
+    }
+    [data-theme="light"] .app-card--coming-soon {
+      background: #eeece7;
+      border-color: #cbc7bf;
+    }
+    [data-theme="light"] .empty {
+      background: #f1efea;
+      border-color: #c9c5bc;
+    }
     @media (max-width: 720px) {
       body { padding: 16px 12px 32px; }
       .hub-hero { grid-template-columns: 1fr; }
@@ -1049,8 +1164,1145 @@
     .org-option-info { flex: 1; min-width: 0; }
     .org-option-name { font-weight: 600; color: var(--text); font-size: 15px; margin-bottom: 2px; }
     .org-option-role { font-size: 13px; color: var(--muted); text-transform: capitalize; }
+
+    /* Workspace layout */
+    body {
+      padding: 0 0 64px;
+      background: var(--bg);
+    }
+    body::before,
+    body::after { display: none; }
+    .top-nav {
+      max-width: none;
+      min-height: 64px;
+      margin: 0;
+      padding: 0 max(24px, calc((100vw - 1200px) / 2));
+      gap: 24px;
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+      border: 0;
+      border-bottom: 1px solid var(--border);
+      border-radius: 0;
+      background: var(--bg);
+      box-shadow: none;
+      backdrop-filter: none;
+    }
+    .top-nav-brand img,
+    .top-nav-brand svg { height: 28px; }
+    .top-nav-links {
+      align-self: stretch;
+      gap: 2px;
+      flex-wrap: nowrap;
+    }
+    .top-nav-link {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      height: 64px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+      font-size: 13px;
+    }
+    .top-nav-link:hover {
+      border: 0;
+      background: transparent;
+    }
+    .top-nav-link.active {
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+    .top-nav-link.active::after {
+      content: '';
+      position: absolute;
+      right: 14px;
+      bottom: 0;
+      left: 14px;
+      height: 2px;
+      background: var(--brand);
+    }
+    .top-nav-user { gap: 8px; }
+    .top-nav .theme-toggle,
+    .top-nav .notification-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+    }
+    .user-toggle {
+      padding: 5px 8px;
+      border-radius: 8px;
+    }
+    [data-theme="light"] .top-nav,
+    [data-theme="light"] .top-nav-link.active,
+    [data-theme="light"] .top-nav-link:hover {
+      background: var(--bg);
+      border-color: var(--border);
+      box-shadow: none;
+    }
+
+    .hub-content {
+      width: min(1200px, calc(100% - 48px));
+      margin: 36px auto 0;
+      padding: 0;
+    }
+    [data-theme="light"] .hub-content::before { display: none; }
+    .hub-page-header {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(280px, .7fr);
+      align-items: center;
+      gap: clamp(36px, 7vw, 96px);
+      margin-bottom: 34px;
+      padding: 28px 0 32px;
+      border-bottom: 1px solid var(--border);
+    }
+    .hub-page-header__eyebrow {
+      margin-bottom: 12px;
+      color: var(--brand);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+    .hub-page-header h1 {
+      margin: 0;
+      color: var(--text);
+      font-size: clamp(36px, 4.2vw, 52px);
+      font-weight: 600;
+      line-height: 1.05;
+      letter-spacing: -0.045em;
+    }
+    .hub-page-header p {
+      max-width: 650px;
+      margin: 16px 0 0;
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.65;
+    }
+    .hub-notification-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 36px;
+      padding: 0 11px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text-secondary);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .hub-notification-link:hover {
+      background: var(--hover-bg);
+      color: var(--text);
+    }
+    .hub-notification-count {
+      min-width: 20px;
+      padding: 2px 5px;
+      border-radius: 6px;
+      background: var(--brand);
+      color: #fff;
+      text-align: center;
+      font-size: 11px;
+      line-height: 16px;
+    }
+    .hub-page-header__actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-left: auto;
+    }
+    .hub-organization {
+      display: grid;
+      grid-template-columns: 36px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      min-width: 280px;
+      max-width: 390px;
+      min-height: 112px;
+      padding: 18px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--panel-solid);
+      text-align: left;
+    }
+    .hub-organization__mark {
+      display: grid;
+      width: 36px;
+      height: 36px;
+      place-items: center;
+      border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--border));
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--brand) 10%, var(--panel-solid));
+      color: var(--brand);
+    }
+    .hub-organization__mark svg {
+      width: 18px;
+      height: 18px;
+    }
+    .hub-organization__identity {
+      min-width: 0;
+    }
+    .hub-organization__label {
+      margin-bottom: 1px;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 650;
+      letter-spacing: 0.045em;
+      line-height: 1.35;
+      text-transform: uppercase;
+    }
+    .hub-organization__name {
+      overflow: hidden;
+      max-width: 190px;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 650;
+      line-height: 1.4;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .hub-organization__switch {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      min-height: 32px;
+      padding: 0 8px;
+      border: 0;
+      border-radius: 7px;
+      background: var(--hover-bg);
+      color: var(--text-secondary);
+      cursor: pointer;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.4;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .hub-organization__switch svg {
+      width: 13px;
+      height: 13px;
+      color: var(--muted);
+    }
+    .hub-organization__switch:hover {
+      background: color-mix(in srgb, var(--brand) 11%, var(--hover-bg));
+      color: var(--text);
+    }
+    .hub-organization__switch:focus-visible {
+      outline: 2px solid color-mix(in srgb, var(--brand) 65%, transparent);
+      outline-offset: 2px;
+    }
+    .workspace-layout {
+      display: block;
+    }
+    .workspace-primary { min-width: 0; }
+    .workspace-section + .workspace-section { margin-top: 30px; }
+    .section-title {
+      margin: 0 0 14px;
+      color: var(--text);
+      font-size: 17px;
+      line-height: 1.3;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+    }
+    .section-title::after { display: none; }
+    .section-description {
+      margin: -7px 0 16px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .apps { margin-top: 0; }
+    .app-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .app-card,
+    [data-theme="light"] .app-card {
+      position: relative;
+      grid-template-columns: 40px minmax(0, 1fr);
+      min-height: 154px;
+      padding: 18px 18px 16px;
+      gap: 14px;
+      align-items: start;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--panel-solid);
+      box-shadow: none;
+      overflow: hidden;
+      transition: border-color 0.16s ease, background-color 0.16s ease;
+    }
+    .app-card::after { display: none; }
+    .app-card:hover,
+    [data-theme="light"] .app-card:hover,
+    .app-card--primary,
+    [data-theme="light"] .app-card--primary,
+    .app-card--primary:hover,
+    [data-theme="light"] .app-card--primary:hover {
+      border-color: color-mix(in srgb, var(--app-color, var(--brand)) 48%, var(--border));
+      background: color-mix(in srgb, var(--app-color, var(--brand)) 4%, var(--panel-solid));
+      box-shadow: none;
+      transform: none;
+    }
+    .app-card:focus-visible {
+      outline: 2px solid color-mix(in srgb, var(--app-color, var(--brand)) 72%, transparent);
+      outline-offset: 2px;
+    }
+    .app-card__icon,
+    [data-theme="light"] .app-card__icon {
+      width: 40px;
+      height: 40px;
+      border: 1px solid color-mix(in srgb, var(--app-color, var(--brand)) 30%, var(--border));
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--app-color, var(--brand)) 11%, var(--panel-strong));
+      box-shadow: none;
+    }
+    .app-card:hover .app-card__icon {
+      background: color-mix(in srgb, var(--app-color, var(--brand)) 15%, var(--panel-strong));
+      transform: none;
+    }
+    .app-card__icon svg { width: 20px; height: 20px; }
+    .app-card__body {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 118px;
+      gap: 6px;
+    }
+    .app-card__title {
+      min-height: 22px;
+      align-items: center;
+      color: var(--text);
+      font-size: 15.5px;
+      line-height: 1.35;
+      font-weight: 680;
+    }
+    .app-card__badge,
+    .coming-soon-badge {
+      padding: 2px 6px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--panel-strong);
+      box-shadow: none;
+      color: var(--muted);
+      font-size: 10px;
+      line-height: 14px;
+      letter-spacing: 0;
+      text-transform: none;
+    }
+    .app-card__desc,
+    [data-theme="light"] .app-card__desc {
+      color: var(--muted);
+      font-size: 12.75px;
+      line-height: 1.5;
+    }
+    .app-card__meta {
+      margin-top: auto;
+      padding-top: 11px;
+      padding-right: 30px;
+      border-top: 1px solid color-mix(in srgb, var(--border) 76%, transparent);
+    }
+    .app-card .pill,
+    .app-card .pill--soft,
+    [data-theme="light"] .app-card .pill--soft {
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 550;
+      line-height: 1.4;
+      letter-spacing: 0;
+      text-transform: none;
+    }
+    .app-card__arrow {
+      position: absolute;
+      right: 17px;
+      bottom: 15px;
+      display: grid;
+      width: 22px;
+      height: 22px;
+      place-items: center;
+      color: color-mix(in srgb, var(--app-color, var(--brand)) 70%, var(--muted));
+      opacity: 0.78;
+    }
+    .app-card__arrow svg { width: 17px; height: 17px; }
+    .app-card:hover .app-card__arrow {
+      color: var(--app-color, var(--brand));
+      opacity: 1;
+      transform: none;
+    }
+    .app-card--coming-soon {
+      min-height: 132px;
+      opacity: 0.58;
+      border-style: solid;
+    }
+    .app-card--coming-soon .app-card__body { min-height: 96px; }
+
+    .action-banner,
+    .subscription-reminder-card {
+      border-radius: 10px;
+      box-shadow: none;
+    }
+
+    /* Final light-theme hierarchy for the compact workspace layout. */
+    [data-theme="light"] .top-nav {
+      background: #f8f7f4;
+      border-color: #d2cec6;
+      box-shadow: 0 2px 8px rgba(43, 39, 33, 0.08);
+    }
+    [data-theme="light"] .top-nav-link.active,
+    [data-theme="light"] .top-nav-link:hover {
+      background: transparent;
+    }
+    [data-theme="light"] .hub-page-header {
+      border-bottom-color: #cbc6bc;
+    }
+    [data-theme="light"] .hub-organization {
+      background: #fffdfa;
+      border-color: #cbc6bc;
+      box-shadow: 0 1px 2px rgba(43, 39, 33, 0.06);
+    }
+    [data-theme="light"] .hub-notification-link {
+      background: #fffdfa;
+      border-color: #cbc6bc;
+    }
+    [data-theme="light"] .app-card {
+      background: #fffdfa;
+      border-color: #cbc6bc;
+      box-shadow: 0 1px 2px rgba(43, 39, 33, 0.07), 0 4px 8px rgba(43, 39, 33, 0.05);
+    }
+    [data-theme="light"] .app-card:hover {
+      background: #fffdfa;
+      border-color: #aaa399;
+      box-shadow: 0 2px 6px rgba(43, 39, 33, 0.09);
+    }
+    [data-theme="light"] .app-card--primary,
+    [data-theme="light"] .app-card--primary:hover {
+      background: #fffdfa;
+      border-color: color-mix(in srgb, var(--app-color, var(--brand)) 48%, #cbc6bc);
+      box-shadow: inset 3px 0 color-mix(in srgb, var(--app-color, var(--brand)) 78%, transparent), 0 2px 6px rgba(43, 39, 33, 0.06);
+    }
+    [data-theme="light"] .app-card--coming-soon {
+      background: #e9e5de;
+      border-color: #c9c3b8;
+    }
+    [data-theme="light"] .app-card__meta {
+      border-top-color: #dedad2;
+    }
+    [data-theme="light"] .action-banner,
+    [data-theme="light"] .subscription-reminder-card {
+      background: #fbfaf7;
+      border-color: #d2cec6;
+      box-shadow: 0 2px 8px rgba(43, 39, 33, 0.06);
+    }
+
+    .attendance-strip {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      grid-template-columns: 268px minmax(380px, 1fr) auto;
+      min-height: 140px;
+      align-items: center;
+      gap: 32px;
+      margin: -24px 0 0;
+      padding: 24px;
+      overflow: hidden;
+      border: 1px solid var(--hub-line);
+      border-radius: 24px;
+      background: var(--hub-canvas-raised);
+      color: var(--hub-ink);
+      box-shadow: var(--hub-card-shadow);
+      --attendance-muted: color-mix(in srgb, var(--hub-ink-soft) 78%, var(--hub-ink-faint));
+      transition: max-width 180ms ease, min-height 180ms ease, padding 180ms ease, gap 180ms ease;
+    }
+    .attendance-strip[hidden] { display: none; }
+    .attendance-strip::before {
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 3px;
+      background: #8b857a;
+      content: "";
+    }
+    .attendance-strip[data-state="working"]::before { background: #0ca678; }
+    .attendance-strip[data-state="break"]::before { background: #e99a12; }
+    .attendance-strip__summary,
+    .attendance-strip__progress { min-width: 0; }
+    .attendance-strip__status { display: flex; align-items: center; gap: 8px; }
+    .attendance-strip__dot { width: 8px; height: 8px; border-radius: 50%; background: #8b857a; flex: none; }
+    .attendance-strip[data-state="working"] .attendance-strip__dot { background: #0ca678; }
+    .attendance-strip[data-state="break"] .attendance-strip__dot { background: #e99a12; }
+    .attendance-strip__label {
+      color: var(--hub-ink);
+      font-size: 13px;
+      font-weight: 650;
+      letter-spacing: .08em;
+      line-height: 1.2;
+      text-transform: uppercase;
+    }
+    .attendance-strip__clock { display: flex; align-items: baseline; gap: 8px; margin-top: 10px; }
+    .attendance-strip__time {
+      color: var(--hub-ink);
+      font: 500 34px/1 "DM Mono", "SFMono-Regular", Consolas, monospace;
+      letter-spacing: -.04em;
+      font-variant-numeric: tabular-nums;
+    }
+    .attendance-strip__worked-label { color: var(--attendance-muted); font-size: 12px; }
+    .attendance-strip__meta,
+    .attendance-strip__break-summary {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 12px;
+      color: var(--attendance-muted);
+      font-size: 12px;
+      line-height: 1.3;
+    }
+    .attendance-strip__meta-item,
+    .attendance-strip__break-summary { display: inline-flex; align-items: center; gap: 5px; }
+    .attendance-strip__meta-item + .attendance-strip__meta-item::before {
+      width: 2px;
+      height: 2px;
+      margin-right: 2px;
+      border-radius: 50%;
+      background: currentColor;
+      content: "";
+    }
+    .attendance-strip__meta svg,
+    .attendance-strip__break-summary svg { width: 14px; height: 14px; flex: none; }
+    .attendance-strip__progress-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+    .attendance-strip__eyebrow {
+      color: var(--attendance-muted);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .1em;
+      line-height: 1;
+      text-transform: uppercase;
+    }
+    .attendance-strip__target { margin-top: 7px; color: var(--attendance-muted); font-size: 13px; }
+    .attendance-strip__target strong { color: var(--hub-ink); font-size: 15px; font-weight: 650; }
+    .attendance-strip__remaining { padding-bottom: 1px; color: var(--attendance-muted); font-size: 12px; white-space: nowrap; }
+    .attendance-strip__segments { display: grid; grid-template-columns: repeat(8, minmax(18px, 1fr)); gap: 7px; margin-top: 12px; }
+    .attendance-strip__segment {
+      position: relative;
+      height: 8px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--hub-ink) 9%, transparent);
+    }
+    .attendance-strip__segment::after {
+      position: absolute;
+      inset: 0;
+      width: var(--segment-fill, 0%);
+      border-radius: inherit;
+      background: #0ca678;
+      content: "";
+      transition: width 220ms ease;
+    }
+    .attendance-strip__hint {
+      display: none;
+      margin-top: 8px;
+      color: #d79a2b;
+      font-size: 11px;
+      line-height: 1.35;
+    }
+    .attendance-strip[data-reminder="true"] .attendance-strip__hint,
+    .attendance-strip[data-error="true"] .attendance-strip__hint { display: block; }
+    .attendance-strip[data-error="true"] .attendance-strip__hint { color: #e66a6a; }
+    .attendance-strip__actions { display: flex; align-items: center; justify-content: flex-end; gap: 9px; }
+    .attendance-action {
+      display: inline-flex;
+      min-height: 44px;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 0 17px;
+      border: 1px solid var(--hub-line-strong);
+      border-radius: 999px;
+      background: transparent;
+      color: var(--hub-ink);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 650;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease;
+    }
+    .attendance-action svg { width: 15px; height: 15px; flex: none; }
+    .attendance-action[hidden] { display: none; }
+    .attendance-action:hover { transform: translateY(-1px); background: color-mix(in srgb, var(--hub-ink) 5%, transparent); }
+    .attendance-action--primary { border-color: #087f5b; background: #087f5b; color: #fff; }
+    .attendance-action--primary:hover { border-color: #066b4d; background: #066b4d; }
+    .attendance-action--danger { border-color: color-mix(in srgb, #e45a5a 40%, transparent); color: #f07a7a; }
+    [data-theme="light"] .attendance-action--danger { border-color: color-mix(in srgb, #b42318 30%, transparent); color: #b42318; }
+    [data-theme="light"] .attendance-strip__hint { color: #8a5b00; }
+    [data-theme="light"] .attendance-strip[data-error="true"] .attendance-strip__hint { color: #b42318; }
+    .attendance-action:disabled { transform: none; opacity: .52; cursor: wait; }
+    .attendance-strip__toggle {
+      display: inline-grid;
+      width: 44px;
+      height: 44px;
+      flex: none;
+      place-items: center;
+      padding: 0;
+      border: 1px solid var(--hub-line-strong);
+      border-radius: 50%;
+      background: transparent;
+      color: var(--hub-ink-soft);
+      cursor: pointer;
+      transition: background-color 140ms ease, color 140ms ease;
+    }
+    .attendance-strip__toggle:hover { background: color-mix(in srgb, var(--hub-ink) 5%, transparent); color: var(--hub-ink); }
+    .attendance-action:focus-visible,
+    .attendance-strip__toggle:focus-visible { outline: 2px solid var(--hub-brand); outline-offset: 3px; }
+    .attendance-strip__toggle svg { width: 16px; height: 16px; transition: transform 180ms ease; }
+    .attendance-strip[data-collapsed="true"] {
+      grid-template-columns: minmax(215px, 1fr) auto;
+      max-width: 560px;
+      min-height: 76px;
+      margin-left: auto;
+      padding: 14px 16px 14px 18px;
+      gap: 18px;
+    }
+    .attendance-strip[data-collapsed="true"] .attendance-strip__progress,
+    .attendance-strip[data-collapsed="true"] .attendance-strip__meta,
+    .attendance-strip[data-collapsed="true"] .attendance-strip__worked-label { display: none; }
+    .attendance-strip[data-collapsed="true"] .attendance-strip__clock { margin-top: 5px; }
+    .attendance-strip[data-collapsed="true"] .attendance-strip__time { font-size: 22px; }
+    .attendance-strip[data-collapsed="true"] .attendance-strip__toggle svg { transform: rotate(180deg); }
+    .app-card-shell { position: relative; min-width: 0; }
+    .app-card-shell > .app-card { height: 100%; }
+    .attendance-card-toggle { position: absolute; right: 18px; bottom: 15px; z-index: 2; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 11px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+    .attendance-card-toggle:hover { color: var(--text); }
+    .attendance-card-toggle[hidden] { display: none; }
+
+    @media (max-width: 980px) {
+      .app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 768px) {
+      body { padding: 0 0 32px; }
+      .top-nav {
+        min-height: 56px;
+        margin: 0;
+        padding: 0 14px;
+        border-radius: 0;
+      }
+      .hub-content {
+        width: calc(100% - 24px);
+        margin-top: 24px;
+      }
+      .hub-page-header {
+        grid-template-columns: 1fr;
+        gap: 22px;
+        align-items: stretch;
+        margin-bottom: 22px;
+        padding-top: 16px;
+      }
+      .hub-page-header h1 { font-size: 34px; }
+      .hub-page-header p { font-size: 13px; }
+      .hub-notification-link { flex: 0 0 auto; }
+      .hub-page-header__actions { gap: 12px; }
+      .hub-organization { min-width: 0; max-width: none; }
+      .app-grid { grid-template-columns: 1fr; }
+      .app-card {
+        min-height: 0;
+        padding: 15px;
+      }
+      .app-card__meta { display: flex; }
+      .app-card__arrow { display: block; }
+    }
+    @media (max-width: 480px) {
+      .hub-page-header { display: block; }
+      .hub-page-header__actions {
+        align-items: center;
+        justify-content: space-between;
+        margin: 18px 0 0;
+      }
+      .hub-organization {
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+      }
+      .hub-notification-link { margin: 0; }
+      .app-card__desc { font-size: 12px; }
+    }
+
+    /* Magic Patterns workspace system — final canonical dashboard layer. */
+    :root {
+      --hub-canvas: #111014;
+      --hub-canvas-raised: #191820;
+      --hub-canvas-sunken: #0d0c10;
+      --hub-ink: #ffffff;
+      --hub-ink-soft: rgba(255, 255, 255, .65);
+      --hub-ink-faint: rgba(255, 255, 255, .42);
+      --hub-line: rgba(255, 255, 255, .07);
+      --hub-line-strong: rgba(255, 255, 255, .15);
+      --hub-card-shadow: none;
+      --hub-brand: #8f71f3;
+      --hub-brand-soft: rgba(112, 72, 232, .15);
+      --hub-action: #ffffff;
+      --hub-action-ink: #111014;
+    }
+    [data-theme="light"] {
+      --hub-canvas: #efede7;
+      --hub-canvas-raised: #fbfaf7;
+      --hub-canvas-sunken: #e4e1d9;
+      --hub-ink: #171512;
+      --hub-ink-soft: #524e46;
+      --hub-ink-faint: #8b857a;
+      --hub-line: rgba(23, 21, 18, .07);
+      --hub-line-strong: rgba(23, 21, 18, .18);
+      --hub-card-shadow: 0 1px 2px rgba(23, 21, 18, .04), 0 8px 24px -12px rgba(23, 21, 18, .12);
+      --hub-brand: #7048e8;
+      --hub-brand-soft: #f3f0ff;
+      --hub-action: #171512;
+      --hub-action-ink: #fbfaf7;
+    }
+    html, body { min-height: 100%; }
+    body {
+      margin: 0;
+      padding: 0 0 48px;
+      background: var(--hub-canvas);
+      color: var(--hub-ink);
+      font-family: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+      text-rendering: optimizeLegibility;
+    }
+    body::before, body::after { display: none; }
+    body .top-nav.idp-global-nav {
+      min-height: 64px;
+      padding-right: max(32px, calc((100% - 1216px) / 2));
+      padding-left: max(32px, calc((100% - 1216px) / 2));
+      justify-content: flex-start;
+      background: color-mix(in srgb, var(--hub-canvas) 92%, transparent);
+      border-color: var(--hub-line);
+      color: var(--hub-ink);
+      backdrop-filter: blur(4px);
+    }
+    [data-theme="light"] body .top-nav.idp-global-nav {
+      background: color-mix(in srgb, var(--hub-canvas) 92%, transparent);
+      border-color: var(--hub-line);
+      box-shadow: none;
+    }
+    body .idp-global-nav .top-nav-link {
+      min-height: 64px;
+      color: var(--hub-ink-soft);
+      font-family: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    body .idp-global-nav .top-nav-link.active {
+      min-height: 38px;
+      margin-block: auto;
+      padding-inline: 16px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--hub-ink) 8%, transparent);
+      color: var(--hub-ink);
+    }
+    body .idp-global-nav .top-nav-link.active::after { display: none; }
+    body .idp-global-nav .top-nav-link:hover { color: var(--hub-ink); }
+    body .idp-global-nav .top-nav-user-name { color: var(--hub-ink); }
+    body .idp-global-nav .top-nav-user-email { color: var(--hub-ink-faint); }
+
+    .hub-content {
+      box-sizing: border-box;
+      width: min(1280px, 100%);
+      margin: 0 auto;
+      padding: 0 32px;
+    }
+    .hub-page-header {
+      position: relative;
+      isolation: isolate;
+      display: grid;
+      grid-template-columns: minmax(0, 1.4fr) minmax(380px, 1fr);
+      align-items: center;
+      gap: clamp(56px, 9vw, 144px);
+      margin: 0 0 0;
+      padding: 64px 0 56px;
+      border-bottom: 0;
+    }
+    .hub-page-header::before {
+      position: absolute;
+      z-index: -1;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 100vw;
+      transform: translateX(-50%);
+      border-bottom: 1px solid var(--hub-line);
+      background-color: var(--hub-canvas);
+      background-image: radial-gradient(color-mix(in srgb, var(--hub-ink) 5%, transparent) 1px, transparent 1px);
+      background-size: 4px 4px;
+      content: "";
+    }
+    .hub-page-header__copy { max-width: 680px; }
+    .hub-page-header__eyebrow {
+      margin-bottom: 14px;
+      color: var(--hub-brand);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+    .hub-page-header h1 {
+      margin: 0;
+      color: var(--hub-ink);
+      font-family: "Instrument Serif", ui-serif, Georgia, serif;
+      font-size: clamp(42px, 4.45vw, 58px);
+      font-weight: 400;
+      line-height: 1.05;
+      letter-spacing: -.02em;
+    }
+    .hub-page-header p {
+      max-width: 630px;
+      margin: 18px 0 0;
+      color: var(--hub-ink-soft);
+      font-size: 15px;
+      line-height: 1.62;
+    }
+    .hub-page-header p strong { color: var(--hub-ink); font-weight: 650; }
+    .hub-page-header__actions { width: 100%; margin: 0; }
+    .hub-organization {
+      display: block;
+      width: 100%;
+      min-width: 0;
+      max-width: none;
+      min-height: 200px;
+      padding: 22px;
+      border: 1px solid transparent;
+      border-radius: 24px;
+      background: var(--hub-canvas-raised);
+      color: var(--hub-ink);
+      box-shadow: var(--hub-card-shadow);
+      transition: border-color .15s ease;
+    }
+    .hub-organization:hover,
+    .hub-organization:focus-within { border-color: var(--hub-line); }
+    .hub-organization__top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .hub-organization__label {
+      margin: 0 0 12px;
+      color: var(--hub-ink-faint);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .12em;
+      line-height: 1;
+      text-transform: uppercase;
+    }
+    .hub-organization__profile { display: flex; min-width: 0; align-items: center; gap: 12px; }
+    .hub-organization__mark {
+      display: grid;
+      width: 44px;
+      height: 44px;
+      flex: none;
+      place-items: center;
+      border: 0;
+      border-radius: 14px;
+      background: var(--hub-brand);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 650;
+    }
+    .hub-organization__identity { min-width: 0; }
+    .hub-organization__name {
+      max-width: 220px;
+      color: var(--hub-ink);
+      font-size: 19px;
+      font-weight: 650;
+      line-height: 1.2;
+    }
+    .hub-organization__plan { margin-top: 3px; color: var(--hub-ink-faint); font-size: 12px; text-transform: capitalize; }
+    .hub-organization__switch {
+      display: inline-flex;
+      min-height: 36px;
+      align-items: center;
+      gap: 7px;
+      padding: 0 14px;
+      border: 1px solid var(--hub-line-strong);
+      border-radius: 999px;
+      background: transparent;
+      color: var(--hub-ink);
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .hub-organization__switch svg { width: 15px; height: 15px; color: currentColor; }
+    .hub-organization__switch:hover { background: color-mix(in srgb, var(--hub-ink) 5%, transparent); }
+    .hub-organization__stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin: 22px 0 0;
+      padding: 18px 0 0;
+      border-top: 1px solid var(--hub-line);
+    }
+    .hub-organization__stats dt { color: var(--hub-ink-faint); font-size: 10px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; }
+    .hub-organization__stats dd { margin: 4px 0 0; color: var(--hub-ink); font-size: 17px; font-weight: 650; }
+    .hub-organization__stats dd.is-positive { color: #34d399; }
+    [data-theme="light"] .hub-organization__stats dd.is-positive { color: #059669; }
+
+    .workspace-layout { padding-top: 56px; }
+    .attendance-strip + .workspace-layout { padding-top: 52px; }
+    .workspace-section + .workspace-section { margin-top: 56px; }
+    .apps {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      margin-top: 0;
+    }
+    .apps-heading-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    .section-title {
+      margin: 0;
+      color: var(--hub-ink);
+      font-size: 22px;
+      font-weight: 600;
+      line-height: 1.25;
+      letter-spacing: -.02em;
+    }
+    .section-description { margin: 6px 0 0; color: var(--hub-ink-soft); font-size: 14px; line-height: 1.5; }
+    .apps-result-count { margin: 6px 0 0; color: var(--hub-ink-faint); font-size: 12px; }
+    .apps-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      margin: 0;
+    }
+    .app-filters { display: flex; min-width: 0; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .app-filter {
+      min-height: 34px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--hub-ink-soft);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .app-filter:hover { color: var(--hub-ink); }
+    .app-filter.is-active { background: var(--hub-action); color: var(--hub-action-ink); }
+    .app-filter--pinned { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--hub-line); }
+    .app-filter--pinned svg { width: 14px; height: 14px; }
+    .app-search {
+      display: flex;
+      width: min(288px, 100%);
+      height: 40px;
+      flex: none;
+      align-items: center;
+      gap: 9px;
+      padding: 0 14px;
+      border: 1px solid var(--hub-line-strong);
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--hub-canvas-raised) 75%, transparent);
+      color: var(--hub-ink-faint);
+    }
+    .app-search:focus-within { border-color: var(--hub-brand); box-shadow: 0 0 0 2px color-mix(in srgb, var(--hub-brand) 20%, transparent); }
+    .app-search svg { width: 16px; height: 16px; flex: none; }
+    .app-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--hub-ink); font: inherit; font-size: 13px; box-shadow: none; }
+    .app-search input:focus { border: 0; background: transparent; box-shadow: none; }
+    .app-search input::placeholder { color: var(--hub-ink-faint); }
+
+    .app-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    body .app-card,
+    [data-theme="light"] body .app-card {
+      position: relative;
+      display: flex;
+      min-height: 0;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0;
+      padding: 20px;
+      border: 1px solid var(--hub-line);
+      border-radius: 24px;
+      background: var(--hub-canvas-raised);
+      color: var(--hub-ink);
+      box-shadow: var(--hub-card-shadow);
+      overflow: hidden;
+      cursor: default;
+      transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    body .app-card:hover,
+    [data-theme="light"] body .app-card:hover {
+      border-color: var(--hub-line-strong);
+      background: var(--hub-canvas-raised);
+      box-shadow: 0 2px 4px rgba(23, 21, 18, .05), 0 18px 40px -16px rgba(23, 21, 18, .22);
+    }
+    [data-theme="dark"] body .app-card:hover { box-shadow: none; }
+    .app-card[hidden] { display: none !important; }
+    .app-card__header { display: flex; width: 100%; align-items: flex-start; justify-content: space-between; gap: 14px; }
+    .app-card__identity { display: flex; min-width: 0; align-items: flex-start; gap: 14px; }
+    .app-card__identity > div:last-child { min-width: 0; flex: 1; }
+    body .app-card__icon,
+    [data-theme="light"] body .app-card__icon {
+      display: grid;
+      width: 44px;
+      height: 44px;
+      flex: none;
+      place-items: center;
+      border: 1px solid color-mix(in srgb, var(--app-color) 28%, var(--hub-line));
+      border-radius: 16px;
+      background: color-mix(in srgb, var(--app-color) 10%, var(--hub-canvas-raised));
+      color: var(--app-color);
+    }
+    .app-card__icon svg { width: 21px; height: 21px; }
+    .app-card__title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .app-card__title { min-height: 0; margin: 0; color: var(--hub-ink); font-family: inherit; font-size: 17px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
+    .app-card__subtitle { margin: 2px 0 0; color: var(--hub-brand); font-size: 13px; font-weight: 500; line-height: 1.5; }
+    body .app-card__badge {
+      padding: 3px 8px;
+      border: 1px solid color-mix(in srgb, #f59e0b 42%, transparent);
+      border-radius: 999px;
+      background: color-mix(in srgb, #f59e0b 10%, transparent);
+      color: #fcd34d;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: .08em;
+      line-height: 15px;
+      text-transform: uppercase;
+    }
+    [data-theme="light"] body .app-card__badge { color: #b45309; }
+    .app-card__pin { width: 32px; height: 32px; display: grid; flex: none; place-items: center; margin: -4px -4px 0 0; padding: 8px; border: 0; border-radius: 999px; background: transparent; color: var(--hub-ink-faint); cursor: pointer; transition: background-color .15s ease, color .15s ease, opacity .15s ease; }
+    .app-card__pin svg { width: 16px; height: 16px; fill: transparent; stroke: currentColor; stroke-width: 1.35; stroke-linejoin: round; }
+    .app-card__pin:hover:not(:disabled) { background: color-mix(in srgb, var(--hub-brand) 10%, transparent); color: var(--hub-ink); }
+    .app-card__pin:focus-visible { outline: 2px solid var(--hub-brand); outline-offset: 2px; }
+    .app-card__pin[aria-pressed="true"] { color: var(--hub-brand); }
+    .app-card__pin[aria-pressed="true"] svg { fill: currentColor; stroke: currentColor; }
+    .app-card__pin[aria-disabled="true"] { opacity: .5; cursor: progress; }
+    .app-pin-status { margin: 10px 0 0; color: var(--hub-ink-faint); font-size: 12px; line-height: 1.5; }
+    .app-pin-status[data-tone="error"] { color: var(--error); }
+    .app-pin-status[hidden] { display: none; }
+    body .app-card__desc,
+    [data-theme="light"] body .app-card__desc { width: 100%; margin: 14px 0 0; color: var(--hub-ink-soft); font-size: 14px; line-height: 1.625; }
+    .app-card__footer { display: flex; width: 100%; align-items: flex-end; justify-content: space-between; gap: 16px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--hub-line); }
+    .app-card__metric { display: grid; gap: 0; }
+    .app-card__metric span { color: var(--hub-ink-faint); font-size: 11px; font-weight: 400; letter-spacing: .09em; line-height: 1.5; text-transform: uppercase; }
+    .app-card__metric strong { color: var(--hub-ink); font-size: 15px; font-weight: 600; line-height: 1.5; }
+    .app-card__open {
+      display: inline-flex;
+      min-height: 0;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--hub-action);
+      color: var(--hub-action-ink);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.5;
+      text-decoration: none;
+    }
+    .app-card__open:hover { opacity: .88; }
+    .app-card__open svg { width: 14px; height: 14px; }
+    .attendance-card-toggle { right: auto; bottom: 24px; left: 112px; color: var(--hub-ink-faint); }
+
+    .roadmap-section { margin-top: 32px; padding-bottom: 56px; }
+    .roadmap-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 26px; }
+    .roadmap-card { display: flex; min-height: 104px; align-items: center; justify-content: space-between; gap: 20px; padding: 20px; border: 1px dashed var(--hub-line-strong); border-radius: 16px; color: var(--hub-ink); }
+    .roadmap-card__icon { display: grid; width: 40px; height: 40px; flex: none; place-items: center; border: 1px solid var(--hub-line); border-radius: 12px; color: var(--hub-ink-faint); }
+    .roadmap-card__icon svg { width: 18px; height: 18px; }
+    .roadmap-card__title { margin: 0; color: var(--hub-ink); font-size: 14px; font-weight: 650; }
+    .roadmap-card__desc { margin: 3px 0 0; color: var(--hub-ink-faint); font-size: 12px; line-height: 1.45; }
+    .roadmap-card__action { min-height: 34px; flex: none; padding: 0 13px; border: 1px solid var(--hub-line-strong); border-radius: 999px; background: transparent; color: var(--hub-ink-soft); font: inherit; font-size: 12px; }
+
+    .hub-footer {
+      display: flex;
+      box-sizing: border-box;
+      width: min(1280px, 100%);
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      margin: 0 auto;
+      padding: 30px 32px 0;
+      border-top: 1px solid var(--hub-line);
+      color: var(--hub-ink-faint);
+      font-size: 12px;
+    }
+    .hub-footer nav { display: flex; gap: 24px; }
+    .hub-footer a { color: inherit; text-decoration: none; }
+    .hub-footer a:hover { color: var(--hub-ink); }
+
+    @media (max-width: 980px) {
+      .hub-page-header { grid-template-columns: 1fr; gap: 36px; }
+      .hub-organization { max-width: 560px; }
+      .attendance-strip:not([data-collapsed="true"]) {
+        grid-template-columns: minmax(210px, .8fr) minmax(0, 1.2fr);
+        gap: 20px 24px;
+      }
+      .attendance-strip:not([data-collapsed="true"]) .attendance-strip__actions {
+        grid-column: 1 / -1;
+        justify-content: flex-end;
+      }
+      .app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .apps-toolbar { align-items: flex-start; flex-direction: column; }
+      .app-search { width: 100%; max-width: 420px; }
+    }
+    @media (max-width: 860px) {
+      .hub-content, .hub-footer { width: 100%; padding-right: 20px; padding-left: 20px; }
+    }
+    @media (max-width: 700px) {
+      .hub-page-header { padding: 42px 0; }
+      .hub-page-header h1 { font-size: 42px; }
+      .hub-page-header__actions { margin: 0; }
+      .hub-organization { border-radius: 18px; }
+      .workspace-layout { padding-top: 40px; }
+      .attendance-strip + .workspace-layout { padding-top: 40px; }
+      .attendance-strip:not([data-collapsed="true"]) {
+        grid-template-columns: 1fr;
+        margin-top: -18px;
+        padding: 20px;
+        gap: 20px;
+      }
+      .attendance-strip:not([data-collapsed="true"]) .attendance-strip__actions { grid-column: auto; justify-content: flex-start; }
+      .attendance-strip[data-collapsed="true"] {
+        width: 100%;
+        max-width: none;
+        grid-template-columns: minmax(0, 1fr) auto;
+      }
+      .apps-heading-row { display: block; }
+      .apps-result-count { margin-top: 12px; }
+      .app-grid, .roadmap-grid { grid-template-columns: 1fr; }
+      .app-card { min-height: 0; }
+      .hub-footer { align-items: flex-start; flex-direction: column; }
+      .hub-footer nav { gap: 18px; flex-wrap: wrap; }
+    }
+    @media (max-width: 480px) {
+      .hub-page-header { display: grid; }
+      .hub-page-header h1 { font-size: 38px; }
+      .hub-organization__top { align-items: flex-start; }
+      .hub-organization__switch { padding: 0 10px; }
+      .hub-organization__switch span { display: none; }
+      .hub-organization__stats { gap: 8px; }
+      .apps-toolbar { margin-top: 22px; }
+      .app-filters { gap: 4px; }
+      .app-filter { padding-inline: 10px; }
+      body .app-card { padding: 18px; }
+      .attendance-strip:not([data-collapsed="true"]) .attendance-strip__actions { flex-wrap: wrap; }
+      .attendance-strip:not([data-collapsed="true"]) .attendance-action { flex: 1 1 120px; }
+      .attendance-strip__toggle { flex: none; }
+      .attendance-strip__segments { gap: 4px; }
+    }
+    @media (max-width: 600px) {
+      .attendance-strip[data-collapsed="true"] { grid-template-columns: minmax(0, 1fr); }
+      .attendance-strip[data-collapsed="true"] .attendance-strip__actions {
+        grid-column: 1;
+        justify-content: flex-start;
+        flex-wrap: wrap;
+      }
+      .attendance-strip[data-collapsed="true"] .attendance-action { flex: 1 1 120px; }
+    }
   </style>
-  <script src="/js/theme.js?v=2"></script>
+  <script src="/js/theme.js?v=3"></script>
   <% if (hasOrganizations) { %>
     <script src="/js/invitation-gatekeeper.js"></script>
   <% } %>
@@ -1058,11 +2310,6 @@
 
 <body>
   <%- include('partials/nav', { activePage: 'home' }) %>
-  <% const pendingSignatureCount = notificationSummary?.pendingSignatureCount || 0; %>
-  <% const pendingSignatureDocuments = Array.isArray(notificationSummary?.pendingSignatureDocuments) ? notificationSummary.pendingSignatureDocuments : []; %>
-  <% const firstDocumentNotificationActionUrl = Array.isArray(notificationSummary?.tasks)
-    ? (notificationSummary.tasks.find(task => task?.category === 'documents' && task?.actionUrl)?.actionUrl || '/notifications?category=documents')
-    : '/notifications?category=documents'; %>
   <% const pendingInviteRows = Array.isArray(pendingInvitations) ? pendingInvitations : []; %>
 
   <div class="container hub-content">
@@ -1072,12 +2319,12 @@
 
     <% if (!hasOrganizations) { %>
       <section class="apps">
-        <div class="section-title">Organization required</div>
+        <div class="section-title">Workspace setup</div>
         <div class="card org-setup-card">
-          <div class="org-setup-card__eyebrow">Complete setup to continue</div>
-          <h1 class="org-setup-card__title">Create an organization or accept an invite before you can use any apps.</h1>
+          <div class="org-setup-card__eyebrow">Optional for Community members</div>
+          <h1 class="org-setup-card__title">Community is ready. Create an organization when you want a team workspace.</h1>
           <p class="org-setup-card__copy">
-            Your dashboard stays locked until your account belongs to an organization. Once you create one or join one, app access will appear here automatically.
+            Your individual account can use Community now. Organization-managed apps remain locked until you create an organization or accept an invitation.
           </p>
 
           <div class="org-setup-options">
@@ -1141,7 +2388,7 @@
             </div>
           <% } else { %>
             <div class="org-setup-empty">
-              No invitations are waiting right now. Create an organization to unlock the dashboard.
+              No invitations are waiting right now. Create an organization when you are ready to unlock organization-managed apps.
             </div>
           <% } %>
         </div>
@@ -1224,6 +2471,44 @@
       </section>
     <% } %>
 
+    <% if ((!hasOrganizations || (currentSubscriptionAccess && currentSubscriptionAccess.isLocked)) && apps && apps.length > 0) { %>
+      <section class="workspace-section apps" aria-labelledby="account-applications-heading">
+        <div class="apps-heading-row">
+          <div>
+            <h2 class="section-title" id="account-applications-heading">Available to your account</h2>
+            <p class="section-description">These account-level apps do not require an organization or an active organization plan.</p>
+          </div>
+        </div>
+        <div class="app-grid">
+          <% apps.forEach(app => { %>
+            <article class="app-card" style="--app-color: <%= app.color || '#7048e8' %>">
+              <div class="app-card__header">
+                <div class="app-card__identity">
+                  <div class="app-card__icon"><%- app.iconSvg %></div>
+                  <div>
+                    <div class="app-card__title-row">
+                      <h3 class="app-card__title"><%= app.name %></h3>
+                      <% if (app.badge) { %><span class="app-card__badge"><%= app.badge %></span><% } %>
+                    </div>
+                    <p class="app-card__subtitle">Your public Seemplify network</p>
+                  </div>
+                </div>
+              </div>
+              <p class="app-card__desc"><%= app.description || 'Secure single sign-on' %></p>
+              <div class="app-card__footer">
+                <div class="app-card__metric"><span>Access</span><strong>Individual</strong></div>
+                <% if (app.isBeta) { %>
+                  <button type="button" class="app-card__open" onclick="showBetaWarning('<%= app.appId %>', '<%= app.name %>')">Open <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m7 5 5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                <% } else { %>
+                  <a href="/launch/<%= app.appId %>" class="app-card__open">Open <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m7 5 5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+                <% } %>
+              </div>
+            </article>
+          <% }) %>
+        </div>
+      </section>
+    <% } %>
+
     <% if (hasOrganizations && !(currentSubscriptionAccess && currentSubscriptionAccess.isLocked)) { %>
     <% if (notificationSummary && notificationSummary.totalUnread > 0) { %>
       <div class="card action-banner">
@@ -1284,7 +2569,7 @@
           <% } %>
         </div>
         <div class="action-banner__cta">
-          <a href="/documents" class="btn btn-primary">Open Documents Workspace</a>
+          <a href="<%= peopleTransitionDeepLink || '/documents' %>" class="btn btn-primary">Open People Transitions</a>
         </div>
       </div>
     <% } %>
@@ -1315,221 +2600,238 @@
       </div>
     <% } %>
 
-    <section class="apps">
-      <div class="section-title">Identity & access</div>
-
-      <% if (organizations && organizations.length > 0) { %>
-      <% const currentOrg = organizations.find(o => o.isCurrent) %>
-      <div class="card org-hero">
-        <div class="org-hero__main">
-          <div class="org-hero__identity">
-            <div class="org-hero__icon">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
-                <path d="M3 21h18M5 21V7l8-4 8 4v14M8 21v-4h8v4" />
-              </svg>
+    <% const currentOrg = organizations && organizations.find(o => o.isCurrent) %>
+    <% const visibleAppCount = (apps || []).length + 1; %>
+    <% const pendingHubItems = Number(receivedEvaluationCount || 0); %>
+    <header class="hub-page-header">
+      <div class="hub-page-header__copy">
+        <div class="hub-page-header__eyebrow"><%= new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) %></div>
+        <h1>Good <%= new Date().getHours() < 12 ? 'morning' : (new Date().getHours() < 18 ? 'afternoon' : 'evening') %>, <%= user.profile?.firstName || user.profile?.name?.split(' ')?.[0] || user.email.split('@')[0] %>.</h1>
+        <p>
+          Everything <%= currentOrg ? currentOrg.name : 'your organization' %> runs on lives here. Jump into an app, or manage who gets access<% if (pendingHubItems > 0) { %> — you have <strong><%= pendingHubItems %> item<%= pendingHubItems === 1 ? '' : 's' %></strong> waiting on your attention today<% } %>.
+        </p>
+      </div>
+      <div class="hub-page-header__actions">
+        <% if (currentOrg) { %>
+          <div class="hub-organization" aria-label="Current organization">
+            <div class="hub-organization__top">
+              <div>
+                <div class="hub-organization__label">Working in</div>
+                <div class="hub-organization__profile">
+                  <span class="hub-organization__mark" aria-hidden="true"><%= currentOrg.name.slice(0, 2).toUpperCase() %></span>
+                  <div class="hub-organization__identity">
+                    <div class="hub-organization__name"><%= currentOrg.name %></div>
+                    <div class="hub-organization__plan"><%= currentSubscriptionAccess?.planName || 'Workspace' %> · <%= currentOrg.role %></div>
+                  </div>
+                </div>
+              </div>
+              <% if (organizations.length > 1) { %>
+                <button type="button" class="hub-organization__switch" onclick="openOrgModal()" aria-label="Switch from <%= currentOrg.name %> to another organization">
+                  <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 7h11m0 0-3-3m3 3-3 3M16 13H5m0 0 3-3m-3 3 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  <span>Switch</span>
+                </button>
+              <% } %>
             </div>
-            <div class="org-hero__identity-text">
-              <div class="org-hero__eyebrow">Current organization</div>
-              <div class="org-hero__name">
-                <%= currentOrg ? currentOrg.name : 'Select organization' %>
-                <% if (currentOrg && currentOrg.role) { %>
-                  <span class="org-hero__role role-badge role-<%= currentOrg.role %>"><%= currentOrg.role %></span>
+            <dl class="hub-organization__stats">
+              <div><dt>People</dt><dd><%= currentOrg.memberCount || 1 %></dd></div>
+              <div><dt>Apps</dt><dd><%= visibleAppCount %></dd></div>
+              <div><dt>SSO</dt><dd class="is-positive">On</dd></div>
+            </dl>
+          </div>
+        <% } %>
+      </div>
+    </header>
+
+    <% if (attendanceHubEnabled) { %>
+      <section id="attendanceStrip" class="attendance-strip" data-state="idle" data-preference-scope="<%= String(user?._id || 'user') %>:<%= String(currentOrg?._id || currentOrg?.id || 'workspace') %>" aria-label="Today's attendance">
+        <div class="attendance-strip__summary">
+          <div class="attendance-strip__status">
+            <span class="attendance-strip__dot" aria-hidden="true"></span>
+            <div id="attendanceLabel" class="attendance-strip__label" role="status" aria-live="polite" aria-atomic="true">Checking attendance</div>
+          </div>
+          <div class="attendance-strip__clock">
+            <span id="attendanceTime" class="attendance-strip__time">--:--:--</span>
+            <span class="attendance-strip__worked-label">worked</span>
+          </div>
+          <div class="attendance-strip__meta">
+            <span class="attendance-strip__meta-item">
+              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="2" stroke="currentColor"/><path d="M5 2v3M11 2v3M2.5 6.5h11M8 8.5v2.75l1.75 1" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span id="attendanceShift">Shift &mdash;</span>
+            </span>
+            <span id="attendanceLocationItem" class="attendance-strip__meta-item">
+              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 14s4.5-4.12 4.5-7.5a4.5 4.5 0 1 0-9 0C3.5 9.88 8 14 8 14Z" stroke="currentColor"/><circle cx="8" cy="6.5" r="1.5" stroke="currentColor"/></svg>
+              <span id="attendanceLocation">Location &mdash;</span>
+            </span>
+          </div>
+          <div id="attendanceHint" class="attendance-strip__hint" role="status" aria-live="polite" aria-atomic="true"></div>
+        </div>
+        <div class="attendance-strip__progress">
+          <div class="attendance-strip__progress-head">
+            <div>
+              <div class="attendance-strip__eyebrow">Today</div>
+              <div class="attendance-strip__target"><strong id="attendanceWorkedShort">&mdash;</strong> / <span id="attendanceTarget">target pending</span></div>
+            </div>
+            <span id="attendanceRemaining" class="attendance-strip__remaining">Checking schedule</span>
+          </div>
+          <div class="attendance-strip__segments" aria-hidden="true">
+            <% for (let segmentIndex = 0; segmentIndex < 8; segmentIndex += 1) { %>
+              <span class="attendance-strip__segment" data-attendance-segment="<%= segmentIndex %>"></span>
+            <% } %>
+          </div>
+          <div id="attendanceBreakSummary" class="attendance-strip__break-summary">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 5.5h7v4a3.5 3.5 0 0 1-7 0v-4Z" stroke="currentColor"/><path d="M10.5 6.5H12a1.5 1.5 0 0 1 0 3h-1.5M2.5 13.5h9" stroke="currentColor" stroke-linecap="round"/><path d="M5 2.25v1.5M8 2.25v1.5" stroke="currentColor" stroke-linecap="round"/></svg>
+            <span>Breaks &mdash;</span>
+          </div>
+        </div>
+        <div class="attendance-strip__actions">
+          <button id="attendanceClockIn" class="attendance-action attendance-action--primary" type="button" hidden>
+            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="m12.9 7.15-7.1-4.4A1 1 0 0 0 4.25 3.6v8.8a1 1 0 0 0 1.55.84l7.1-4.4a1 1 0 0 0 0-1.7Z"/></svg>
+            <span id="attendanceClockInLabel">Clock in</span>
+          </button>
+          <button id="attendanceBreak" class="attendance-action" type="button" hidden>
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 5.5h7v4a3.5 3.5 0 0 1-7 0v-4Z" stroke="currentColor"/><path d="M10.5 6.5H12a1.5 1.5 0 0 1 0 3h-1.5M2.5 13.5h9" stroke="currentColor" stroke-linecap="round"/></svg>
+            <span id="attendanceBreakLabel">Take break</span>
+          </button>
+          <button id="attendanceClockOut" class="attendance-action attendance-action--danger" type="button" hidden>
+            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5"/></svg>
+            <span>Clock out</span>
+          </button>
+          <button id="attendanceToggle" class="attendance-strip__toggle" type="button" aria-expanded="true" aria-label="Collapse attendance controls" title="Collapse attendance controls">
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m5 12 5-5 5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </section>
+    <% } %>
+
+    <div class="workspace-layout">
+      <div class="workspace-primary">
+        <section class="workspace-section apps" aria-labelledby="applications-heading">
+          <% const appPresentation = {
+            smarthr: { subtitle: 'Hire with signal', category: 'talent', metricLabel: 'Workspace', metricValue: 'Recruitment', description: 'AI-powered sourcing, screening, and interview coordination for every req.' },
+            'people-transitions': { subtitle: 'Move people smoothly', category: 'people-ops', metricLabel: 'Workspace', metricValue: 'Transitions', description: 'Onboarding, exits, retirement, documents, signatures, and employee handoffs in one workspace.' },
+            'leave-management': { subtitle: 'Time off, sorted', category: 'people-ops', metricLabel: 'Workflow', metricValue: 'Requests', description: 'Requests, balances, and approvals with policies your team can actually read.' },
+            'performance-management': { subtitle: 'Goals that move', category: 'insights', metricLabel: 'Workspace', metricValue: 'Reviews', description: 'OKRs, review cycles, and continuous feedback that stays close to the work.' },
+            'payroll-management': { subtitle: 'Pay run confidence', category: 'finance', metricLabel: 'Workspace', metricValue: 'Payroll', description: 'Salary processing, bonuses, and compensation with a clean audit trail.' },
+            'time-attendance': { subtitle: 'Hours you can trust', category: 'people-ops', metricLabel: 'Status', metricValue: 'Live', description: 'Track work hours, manage timesheets, and clear approvals in a single pass.' },
+            'experience-management': { subtitle: 'Listen, learn, act', category: 'insights', metricLabel: 'Workspace', metricValue: 'Experience', description: 'Research, listening, journeys, and action in one evidence-led workspace.' }
+          }; %>
+          <% const appOrder = ['smarthr', 'people-transitions', 'leave-management', 'performance-management', 'payroll-management', 'time-attendance', 'experience-management']; %>
+          <% const orderedHubApps = [...(apps || [])].sort((a, b) => appOrder.indexOf(a.appId) - appOrder.indexOf(b.appId)); %>
+          <% const dashboardCards = orderedHubApps; %>
+          <% const availableDashboardAppIds = new Set(dashboardCards.map(app => String(app.appId))); %>
+          <% const initialPinnedAppIds = (typeof pinnedAppIds !== 'undefined' && Array.isArray(pinnedAppIds) ? pinnedAppIds : [])
+            .map(String)
+            .filter((appId, index, values) => availableDashboardAppIds.has(appId) && values.indexOf(appId) === index); %>
+          <% const initialPinnedAppIdSet = new Set(initialPinnedAppIds); %>
+          <% const dashboardCardOrderById = new Map(dashboardCards.map((app, index) => [String(app.appId), index])); %>
+          <% const renderedDashboardCards = [
+            ...dashboardCards.filter(app => initialPinnedAppIdSet.has(String(app.appId))),
+            ...dashboardCards.filter(app => !initialPinnedAppIdSet.has(String(app.appId)))
+          ]; %>
+
+          <div class="apps-heading-row">
+            <div>
+              <h2 class="section-title" id="applications-heading">Applications</h2>
+              <p class="section-description">Signed in once — every app below opens with your <%= currentOrg?.name || 'workspace' %> identity.</p>
+            </div>
+            <p class="apps-result-count" id="appsResultCount"><%= dashboardCards.length %> of <%= dashboardCards.length %> shown</p>
+          </div>
+
+          <div class="apps-toolbar">
+            <div class="app-filters" role="group" aria-label="Filter apps by category">
+              <button type="button" class="app-filter is-active" data-app-filter="all" aria-pressed="true">All</button>
+              <button type="button" class="app-filter" data-app-filter="insights" aria-pressed="false">Insights</button>
+              <button type="button" class="app-filter" data-app-filter="talent" aria-pressed="false">Talent</button>
+              <button type="button" class="app-filter" data-app-filter="people-ops" aria-pressed="false">People ops</button>
+              <button type="button" class="app-filter" data-app-filter="finance" aria-pressed="false">Finance</button>
+              <button type="button" class="app-filter app-filter--pinned" data-app-filter="pinned" aria-pressed="false">
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m10 2 2.1 4.4 4.9.7-3.5 3.4.8 4.8-4.3-2.3-4.3 2.3.8-4.8L3 7.1l4.9-.7L10 2Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>
+                Pinned <span id="pinnedAppCount"><%= initialPinnedAppIds.length %></span>
+              </button>
+            </div>
+            <label class="app-search">
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.5"/><path d="m13.2 13.2 3.3 3.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              <input id="appSearchInput" type="search" placeholder="Search applications" autocomplete="off" aria-label="Search applications">
+            </label>
+          </div>
+          <p id="appPinStatus" class="app-pin-status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+
+          <div class="app-grid" id="hubAppGrid">
+          <% renderedDashboardCards.forEach(app => { %>
+            <% const presentation = appPresentation[app.appId] || { subtitle: 'Listen, learn, act', category: 'insights', metricLabel: 'Launch', metricValue: 'External' }; %>
+            <% const startsPinned = initialPinnedAppIdSet.has(String(app.appId)); %>
+            <% const launchHref = app.launchAppId
+              ? `/launch/${app.launchAppId}${app.launchWorkspace ? `?workspace=${encodeURIComponent(app.launchWorkspace)}` : ''}`
+              : `/launch/${app.appId}`; %>
+            <article class="app-card" data-app-card data-app-id="<%= app.appId %>" data-app-order="<%= dashboardCardOrderById.get(String(app.appId)) %>" data-app-category="<%= presentation.category %>" data-app-title="<%= app.name.toLowerCase() %>" data-pinned="<%= startsPinned ? 'true' : 'false' %>" style="--app-color: <%= app.color || '#7048e8' %>">
+              <div class="app-card__header">
+                <div class="app-card__identity">
+                  <div class="app-card__icon">
+                    <% if (app.external) { %>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V9M10 19V5M16 19v-7M22 19V8M2 19h22"/></svg>
+                    <% } else { %><%- app.iconSvg %><% } %>
+                  </div>
+                  <div>
+                    <div class="app-card__title-row">
+                      <h3 class="app-card__title"><%= app.name %></h3>
+                      <% if (app.badge) { %><span class="app-card__badge"><%= app.badge %></span><% } %>
+                    </div>
+                    <p class="app-card__subtitle"><%= presentation.subtitle %></p>
+                  </div>
+                </div>
+                <button type="button" class="app-card__pin" data-pin-app aria-label="<%= startsPinned ? 'Unpin' : 'Pin' %> <%= app.name %>" aria-pressed="<%= startsPinned ? 'true' : 'false' %>">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2 2.1 4.4 4.9.7-3.5 3.4.8 4.8-4.3-2.3-4.3 2.3.8-4.8L3 7.1l4.9-.7L10 2Z"/></svg>
+                </button>
+              </div>
+              <p class="app-card__desc"><%= presentation.description || app.description || 'Secure single sign-on' %></p>
+              <div class="app-card__footer">
+                <div class="app-card__metric"><span><%= presentation.metricLabel %></span><strong><%= presentation.metricValue %></strong></div>
+                <% if (app.external) { %>
+                  <a href="https://experience.seemplifyai.com/" target="_blank" rel="noopener noreferrer" class="app-card__open">Open site <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M6 14 14 6M8 6h6v6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+                <% } else if (app.isBeta) { %>
+                  <button type="button" class="app-card__open" onclick="showBetaWarning('<%= app.appId %>', '<%= app.name %>')">Open <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m7 5 5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                <% } else { %>
+                  <a href="<%= launchHref %>" class="app-card__open">Open <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m7 5 5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
                 <% } %>
               </div>
-            </div>
+              <% if (app.appId === 'time-attendance' && attendanceHubEnabled) { %><button id="attendanceCardToggle" class="attendance-card-toggle" type="button" hidden>Show clock controls</button><% } %>
+            </article>
+          <% }) %>
           </div>
-          <div class="org-hero__switch">
-            <% if (organizations.length > 1) { %>
-              <span class="org-hero__count"><%= organizations.length %> orgs</span>
-            <% } %>
-            <button type="button" onclick="openOrgModal()" class="org-hero__switch-btn">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
-              Switch
-            </button>
-          </div>
-        </div>
 
-        <div class="org-hero__actions">
-          <% if (currentOrg) { %>
-            <a href="/organizations/<%= currentOrg.id %>/members" class="org-hero__chip">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-              Members
-            </a>
-            <a href="/organizations/<%= currentOrg.id %>/teams" class="org-hero__chip">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-              Teams
-            </a>
-            <% if (['owner', 'admin'].includes(currentOrg.role)) { %>
-              <a href="/organizations/<%= currentOrg.id %>/invitations" class="org-hero__chip">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-                Invites
-              </a>
-            <% } %>
+          <% if (comingSoonCards && comingSoonCards.length > 0) { %>
+            <section class="workspace-section roadmap-section" aria-labelledby="coming-soon-heading">
+              <h2 class="section-title" id="coming-soon-heading">On the roadmap</h2>
+              <p class="section-description">Get a heads-up the moment these land in your workspace.</p>
+              <div class="roadmap-grid">
+                <% comingSoonCards.forEach(card => { %>
+                  <article class="roadmap-card" style="--app-color: <%= card.color || '#94a3b8' %>">
+                    <div class="app-card__identity">
+                      <div class="roadmap-card__icon"><%- card.iconSvg %></div>
+                      <div>
+                        <h3 class="roadmap-card__title"><%= card.name %></h3>
+                        <p class="roadmap-card__desc"><%= card.description || 'Secure single sign-on' %></p>
+                      </div>
+                    </div>
+                    <button type="button" class="roadmap-card__action" disabled>Notify me</button>
+                  </article>
+                <% }) %>
+              </div>
+            </section>
           <% } %>
-          <span class="org-hero__sep"></span>
-          <a href="/profile" class="org-hero__chip org-hero__chip--ghost">Profile</a>
-          <a href="/organizations" class="org-hero__chip org-hero__chip--ghost">All orgs</a>
-          <a href="/invitations/pending" class="org-hero__chip org-hero__chip--ghost">My invites</a>
-        </div>
+        </section>
       </div>
-      <% } %>
-    </section>
 
-    <section class="apps">
-      <div class="section-title">Choose an app to launch with single sign-on</div>
-      <% if (apps && apps.length > 0) { %>
-        <div class="app-grid">
-          <a href="/documents" class="card app-card app-card--primary" style="--app-color: #0ea5e9;">
-            <div class="app-card__icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                <polyline points="14 2 14 8 20 8"></polyline>
-                <line x1="8" y1="13" x2="16" y2="13"></line>
-                <line x1="8" y1="17" x2="13" y2="17"></line>
-              </svg>
-            </div>
-            <div class="app-card__body">
-              <div class="app-card__title">
-                Document Workspace
-                <span class="app-card__badge" style="background: linear-gradient(135deg, #6366f1, #8b5cf6);">Core</span>
-              </div>
-              <div class="app-card__desc">Onboarding, agreements, policy acknowledgements, and document signing in one flow.</div>
-              <div class="app-card__meta">
-                <span class="pill pill--soft">Inside IDP</span>
-              </div>
-            </div>
-            <div class="app-card__arrow">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M5 12h14M12 5l7 7-7 7"/>
-              </svg>
-            </div>
-          </a>
-          <a href="/performance-evaluations" class="card app-card" style="--app-color: #8b5cf6;">
-            <div class="app-card__icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M3 3v18h18"></path>
-                <path d="M7 15l4-4 3 3 4-5"></path>
-                <circle cx="7" cy="15" r="1.2"></circle>
-                <circle cx="11" cy="11" r="1.2"></circle>
-                <circle cx="14" cy="14" r="1.2"></circle>
-                <circle cx="18" cy="9" r="1.2"></circle>
-              </svg>
-            </div>
-            <div class="app-card__body">
-              <div class="app-card__title">
-                Simple Evaluation
-                <span class="app-card__badge" style="background: linear-gradient(135deg, #8b5cf6, #6366f1);">Core</span>
-              </div>
-              <div class="app-card__desc">Quick hierarchy-aware review forms and history inside IDP.</div>
-              <div class="app-card__meta">
-                <span class="pill pill--soft">Inside IDP</span>
-              </div>
-            </div>
-            <div class="app-card__arrow">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M5 12h14M12 5l7 7-7 7"/>
-              </svg>
-            </div>
-          </a>
-          <a href="<%= simpleLmsExternalWorkspaceUrl %>" target="_blank" rel="noopener noreferrer" class="card app-card" style="--app-color: #06b6d4;">
-            <div class="app-card__icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14l-8-4-8 4z"></path>
-                <path d="M8 9h8"></path>
-                <path d="M8 12h6"></path>
-              </svg>
-            </div>
-            <div class="app-card__body">
-              <div class="app-card__title">
-                Simple LMS
-                <span class="app-card__badge" style="background: linear-gradient(135deg, #06b6d4, #3b82f6);">Core</span>
-              </div>
-              <div class="app-card__desc">Course creation, assignment, programs, and team-aware learning progress in the external Seemplify Learning app.</div>
-              <div class="app-card__meta">
-                <span class="pill pill--soft">External app</span>
-              </div>
-            </div>
-            <div class="app-card__arrow">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M5 12h14M12 5l7 7-7 7"/>
-              </svg>
-            </div>
-          </a>
-          <% apps.forEach(app => { %>
-            <% if (app.isBeta) { %>
-              <div onclick="showBetaWarning('<%= app.appId %>', '<%= app.name %>')" class="card app-card <%= app.appId === 'smarthr' ? 'app-card--primary' : '' %>" style="--app-color: <%= app.color || '#6366f1' %>; cursor: pointer;">
-                <div class="app-card__icon"><%- app.iconSvg %></div>
-                <div class="app-card__body">
-                  <div class="app-card__title">
-                    <%= app.name %>
-                    <% if (app.badge) { %><span class="app-card__badge"><%= app.badge %></span><% } %>
-                  </div>
-                  <div class="app-card__desc"><%= app.description || 'Secure single sign-on' %></div>
-                  <div class="app-card__meta">
-                    <span class="pill pill--soft">Instant launch</span>
-                  </div>
-                </div>
-                <div class="app-card__arrow">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M5 12h14M12 5l7 7-7 7"/>
-                  </svg>
-                </div>
-              </div>
-            <% } else { %>
-              <a href="/launch/<%= app.appId %>" class="card app-card <%= app.appId === 'smarthr' ? 'app-card--primary' : '' %>" style="--app-color: <%= app.color || '#6366f1' %>">
-                <div class="app-card__icon"><%- app.iconSvg %></div>
-                <div class="app-card__body">
-                  <div class="app-card__title">
-                    <%= app.name %>
-                    <% if (app.badge) { %><span class="app-card__badge"><%= app.badge %></span><% } %>
-                  </div>
-                  <div class="app-card__desc"><%= app.description || 'Secure single sign-on' %></div>
-                  <div class="app-card__meta">
-                    <span class="pill pill--soft">Instant launch</span>
-                  </div>
-                </div>
-                <div class="app-card__arrow">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M5 12h14M12 5l7 7-7 7"/>
-                  </svg>
-                </div>
-              </a>
-            <% } %>
-          <% }) %>
-        </div>
-      <% } else { %>
-        <div class="empty">
-          <div style="margin-bottom:8px;font-weight:700;">No apps available yet</div>
-          Add an app to launch it from the hub.
-        </div>
-      <% } %>
-
-      <% if (comingSoonCards && comingSoonCards.length > 0) { %>
-        <div class="section-title" style="margin-top: 32px;">Coming soon</div>
-        <div class="app-grid">
-          <% comingSoonCards.forEach(card => { %>
-            <div class="card app-card app-card--coming-soon" style="--app-color: <%= card.color || '#94a3b8' %>">
-              <div class="app-card__icon"><%- card.iconSvg %></div>
-              <div class="app-card__body">
-                <div class="app-card__title">
-                  <%= card.name %>
-                  <span class="coming-soon-badge">Coming soon</span>
-                </div>
-                <div class="app-card__desc"><%= card.description || 'Secure single sign-on' %></div>
-              </div>
-              <div class="app-card__arrow" style="opacity: 0.5;">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                  <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                </svg>
-              </div>
-            </div>
-          <% }) %>
-        </div>
-      <% } %>
-    </section>
+    </div>
     <% } %>
   </div>
+
+  <% if (hasOrganizations && !(currentSubscriptionAccess && currentSubscriptionAccess.isLocked)) { %>
+    <footer class="hub-footer">
+      <div><%= brand.name %> — run simple, run smart.</div>
+      <nav aria-label="Footer"><a href="mailto:support@seemplifyai.com">Support</a><a href="/subscription">Plans</a><a href="/profile">Profile</a></nav>
+    </footer>
+  <% } %>
 
   <!-- Create Organization Modal -->
   <div class="modal" id="createModal">
@@ -1586,6 +2888,7 @@
     </div>
   </div>
   <form id="org-switch-form" method="POST" style="display: none;"></form>
+  <% } %>
 
   <!-- Beta Warning Modal -->
   <div id="betaWarningModal" class="custom-modal-overlay">
@@ -1621,7 +2924,6 @@
       </div>
     </div>
   </div>
-  <% } %>
 
   <script>
     function escapeHtml(value) {
@@ -1900,6 +3202,588 @@
       }
     }
   </script>
+  <script>
+    (() => {
+      const grid = document.getElementById('hubAppGrid');
+      if (!grid) return;
+      const cards = Array.from(grid.querySelectorAll('[data-app-card]'));
+      const filters = Array.from(document.querySelectorAll('[data-app-filter]'));
+      const search = document.getElementById('appSearchInput');
+      const resultCount = document.getElementById('appsResultCount');
+      const pinnedCount = document.getElementById('pinnedAppCount');
+      const pinStatus = document.getElementById('appPinStatus');
+      const pinnedFilter = filters.find((button) => button.dataset.appFilter === 'pinned');
+      const availableAppIds = new Set(cards.map((card) => card.dataset.appId));
+      const originalOrder = new Map(cards.map((card, index) => [card.dataset.appId, Number(card.dataset.appOrder ?? index)]));
+      let activeFilter = 'all';
+      let pinned = new Set(cards.filter((card) => card.dataset.pinned === 'true').map((card) => card.dataset.appId));
+      let saving = false;
+      let statusTimer = null;
+
+      function getPinnedIds() {
+        return cards
+          .slice()
+          .sort((a, b) => originalOrder.get(a.dataset.appId) - originalOrder.get(b.dataset.appId))
+          .filter((card) => pinned.has(card.dataset.appId))
+          .map((card) => card.dataset.appId);
+      }
+
+      function setSaving(nextSaving) {
+        saving = nextSaving;
+        grid.setAttribute('aria-busy', String(nextSaving));
+        cards.forEach((card) => {
+          const button = card.querySelector('[data-pin-app]');
+          if (!button) return;
+          if (nextSaving) {
+            button.setAttribute('aria-disabled', 'true');
+            button.setAttribute('aria-busy', 'true');
+          } else {
+            button.removeAttribute('aria-disabled');
+            button.removeAttribute('aria-busy');
+          }
+        });
+      }
+
+      function announcePinStatus(message, tone = 'neutral', clearAfterMs = 0) {
+        if (!pinStatus) return;
+        clearTimeout(statusTimer);
+        pinStatus.textContent = message;
+        pinStatus.dataset.tone = tone;
+        pinStatus.hidden = !message;
+        if (message && clearAfterMs > 0) {
+          statusTimer = setTimeout(() => {
+            pinStatus.textContent = '';
+            pinStatus.hidden = true;
+            delete pinStatus.dataset.tone;
+          }, clearAfterMs);
+        }
+      }
+
+      function reorderCards() {
+        const orderedCards = cards
+          .slice()
+          .sort((a, b) => {
+            const pinDifference = Number(pinned.has(b.dataset.appId)) - Number(pinned.has(a.dataset.appId));
+            return pinDifference || originalOrder.get(a.dataset.appId) - originalOrder.get(b.dataset.appId);
+          });
+        const currentCards = Array.from(grid.querySelectorAll('[data-app-card]'));
+        const orderChanged = orderedCards.some((card, index) => currentCards[index] !== card);
+        if (orderChanged) orderedCards.forEach((card) => grid.appendChild(card));
+        return orderChanged;
+      }
+
+      function updatePins({ focusAfterReorder = null } = {}) {
+        cards.forEach((card) => {
+          const appId = card.dataset.appId;
+          const isPinned = pinned.has(appId);
+          card.dataset.pinned = String(isPinned);
+          const button = card.querySelector('[data-pin-app]');
+          if (button) {
+            button.setAttribute('aria-pressed', String(isPinned));
+            const title = card.querySelector('.app-card__title')?.textContent?.trim() || 'application';
+            button.setAttribute('aria-label', `${isPinned ? 'Unpin' : 'Pin'} ${title}`);
+          }
+        });
+        reorderCards();
+        if (pinnedCount) pinnedCount.textContent = String(getPinnedIds().length);
+        if (focusAfterReorder) focusAfterReorder.focus();
+      }
+
+      function applyFilters() {
+        const query = String(search?.value || '').trim().toLowerCase();
+        let visible = 0;
+        cards.forEach((card) => {
+          const matchesText = !query || card.dataset.appTitle.includes(query) || card.textContent.toLowerCase().includes(query);
+          const matchesCategory = activeFilter === 'all'
+            || (activeFilter === 'pinned' ? pinned.has(card.dataset.appId) : card.dataset.appCategory === activeFilter);
+          const show = matchesText && matchesCategory;
+          card.hidden = !show;
+          if (show) visible += 1;
+        });
+        if (resultCount) resultCount.textContent = `${visible} of ${cards.length} shown`;
+      }
+
+      filters.forEach((button) => button.addEventListener('click', () => {
+        activeFilter = button.dataset.appFilter || 'all';
+        filters.forEach((item) => {
+          const active = item === button;
+          item.classList.toggle('is-active', active);
+          item.setAttribute('aria-pressed', String(active));
+        });
+        applyFilters();
+      }));
+
+      cards.forEach((card) => card.querySelector('[data-pin-app]')?.addEventListener('click', async (event) => {
+        if (saving) return;
+        const clickedPinButton = event.currentTarget;
+        const appId = card.dataset.appId;
+        const title = card.querySelector('.app-card__title')?.textContent?.trim() || 'Application';
+        const wasPinned = pinned.has(appId);
+        const previousPinned = new Set(pinned);
+        wasPinned ? pinned.delete(appId) : pinned.add(appId);
+
+        const focusAfterReorder = wasPinned && activeFilter === 'pinned' ? pinnedFilter : clickedPinButton;
+        updatePins({ focusAfterReorder });
+        applyFilters();
+        setSaving(true);
+        announcePinStatus(`${wasPinned ? 'Unpinning' : 'Pinning'} ${title}\u2026`);
+
+        try {
+          const response = await fetch('/api/hub/pins', {
+            method: 'PUT',
+            credentials: 'same-origin',
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ pinnedAppIds: getPinnedIds() })
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok || !Array.isArray(payload.pinnedAppIds)) {
+            throw new Error(payload.error || 'Could not save pinned applications.');
+          }
+
+          pinned = new Set(payload.pinnedAppIds.map(String).filter((pinnedAppId) => availableAppIds.has(pinnedAppId)));
+          updatePins({ focusAfterReorder: clickedPinButton });
+          applyFilters();
+          const savedPinned = pinned.has(appId);
+          announcePinStatus(`${title} ${savedPinned ? 'pinned' : 'unpinned'}.`, 'neutral', 2200);
+        } catch (error) {
+          pinned = previousPinned;
+          updatePins({ focusAfterReorder: clickedPinButton });
+          applyFilters();
+          announcePinStatus('Could not save pinned apps. Try again.', 'error');
+          requestAnimationFrame(() => card.querySelector('[data-pin-app]')?.focus());
+          console.error('Failed to save pinned apps:', error);
+        } finally {
+          setSaving(false);
+        }
+      }));
+      search?.addEventListener('input', applyFilters);
+      updatePins();
+      applyFilters();
+    })();
+  </script>
+  <% if (attendanceHubEnabled) { %>
+  <script>
+    (() => {
+      const strip = document.getElementById('attendanceStrip');
+      const label = document.getElementById('attendanceLabel');
+      const hint = document.getElementById('attendanceHint');
+      const time = document.getElementById('attendanceTime');
+      const workedShort = document.getElementById('attendanceWorkedShort');
+      const target = document.getElementById('attendanceTarget');
+      const remaining = document.getElementById('attendanceRemaining');
+      const shift = document.getElementById('attendanceShift');
+      const locationItem = document.getElementById('attendanceLocationItem');
+      const location = document.getElementById('attendanceLocation');
+      const breakSummary = document.querySelector('#attendanceBreakSummary span');
+      const progressSegments = [...document.querySelectorAll('[data-attendance-segment]')];
+      const clockIn = document.getElementById('attendanceClockIn');
+      const clockInLabel = document.getElementById('attendanceClockInLabel');
+      const breakButton = document.getElementById('attendanceBreak');
+      const breakLabel = document.getElementById('attendanceBreakLabel');
+      const clockOut = document.getElementById('attendanceClockOut');
+      const toggle = document.getElementById('attendanceToggle');
+      const cardToggle = document.getElementById('attendanceCardToggle');
+      if (!strip) return;
+
+      const COLLAPSE_KEY = 'seemplify:attendance-widget:collapsed';
+      const collapsePreferenceKey = `${COLLAPSE_KEY}:${strip.dataset.preferenceScope || 'default'}`;
+      let credentials = null;
+      let currentStatus = null;
+      let statusReceivedAt = Date.now();
+      let streamController = null;
+      let reconnectTimer = null;
+      let statusRetryTimer = null;
+      let statusRequestGeneration = 0;
+
+      const readCollapsePreference = () => {
+        try {
+          return localStorage.getItem(collapsePreferenceKey) === '1';
+        } catch {
+          return false;
+        }
+      };
+
+      const writeCollapsePreference = (collapsed) => {
+        try {
+          localStorage.setItem(collapsePreferenceKey, collapsed ? '1' : '0');
+        } catch {
+          // Storage can be blocked by browser privacy settings; the widget still works for this page view.
+        }
+      };
+
+      function setCollapsed(collapsed, persist = true) {
+        strip.dataset.collapsed = String(Boolean(collapsed));
+        toggle?.setAttribute('aria-expanded', String(!collapsed));
+        if (toggle) {
+          const instruction = collapsed ? 'Expand attendance controls' : 'Collapse attendance controls';
+          toggle.setAttribute('aria-label', instruction);
+          toggle.title = instruction;
+        }
+        if (cardToggle) cardToggle.hidden = !collapsed;
+        if (persist) writeCollapsePreference(collapsed);
+      }
+
+      function timeParts(timeZone) {
+        let formatter;
+        try {
+          formatter = new Intl.DateTimeFormat('en-GB', {
+            timeZone: timeZone || 'UTC', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+          });
+        } catch {
+          formatter = new Intl.DateTimeFormat('en-GB', {
+            timeZone: 'UTC', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+          });
+        }
+        const parts = formatter.formatToParts(new Date());
+        return Object.fromEntries(parts.map(part => [part.type, part.value]));
+      }
+
+      function policyDayContext(policy, includeActiveOverrun = false) {
+        const now = timeParts(policy?.timezone);
+        const dayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+        const configuredWorkDays = Array.isArray(policy?.workDays) ? policy.workDays : [1, 2, 3, 4, 5];
+        const workDays = configuredWorkDays
+          .map(Number)
+          .filter(day => Number.isInteger(day) && day >= 0 && day <= 6);
+        const currentWeekday = dayMap[now.weekday];
+        const currentMinute = (Number(now.hour) * 60) + Number(now.minute);
+        const start = parseClockMinutes(policy?.shiftStart, '09:00');
+        const rawEnd = parseClockMinutes(policy?.shiftEnd, '17:00');
+        const overnight = rawEnd < start;
+        const carriesFromPreviousDay = overnight && (
+          currentMinute < rawEnd
+          || (includeActiveOverrun && currentStatus?.isClockedIn && currentMinute < start)
+        );
+        return {
+          currentMinute,
+          start,
+          rawEnd,
+          overnight,
+          effectiveMinute: carriesFromPreviousDay ? currentMinute + (24 * 60) : currentMinute,
+          scheduleWeekday: carriesFromPreviousDay ? (currentWeekday + 6) % 7 : currentWeekday,
+          isWorkday: workDays.includes(carriesFromPreviousDay ? (currentWeekday + 6) % 7 : currentWeekday),
+        };
+      }
+
+      function scheduledReminder() {
+        const policy = currentStatus?.policy;
+        if (!policy?.shiftStart || !policy?.shiftEnd) return null;
+        const { start, rawEnd, overnight, effectiveMinute, isWorkday } = policyDayContext(policy, true);
+        const end = overnight ? rawEnd + (24 * 60) : rawEnd;
+        if (!isWorkday) return null;
+        if (policy.clockInReminder !== false && !currentStatus.isClockedIn && effectiveMinute >= start + Number(policy.clockInReminderMinutesAfter ?? 15) && effectiveMinute < end) {
+          return `Your workday started at ${policy.shiftStart}. Remember to clock in.`;
+        }
+        if (policy.clockOutReminder !== false && currentStatus.isClockedIn && !currentStatus.isOnBreak && effectiveMinute >= end + Number(policy.clockOutReminderMinutesAfter ?? 0)) {
+          return `Your scheduled day ended at ${policy.shiftEnd}. Clock out when you finish.`;
+        }
+        return null;
+      }
+
+      const formatSeconds = (total) => {
+        const safe = Math.max(0, Math.floor(total));
+        const hours = Math.floor(safe / 3600);
+        const minutes = Math.floor((safe % 3600) / 60);
+        const seconds = safe % 60;
+        return [hours, minutes, seconds].map(value => String(value).padStart(2, '0')).join(':');
+      };
+
+      const parseClockMinutes = (value, fallback) => {
+        const parse = (candidate) => {
+          const match = String(candidate || '').match(/^(\d{1,2}):(\d{2})$/);
+          if (!match) return null;
+          const hours = Number(match[1]);
+          const minutes = Number(match[2]);
+          return hours <= 23 && minutes <= 59 ? (hours * 60) + minutes : null;
+        };
+        return parse(value) ?? parse(fallback) ?? 0;
+      };
+
+      const formatClockTime = (value) => {
+        const minutes = parseClockMinutes(value, '00:00');
+        const hours = Math.floor(minutes / 60) % 24;
+        const suffix = hours >= 12 ? 'pm' : 'am';
+        return `${hours % 12 || 12}:${String(minutes % 60).padStart(2, '0')}${suffix}`;
+      };
+
+      const formatMinutesCompact = (total, includeZeroMinutes = false) => {
+        const safe = Math.max(0, Math.round(Number(total) || 0));
+        const hours = Math.floor(safe / 60);
+        const minutes = safe % 60;
+        if (!hours) return `${minutes}m`;
+        if (!minutes && !includeZeroMinutes) return `${hours}h`;
+        return `${hours}h ${String(minutes).padStart(2, '0')}m`;
+      };
+
+      function targetMinutes() {
+        const policy = currentStatus?.policy || {};
+        const { start: shiftStart, rawEnd: shiftEnd, isWorkday } = policyDayContext(policy);
+        if (!isWorkday) return null;
+
+        const standardHours = Number(policy.standardHoursPerDay);
+        if (Number.isFinite(standardHours) && standardHours > 0) return Math.round(standardHours * 60);
+        const start = shiftStart;
+        let end = shiftEnd;
+        if (end === start) return 8 * 60;
+        if (end <= start) end += 24 * 60;
+        return Math.max(1, end - start);
+      }
+
+      function renderScheduleDetails() {
+        const policy = currentStatus?.policy || {};
+        const start = policy.shiftStart || '09:00';
+        const end = policy.shiftEnd || '17:00';
+        shift.textContent = `Shift ${formatClockTime(start)} – ${formatClockTime(end)}`;
+
+        const todayEntries = Array.isArray(currentStatus?.todayEntries) ? currentStatus.todayEntries : [];
+        const todayLocationEntry = [...todayEntries].reverse().find(entry => {
+          if (!['clock_in', 'clock_out'].includes(entry?.entryType)) return false;
+          const entryLocation = entry?.location;
+          return entryLocation?.address || entryLocation?.city || entryLocation?.area;
+        });
+        const currentSessionEntry = currentStatus?.isClockedIn && currentStatus?.lastClockEntry?.entryType === 'clock_in'
+          ? currentStatus.lastClockEntry
+          : null;
+        const recordedLocation = (currentSessionEntry || todayLocationEntry)?.location;
+        const locationLabel = recordedLocation?.address || recordedLocation?.city || recordedLocation?.area;
+        if (locationLabel) {
+          location.textContent = locationLabel;
+          locationItem.hidden = false;
+        } else if (policy.locationRequired) {
+          location.textContent = 'Location required';
+          locationItem.hidden = false;
+        } else {
+          location.textContent = 'Location flexible';
+          locationItem.hidden = false;
+        }
+
+        const dailyTarget = targetMinutes();
+        target.textContent = dailyTarget > 0 ? `${formatMinutesCompact(dailyTarget)} target` : 'No scheduled target';
+      }
+
+      function renderBreakDetails() {
+        const breakCount = (currentStatus?.todayEntries || []).filter(entry => entry.entryType === 'break_start').length;
+        let breakMinutes = Number(currentStatus?.breakTime?.minutes || 0);
+        if (currentStatus?.isOnBreak) breakMinutes += Math.max(0, Date.now() - statusReceivedAt) / 60000;
+        breakSummary.textContent = `Breaks ${breakCount} · ${formatMinutesCompact(Math.floor(breakMinutes))}`;
+      }
+
+      function renderProgress(totalSeconds) {
+        const workedMinutes = Math.max(0, totalSeconds / 60);
+        const goalMinutes = targetMinutes();
+        workedShort.textContent = formatMinutesCompact(Math.floor(workedMinutes));
+        if (!Number.isFinite(goalMinutes) || goalMinutes <= 0) {
+          remaining.textContent = 'No scheduled hours today';
+          progressSegments.forEach(segment => segment.style.setProperty('--segment-fill', '0%'));
+          return;
+        }
+        const ratio = Math.min(1, workedMinutes / goalMinutes);
+        remaining.textContent = `${formatMinutesCompact(Math.ceil(Math.max(0, goalMinutes - workedMinutes)), true)} to go`;
+        progressSegments.forEach((segment, index) => {
+          const segmentStart = index / progressSegments.length;
+          const fill = Math.max(0, Math.min(1, (ratio - segmentStart) * progressSegments.length));
+          segment.style.setProperty('--segment-fill', `${fill * 100}%`);
+        });
+      }
+
+      function renderReminder() {
+        if (strip.dataset.error === 'true') return;
+        const reminder = scheduledReminder();
+        strip.dataset.reminder = String(Boolean(reminder));
+        hint.textContent = reminder || '';
+      }
+
+      function render() {
+        if (!currentStatus) return;
+        const working = currentStatus.isClockedIn && !currentStatus.isOnBreak;
+        strip.dataset.state = currentStatus.isOnBreak ? 'break' : working ? 'working' : 'idle';
+        label.textContent = currentStatus.isOnBreak ? 'On break' : working ? 'Clocked in' : 'Not clocked in';
+        strip.dataset.error = 'false';
+        renderReminder();
+        clockIn.hidden = currentStatus.isClockedIn;
+        clockInLabel.textContent = currentStatus.policy?.requireNote ? 'Open to clock in' : 'Clock in';
+        clockIn.title = currentStatus.policy?.requireNote ? 'A note is required; continue in Time & Attendance' : '';
+        breakButton.hidden = !currentStatus.isClockedIn;
+        clockOut.hidden = !currentStatus.isClockedIn;
+        breakLabel.textContent = currentStatus.isOnBreak ? 'Resume' : 'Take break';
+        renderScheduleDetails();
+        renderBreakDetails();
+      }
+
+      function renderUnavailable(error) {
+        currentStatus = null;
+        strip.dataset.state = 'idle';
+        strip.dataset.error = 'true';
+        strip.dataset.reminder = 'false';
+        label.textContent = 'Attendance unavailable';
+        hint.textContent = error?.message || 'Time & Attendance could not be reached.';
+        time.textContent = '--:--:--';
+        workedShort.textContent = '—';
+        target.textContent = 'target unavailable';
+        remaining.textContent = 'Try again shortly';
+        shift.textContent = 'Shift unavailable';
+        location.textContent = 'Location unavailable';
+        breakSummary.textContent = 'Breaks unavailable';
+        progressSegments.forEach(segment => segment.style.setProperty('--segment-fill', '0%'));
+        clockIn.hidden = true;
+        breakButton.hidden = true;
+        clockOut.hidden = true;
+      }
+
+      function scheduleStatusRetry(error) {
+        renderUnavailable(error);
+        if (statusRetryTimer) return;
+        statusRetryTimer = setTimeout(() => {
+          statusRetryTimer = null;
+          refreshStatus().then(connectStream).catch(scheduleStatusRetry);
+        }, 5000);
+      }
+
+      function tick() {
+        if (!currentStatus) return;
+        let seconds = Number(currentStatus.timeWorked?.seconds ?? (Number(currentStatus.timeWorked?.minutes || 0) * 60));
+        if (currentStatus.isClockedIn && !currentStatus.isOnBreak) {
+          seconds += Math.floor((Date.now() - statusReceivedAt) / 1000);
+        }
+        time.textContent = formatSeconds(seconds);
+        renderProgress(seconds);
+        renderBreakDetails();
+        renderReminder();
+      }
+
+      async function getCredentials(force = false) {
+        if (credentials && !force) return credentials;
+        const response = await fetch('/api/hub/attendance-token', { credentials: 'same-origin', cache: 'no-store' });
+        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'Attendance unavailable');
+        credentials = await response.json();
+        return credentials;
+      }
+
+      async function attendanceFetch(path, options = {}, canRetry = true) {
+        const access = await getCredentials();
+        const response = await fetch(`${access.apiUrl}/api${path}`, {
+          ...options,
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${access.token}`, ...(options.headers || {}) }
+        });
+        if (response.status === 401 && canRetry) {
+          credentials = null;
+          return attendanceFetch(path, options, false);
+        }
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || 'Attendance action failed');
+        return payload;
+      }
+
+      async function refreshStatus() {
+        const requestGeneration = ++statusRequestGeneration;
+        try {
+          const nextStatus = await attendanceFetch('/clock/status');
+          if (requestGeneration !== statusRequestGeneration) return false;
+          currentStatus = nextStatus;
+          statusReceivedAt = Date.now();
+          clearTimeout(statusRetryTimer);
+          statusRetryTimer = null;
+          render();
+          tick();
+          return true;
+        } catch (error) {
+          if (requestGeneration !== statusRequestGeneration) return false;
+          throw error;
+        }
+      }
+
+      function getLocation(required = false) {
+        if (!navigator.geolocation) return Promise.resolve(null);
+        return new Promise(resolve => navigator.geolocation.getCurrentPosition(
+          position => resolve({ latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy }),
+          () => resolve(null),
+          { enableHighAccuracy: required, timeout: required ? 10000 : 3000, maximumAge: 30000 }
+        ));
+      }
+
+      async function act(path, locationMode = 'none', triggerButton = null) {
+        [clockIn, breakButton, clockOut].forEach(button => { button.disabled = true; });
+        try {
+          const needsLocation = locationMode !== 'none';
+          const locationRequired = locationMode === 'required';
+          const location = needsLocation ? await getLocation(locationRequired) : null;
+          if (locationRequired && !location) {
+            throw new Error('Location is required by your attendance policy. Allow location access and try again.');
+          }
+          await attendanceFetch(path, { method: 'POST', body: JSON.stringify({ location, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
+          await refreshStatus();
+          if (triggerButton?.hidden) toggle?.focus();
+        } catch (error) {
+          strip.dataset.error = 'true';
+          strip.dataset.reminder = 'false';
+          hint.textContent = error.message;
+        } finally {
+          [clockIn, breakButton, clockOut].forEach(button => { button.disabled = false; });
+        }
+      }
+
+      async function connectStream() {
+        clearTimeout(reconnectTimer);
+        streamController?.abort();
+        streamController = new AbortController();
+        try {
+          const access = await getCredentials();
+          const response = await fetch(`${access.apiUrl}/api/clock/events`, {
+            headers: { Authorization: `Bearer ${access.token}` },
+            signal: streamController.signal
+          });
+          if (response.status === 401) credentials = null;
+          if (!response.ok || !response.body) throw new Error('Live attendance connection failed');
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          while (true) {
+            const result = await reader.read();
+            if (result.done) break;
+            buffer += decoder.decode(result.value, { stream: true });
+            const messages = buffer.split('\n\n');
+            buffer = messages.pop() || '';
+            for (const message of messages) {
+              if (message.includes('event: attendance')) {
+                await refreshStatus().catch(scheduleStatusRetry);
+              }
+            }
+          }
+          reconnectTimer = setTimeout(connectStream, 1000);
+        } catch (error) {
+          if (error.name !== 'AbortError') reconnectTimer = setTimeout(connectStream, 4000);
+        }
+      }
+
+      clockIn.addEventListener('click', () => {
+        if (currentStatus?.policy?.requireNote) {
+          window.location.href = '/launch/time-attendance';
+          return;
+        }
+        act('/clock/in', currentStatus?.policy?.locationRequired ? 'required' : 'optional', clockIn);
+      });
+      breakButton.addEventListener('click', () => act(currentStatus?.isOnBreak ? '/clock/break/end' : '/clock/break/start', 'none', breakButton));
+      clockOut.addEventListener('click', () => act('/clock/out', 'optional', clockOut));
+      toggle?.addEventListener('click', () => setCollapsed(strip.dataset.collapsed !== 'true'));
+      cardToggle?.addEventListener('click', () => {
+        setCollapsed(false);
+        strip.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        toggle?.focus({ preventScroll: true });
+      });
+      setCollapsed(readCollapsePreference(), false);
+      setInterval(tick, 1000);
+      setInterval(() => refreshStatus().catch(scheduleStatusRetry), 60000);
+      setInterval(() => {
+        credentials = null;
+        connectStream();
+      }, 300000);
+      refreshStatus().then(connectStream).catch(scheduleStatusRetry);
+    })();
+  </script>
+  <% } %>
 </body>
 
 </html>

@@ -2,7 +2,7 @@ import express from 'express'
 import mongoose from 'mongoose'
 import multer from 'multer'
 import { requireAdminAuth, auditLog, adminRateLimit } from '../middleware/adminAuth.js'
-import { uploadBufferToCloudinary, isCloudinaryConfigured } from '../services/cloudinaryService.js'
+import { uploadBufferToCloudinary } from '../services/cloudinaryService.js'
 import { SimpleLmsCourse } from '../models/SimpleLmsCourse.js'
 import { slugifyValue } from '../utils/simpleLms.js'
 
@@ -158,6 +158,9 @@ const sanitizeChaptersInput = (input) => {
 const sanitizeBanner = (bannerInput = {}, body = {}) => ({
   url: String(bannerInput?.url || body.bannerUrl || '').trim().slice(0, 2000),
   publicId: String(bannerInput?.publicId || body.bannerPublicId || '').trim().slice(0, 400),
+  provider: bannerInput?.provider === 'azure-blob' ? 'azure-blob' : 'cloudinary',
+  storageKey: String(bannerInput?.storageKey || bannerInput?.publicId || '').trim().slice(0, 600),
+  storageContainer: String(bannerInput?.storageContainer || '').trim().slice(0, 100),
   width: Number.isFinite(Number(bannerInput?.width)) ? Number(bannerInput.width) : undefined,
   height: Number.isFinite(Number(bannerInput?.height)) ? Number(bannerInput.height) : undefined
 })
@@ -247,10 +250,6 @@ router.post('/upload/banner', upload.single('banner'), auditLog('admin_simple_lm
     if (!req.file.mimetype.startsWith('image/')) {
       return res.status(400).json({ error: 'Only image files are allowed.' })
     }
-    if (!isCloudinaryConfigured()) {
-      return res.status(500).json({ error: 'Cloudinary is not configured.' })
-    }
-
     const uploadResult = await uploadBufferToCloudinary({
       buffer: req.file.buffer,
       filename: req.file.originalname,
@@ -261,6 +260,9 @@ router.post('/upload/banner', upload.single('banner'), auditLog('admin_simple_lm
     res.json({
       url: uploadResult.secure_url,
       publicId: uploadResult.public_id,
+      provider: uploadResult.storageProvider || 'cloudinary',
+      storageKey: uploadResult.storageKey || uploadResult.public_id,
+      storageContainer: uploadResult.storageContainer || null,
       width: uploadResult.width,
       height: uploadResult.height
     })

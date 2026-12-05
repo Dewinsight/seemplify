@@ -1,0 +1,38 @@
+name: Deploy Admin Handoffs to Hostinger
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: hostinger-core-production
+  cancel-in-progress: false
+  queue: max
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, dewinsight-kvm8-seemplify]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.HOSTINGER_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.HOSTINGER_SSH_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+      - name: Package main release
+        run: git archive --format=tar.gz -o admin-handoffs.tgz "$GITHUB_SHA" Identityprovider seemplify-learning
+      - name: Publish and verify exact release
+        env:
+          SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          SSH_USER: ${{ secrets.HOSTINGER_SSH_USER }}
+        run: |
+          source deploy/hostinger/github-actions-ssh-retry.sh
+          hostinger_upload_with_lock admin-handoffs.tgz "$SSH_USER@$SSH_HOST" "/opt/seemplify/build/admin-handoffs-$GITHUB_SHA.tgz"
+          hostinger_ssh_stdin "$SSH_USER@$SSH_HOST" "RELEASE_SHA='$GITHUB_SHA' flock --exclusive --wait 1800 /var/lock/seemplify-production-deploy.lock bash -s" < deploy/hostinger/deploy-admin-handoffs.sh

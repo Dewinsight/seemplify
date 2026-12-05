@@ -22,6 +22,7 @@ const { evaluateFormula } = require('../utils/formulaEvaluator');
 const FeedbackFormTemplate = require('../models/FeedbackFormTemplate');
 const CustomField = require('../models/CustomField');
 const CustomFieldResponse = require('../models/CustomFieldResponse');
+const publicFeedbackCapability = require('../services/publicFeedbackCapabilityService');
 
 // ==================== HELPER FUNCTIONS ====================
 
@@ -836,7 +837,7 @@ const scheduleInterview = async (req, res) => {
         notetakerResult = await nylasV3Service.createStandaloneNotetaker(
           event.conferencing.details.url,
           {
-            name: "SmartHR Notetaker Bot",
+            name: 'Nyla',
             videoRecording: true,
             audioRecording: true,
             transcription: true,
@@ -1077,7 +1078,7 @@ const scheduleInterview = async (req, res) => {
         console.log('📧 [Controller] emailTemplate type:', typeof emailTemplate);
         console.log('📧 [Controller] emailTemplate length:', emailTemplate ? emailTemplate.length : 0);
         
-        // Send the email - Use Nylas if interviewer has connected email, fallback to Brevo
+        // Send the email - Use Nylas if interviewer has connected email, fallback to the shared Seemplify mail service
         const useNylasEmail = interviewer.nylasGrantId && process.env.USE_NYLAS_FOR_INTERVIEW_EMAILS === 'true';
         
         if (useNylasEmail) {
@@ -1112,11 +1113,11 @@ const scheduleInterview = async (req, res) => {
             candidateInviteOptions
           );
           
-          // If Nylas fails due to permissions or other issues, fall back to Brevo
+          // If Nylas fails due to permissions or other issues, fall back to the shared Seemplify mail service
           if (!nylasResult.success && nylasResult.fallbackToBrevo) {
-            console.log('📧 Nylas failed (scope/permission issue), falling back to Brevo email service');
+            console.log('📧 Nylas failed (scope/permission issue), falling back to the Seemplify mail service');
             console.warn('ℹ️ SOLUTION: User needs to disconnect and reconnect calendar to grant email permissions');
-            console.warn('ℹ️ Current behavior: Using Brevo email service as fallback (interview still works)');
+            console.warn('ℹ️ Current behavior: Using the Seemplify mail service as fallback (interview still works)');
             
             // ✅ SEND INTERVIEW INVITATION ONLY TO CANDIDATE (no BCC/CC to interviewers)
             await emailService.sendInterviewInviteEmail(
@@ -1129,7 +1130,7 @@ const scheduleInterview = async (req, res) => {
             );
           } else if (!nylasResult.success) {
             console.error(`❌ Nylas email failed: ${nylasResult.error}`);
-            console.log('📧 Falling back to Brevo email service...');
+            console.log('📧 Falling back to the Seemplify mail service...');
             // ✅ SEND INTERVIEW INVITATION ONLY TO CANDIDATE (no BCC/CC to interviewers)
             await emailService.sendInterviewInviteEmail(
               candidate.email,
@@ -1141,7 +1142,7 @@ const scheduleInterview = async (req, res) => {
             );
           }
         } else {
-          console.log('📧 Using Brevo email service (Nylas not available)');
+          console.log('📧 Using the Seemplify mail service (Nylas not available)');
           // ✅ SEND INTERVIEW INVITATION ONLY TO CANDIDATE (no BCC/CC to interviewers)
           await emailService.sendInterviewInviteEmail(
             candidate.email,
@@ -1237,7 +1238,10 @@ const scheduleInterview = async (req, res) => {
             candidateResumeUrl: candidate.cvUrl,
             candidateCurrentRole: candidate.currentRole,
             candidateExperience: candidate.yearsOfExperience,
-            feedbackUrl: `${process.env.FRONTEND_URL || 'https://smarthr.aiinnigeria.com'}/public/feedback/${interview._id}`
+            feedbackUrl: await publicFeedbackCapability.feedbackUrl(
+              interview._id,
+              process.env.FRONTEND_URL || 'https://smarthr.aiinnigeria.com'
+            )
           };
           
           console.log(`🔍 Sending notification to ${participant.email} with template data:`, {
@@ -1301,8 +1305,8 @@ Best regards,
             console.log(`📧 ✅ Nylas notification result for ${participant.email}:`, nylasNotificationResult);
             
             if (!nylasNotificationResult.success) {
-              console.log(`📧 ⚠️ Nylas notification failed for ${participant.email}, falling back to Brevo. Error:`, nylasNotificationResult.error);
-              // Fallback to Brevo using same method
+              console.log(`📧 ⚠️ Nylas notification failed for ${participant.email}, falling back to the Seemplify mail service. Error:`, nylasNotificationResult.error);
+              // Fallback to the shared Seemplify mail service using the same method
               await emailService.sendInterviewInviteEmail(
                 participant.email,
                 notificationTemplateData,
@@ -1310,10 +1314,10 @@ Best regards,
                 [], // No BCC for notifications  
                 []  // No CC for notifications
               );
-              console.log(`📧 ✅ Brevo fallback notification sent to ${participant.email}`);
+              console.log(`📧 ✅ Seemplify mail-service fallback notification sent to ${participant.email}`);
             }
           } else {
-            console.log(`📧 🚨 ATTEMPTING Brevo notification to ${participant.email} (Nylas not available)`);
+            console.log(`📧 🚨 ATTEMPTING Seemplify mail-service notification to ${participant.email} (Nylas not available)`);
             await emailService.sendInterviewInviteEmail(
               participant.email,
               notificationTemplateData,
@@ -1321,7 +1325,7 @@ Best regards,
               [], // No BCC for notifications
               []  // No CC for notifications  
             );
-            console.log(`📧 ✅ Brevo notification sent to ${participant.email}`);
+            console.log(`📧 ✅ Seemplify mail-service notification sent to ${participant.email}`);
           }
           
           console.log(`✅ Interview notification sent to ${participant.email}`);
@@ -1972,6 +1976,18 @@ const connectCalendar = async (req, res) => {
 
 // Handle OAuth callback
 const handleOAuthCallback = async (req, res) => {
+  if (typeof req.query.state === 'string' && req.query.state.startsWith('pmcal_')) {
+    res.set('Cache-Control', 'no-store');
+    res.set('Referrer-Policy', 'no-referrer');
+    try {
+      const connection = require('../services/performanceCalendarConnectionService');
+      const name = connection.cookieName(req.query.state);
+      const proof = req.cookies?.[name];
+      const result = await connection.callback(req.query, proof);
+      res.clearCookie(name, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/api/interviews/oauth/callback', ...(process.env.NODE_ENV === 'production' ? { domain: '.seemplifyai.com' } : {}) });
+      return res.redirect(303, result.redirectUrl);
+    } catch (error) { return res.status(error.statusCode || 400).json({ error: 'Calendar connection expired. Start again from Performance.', code: error.code || 'CALENDAR_STATE_INVALID' }); }
+  }
   try {
     console.log('=== OAuth Callback Handler ===');
     console.log('Query params:', req.query);
@@ -3441,9 +3457,10 @@ const generateAISummary = async (req, res) => {
     const summaryResult = await azureService.generateInterviewSummary(interviewData);
     
     if (!summaryResult.success) {
-      return res.status(500).json({
+      return res.status(summaryResult.statusCode || 500).json({
         success: false,
         error: 'Failed to generate AI summary',
+        code: summaryResult.code,
         details: summaryResult.error
       });
     }
@@ -3473,9 +3490,10 @@ const generateAISummary = async (req, res) => {
     
   } catch (error) {
     console.error('Generate AI summary error:', error);
-    res.status(500).json({
+    res.status(error.statusCode || 500).json({
       success: false,
       error: 'Server error generating AI summary',
+      code: error.code,
       details: error.message
     });
   }
@@ -3754,7 +3772,7 @@ const getInterviewQuestions = async (req, res) => {
     
     // Get interview with candidate, job, and stage information
     const interview = await Interview.findById(interviewId)
-      .populate('candidateId', 'firstName lastName email resumeUrl')
+      .populate('candidateId', 'firstName lastName email cloudinaryPublicId')
       .populate('jobId', 'title description organization')
       .populate('stageId', 'name description')
       .populate('notifications.selectedQuestions');
@@ -3807,7 +3825,7 @@ const getInterviewQuestions = async (req, res) => {
       id: interview.candidateId._id,
       name: `${interview.candidateId.firstName || ''} ${interview.candidateId.lastName || ''}`.trim(),
       email: interview.candidateId.email,
-      resumeUrl: interview.candidateId.resumeUrl
+      resumeAvailable: Boolean(interview.candidateId.cloudinaryPublicId)
     } : null;
 
     // Decode HTML entities helper
@@ -4114,6 +4132,49 @@ const getInterviewQuestions = async (req, res) => {
     res.status(500).json({
       success: false,
       error: 'Server error fetching questions'
+    });
+  }
+};
+
+// Issue an interview-scoped capability for an authenticated recruiter opening
+// the public feedback form. Public pages remain closed to bare identifiers;
+// the internal UI must request the same revocable credential used in emails.
+const issuePublicFeedbackAccess = async (req, res) => {
+  try {
+    const { interviewId } = req.params;
+    const organizationId = req.user?.currentOrganization;
+    const interview = await Interview.findById(interviewId)
+      .select('candidateId organizationId jobId status publicFeedbackRevokedAt');
+
+    if (
+      !interview
+      || !organizationId
+      || !(await publicFeedbackCapability.belongsToOrganization(interview, organizationId))
+    ) {
+      return res.status(404).json({
+        code: 'PUBLIC_FEEDBACK_ACCESS_NOT_FOUND',
+        msg: 'Public feedback access was not found'
+      });
+    }
+
+    const capability = await publicFeedbackCapability.issue(interview._id);
+    if (!capability) {
+      return res.status(404).json({
+        code: 'PUBLIC_FEEDBACK_ACCESS_NOT_FOUND',
+        msg: 'Public feedback access was not found'
+      });
+    }
+
+    return res.json({
+      success: true,
+      accessToken: capability.token,
+      expiresAt: capability.expiresAt
+    });
+  } catch (error) {
+    console.error('Issue public feedback access error:', error.message);
+    return res.status(500).json({
+      code: 'PUBLIC_FEEDBACK_ACCESS_FAILED',
+      msg: 'Unable to open the feedback form'
     });
   }
 };
@@ -4826,9 +4887,10 @@ const analyzeTeamComments = async (req, res) => {
     const analysisResult = await azureService.analyzeTeamComments(commentsData);
     
     if (!analysisResult.success) {
-      return res.status(500).json({
+      return res.status(analysisResult.statusCode || 500).json({
         success: false,
         error: 'Failed to analyze team comments',
+        code: analysisResult.code,
         details: analysisResult.error,
         rawResponse: analysisResult.rawResponse
       });
@@ -4862,9 +4924,10 @@ const analyzeTeamComments = async (req, res) => {
     
   } catch (error) {
     console.error('Analyze team comments error:', error);
-    res.status(500).json({
+    res.status(error.statusCode || 500).json({
       success: false,
       error: 'Server error analyzing team comments',
+      code: error.code,
       details: error.message
     });
   }
@@ -5639,7 +5702,7 @@ const scheduleMultiCandidateInterview = async (req, res) => {
                   jobDetailsPdfAttached: hasJobDetailsPdf
                 };
                 
-                // Send the email - Use Nylas if available, fallback to Brevo
+                // Send the email - Use Nylas if available, fallback to the shared Seemplify mail service
                 const useNylasEmail = interviewer.nylasGrantId && process.env.USE_NYLAS_FOR_INTERVIEW_EMAILS === 'true';
                 const maxEmailAttempts = 2;
                 let emailSent = false;
@@ -5663,7 +5726,7 @@ const scheduleMultiCandidateInterview = async (req, res) => {
                       );
 
                       if (!nylasResult.success) {
-                        console.log(`📧 Nylas failed for ${candidateName}, falling back to Brevo`);
+                        console.log(`📧 Nylas failed for ${candidateName}, falling back to the Seemplify mail service`);
                         await emailService.sendInterviewInviteEmail(
                           candidate.email,
                           templateData,
@@ -5674,7 +5737,7 @@ const scheduleMultiCandidateInterview = async (req, res) => {
                         );
                       }
                     } else {
-                      console.log(`📧 Using Brevo email service for ${candidateName} (attempt ${attempt}/${maxEmailAttempts})`);
+                      console.log(`📧 Using the Seemplify mail service for ${candidateName} (attempt ${attempt}/${maxEmailAttempts})`);
                       await emailService.sendInterviewInviteEmail(
                         candidate.email,
                         templateData,
@@ -5814,7 +5877,10 @@ const scheduleMultiCandidateInterview = async (req, res) => {
           formattedTime: `${formattedSlotDate} at ${formattedSlotTime}`,
           duration: slot.duration,
           interviewId: interview._id,
-          feedbackUrl: `${process.env.FRONTEND_URL || 'https://smarthr.aiinnigeria.com'}/public/feedback/${interview._id}`,
+          feedbackUrl: await publicFeedbackCapability.feedbackUrl(
+            interview._id,
+            process.env.FRONTEND_URL || 'https://smarthr.aiinnigeria.com'
+          ),
           meetingLink: meetingLink || ''
         };
         
@@ -6049,7 +6115,7 @@ Best regards,
           notetakerResponse = await nylasV3Service.createStandaloneNotetaker(
             meetingLink,
             {
-              name: "SmartHR Notetaker Bot",
+              name: 'Nyla',
               videoRecording: true,
               audioRecording: true,
               transcription: true,
@@ -6064,7 +6130,7 @@ Best regards,
           notetakerResponse = await nylasV3Service.createStandaloneNotetaker(
             meetingLink,
             {
-              name: "SmartHR Notetaker Bot",
+              name: 'Nyla',
               videoRecording: true,
               audioRecording: true,
               transcription: true,
@@ -6692,6 +6758,7 @@ module.exports = {
   deleteInterviewComment,
   // New Question-Based Feedback functionality
   getInterviewQuestions,
+  issuePublicFeedbackAccess,
   addQuestionFeedback,
   addPublicFeedback,
   addBulkPublicFeedback,

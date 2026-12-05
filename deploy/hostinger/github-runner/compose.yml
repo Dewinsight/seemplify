@@ -1,0 +1,114 @@
+services:
+  seemplify-worker:
+    build:
+      context: .
+    image: dewinsight/actions-runner:2.336.0
+    restart: unless-stopped
+    environment:
+      RUNNER_URL: https://github.com/Dewinsight
+      RUNNER_TOKEN: ${RUNNER_TOKEN:-}
+      RUNNER_NAME: kvm8-seemplify-worker
+      RUNNER_LABELS: dewinsight-kvm8,dewinsight-kvm8-seemplify
+      RUNNER_GROUP: ${RUNNER_GROUP:-kvm8-shared}
+      RUNNER_MANUALLY_TRAP_SIG: '1'
+    volumes:
+    - seemplify-worker-state:/runner
+    cpus: 2.0
+    cpu_shares: 256
+    mem_limit: 4g
+    memswap_limit: 4g
+    pids_limit: 2048
+    oom_score_adj: 500
+    stop_grace_period: 45s
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 4G
+          pids: 2048
+  workspace-worker:
+    build:
+      context: .
+    image: dewinsight/actions-runner:2.336.0
+    restart: unless-stopped
+    environment:
+      RUNNER_URL: https://github.com/Dewinsight
+      RUNNER_TOKEN: ${RUNNER_TOKEN:-}
+      RUNNER_NAME: kvm8-workspace-worker
+      RUNNER_LABELS: dewinsight-kvm8-workspace
+      RUNNER_GROUP: ${RUNNER_GROUP:-kvm8-shared}
+      RUNNER_MANUALLY_TRAP_SIG: '1'
+    volumes:
+    - workspace-worker-state:/runner
+    cpus: 2.0
+    cpu_shares: 256
+    mem_limit: 4g
+    memswap_limit: 4g
+    pids_limit: 2048
+    oom_score_adj: 500
+    stop_grace_period: 45s
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 4G
+          pids: 2048
+  control:
+    build:
+      context: .
+    image: dewinsight/actions-runner:2.336.0
+    restart: unless-stopped
+    environment:
+      RUNNER_URL: https://github.com/Dewinsight
+      RUNNER_TOKEN: ${RUNNER_TOKEN:-}
+      RUNNER_NAME: kvm8-deploy-controller
+      RUNNER_LABELS: dewinsight-kvm8-control
+      RUNNER_GROUP: ${RUNNER_GROUP:-kvm8-shared}
+      RUNNER_MANUALLY_TRAP_SIG: '1'
+    volumes:
+    - control-state:/runner
+    cpus: 0.5
+    cpu_shares: 128
+    mem_limit: 1g
+    memswap_limit: 1g
+    pids_limit: 512
+    oom_score_adj: 750
+    stop_grace_period: 45s
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 1G
+          pids: 512
+  seemplify-worker-2:
+    build:
+      context: .
+    image: dewinsight/actions-runner:2.336.0
+    restart: unless-stopped
+    environment:
+      RUNNER_URL: ${SEEMPLIFY_RUNNER_URL:-https://github.com/Dewinsight}
+      RUNNER_TOKEN: ${SEEMPLIFY_RUNNER_TOKEN:-${RUNNER_TOKEN:-}}
+      RUNNER_NAME: kvm8-seemplify-worker-2
+      RUNNER_LABELS: dewinsight-kvm8,dewinsight-kvm8-seemplify
+      RUNNER_GROUP: ${SEEMPLIFY_RUNNER_GROUP-kvm8-shared}
+      RUNNER_MANUALLY_TRAP_SIG: '1'
+    volumes:
+    - seemplify-worker-2-state:/runner
+    cpus: 2.0
+    cpu_shares: 256
+    mem_limit: 4g
+    memswap_limit: 4g
+    pids_limit: 2048
+    oom_score_adj: 500
+    stop_grace_period: 45s
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 4G
+          pids: 2048
+volumes:
+  seemplify-worker-state: null
+  workspace-worker-state: null
+  control-state: null
+  seemplify-worker-2-state: null

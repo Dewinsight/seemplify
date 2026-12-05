@@ -518,6 +518,13 @@
   cursor: pointer;
   text-align: left;
   transition: all 0.15s;
+  min-height: 44px;
+}
+
+.admin-theme-dropdown .admin-theme-toggle:focus-visible,
+.admin-theme-menu .theme-option:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 
 .admin-theme-menu .theme-option:hover {
@@ -1401,4 +1408,36 @@ html[data-theme="light"] {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+.platform-settings-tabs {
+  display: flex;
+  gap: 24px;
+  margin: 0 0 24px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+}
+
+.platform-settings-tab {
+  flex: 0 0 auto;
+  margin-bottom: -1px;
+  padding: 10px 1px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.platform-settings-tab:hover {
+  color: var(--text);
+}
+
+.platform-settings-tab.active {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.platform-settings-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }

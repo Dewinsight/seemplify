@@ -10,9 +10,16 @@ export const repositoryDir = path.resolve(projectDir, '..');
 
 dotenv.config({ path: path.join(backendDir, '.env') });
 
-function loadSharedBrevoEnvironment() {
-  const configured = process.env.BREVO_ENV_FILE
-    ? path.resolve(backendDir, process.env.BREVO_ENV_FILE)
+const sharedMailEnvironmentKeys = ['MAIL_API_TOKEN', 'MAIL_API_BASE_URL', 'MAIL_FROM_EMAIL', 'MAIL_FROM_NAME'] as const;
+
+/**
+ * Optional compatibility loader for operator-managed shared environment files.
+ * Production deployments should use this application's own MAIL_API_TOKEN or
+ * MAIL_API_TOKEN_FILE so its credential can be rotated/revoked independently.
+ */
+function loadSharedMailEnvironment() {
+  const configured = process.env.MAIL_ENV_FILE
+    ? path.resolve(backendDir, process.env.MAIL_ENV_FILE)
     : null;
   const candidates = [
     configured,
@@ -25,13 +32,16 @@ function loadSharedBrevoEnvironment() {
   for (const candidate of candidates) {
     if (!fs.existsSync(candidate)) continue;
     const parsed = dotenv.parse(fs.readFileSync(candidate));
-    if (!process.env.BREVO_API_KEY && parsed.BREVO_API_KEY) { process.env.BREVO_API_KEY = parsed.BREVO_API_KEY; source = candidate; }
-    if (!process.env.BREVO_API_URL && parsed.BREVO_API_URL) process.env.BREVO_API_URL = parsed.BREVO_API_URL;
+    for (const key of sharedMailEnvironmentKeys) {
+      if (process.env[key] || !parsed[key]) continue;
+      process.env[key] = parsed[key];
+      if (key === 'MAIL_API_TOKEN') source = candidate;
+    }
   }
   return source;
 }
 
-export const brevoEnvironmentSource = loadSharedBrevoEnvironment();
+export const mailEnvironmentSource = loadSharedMailEnvironment();
 
 const nylasEnvironmentKeys = [
   'NYLAS_CLIENT_ID',
@@ -46,11 +56,13 @@ function loadSharedNylasEnvironment() {
   const configured = process.env.NYLAS_ENV_FILE
     ? path.resolve(backendDir, process.env.NYLAS_ENV_FILE)
     : null;
-  // Nylas is an Experience Management integration. The only supported
-  // shared hand-off is the explicitly approved Recruiter environment.
+  // Compatibility for local development and migration tests only. Production
+  // resolves the active Nylas configuration from Seemplify Identity.
   const candidates = [
     configured,
-    path.join(repositoryDir, 'recruiter', 'backend', '.env')
+    ...((process.env.NODE_ENV || '').toLowerCase() === 'production'
+      ? []
+      : [path.join(repositoryDir, 'recruiter', 'backend', '.env')])
   ].filter((value): value is string => Boolean(value));
   let source: string | null = null;
   for (const candidate of candidates) {
@@ -74,12 +86,22 @@ function resolveFromBackend(value: string) {
   return path.isAbsolute(value) ? value : path.resolve(backendDir, value);
 }
 
+function readOptionalSecretFile(value: string) {
+  try {
+    return fs.readFileSync(resolveFromBackend(value), 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
+const isProduction = String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+
 function boundedNumber(value: unknown, fallback: number, minimum: number, maximum: number) {
   const parsed = Number(value);
   return Math.max(minimum, Math.min(maximum, Number.isFinite(parsed) ? parsed : fallback));
 }
 
-export type KnowledgeEmbeddingProvider = 'qwen-tei' | 'gte-node';
+export type KnowledgeEmbeddingProvider = 'azure-openai' | 'qwen-tei' | 'gte-node' | 'nomic-node';
 
 export interface KnowledgeEmbeddingProfile {
   provider: KnowledgeEmbeddingProvider;
@@ -108,9 +130,31 @@ export const gteKnowledgeEmbeddingProfile: Readonly<KnowledgeEmbeddingProfile> =
   vectorIndexVersion: 'gte-modernbert-v1'
 });
 
+export const nomicKnowledgeEmbeddingProfile: Readonly<KnowledgeEmbeddingProfile> = Object.freeze({
+  provider: 'nomic-node', model: 'nomic-ai/nomic-embed-text-v1.5', revision: 'e9b6763023c676ca8431644204f50c2b100d9aab',
+  dtype: 'q8', dimensions: 768, vectorIndexVersion: 'nomic-embed-text-v1.5-q8-v1'
+});
+export const nomicKnowledgeRerankerProfile = Object.freeze({
+  model: 'nomic-embed-text-v1.5-cosine-reranker', revision: nomicKnowledgeEmbeddingProfile.revision
+});
+
+export const azureKnowledgeEmbeddingProfile: Readonly<KnowledgeEmbeddingProfile> = Object.freeze({
+  provider: 'azure-openai',
+  model: 'text-embedding-3-large',
+  revision: 'f0706db2d8dd64a5f9385fd9ab1713b9083eb881',
+  dtype: 'float32',
+  dimensions: 3072,
+  vectorIndexVersion: 'azure-text-embedding-3-large-v1'
+});
+
 export const bgeKnowledgeRerankerProfile = Object.freeze({
   model: 'BAAI/bge-reranker-v2-m3',
   revision: '953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e'
+});
+
+export const azureKnowledgeRerankerProfile = Object.freeze({
+  model: 'text-embedding-3-large-cosine-reranker',
+  revision: azureKnowledgeEmbeddingProfile.revision
 });
 
 function configuredInteger(value: unknown, fallback: number, minimum: number, maximum: number, name: string) {
@@ -148,11 +192,12 @@ export function resolveKnowledgeEmbeddingConfiguration(environment: NodeJS.Proce
   const providerValue = forceQwen
     ? 'qwen-tei'
     : String(environment.EXPERIENCE_EMBEDDING_PROVIDER || 'gte-node').trim().toLowerCase();
-  if (providerValue !== 'qwen-tei' && providerValue !== 'gte-node') {
-    throw new Error('EXPERIENCE_EMBEDDING_PROVIDER must be either qwen-tei or gte-node.');
+  if (providerValue !== 'azure-openai' && providerValue !== 'qwen-tei' && providerValue !== 'gte-node' && providerValue !== 'nomic-node') {
+    throw new Error('EXPERIENCE_EMBEDDING_PROVIDER must be azure-openai, qwen-tei, or gte-node (or nomic-node).');
   }
   const provider = providerValue as KnowledgeEmbeddingProvider;
-  const defaults = provider === 'gte-node' ? gteKnowledgeEmbeddingProfile : qwenKnowledgeEmbeddingProfile;
+  const defaults = provider === 'nomic-node' ? nomicKnowledgeEmbeddingProfile : provider === 'azure-openai' ? azureKnowledgeEmbeddingProfile
+    : provider === 'gte-node' ? gteKnowledgeEmbeddingProfile : qwenKnowledgeEmbeddingProfile;
   const model = forceQwen ? qwenKnowledgeEmbeddingProfile.model : configuredToken(
     environment.EXPERIENCE_EMBEDDING_MODEL
       || (provider === 'qwen-tei' ? environment.KNOWLEDGE_EMBEDDING_MODEL : undefined),
@@ -204,11 +249,25 @@ export function resolveKnowledgeEmbeddingConfiguration(environment: NodeJS.Proce
         || vectorIndexVersion !== qwenKnowledgeEmbeddingProfile.vectorIndexVersion)) {
     throw new Error('qwen-tei requires the pinned Qwen/Qwen3-Embedding-4B float16 profile and index version.');
   }
+  if (provider === 'azure-openai'
+      && (model !== azureKnowledgeEmbeddingProfile.model || revision !== azureKnowledgeEmbeddingProfile.revision
+        || dtype !== azureKnowledgeEmbeddingProfile.dtype || dimensions !== azureKnowledgeEmbeddingProfile.dimensions
+        || vectorIndexVersion !== azureKnowledgeEmbeddingProfile.vectorIndexVersion)) {
+    throw new Error('azure-openai requires the pinned text-embedding-3-large 3072-dimensional profile and index version.');
+  }
   if (provider === 'gte-node' && qwenRollbackRetained && !dualWrite) {
     throw new Error('gte-node requires dual-write while the Qwen rollback index is retained.');
   }
   if (provider === 'gte-node' && !qwenRollbackRetained && dualWrite) {
     throw new Error('gte-node cannot dual-write to Qwen after the Qwen rollback profile has been retired.');
+  }
+  if (provider === 'nomic-node' && (model !== nomicKnowledgeEmbeddingProfile.model
+      || revision !== nomicKnowledgeEmbeddingProfile.revision || dtype !== 'q8' || dimensions !== 768
+      || vectorIndexVersion !== nomicKnowledgeEmbeddingProfile.vectorIndexVersion || dualWrite || qwenRollbackRetained)) {
+    throw new Error('nomic-node requires its pinned q8 profile, separate index, and no cross-model dual-write.');
+  }
+  if (provider === 'azure-openai' && dualWrite) {
+    throw new Error('azure-openai cannot dual-write into a different embedding space.');
   }
 
   return {
@@ -254,6 +313,28 @@ export const config = {
   host: process.env.HOST || '127.0.0.1',
   port: Math.max(1, Number(process.env.PORT || 5410)),
   publicUrl: String(process.env.PUBLIC_URL || 'http://127.0.0.1:5410').replace(/\/+$/, ''),
+  localAuthEnabled: enabled(process.env.LOCAL_AUTH_ENABLED, !isProduction),
+  oidc: {
+    issuerUrl: String(process.env.IDP_ISSUER_URL || process.env.OIDC_ISSUER
+      || (isProduction ? 'https://auth.seemplifyai.com' : 'http://localhost:4000')).replace(/\/+$/, ''),
+    clientId: String(process.env.OIDC_CLIENT_ID || 'experience-management').trim(),
+    clientSecret: String(process.env.OIDC_CLIENT_SECRET || '').trim(),
+    redirectUri: String(process.env.OIDC_REDIRECT_URI
+      || `${String(process.env.PUBLIC_URL || 'http://127.0.0.1:5410').replace(/\/+$/, '')}/api/auth/oidc/callback`).trim()
+  },
+  sharedAiBaseUrl: String(process.env.SEEMPLIFY_SHARED_AI_URL || process.env.SEEMPLIFY_PLATFORM_API_URL
+    || (isProduction ? 'http://recruiter-backend:5001' : 'http://localhost:5001')).replace(/\/+$/, ''),
+  sharedAiSecret: String(process.env.EXPERIENCE_AI_SHARED_SECRET || '').trim(),
+  idpPlatformConfigurationBaseUrl: String(process.env.IDP_PLATFORM_CONFIGURATION_URL
+    || process.env.IDP_ISSUER_URL || process.env.OIDC_ISSUER
+    || (isProduction ? 'https://auth.seemplifyai.com' : 'http://localhost:4000')).replace(/\/+$/, ''),
+  idpPlatformConfigurationSecret: String(process.env.IDP_PLATFORM_INTEGRATION_HMAC_SECRET
+    || process.env.EXPERIENCE_ADMIN_SSO_SECRET || '').trim(),
+  idpPlatformConfigurationSecretFile: process.env.IDP_PLATFORM_INTEGRATION_HMAC_SECRET_FILE
+    ? resolveFromBackend(process.env.IDP_PLATFORM_INTEGRATION_HMAC_SECRET_FILE)
+    : '',
+  idpPlatformConfigurationTimeoutMs: boundedNumber(process.env.IDP_PLATFORM_CONFIGURATION_TIMEOUT_MS, 5_000, 1_000, 20_000),
+  idpPlatformConfigurationCacheMs: boundedNumber(process.env.IDP_PLATFORM_CONFIGURATION_CACHE_MS, 300_000, 10_000, 3_600_000),
   databasePath: resolveFromBackend(
     process.env.DATABASE_PATH || '../../.local-runtime/experience-management/experience.sqlite'
   ),
@@ -271,7 +352,7 @@ export const config = {
     ),
     ssl: postgresSsl(process.env.POSTGRES_SSL),
     schemaVersion: boundedNumber(process.env.POSTGRES_SCHEMA_VERSION, 1, 1, 1_000_000),
-    runtimeSchemaVersion: boundedNumber(process.env.POSTGRES_RUNTIME_SCHEMA_VERSION, 7, 1, 1_000_000),
+    runtimeSchemaVersion: boundedNumber(process.env.POSTGRES_RUNTIME_SCHEMA_VERSION, 30, 1, 1_000_000),
     sourceSha256: postgresSourceSha256(process.env.POSTGRES_SOURCE_SHA256)
   },
   uploadDir: resolveFromBackend(
@@ -309,6 +390,15 @@ export const config = {
   knowledgeBackfillHeartbeatMs: boundedNumber(process.env.KNOWLEDGE_BACKFILL_HEARTBEAT_MS, 30_000, 5_000, 5 * 60_000),
   knowledgeRetrieveTopK: boundedNumber(process.env.KNOWLEDGE_RETRIEVE_TOP_K, 10, 2, 20),
   knowledgeContextMaxBytes: boundedNumber(process.env.KNOWLEDGE_CONTEXT_MAX_BYTES, 64 * 1024, 8 * 1024, 256 * 1024),
+  journeyIdentityHashKeyFile: resolveFromBackend(
+    process.env.JOURNEY_IDENTITY_HASH_KEY_FILE || '../../.local-runtime/experience-management/journey-identity-hash-key'
+  ),
+  journeyStageWorkerPollMs: boundedNumber(process.env.JOURNEY_STAGE_WORKER_POLL_MS, 750, 100, 60_000),
+  journeyStageWorkerLeaseMs: boundedNumber(process.env.JOURNEY_STAGE_WORKER_LEASE_MS, 60_000, 5_000, 10 * 60_000),
+  journeyStageWorkerBatchSize: boundedNumber(process.env.JOURNEY_STAGE_WORKER_BATCH_SIZE, 25, 1, 100),
+  journeyResearchRefreshPollMs: boundedNumber(process.env.JOURNEY_RESEARCH_REFRESH_POLL_MS, 2_000, 100, 60_000),
+  journeyResearchRefreshLeaseMs: boundedNumber(process.env.JOURNEY_RESEARCH_REFRESH_LEASE_MS, 60_000, 5_000, 10 * 60_000),
+  journeyResearchRefreshBatchSize: boundedNumber(process.env.JOURNEY_RESEARCH_REFRESH_BATCH_SIZE, 10, 1, 100),
   esignStorageDir: resolveFromBackend(
     process.env.ESIGN_STORAGE_DIR || '../../.local-runtime/experience-management/esign'
   ),
@@ -323,14 +413,6 @@ export const config = {
   esignWorkerPollMs: boundedNumber(process.env.ESIGN_WORKER_POLL_MS, 1000, 250, 60_000),
   esignSigningSessionHours: boundedNumber(process.env.ESIGN_SIGNING_SESSION_HOURS, 12, 1, 72),
   frontendDist: resolveFromBackend(process.env.FRONTEND_DIST || '../frontend/dist'),
-  terraGatewayBaseUrl: String(
-    process.env.TERRA_GATEWAY_BASE_URL || process.env.LOCAL_LLM_BASE_URL || 'http://127.0.0.1:11435'
-  ).replace(/\/+$/, ''),
-  terraGatewaySecretFile: resolveFromBackend(
-    process.env.TERRA_GATEWAY_SHARED_SECRET_FILE
-      || process.env.LOCAL_LLM_SHARED_SECRET_FILE
-      || '../../.local-runtime/llm/service-secret'
-  ),
   aiWorkerConcurrency: Math.max(1, Math.min(16, Number(process.env.AI_WORKER_CONCURRENCY || 4))),
   nylasClientId: String(process.env.NYLAS_CLIENT_ID || '').trim(),
   nylasApiKey: String(process.env.NYLAS_API_KEY || '').trim(),
@@ -348,14 +430,20 @@ export const config = {
   nylasMaxMessageBodyBytes: boundedNumber(process.env.NYLAS_MAX_MESSAGE_BODY_BYTES, 128 * 1024, 4 * 1024, 512 * 1024),
   nylasMaxThreadBytes: boundedNumber(process.env.NYLAS_MAX_THREAD_BYTES, 1024 * 1024, 128 * 1024, 4 * 1024 * 1024),
   subscriptionEnforcementEnabled: enabled(process.env.SUBSCRIPTION_ENFORCEMENT_ENABLED),
-  brevoApiKey: process.env.BREVO_API_KEY || '',
-  brevoApiUrl: process.env.BREVO_API_URL || 'https://api.brevo.com/v3/smtp/email',
-  brevoFromEmail: process.env.BREVO_FROM_EMAIL || 'no-reply@seemplifyai.com',
-  brevoFromName: process.env.BREVO_FROM_NAME || 'Seemplify Experience',
+  // The local default only exists so a developer can run the mail service on
+  // this workstation. Production must supply the address explicitly; an empty
+  // value fails closed in mailClient.ts rather than sending anywhere.
+  mailApiBaseUrl: String(process.env.MAIL_API_BASE_URL || (isProduction ? '' : 'http://127.0.0.1:5020')).trim().replace(/\/+$/, ''),
+  mailApiToken: process.env.MAIL_API_TOKEN
+    || readOptionalSecretFile(process.env.MAIL_API_TOKEN_FILE || '../../.local-runtime/mail/experience-management.bearer'),
+  mailFromEmail: process.env.MAIL_FROM_EMAIL || 'no-reply@seemplifyai.com',
+  mailFromName: process.env.MAIL_FROM_NAME || 'Seemplify Experience',
+  mailTimeoutMs: boundedNumber(process.env.MAIL_TIMEOUT_MS, 15_000, 2_000, 60_000),
   emailMode: String(process.env.EMAIL_MODE || 'send').toLowerCase(),
-  // Brevo currently retains an idempotency key for 30 minutes. Keep one minute
-  // of safety margin so no retry is dispatched at the documented boundary.
-  brevoIdempotencyTtlMinutes: boundedNumber(process.env.BREVO_IDEMPOTENCY_TTL_MINUTES, 29, 5, 29),
+  // Bound on how long a stored idempotency key is assumed to still deduplicate
+  // at the mail service. A delivery whose outcome is unknown past this window is
+  // failed instead of retried, so an unknown state never becomes a double send.
+  mailIdempotencyTtlMinutes: boundedNumber(process.env.MAIL_IDEMPOTENCY_TTL_MINUTES, 29, 5, 1440),
   brevoWebhookSecretFile: resolveFromBackend(
     process.env.BREVO_WEBHOOK_SECRET_FILE || '../../.local-runtime/experience-management/brevo-webhook-secret'
   ),

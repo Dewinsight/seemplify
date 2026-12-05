@@ -9,10 +9,17 @@ import { sendEmailVerificationEmail, sendExistingAccountSignupNotice, sendPasswo
 import { EsignError, getRecipientAccountInvitation } from './esign.js';
 import {
   ensureDefaultSpaceForUser, listPendingSpaceInvitationsForAccount, pendingSpaceInvitationForSignup,
-  renamePersonalSpaceForUser, spaceSession
+  idpPermissionsForSpaceUser, renamePersonalSpaceForUser, spaceSession, syncIdpOrganizationsForUser,
+  type IdpOrganizationClaim
 } from './spaces.js';
 import { ensureConfiguredRootPlatformRole } from './platformSchema.js';
-import { ensureConfiguredAdministratorEnterprise, ensureExistingSubscriptionsGrandfathered } from './subscriptionEntitlements.js';
+import {
+  activeControlPlaneRoleIds, controlPlanePermissionsForUser, platformPermissionCatalog
+} from './platformRbac.js';
+import {
+  effectiveSubscriptionForSpace, ensureConfiguredAdministratorEnterprise, ensureExistingSubscriptionsGrandfathered
+} from './subscriptionEntitlements.js';
+import { recordPlatformAuditEvent } from './platformAudit.js';
 
 const cookieName = 'seemplify_experience_session';
 const resetLifetimeMs = 30 * 60_000;
@@ -161,7 +168,16 @@ function onboardingRequired(profile: AccountProfile) {
 
 function sessionPayload(user: SessionUser) {
   const profile = profileForUser(user);
+  const spaces = spaceSession(user.id);
+  const effectiveSubscription = spaces.activeSpace ? effectiveSubscriptionForSpace(spaces.activeSpace.id) : null;
   const platformRoles = platformRolesForUser(user.id);
+  const adminRoles = activeControlPlaneRoleIds(user.id);
+  const adminPermissions = isRootPlatformAdmin(user.id)
+    ? platformPermissionCatalog.map((permission) => permission.id)
+    : controlPlanePermissionsForUser(user.id);
+  const productPermissions = spaces.activeSpace
+    ? idpPermissionsForSpaceUser(spaces.activeSpace.id, user.id)
+    : null;
   return {
     authenticated: true,
     user: { id: user.id, email: user.email, name: user.name, role: user.role },
@@ -170,11 +186,22 @@ function sessionPayload(user: SessionUser) {
     onboardingRequired: onboardingRequired(profile),
     profile,
     permissions: {
-      platformAdmin: platformRoles.length > 0 || isRootPlatformAdmin(user.id),
+      platformAdmin: platformRoles.length > 0 || adminRoles.length > 0 || isRootPlatformAdmin(user.id),
       rootPlatformAdmin: isRootPlatformAdmin(user.id),
-      platformRoles
+      platformRoles,
+      adminRoles,
+      adminPermissions
     },
-    ...spaceSession(user.id),
+    productPermissions: productPermissions === null ? null : [...productPermissions],
+    ...spaces,
+    subscription: effectiveSubscription ? {
+      planCode: effectiveSubscription.plan.code,
+      planName: effectiveSubscription.plan.name,
+      features: effectiveSubscription.plan.features,
+      limits: effectiveSubscription.plan.limits,
+      status: effectiveSubscription.subscriptionStatus,
+      source: effectiveSubscription.source
+    } : null,
     pendingSpaceInvitations: user.emailVerifiedAt ? listPendingSpaceInvitationsForAccount(user) : []
   };
 }
@@ -182,6 +209,14 @@ function sessionPayload(user: SessionUser) {
 function authenticatedResponse(response: Response, user: SessionUser, status = 200) {
   response.setHeader('Set-Cookie', cookie(makeSession(user), config.sessionHours * 3600));
   return response.status(status).json(sessionPayload(user));
+}
+
+export function setAuthenticatedSessionCookie(response: Response, user: SessionUser) {
+  response.setHeader('Set-Cookie', cookie(makeSession(user), config.sessionHours * 3600));
+}
+
+export function clearAuthenticatedSessionCookie(response: Response) {
+  response.setHeader('Set-Cookie', cookie('', 0));
 }
 
 const limits = new Map<string, number[]>();
@@ -211,6 +246,155 @@ function userByEmail(email: string) {
     FROM users WHERE email=?`).get(email) as UserRow | undefined;
 }
 
+const idpPasswordMarker = 'oidc$';
+
+function idpSubjectFromPasswordHash(value: unknown) {
+  const marker = String(value || '');
+  if (!marker.startsWith(idpPasswordMarker)) return null;
+  try { return Buffer.from(marker.slice(idpPasswordMarker.length), 'base64url').toString('utf8').trim() || null; }
+  catch { return null; }
+}
+
+function idpPasswordHash(subject: string) {
+  return `${idpPasswordMarker}${Buffer.from(subject, 'utf8').toString('base64url')}`;
+}
+
+export function idpSubjectForUser(userId: string) {
+  const row = db.prepare('SELECT password_hash FROM users WHERE id=?').get(userId) as { password_hash?: string } | undefined;
+  return idpSubjectFromPasswordHash(row?.password_hash);
+}
+
+type IdpClaims = {
+  sub?: unknown;
+  email?: unknown;
+  email_verified?: unknown;
+  name?: unknown;
+  preferred_username?: unknown;
+  organizations?: unknown;
+  current_organization?: unknown;
+  currentOrganization?: unknown;
+};
+
+function experiencePermissions(value: Record<string, unknown>) {
+  const authorization = value.authorization && typeof value.authorization === 'object' && !Array.isArray(value.authorization)
+    ? value.authorization as Record<string, unknown> : null;
+  const permissionsByApp = authorization?.permissionsByApp && typeof authorization.permissionsByApp === 'object'
+    ? authorization.permissionsByApp as Record<string, unknown>
+    : (value.appPermissions && typeof value.appPermissions === 'object'
+      ? value.appPermissions as Record<string, unknown> : null);
+  if (!permissionsByApp || !Object.prototype.hasOwnProperty.call(permissionsByApp, 'experience-management')) return null;
+  const permissions = permissionsByApp['experience-management'];
+  return Array.isArray(permissions) ? permissions.map(String) : [];
+}
+
+function normalizedIdpIdentity(claims: IdpClaims) {
+  const subject = String(claims.sub || '').trim();
+  const email = normalizeEmail(claims.email);
+  const name = String(claims.name || claims.preferred_username || email).trim().replace(/\s+/g, ' ').slice(0, 100);
+  if (!subject || !email || claims.email_verified !== true) {
+    throw new AccountProvisionError('The identity provider did not return a verified email and stable subject.', 400,
+      'OIDC_IDENTITY_INCOMPLETE');
+  }
+  return { subject, email, name: name.length >= 2 ? name : email };
+}
+
+function findOrLinkIdpUser(claims: IdpClaims) {
+  const identity = normalizedIdpIdentity(claims);
+  let user = userByEmail(identity.email);
+  const linkedSubject = idpSubjectFromPasswordHash(user?.password_hash);
+  if (linkedSubject && linkedSubject !== identity.subject) {
+    throw new AccountProvisionError('This email is already linked to another Seemplify identity.', 409,
+      'OIDC_ACCOUNT_CONFLICT');
+  }
+  if (!user) {
+    const unusablePassword = `Idp-${crypto.randomBytes(36).toString('base64url')}-7aA`;
+    createUser(identity.email, identity.name, unusablePassword, undefined, { verified: true, onboarded: true });
+    user = userByEmail(identity.email);
+  }
+  if (!user) throw new AccountProvisionError('The Experience account could not be provisioned.', 500);
+  const now = new Date().toISOString();
+  db.prepare(`UPDATE users SET name=?,password_hash=?,email_verified_at=COALESCE(email_verified_at,?),
+    password_claim_required=0,account_status='active',last_login_at=?,updated_at=? WHERE id=?`)
+    .run(identity.name, idpPasswordHash(identity.subject), now, now, now, user.id);
+  markBootstrapAccountReady(user.id);
+  const linked = userByEmail(identity.email)!;
+  return {
+    id: linked.id, email: linked.email, name: identity.name, role: linked.role,
+    sessionVersion: Number(linked.session_version), emailVerifiedAt: linked.email_verified_at
+  } satisfies SessionUser;
+}
+
+function experienceOrganizationClaims(claims: IdpClaims) {
+  const organizations = Array.isArray(claims.organizations) ? claims.organizations : [];
+  return organizations.flatMap((candidate): IdpOrganizationClaim[] => {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return [];
+    const value = candidate as Record<string, unknown>;
+    const id = String(value.id || '').trim();
+    const name = String(value.name || '').trim();
+    const access = value.appAccess && typeof value.appAccess === 'object' && !Array.isArray(value.appAccess)
+      ? value.appAccess as Record<string, unknown> : null;
+    const selected = String(access?.mode || '').toLowerCase() === 'selected';
+    const appIds = Array.isArray(access?.appIds) ? access.appIds.map(String) : [];
+    if (!id || !name || (selected && !appIds.includes('experience-management'))) return [];
+    const authorization = value.authorization && typeof value.authorization === 'object' && !Array.isArray(value.authorization)
+      ? value.authorization as Record<string, unknown> : null;
+    return [{
+      id,
+      name,
+      role: String(value.role || 'member'),
+      permissions: experiencePermissions(value),
+      authorizationRevision: Number(authorization?.organizationRevision || 0) || null
+    }];
+  });
+}
+
+export function provisionIdpIdentity(claims: IdpClaims) {
+  const organizations = experienceOrganizationClaims(claims);
+  if (!organizations.length) {
+    throw new AccountProvisionError('Your Seemplify organization has not granted access to Experience Management.', 403,
+      'EXPERIENCE_ACCESS_DENIED');
+  }
+  const user = findOrLinkIdpUser(claims);
+  const current = (claims.current_organization || claims.currentOrganization) as Record<string, unknown> | null;
+  syncIdpOrganizationsForUser({
+    user,
+    organizations,
+    currentOrganizationId: String(current?.id || '').trim() || null
+  });
+  return user;
+}
+
+function ensureActivePlatformRole(userId: string, role: PlatformRole, reason: string) {
+  const existing = db.prepare(`SELECT id FROM platform_role_assignments
+    WHERE user_id=? AND role=? AND revoked_at IS NULL LIMIT 1`).get(userId, role);
+  if (existing) return;
+  const now = new Date().toISOString();
+  db.prepare(`INSERT INTO platform_role_assignments
+    (id,user_id,role,granted_by_user_id,granted_at,revoked_by_user_id,revoked_at,reason)
+    VALUES (?,?,?,?,?,NULL,NULL,?)`).run(crypto.randomUUID(), userId, role, userId, now, reason);
+}
+
+const IDP_ADMIN_ROLE_REASON = 'Managed by Seemplify IdP administrator SSO';
+
+function syncIdpAdminPlatformRole(userId: string, role: PlatformRole) {
+  const now = new Date().toISOString();
+  db.prepare(`UPDATE platform_role_assignments
+    SET revoked_by_user_id=?,revoked_at=?
+    WHERE user_id=? AND revoked_at IS NULL AND reason=? AND role<>?`)
+    .run(userId, now, userId, IDP_ADMIN_ROLE_REASON, role);
+  ensureActivePlatformRole(userId, role, IDP_ADMIN_ROLE_REASON);
+}
+
+export function provisionIdpAdminIdentity(claims: IdpClaims & { isSuperAdmin?: unknown; isSystemAdmin?: unknown }) {
+  if (claims.isSuperAdmin !== true && claims.isSystemAdmin !== true) {
+    throw new AccountProvisionError('Seemplify administrator access is required.', 403, 'IDP_ADMIN_REQUIRED');
+  }
+  const user = findOrLinkIdpUser({ ...claims, email_verified: true });
+  ensureDefaultSpaceForUser(user);
+  syncIdpAdminPlatformRole(user.id, claims.isSuperAdmin === true ? 'superadmin' : 'support');
+  return user;
+}
+
 export function platformRolesForUser(userId: string): PlatformRole[] {
   const rows = db.prepare(`SELECT role FROM platform_role_assignments
     WHERE user_id=? AND revoked_at IS NULL ORDER BY CASE role WHEN 'superadmin' THEN 0 ELSE 1 END,role`).all(userId) as Array<{ role: string }>;
@@ -224,7 +408,8 @@ export function isRootPlatformAdmin(userId: string) {
 }
 
 export function isPlatformAdmin(userId: string) {
-  return isRootPlatformAdmin(userId) || platformRolesForUser(userId).length > 0;
+  return isRootPlatformAdmin(userId) || platformRolesForUser(userId).length > 0
+    || activeControlPlaneRoleIds(userId).length > 0;
 }
 
 function createUser(email: string, name: string, password: string, spaceName?: unknown, options: { verified?: boolean; onboarded?: boolean } = {}) {
@@ -242,6 +427,55 @@ function createUser(email: string, name: string, password: string, spaceName?: u
     ensureDefaultSpaceForUser({ id, name }, spaceName);
   })();
   return { id, email, name, role, sessionVersion: 1, emailVerifiedAt: verifiedAt } satisfies SessionUser;
+}
+
+export class AccountProvisionError extends Error {
+  status: number;
+  code: string;
+
+  constructor(message: string, status = 400, code = 'ACCOUNT_PROVISION_FAILED') {
+    super(message);
+    this.name = 'AccountProvisionError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export async function provisionUserInvitation(input: { email: string; name: string; spaceName?: string }) {
+  const email = normalizeEmail(input.email);
+  const name = String(input.name || '').trim().replace(/\s+/g, ' ');
+  const spaceName = input.spaceName === undefined ? undefined : String(input.spaceName || '').trim().replace(/\s+/g, ' ');
+  if (!email) throw new AccountProvisionError('Enter a valid email address.', 400, 'USER_EMAIL_INVALID');
+  if (name.length < 2 || name.length > 100) {
+    throw new AccountProvisionError('Name must be between 2 and 100 characters.', 400, 'USER_NAME_INVALID');
+  }
+  if (spaceName !== undefined && spaceName && (spaceName.length < 2 || spaceName.length > 100)) {
+    throw new AccountProvisionError('Space name must be between 2 and 100 characters.', 400, 'SPACE_NAME_INVALID');
+  }
+  if (userByEmail(email)) throw new AccountProvisionError('A user with that email already exists.', 409, 'USER_EMAIL_EXISTS');
+  const created = db.transaction(() => {
+    const unusablePassword = `Provisioned-${crypto.randomBytes(32).toString('base64url')}-7aA`;
+    const user = createUser(email, name, unusablePassword, spaceName);
+    db.prepare('UPDATE users SET password_claim_required=1,updated_at=? WHERE id=?')
+      .run(new Date().toISOString(), user.id);
+    const verification = createEmailVerificationToken(user, null, false, true, null);
+    return { user, verification };
+  })();
+  let delivery: 'sent' | 'failed' = 'sent';
+  try { await deliverEmailVerification(created.verification); }
+  catch (error) {
+    delivery = 'failed';
+    console.error('Provisioned user invitation delivery failed:', error instanceof Error ? error.message : String(error));
+  }
+  return {
+    user: { id: created.user.id, email: created.user.email, name: created.user.name },
+    invitation: {
+      requestId: created.verification.id,
+      expiresAt: created.verification.expiresAt,
+      delivery: { state: delivery },
+      requiresPasswordSetup: true
+    }
+  };
 }
 
 function markBootstrapAccountReady(userId: string) {
@@ -270,8 +504,8 @@ export function bootstrapAdminAccount() {
     ensureConfiguredAdministratorEnterprise(existing.id);
     return existing.id;
   }
-  const password = readRequired(config.adminPasswordFile, 'Admin password');
-  const created = createUser(config.adminEmail, 'Workspace admin', password, undefined, { verified: true, onboarded: true });
+  const unusablePassword = `Idp-bootstrap-${crypto.randomBytes(36).toString('base64url')}-7aA`;
+  const created = createUser(config.adminEmail, 'Workspace admin', unusablePassword, undefined, { verified: true, onboarded: true });
   if (created.role !== 'owner') db.prepare("UPDATE users SET role='owner',updated_at=? WHERE id=?").run(new Date().toISOString(), created.id);
   ensureConfiguredRootPlatformRole(created.id);
   ensureExistingSubscriptionsGrandfathered();
@@ -808,7 +1042,7 @@ export async function forgotPassword(request: Request, response: Response) {
   const attemptId = user ? beginAccountEmailAttempt(user.id, 'password_reset', true) : null;
   if (user && attemptId) {
     const issued = createPasswordResetToken(user, null, false);
-    void sendPasswordResetEmail({ email: issued.user.email, name: issued.user.name, token: issued.token }).then(() => {
+    void sendPasswordResetEmail({ resetId: issued.id, email: issued.user.email, name: issued.user.name, token: issued.token }).then(() => {
       const deliveredAt = new Date().toISOString();
       db.transaction(() => {
         // A replacement becomes authoritative only after the provider accepts
@@ -962,6 +1196,16 @@ export function completeAccountOnboarding(request: Request, response: Response) 
       .run(user.id, parsed.data.jobTitle, parsed.data.organizationName, parsed.data.timezone, parsed.data.primaryGoal,
         currentOnboardingVersion, now, now, now);
     if (parsed.data.spaceName) renamePersonalSpaceForUser(user.id, parsed.data.spaceName);
+    recordPlatformAuditEvent({
+      request,
+      action: 'onboarding_completed',
+      actorUserId: user.id,
+      actorRole: 'workspace_user',
+      targetType: 'user',
+      targetId: user.id,
+      reason: 'Account onboarding completed.',
+      after: { flow_version: String(currentOnboardingVersion) }
+    });
   })();
   return response.json(sessionPayload({ ...user, name: parsed.data.name }));
 }
@@ -993,8 +1237,10 @@ export function session(request: Request, response: Response) {
     onboardingRequired: false,
     profile: null,
     permissions: { platformAdmin: false, rootPlatformAdmin: false, platformRoles: [] },
+    productPermissions: null,
     spaces: [],
     activeSpace: null,
+    subscription: null,
     pendingSpaceInvitations: []
   });
 }

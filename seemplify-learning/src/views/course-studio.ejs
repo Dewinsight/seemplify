@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en" data-learning-ui>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/css/main.css">
   <link rel="stylesheet" href="/css/public-lms.css?v=20260304-2">
   <link rel="stylesheet" href="/css/public-lms-refresh.css?v=20260304-11">
-  <script src="/js/theme.js?v=2"></script>
+  <script src="/js/theme.js?v=3"></script>
   <style>
     :root {
       --studio-bg: #eef3f8;
@@ -23,6 +23,19 @@
       --studio-shell-width: 1320px;
       --studio-shadow-soft: 0 18px 42px -34px rgba(15, 23, 42, 0.42);
       --studio-shadow-card: 0 26px 50px -38px rgba(15, 23, 42, 0.4);
+    }
+    [data-theme="dark"] {
+      --studio-bg: var(--seem-canvas, #0f0e13);
+      --studio-surface: var(--seem-surface, #18161f);
+      --studio-soft: var(--seem-surface-soft, #211e29);
+      --studio-border: var(--seem-line, #312d39);
+      --studio-border-strong: var(--seem-line-strong, #46404f);
+      --studio-text: var(--seem-text, #f7f5fa);
+      --studio-muted: var(--seem-muted, #bbb5c2);
+      --studio-primary: var(--seem-brand-strong, #b8a4ff);
+      --studio-accent: var(--seem-warning, #f3bd58);
+      --studio-shadow-soft: none;
+      --studio-shadow-card: none;
     }
     body.public-site.lmsv-course-studio-page {
       background:
@@ -1103,6 +1116,122 @@
         transform: translateY(0);
       }
     }
+    [data-theme="dark"] body.public-site.lmsv-course-studio-page,
+    [data-theme="dark"] body.lmsv-course-studio-page.studio-admin {
+      background: var(--studio-bg);
+      color: var(--studio-text);
+    }
+    [data-theme="dark"] .studio-rail,
+    [data-theme="dark"] .studio-card,
+    [data-theme="dark"] .studio-main > .studio-card:first-of-type,
+    [data-theme="dark"] .rail-link,
+    [data-theme="dark"] .rail-link:hover,
+    [data-theme="dark"] .rail-pill,
+    [data-theme="dark"] .hero-metric,
+    [data-theme="dark"] .pill,
+    [data-theme="dark"] .form-grid > .banner-upload-section,
+    [data-theme="dark"] .input,
+    [data-theme="dark"] textarea.input,
+    [data-theme="dark"] select.input,
+    [data-theme="dark"] .builder,
+    [data-theme="dark"] .builder-chapter,
+    [data-theme="dark"] .builder-lesson,
+    [data-theme="dark"] .builder-preview,
+    [data-theme="dark"] .studio-lane-card,
+    [data-theme="dark"] .course-item,
+    [data-theme="dark"] .course-item-stat,
+    [data-theme="dark"] .course-review-feedback,
+    [data-theme="dark"] .course-feedback-item,
+    [data-theme="dark"] .course-feedback-reply,
+    [data-theme="dark"] .course-feedback-empty,
+    [data-theme="dark"] .empty,
+    [data-theme="dark"] .wizard-shell,
+    [data-theme="dark"] .wizard-step,
+    [data-theme="dark"] .wizard-review-card,
+    [data-theme="dark"] .checkbox-field {
+      border-color: var(--studio-border);
+      background: var(--studio-surface);
+      color: var(--studio-text);
+      box-shadow: none;
+    }
+    [data-theme="dark"] .builder,
+    [data-theme="dark"] .builder-lesson,
+    [data-theme="dark"] .course-item-stat,
+    [data-theme="dark"] .course-feedback-reply,
+    [data-theme="dark"] .course-feedback-empty,
+    [data-theme="dark"] .empty,
+    [data-theme="dark"] .wizard-shell {
+      background: var(--studio-soft);
+    }
+    [data-theme="dark"] .rail-link.active,
+    [data-theme="dark"] .wizard-step.active,
+    [data-theme="dark"] .wizard-step.complete {
+      border-color: var(--seem-brand, #9b7cff);
+      background: var(--seem-brand-soft, rgba(112, 71, 235, 0.18));
+      color: var(--studio-text);
+    }
+    [data-theme="dark"] .rail-head h1,
+    [data-theme="dark"] .rail-pill strong,
+    [data-theme="dark"] .hero-head h2,
+    [data-theme="dark"] .section-head h3,
+    [data-theme="dark"] .subsection-title,
+    [data-theme="dark"] .hero-metric strong,
+    [data-theme="dark"] .builder-chapter-head strong,
+    [data-theme="dark"] .builder-lesson-head strong,
+    [data-theme="dark"] .studio-lane-card strong,
+    [data-theme="dark"] .course-item-title,
+    [data-theme="dark"] .course-item-meta strong,
+    [data-theme="dark"] .course-item-stat strong,
+    [data-theme="dark"] .course-review-feedback-head h4,
+    [data-theme="dark"] .course-feedback-head strong,
+    [data-theme="dark"] .course-feedback-reply strong,
+    [data-theme="dark"] .course-feedback-empty strong,
+    [data-theme="dark"] details summary,
+    [data-theme="dark"] .wizard-pane-head h4,
+    [data-theme="dark"] .wizard-review-card strong,
+    [data-theme="dark"] .checkbox-field {
+      color: var(--studio-text);
+    }
+    [data-theme="dark"] .rail-head p,
+    [data-theme="dark"] .rail-pill small,
+    [data-theme="dark"] .hero-metric small,
+    [data-theme="dark"] .subtle-note,
+    [data-theme="dark"] .banner-upload-placeholder span,
+    [data-theme="dark"] .builder-preview,
+    [data-theme="dark"] .builder-preview-note,
+    [data-theme="dark"] .builder-legacy-note,
+    [data-theme="dark"] .studio-lane-card span,
+    [data-theme="dark"] .course-item-meta,
+    [data-theme="dark"] .course-item-stat small,
+    [data-theme="dark"] .course-review-feedback-note,
+    [data-theme="dark"] .course-review-feedback-copy,
+    [data-theme="dark"] .course-feedback-copy,
+    [data-theme="dark"] .course-feedback-reply-copy,
+    [data-theme="dark"] .course-feedback-empty p,
+    [data-theme="dark"] .wizard-pane-head p,
+    [data-theme="dark"] .wizard-review-card small,
+    [data-theme="dark"] .wizard-step,
+    [data-theme="dark"] .wizard-step small {
+      color: var(--studio-muted);
+    }
+    [data-theme="dark"] .banner-upload-area {
+      border-color: var(--studio-border-strong);
+      background: var(--studio-soft);
+    }
+    [data-theme="dark"] .banner-upload-placeholder p,
+    [data-theme="dark"] .banner-upload-section > label,
+    [data-theme="dark"] label {
+      color: var(--studio-text);
+    }
+    [data-theme="dark"] .wizard-step span {
+      background: var(--studio-soft);
+      color: var(--studio-muted);
+    }
+    [data-theme="dark"] .wizard-step.active span,
+    [data-theme="dark"] .wizard-step.complete span {
+      background: var(--seem-brand, #9b7cff);
+      color: #ffffff;
+    }
     @media (max-width: 1240px) {
       .studio-shell {
         grid-template-columns: 272px minmax(0, 1fr);
@@ -1177,9 +1306,17 @@
       }
     }
   </style>
+  <link rel="icon" type="image/svg+xml" href="<%= typeof brandKey === 'string' && brandKey === 'aiin' ? '/images/aiin_logo.png' : '/images/seemplify-favicon.svg' %>">
+  <link rel="stylesheet" href="/css/seemplify-brand.css?v=20260811-1">
+  <%- include('./partials/experience-ui-head') %>
 </head>
 <%
   const isAdminStudio = studioContext === 'admin'
+  const safeOrganizationLearningContext = typeof organizationLearningContext !== 'undefined'
+    ? organizationLearningContext
+    : null
+  const isOrganizationStudio = !isAdminStudio && Boolean(safeOrganizationLearningContext?.organizationId)
+  const organizationStudioName = safeOrganizationLearningContext?.organization?.name || 'your organisation'
   const currentStudioMode = ['create', 'edit'].includes(String(studioMode || '').trim().toLowerCase())
     ? String(studioMode || '').trim().toLowerCase()
     : 'overview'
@@ -1272,25 +1409,28 @@
   const editableCourseReviews = Array.isArray(editingCourseReviews) ? editingCourseReviews : []
   const editableCourseReviewStats = editingCourseReviewStats || { total: 0, visible: 0, hidden: 0, withComments: 0, withReplies: 0 }
 %>
-<body class="public-site lmsv-course-studio-page <%= isAdminStudio ? 'studio-admin' : 'studio-creator' %>">
-  <% if (!isAdminStudio) { %>
-    <%- include('./partials/nav', { user, activePage, activeLmsView: 'workspace' }) %>
-  <% } %>
+<body class="learning-app public-site lmsv-course-studio-page <%= isAdminStudio ? 'studio-admin' : 'studio-creator' %>">
+  <%- include('./partials/nav', { user, activePage, activeLmsView: 'workspace' }) %>
 
-  <main class="studio-shell">
+  <main id="main-content" class="studio-shell">
     <aside class="studio-rail">
       <header class="rail-head">
-        <p class="rail-kicker"><%= isAdminStudio ? 'Platform Control' : 'Creator Workspace' %></p>
-        <h1><%= isAdminStudio ? 'Admin Studio' : 'Course Studio' %></h1>
+        <p class="rail-kicker"><%= isAdminStudio ? 'Platform Control' : (isOrganizationStudio ? 'Organisation Learning' : 'Creator Workspace') %></p>
+        <h2><%= isAdminStudio ? 'Admin studio' : 'Course studio' %></h2>
         <p><%= isAdminStudio
-          ? 'System-level course authoring and lifecycle management.'
-          : 'Create and manage your own courses with a dedicated studio workflow.' %></p>
+          ? 'Create and publish Learning courses.'
+          : (isOrganizationStudio
+              ? `Create and manage courses for ${organizationStudioName}. Internal courses stay within the organisation; public submissions go through Seemplify review.`
+              : 'Create, publish, and improve your courses.') %></p>
       </header>
 
       <nav class="rail-links">
         <a class="rail-link" href="<%= homePath %>"><span><%= isAdminStudio ? 'Admin Dashboard' : 'Learning Workspace' %></span></a>
         <a class="rail-link active" href="<%= studioOverviewPath %>"><span><%= isAdminStudio ? 'Admin Course Studio' : 'Creator Course Studio' %></span></a>
         <% if (!isAdminStudio) { %>
+          <% if (isOrganizationStudio) { %>
+            <a class="rail-link" href="/organization-learning"><span>Organisation Learning Admin</span></a>
+          <% } %>
           <a class="rail-link" href="/simple-lms?view=program-studio"><span>Program Studio</span></a>
           <a class="rail-link" href="/simple-lms?view=settings&settingsTab=creator"><span>Creator Settings</span></a>
           <% if (canManagePlatform) { %>
@@ -1303,12 +1443,6 @@
         <% } %>
       </nav>
 
-      <div class="rail-pills">
-        <article class="rail-pill"><small>Total</small><strong><%= courses.length %></strong></article>
-        <article class="rail-pill"><small>Published</small><strong><%= publishedCourseCount %></strong></article>
-        <article class="rail-pill"><small>System</small><strong><%= systemCourseCount %></strong></article>
-        <article class="rail-pill"><small>Creator</small><strong><%= creatorCourseCount %></strong></article>
-      </div>
     </aside>
 
     <section class="studio-main">
@@ -1316,41 +1450,13 @@
       <% if (success) { %><div class="alert alert-success"><%= success %></div><% } %>
       <% if (info) { %><div class="alert alert-info"><%= info %></div><% } %>
 
-      <section class="studio-card">
-        <div class="hero-head">
-          <div>
-            <h2><%= isAdminStudio ? 'Admin Course Studio' : 'Creator Course Studio' %></h2>
-            <p><%= isAdminStudio
-              ? 'Create new system courses here, then moderate the wider course library without exposing owner-only editing on creator-owned content.'
-              : 'This studio is separate from the LMS browsing pages. Create new courses here, then manage the courses you own from a cleaner library view.' %></p>
-          </div>
-          <div class="hero-actions">
-            <a class="btn btn-secondary btn-sm" href="<%= studioCreatePath %>">Create New Course</a>
-            <a class="btn btn-secondary btn-sm" href="<%= studioOverviewPath %>">Open Course Library</a>
-            <% if (showEditSection) { %>
-              <a class="btn btn-primary btn-sm" href="<%= buildStudioEditPath(editingCourse._id) %>">Editing: <%= editingCourse.title %></a>
-            <% } %>
-          </div>
-        </div>
-        <div class="hero-metrics">
-          <article class="hero-metric"><small>Draft Courses</small><strong><%= draftCourseCount %></strong></article>
-          <article class="hero-metric"><small>Pending Review</small><strong><%= pendingCourseCount %></strong></article>
-          <article class="hero-metric"><small>Owner Editable</small><strong><%= ownerEditableCount %></strong></article>
-          <article class="hero-metric"><small>Moderation Only</small><strong><%= moderationOnlyCount %></strong></article>
-        </div>
-        <div class="studio-lane-grid">
-          <a class="studio-lane-card" href="<%= studioCreatePath %>">
-            <small>Creation Flow</small>
-            <strong>Create a new course</strong>
-            <span>Open the guided wizard, upload the lesson media, and structure the curriculum without the management list getting in the way.</span>
-          </a>
-          <a class="studio-lane-card" href="<%= studioOverviewPath %>">
-            <small>Course Library</small>
-            <strong>View and manage existing courses</strong>
-            <span>Review ownership, see lifecycle status quickly, and only edit or duplicate courses that belong to you.</span>
-          </a>
-        </div>
-      </section>
+      <header class="ui-page-heading">
+        <div><h1><%= currentStudioMode === 'create' ? 'Create course' : (currentStudioMode === 'edit' ? 'Edit course' : 'Course studio') %></h1><p><%= currentStudioMode === 'create' ? 'Build your course step by step, then save it as a draft or submit it for publishing.' : 'Manage your courses, update lessons, and follow publishing progress.' %></p></div>
+        <div class="ui-page-actions"><a class="ui-button ui-button-outline" href="<%= studioOverviewPath %>">Course library</a><% if (currentStudioMode !== 'create') { %><a class="ui-button ui-button-primary" href="<%= studioCreatePath %>">Create course</a><% } %></div>
+      </header>
+      <% if (currentStudioMode === 'overview') { %>
+        <%- include('./partials/ui-summary', { items: [{ label: 'Courses', value: courses.length }, { label: 'Published', value: publishedCourseCount }, { label: 'Drafts', value: draftCourseCount }, { label: 'Awaiting review', value: pendingCourseCount }] }) %>
+      <% } %>
 
         <% if (showEditSection) { %>
           <section class="studio-card" id="edit-course">
@@ -1408,8 +1514,8 @@
               </label>
               <label>Visibility
                 <select class="input" name="visibility">
-                  <option value="private" <%= visibilityFormValue(editingCourse.visibility) === 'private' ? 'selected' : '' %>>private</option>
-                  <option value="public" <%= visibilityFormValue(editingCourse.visibility) === 'public' ? 'selected' : '' %>>public</option>
+                  <option value="private" <%= visibilityFormValue(editingCourse.visibility) === 'private' ? 'selected' : '' %>><%= isOrganizationStudio ? 'Organisation only' : 'private' %></option>
+                  <option value="public" <%= visibilityFormValue(editingCourse.visibility) === 'public' ? 'selected' : '' %>><%= isOrganizationStudio ? 'Submit for public review' : 'public' %></option>
                   <% if (canManagePlatform) { %><option value="marketplace" <%= visibilityFormValue(editingCourse.visibility) === 'marketplace' ? 'selected' : '' %>>marketplace</option><% } %>
                 </select>
               </label>
@@ -1578,9 +1684,11 @@
             <h3>Create New Course</h3>
             <p><%= isAdminStudio
               ? 'Admin studio creates system courses by default.'
-              : 'Creator studio creates personal creator-owned courses.' %></p>
+              : (isOrganizationStudio
+                  ? `New courses belong to ${organizationStudioName}. Publish internally now or submit them for public review.`
+                  : 'Creator studio creates personal creator-owned courses.') %></p>
           </div>
-          <span class="pill <%= isAdminStudio ? 'system' : 'creator' %>"><%= isAdminStudio ? 'System Course Flow' : 'Creator Course Flow' %></span>
+          <span class="pill <%= isAdminStudio ? 'system' : 'creator' %>"><%= isAdminStudio ? 'System Course Flow' : (isOrganizationStudio ? 'Organisation Course Flow' : 'Creator Course Flow') %></span>
         </div>
         <form method="post" action="/simple-lms/courses/create" class="studio-form" id="createCourseWizardForm" data-wizard-flow="course-create">
           <input type="hidden" name="returnTo" value="<%= isAdminStudio ? studioCreatePath : studioOverviewPath %>">
@@ -1635,8 +1743,8 @@
                 </label>
                 <label>Visibility
                   <select class="input" name="visibility">
-                    <option value="private" <%= (creatorSettings.defaultVisibility || platformSettings.defaultCourseVisibility || 'private') === 'private' ? 'selected' : '' %>>private</option>
-                    <option value="public" <%= (creatorSettings.defaultVisibility || platformSettings.defaultCourseVisibility) === 'public' ? 'selected' : '' %>>public</option>
+                    <option value="private" <%= (creatorSettings.defaultVisibility || platformSettings.defaultCourseVisibility || 'private') === 'private' ? 'selected' : '' %>><%= isOrganizationStudio ? 'Organisation only' : 'private' %></option>
+                    <option value="public" <%= (creatorSettings.defaultVisibility || platformSettings.defaultCourseVisibility) === 'public' ? 'selected' : '' %>><%= isOrganizationStudio ? 'Submit for public review' : 'public' %></option>
                     <% if (canManagePlatform) { %><option value="marketplace" <%= platformSettings.defaultCourseVisibility === 'marketplace' ? 'selected' : '' %>>marketplace</option><% } %>
                   </select>
                 </label>
@@ -1936,8 +2044,9 @@
         if (!url && !publicId) return null
         const resourceTypeValue = String(input.resourceType || 'video').trim().toLowerCase()
         const resourceType = ['audio', 'video', 'raw', 'link'].includes(resourceTypeValue) ? resourceTypeValue : 'video'
+        const providerValue = String(input.provider || '').trim().toLowerCase()
         return {
-          provider: String(input.provider || '').trim().toLowerCase() === 'external' ? 'external' : 'cloudinary',
+          provider: ['external', 'azure-blob'].includes(providerValue) ? providerValue : 'cloudinary',
           url,
           publicId,
           resourceType,
@@ -2106,12 +2215,14 @@
         ).trim()
         if (!value) return { kind: 'none', embedUrl: '', directUrl: '', sourceLabel: '' }
 
-        if (media?.provider === 'cloudinary') {
+        if (media?.provider === 'cloudinary' || media?.provider === 'azure-blob') {
           return {
             kind: media.resourceType === 'audio' ? 'audio' : 'video',
             embedUrl: '',
             directUrl: value,
-            sourceLabel: media.sourceLabel || (media.resourceType === 'audio' ? 'Cloudinary Audio' : 'Cloudinary Video')
+            sourceLabel: media.sourceLabel || (media.provider === 'azure-blob'
+              ? (media.resourceType === 'audio' ? 'Azure Audio' : 'Azure Video')
+              : (media.resourceType === 'audio' ? 'Cloudinary Audio' : 'Cloudinary Video'))
           }
         }
 
@@ -2151,7 +2262,7 @@
       const renderMediaPreviewMarkup = (lesson, { allowLegacyExternalMedia = false } = {}) => {
         const descriptor = getMediaPreviewDescriptor(lesson)
         if (descriptor.kind === 'none') {
-          return `<p class="builder-preview-note">${allowLegacyExternalMedia ? 'Upload a Cloudinary video or audio file, or keep the existing legacy link for this lesson.' : 'Upload a Cloudinary video or audio file to preview the lesson output.'}</p>`
+          return `<p class="builder-preview-note">${allowLegacyExternalMedia ? 'Upload a video or audio file, or keep the existing legacy link for this lesson.' : 'Upload a video or audio file to preview the lesson output.'}</p>`
         }
         if (descriptor.kind === 'embed' && descriptor.embedUrl) return `<iframe src="${escapeHtml(descriptor.embedUrl)}" allowfullscreen loading="lazy"></iframe><p class="builder-preview-note">${escapeHtml(descriptor.sourceLabel)} embed preview</p>`
         if (descriptor.kind === 'video' && descriptor.directUrl) return `<video controls preload="metadata" src="${escapeHtml(descriptor.directUrl)}"></video><p class="builder-preview-note">Direct video preview</p>`
@@ -2193,7 +2304,9 @@
         const renderLessonMediaSummaryMarkup = (lesson) => {
           const parts = []
           if (lesson?.media?.url) {
-            parts.push(`<span class="builder-media-pill">${escapeHtml(lesson.media.sourceLabel || 'Cloudinary')}</span>`)
+            const storageLabel = lesson.media.sourceLabel
+              || (lesson.media.provider === 'azure-blob' ? 'Azure Blob Storage' : (lesson.media.provider === 'cloudinary' ? 'Cloudinary' : 'Managed storage'))
+            parts.push(`<span class="builder-media-pill">${escapeHtml(storageLabel)}</span>`)
             parts.push(`<span class="builder-media-pill">${escapeHtml((lesson.media.resourceType || 'video').toUpperCase())}</span>`)
             if (Number.isFinite(Number(lesson.media.durationSeconds)) && Number(lesson.media.durationSeconds) > 0) {
               parts.push(`<span class="builder-media-pill">${Math.max(1, Math.ceil(Number(lesson.media.durationSeconds) / 60))} min</span>`)
@@ -2243,8 +2356,8 @@
                         </div>
                       </div>
                       ${allowLegacyExternalMedia && lesson.legacyVideoUrl
-                        ? `<label>Legacy Media URL<input class="input" data-kind="lesson" data-field="legacyVideoUrl" data-chapter-index="${chapterIndex}" data-lesson-index="${lessonIndex}" value="${escapeHtml(lesson.legacyVideoUrl)}" placeholder="https://youtube.com/..."></label><p class="builder-legacy-note">Legacy lessons can keep external links. New lessons should use Cloudinary uploads.</p>`
-                        : '<p class="builder-legacy-note">Use Cloudinary uploads for lesson playback, duration detection, and auto-progression.</p>'}
+                        ? `<label>Legacy Media URL<input class="input" data-kind="lesson" data-field="legacyVideoUrl" data-chapter-index="${chapterIndex}" data-lesson-index="${lessonIndex}" value="${escapeHtml(lesson.legacyVideoUrl)}" placeholder="https://youtube.com/..."></label><p class="builder-legacy-note">Legacy lessons can keep external links. New lessons use the configured managed storage provider.</p>`
+                        : '<p class="builder-legacy-note">Use managed storage uploads for lesson playback, duration detection, and auto-progression.</p>'}
                       <div class="builder-preview">${renderMediaPreviewMarkup(lesson, { allowLegacyExternalMedia })}</div>
                     </section>
                     <label>Lesson Description<textarea class="input" rows="2" data-kind="lesson" data-field="description" data-chapter-index="${chapterIndex}" data-lesson-index="${lessonIndex}">${escapeHtml(lesson.description)}</textarea></label>

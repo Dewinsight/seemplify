@@ -13,10 +13,20 @@ import {
   rejectKnowledgePromotionApproval, resumeKnowledgeBackfill, rollbackKnowledgeBaseToQwen
 } from './knowledgeBackfill.js';
 import { KnowledgeError } from './knowledgeRepository.js';
+import { getMailDeliveryOverview, syncMailDeliveryEnvironment } from './mailDeliveryAdmin.js';
+import { JourneyMapError } from './journeyMaps.js';
+import {
+  effectiveJourneyRollout, getJourneyPlatformRollout, getJourneySpaceRollout, listJourneyDivergences,
+  listJourneySpaceRollouts, putJourneySpaceRollout, resetJourneySpaceRollout, updateJourneyPlatformRollout
+} from './journeyRollout.js';
 import { resolveRequestSpace, type SpaceContext, SpaceError } from './spaces.js';
 import {
-  effectiveSubscriptionForSpace, publicSubscriptionPlan, subscriptionCatalogVersion,
-  subscriptionPlanCatalog as planCatalog, subscriptionPlanCodes, subscriptionPlanSnapshot,
+  activeControlPlaneRoleIds, activeControlPlaneRolesForUsers, controlPlanePermissionsForUser,
+  controlPlaneRoleAssignments, hasControlPlanePermission, platformPermissionCatalog
+} from './platformRbac.js';
+import {
+  currentMeteredUsage, defaultSubscriptionPlanCatalog, effectiveSubscriptionForSpace, listSubscriptionPlans, publicSubscriptionPlan,
+  subscriptionCatalogVersion, subscriptionPlanCodes, subscriptionPlanSnapshot,
   validatedSubscriptionPlanSnapshot
 } from './subscriptionEntitlements.js';
 
@@ -37,6 +47,83 @@ const planCodeSchema = z.enum(subscriptionPlanCodes);
 const uuidSchema = z.string().uuid();
 const reasonSchema = z.string().trim().min(5).max(1_000);
 const noteSchema = z.string().trim().min(5).max(2_000);
+const planFeaturesSchema = z.object({
+  surveys: z.boolean(), campaigns: z.boolean(), agreements: z.boolean(), serviceRecovery: z.boolean(),
+  socialListening: z.boolean(), knowledgeBases: z.boolean(), terra: z.boolean(),
+  journeyDesign: z.boolean(), journeyAi: z.boolean(), journeyPersonas: z.boolean(), journeyEvidence: z.boolean(),
+  journeyTemplates: z.boolean(), journeyExports: z.boolean(), journeyMetrics: z.boolean(), journeyRichCards: z.boolean(),
+  journeySavedViews: z.boolean(),
+  journeyPortfolio: z.boolean(), journeyCollaboration: z.boolean(),
+  journeyHierarchy: z.boolean(), journeyBlueprints: z.boolean(), journeyConnected: z.boolean(),
+  journeyProfiles: z.boolean(), journeyActualPaths: z.boolean(), journeyOrchestration: z.boolean(),
+  mobileSdks: z.boolean(), journeyConnectors: z.boolean()
+}).strict();
+const planLimitsSchema = z.object({
+  seats: z.number().int().min(1).max(100_000),
+  activeSurveys: z.number().int().min(0).max(1_000_000),
+  monthlyAiActions: z.number().int().min(0).max(10_000_000),
+  knowledgeStorageBytes: z.number().int().min(0).max(10 * 1024 * 1024 * 1024 * 1024),
+  journeyMaps: z.number().int().min(0).max(1_000_000),
+  journeyPersonas: z.number().int().min(0).max(1_000_000),
+  journeyTemplates: z.number().int().min(0).max(1_000_000),
+  journeyShares: z.number().int().min(0).max(10_000_000),
+  eventSources: z.number().int().min(0).max(1_000_000),
+  monthlyTrackedEvents: z.number().int().min(0).max(10_000_000_000),
+  retainedProfiles: z.number().int().min(0).max(1_000_000_000),
+  eventRetentionDays: z.number().int().min(0).max(3_650),
+  activeJourneyRuleSets: z.number().int().min(0).max(1_000_000),
+  activeJourneyOrchestrations: z.number().int().min(0).max(1_000_000),
+  monthlyOrchestrationActions: z.number().int().min(0).max(10_000_000_000),
+  schemaDefinitions: z.number().int().min(0).max(10_000_000),
+  webhookDestinations: z.number().int().min(0).max(1_000_000),
+  monthlyJourneyExports: z.number().int().min(0).max(10_000_000),
+  journeyMetricDefinitions: z.number().int().min(0).max(10_000_000),
+  journeyMetricBindings: z.number().int().min(0).max(100_000_000),
+  journeyMetricSegments: z.number().int().min(0).max(10_000_000),
+  journeyMetricAlertDefinitions: z.number().int().min(0).max(10_000_000),
+  monthlyJourneyMetricImports: z.number().int().min(0).max(10_000_000_000),
+  journeyChannels: z.number().int().min(0).max(10_000_000),
+  journeyTouchpoints: z.number().int().min(0).max(100_000_000),
+  journeyCardAssets: z.number().int().min(0).max(100_000_000),
+  journeyCardAssetBytes: z.number().int().min(0).max(10_000_000_000_000),
+  journeySavedViews: z.number().int().min(0).max(10_000_000)
+}).strict();
+const managedPlanSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  description: z.string().trim().max(300),
+  requestable: z.boolean(),
+  features: planFeaturesSchema,
+  limits: planLimitsSchema,
+  expectedVersion: z.number().int().min(1),
+  reason: reasonSchema
+}).strict();
+const journeyRolloutSettingsSchema = z.object({
+  v2ReadEnabled: z.boolean(),
+  v2WriteEnabled: z.boolean(),
+  dualWriteEnabled: z.boolean(),
+  compareReadsEnabled: z.boolean(),
+  rolloutPercentage: z.number().int().min(0).max(100),
+  forcedLegacy: z.boolean(),
+  killSwitchReference: z.string().trim().min(3).max(200).nullable(),
+  killSwitchReviewAt: z.string().datetime().nullable()
+}).strict();
+const journeyPlatformRolloutMutationSchema = journeyRolloutSettingsSchema.extend({
+  expectedRevision: z.number().int().min(1),
+  reason: reasonSchema
+}).strict();
+const journeySpaceRolloutMutationSchema = z.object({
+  enrollment: z.enum(['inherit', 'included', 'excluded']),
+  v2ReadEnabled: z.boolean().nullable(),
+  v2WriteEnabled: z.boolean().nullable(),
+  dualWriteEnabled: z.boolean().nullable(),
+  compareReadsEnabled: z.boolean().nullable(),
+  rolloutPercentage: z.number().int().min(0).max(100).nullable(),
+  forcedLegacy: z.boolean(),
+  killSwitchReference: z.string().trim().min(3).max(200).nullable(),
+  killSwitchReviewAt: z.string().datetime().nullable(),
+  expectedRevision: z.number().int().min(1).nullable(),
+  reason: reasonSchema
+}).strict();
 const promotionGateSchema = z.object({
   realDataEvaluation: z.object({
     queryCount: z.number().int().min(100).max(10_000),
@@ -101,6 +188,26 @@ function publicPlan(code: string) {
   return publicSubscriptionPlan(code);
 }
 
+function managedPlanRow(row: any) {
+  const plan = publicPlan(String(row.code));
+  if (!plan) throw new PlatformAdminError('The managed plan definition is invalid.', 503, 'SUBSCRIPTION_PLAN_INVALID');
+  return {
+    ...plan,
+    displayOrder: Number(row.display_order), version: Number(row.version),
+    createdAt: safeTimestamp(row.created_at), updatedAt: safeTimestamp(row.updated_at),
+    activeSubscriptions: Number(row.active_subscriptions || 0),
+    pendingRequests: Number(row.pending_requests || 0)
+  };
+}
+
+function managedPlanByCode(code: string) {
+  const row = db.prepare(`SELECT plan.*,
+      (SELECT COUNT(*) FROM platform_subscriptions subscription WHERE subscription.plan_code=plan.code AND subscription.status='active') active_subscriptions,
+      (SELECT COUNT(*) FROM platform_subscription_requests request WHERE request.requested_plan_code=plan.code AND request.status='pending') pending_requests
+    FROM platform_subscription_plans plan WHERE plan.code=?`).get(code) as any;
+  return row ? managedPlanRow(row) : null;
+}
+
 function safeTimestamp(value: unknown) {
   const timestamp = String(value || '');
   return Number.isFinite(Date.parse(timestamp)) ? timestamp : null;
@@ -118,6 +225,9 @@ function sendPlatformError(response: Response, error: unknown) {
   }
   if (error instanceof KnowledgeError) {
     return response.status(error.status).json({ error: error.message, code: error.code });
+  }
+  if (error instanceof JourneyMapError) {
+    return response.status(error.status).json({ error: error.message, code: error.code, details: error.details });
   }
   if (isDatabaseConstraintError(error)) {
     return response.status(409).json({ error: 'The requested change conflicts with current platform state.', code: 'PLATFORM_STATE_CONFLICT' });
@@ -175,22 +285,34 @@ function activeRoleNames(userId: string) {
     .all(userId) as Array<{ role: string }>).map((row) => String(row.role));
 }
 
-type PlatformCapability = 'readUsers' | 'readSpaces' | 'readSubscriptions' | 'readAnalytics' | 'readAudit';
+type PlatformCapability = 'readPlatform' | 'readUsers' | 'readSpaces' | 'readSubscriptions' | 'readAnalytics' | 'readAudit'
+  | 'readJourneyRollout';
 
 function platformCapabilities(user: SessionUser) {
   const root = isRootPlatformAdmin(user.id);
   const roles = new Set(activeRoleNames(user.id));
+  const allowed = (permission: Parameters<typeof hasControlPlanePermission>[1]) => root
+    || hasControlPlanePermission(user.id, permission);
   return {
-    readPlatform: true,
-    readUsers: root || roles.has('support'),
-    readSpaces: root || roles.has('support') || roles.has('billing_approver'),
-    readSubscriptions: root || roles.has('support') || roles.has('billing_approver'),
-    readAnalytics: root || roles.has('analyst'),
-    readAudit: root,
-    manageAccounts: root,
-    manageRoles: root,
-    manageSpaces: root,
-    decideSubscriptions: root || roles.has('billing_approver')
+    readPlatform: root || roles.size > 0 || allowed('analytics.read'),
+    readUsers: root || roles.has('support') || allowed('users.read'),
+    createUsers: allowed('users.create'),
+    manageAccounts: allowed('users.manage'),
+    readRoles: allowed('roles.read'),
+    manageRoles: allowed('roles.manage'),
+    readSpaces: root || roles.has('support') || roles.has('billing_approver') || allowed('spaces.read'),
+    manageSpaces: allowed('spaces.manage'),
+    readSubscriptions: root || roles.has('support') || roles.has('billing_approver') || allowed('subscriptions.read'),
+    manageSubscriptions: allowed('subscriptions.manage'),
+    decideSubscriptions: root || roles.has('billing_approver') || allowed('subscriptions.manage'),
+    readAnalytics: root || roles.has('analyst') || allowed('analytics.read'),
+    readJobs: allowed('jobs.read'),
+    readActivity: allowed('activity.read'),
+    readAudit: allowed('audit.read'),
+    readAiDefaults: allowed('ai_defaults.read'),
+    manageAiDefaults: allowed('ai_defaults.manage'),
+    readJourneyRollout: allowed('journey_rollout.read'),
+    manageJourneyRollout: allowed('journey_rollout.manage')
   };
 }
 
@@ -208,14 +330,26 @@ function requirePlatformCapability(capability: PlatformCapability) {
 
 function actorRole(user: SessionUser) {
   if (isRootPlatformAdmin(user.id)) return 'superadmin';
-  return activeRoleNames(user.id)[0] || 'workspace_user';
+  return activeControlPlaneRoleIds(user.id)[0] || activeRoleNames(user.id)[0] || 'workspace_user';
 }
 
 function requireBillingActor(request: Request, response: Response) {
   const user = platformActor(request, response);
   if (!user) return null;
-  if (!isRootPlatformAdmin(user.id) && !activeRoleNames(user.id).includes('billing_approver')) {
+  if (!isRootPlatformAdmin(user.id) && !activeRoleNames(user.id).includes('billing_approver')
+    && !hasControlPlanePermission(user.id, 'subscriptions.manage')) {
     response.status(403).json({ error: 'Subscription approval access is required.', code: 'SUBSCRIPTION_APPROVER_REQUIRED' });
+    return null;
+  }
+  return user;
+}
+
+function requireControlPermission(request: Request, response: Response, permission: Parameters<typeof hasControlPlanePermission>[1]) {
+  const user = platformActor(request, response);
+  if (!user) return null;
+  if (!isRootPlatformAdmin(user.id) && !hasControlPlanePermission(user.id, permission)) {
+    response.status(403).json({ error: 'This administrator role does not grant the requested permission.',
+      code: 'ADMIN_PERMISSION_REQUIRED', permission });
     return null;
   }
   return user;
@@ -312,7 +446,7 @@ function activeAssignmentsForUsers(userIds: string[]) {
   return result;
 }
 
-function userSummary(row: any, roles: string[] = []) {
+function userSummary(row: any, roles: string[] = [], adminRoles: string[] = []) {
   const accountStatus = String(row.account_status || 'active') as AccountStatus;
   const emailVerified = Boolean(row.email_verified_at);
   const displayStatus = accountStatus === 'active' && !emailVerified ? 'pending' : accountStatus;
@@ -322,6 +456,7 @@ function userSummary(row: any, roles: string[] = []) {
     accountStatus, status: displayStatus,
     emailVerified, onboardingCompleted: Boolean(row.onboarding_completed_at),
     platformRoles: roles,
+    adminRoles,
     rootPlatformAdmin: roles.includes('superadmin') || String(row.email).toLowerCase() === config.adminEmail,
     rootSource: String(row.email).toLowerCase() === config.adminEmail ? 'configured' : roles.includes('superadmin') ? 'assigned' : null,
     spaceCount: Number(row.space_count || 0),
@@ -419,6 +554,10 @@ platformAdminRouter.get('/me', (request, response) => {
   return response.json({
     user: { id: actor.id, name: actor.name, email: actor.email },
     roles: activeRoleNames(actor.id), root: isRootPlatformAdmin(actor.id),
+    adminRoles: activeControlPlaneRoleIds(actor.id),
+    permissions: isRootPlatformAdmin(actor.id)
+      ? platformPermissionCatalog.map((permission) => permission.id)
+      : controlPlanePermissionsForUser(actor.id),
     effectiveRootCount: effectiveRootCount(),
     capabilities: platformCapabilities(actor)
   });
@@ -428,6 +567,51 @@ platformAdminRouter.get('/knowledge-runtime', async (request, response) => {
   const actor = requireRootActor(request, response); if (!actor) return;
   try { return response.json({ runtime: await getKnowledgeRuntimeStatus() }); }
   catch (error) { return sendPlatformError(response, error); }
+});
+
+platformAdminRouter.get('/email-delivery', async (request, response) => {
+  const actor = requireRootActor(request, response); if (!actor) return;
+  try {
+    return response.json(await getMailDeliveryOverview());
+  } catch (error) {
+    return sendPlatformError(response, error);
+  }
+});
+
+platformAdminRouter.post('/email-delivery/sync', async (request, response) => {
+  const actor = requireRootActor(request, response); if (!actor) return;
+  try {
+    const input = z.object({
+      publicBaseUrl: z.string().trim().url().optional(),
+      deploy: z.boolean().optional(),
+      reason: reasonSchema
+    }).strict().parse(request.body || {});
+    const result = await syncMailDeliveryEnvironment({
+      publicBaseUrl: input.publicBaseUrl,
+      deploy: input.deploy !== false
+    });
+    recordAudit(request, actor, {
+      action: 'mail_delivery.production_env_synced',
+      targetType: 'mail_delivery',
+      targetId: 'seemplify',
+      reason: input.reason,
+      after: {
+        publicBaseUrl: result.publicBaseUrl,
+        deployed: result.deployed,
+        syncedAt: result.syncedAt,
+        apps: result.apps.map((app) => ({
+          id: app.id,
+          applicationId: app.applicationId,
+          updated: app.updated,
+          deployed: app.deployed,
+          error: app.error
+        }))
+      }
+    });
+    return response.json(result);
+  } catch (error) {
+    return sendPlatformError(response, error);
+  }
 });
 
 platformAdminRouter.post('/knowledge-backfills', (request, response) => {
@@ -534,6 +718,95 @@ platformAdminRouter.post('/knowledge-bases/:id/embedding-rollback', (request, re
   } catch (error) { return sendPlatformError(response, error); }
 });
 
+// Journey Map 2.0 rollout controls are platform control-plane data. Space
+// owners cannot read or mutate them through tenant routes, and every mutation
+// is revision-checked and written with the existing immutable admin audit.
+platformAdminRouter.get('/journey-rollout', requirePlatformCapability('readJourneyRollout'), (_request, response) => {
+  try {
+    const spaces = listJourneySpaceRollouts();
+    return response.json({
+      platform: getJourneyPlatformRollout(),
+      spaces: spaces.map((space) => ({ ...space, effective: effectiveJourneyRollout(space.spaceId) }))
+    });
+  } catch (error) { return sendPlatformError(response, error); }
+});
+
+platformAdminRouter.put('/journey-rollout/platform', (request, response) => {
+  const actor = requireControlPermission(request, response, 'journey_rollout.manage');
+  if (!actor) return;
+  try {
+    const input = journeyPlatformRolloutMutationSchema.parse(request.body || {});
+    const before = getJourneyPlatformRollout();
+    const after = db.transaction(() => {
+      const updated = updateJourneyPlatformRollout({ ...input, actorUserId: actor.id });
+      recordAudit(request, actor, {
+        action: input.forcedLegacy && !before.forcedLegacy
+          ? 'journey_rollout.platform_forced_legacy' : 'journey_rollout.platform_updated',
+        targetType: 'journey_rollout_platform', targetId: 'platform', reason: input.reason,
+        before: before as unknown as JsonObject, after: updated as unknown as JsonObject
+      });
+      return updated;
+    })();
+    return response.json({ platform: after });
+  } catch (error) { return sendPlatformError(response, error); }
+});
+
+platformAdminRouter.put('/journey-rollout/spaces/:spaceId', (request, response) => {
+  const actor = requireControlPermission(request, response, 'journey_rollout.manage');
+  if (!actor) return;
+  try {
+    const spaceId = uuidSchema.parse(request.params.spaceId);
+    if (!db.prepare('SELECT 1 FROM spaces WHERE id=?').get(spaceId)) {
+      throw new PlatformAdminError('Space not found.', 404, 'SPACE_NOT_FOUND');
+    }
+    const input = journeySpaceRolloutMutationSchema.parse(request.body || {});
+    const before = getJourneySpaceRollout(spaceId);
+    const after = db.transaction(() => {
+      const updated = putJourneySpaceRollout({ ...input, spaceId, actorUserId: actor.id });
+      recordAudit(request, actor, {
+        action: input.forcedLegacy && !before?.forcedLegacy
+          ? 'journey_rollout.space_forced_legacy' : 'journey_rollout.space_updated',
+        targetType: 'journey_rollout_space', targetId: spaceId, spaceId, reason: input.reason,
+        before: (before || {}) as unknown as JsonObject, after: updated as unknown as JsonObject
+      });
+      return updated;
+    })();
+    return response.json({ space: after, effective: effectiveJourneyRollout(spaceId) });
+  } catch (error) { return sendPlatformError(response, error); }
+});
+
+platformAdminRouter.delete('/journey-rollout/spaces/:spaceId', (request, response) => {
+  const actor = requireControlPermission(request, response, 'journey_rollout.manage');
+  if (!actor) return;
+  try {
+    const spaceId = uuidSchema.parse(request.params.spaceId);
+    const input = z.object({ expectedRevision: z.number().int().min(1), reason: reasonSchema }).strict()
+      .parse(request.body || {});
+    const before = getJourneySpaceRollout(spaceId);
+    if (!before) throw new PlatformAdminError('Journey rollout override not found.', 404, 'JOURNEY_ROLLOUT_NOT_FOUND');
+    db.transaction(() => {
+      resetJourneySpaceRollout(spaceId, input.expectedRevision);
+      recordAudit(request, actor, {
+        action: 'journey_rollout.space_reset', targetType: 'journey_rollout_space', targetId: spaceId,
+        spaceId, reason: input.reason, before: before as unknown as JsonObject,
+        after: { inherited: true, effective: effectiveJourneyRollout(spaceId) }
+      });
+    })();
+    return response.status(204).end();
+  } catch (error) { return sendPlatformError(response, error); }
+});
+
+platformAdminRouter.get('/journey-rollout/divergences', requirePlatformCapability('readJourneyRollout'), (request, response) => {
+  try {
+    const input = z.object({
+      spaceId: uuidSchema.optional(),
+      limit: z.coerce.number().int().min(1).max(200).default(50),
+      before: z.string().datetime().optional()
+    }).strict().parse(request.query || {});
+    return response.json({ divergences: listJourneyDivergences(input) });
+  } catch (error) { return sendPlatformError(response, error); }
+});
+
 function platformOverview() {
   const since = new Date(Date.now() - 30 * 24 * 60 * 60_000).toISOString();
   const accounts = db.prepare(`SELECT COUNT(*) total,
@@ -591,7 +864,7 @@ function platformOverview() {
   };
 }
 
-platformAdminRouter.get('/overview', (_request, response) => response.json(platformOverview()));
+platformAdminRouter.get('/overview', requirePlatformCapability('readPlatform'), (_request, response) => response.json(platformOverview()));
 platformAdminRouter.get('/analytics/overview', requirePlatformCapability('readAnalytics'), (_request, response) => response.json(platformOverview()));
 
 const dateRangeSchema = z.object({
@@ -618,12 +891,12 @@ platformAdminRouter.get('/analytics/timeseries', requirePlatformCapability('read
     ];
     const days = new Map<string, Record<string, number>>();
     for (const metric of metrics) {
-      const rows = db.prepare(`SELECT substr(${metric.timestamp},1,10) day,COUNT(*) count FROM ${metric.table}
+      const rows = db.prepare(`SELECT substr(${metric.timestamp},1,10) AS bucket_day,COUNT(*) AS metric_count FROM ${metric.table}
         WHERE ${metric.timestamp}>=? AND ${metric.timestamp}<=?${metric.where ? ` AND ${metric.where}` : ''}
-        GROUP BY substr(${metric.timestamp},1,10) ORDER BY day`).all(from, to) as any[];
+        GROUP BY substr(${metric.timestamp},1,10) ORDER BY bucket_day`).all(from, to) as any[];
       for (const row of rows) {
-        const day = String(row.day); const current = days.get(day) || {};
-        current[metric.key] = Number(row.count); days.set(day, current);
+        const day = String(row.bucket_day); const current = days.get(day) || {};
+        current[metric.key] = Number(row.metric_count); days.set(day, current);
       }
     }
     const series: Array<Record<string, string | number>> = [];
@@ -657,7 +930,9 @@ platformAdminRouter.get('/users', requirePlatformCapability('readUsers'), (reque
       ORDER BY u.created_at DESC,u.id DESC LIMIT ? OFFSET ?`).all(...parameters, page.limit, page.offset) as any[];
     const total = Number((db.prepare(`SELECT COUNT(*) count FROM users u WHERE ${where}`).get(...parameters) as any)?.count || 0);
     const assignments = activeAssignmentsForUsers(rows.map((row) => String(row.id)));
-    const users = rows.map((row) => userSummary(row, assignments.get(String(row.id)) || []));
+    const adminAssignments = activeControlPlaneRolesForUsers(rows.map((row) => String(row.id)));
+    const users = rows.map((row) => userSummary(row, assignments.get(String(row.id)) || [],
+      adminAssignments.get(String(row.id)) || []));
     return response.json(paged('users', users, page, total));
   } catch (error) { return sendPlatformError(response, error); }
 });
@@ -682,7 +957,7 @@ platformAdminRouter.get('/users/:id', requirePlatformCapability('readUsers'), (r
         space: { id: String(membership.id), name: String(membership.name), slug: String(membership.slug), status: String(membership.status) },
         role: String(membership.role), joinedAt: membership.joined_at
       }));
-    const summary = userSummary(row, activeRoleNames(id));
+    const summary = userSummary(row, activeRoleNames(id), activeControlPlaneRoleIds(id));
     const primarySubscription = row.primary_plan_code ? {
       planName: publicPlan(String(row.primary_plan_code))?.name || String(row.primary_plan_code),
       status: row.primary_subscription_status || null,
@@ -697,6 +972,7 @@ platformAdminRouter.get('/users/:id', requirePlatformCapability('readUsers'), (r
       user: summary,
       memberships,
       roleAssignments: rolesForUser(id),
+      adminRoleAssignments: controlPlaneRoleAssignments(id),
       profile: { jobTitle: row.job_title || '', organizationName: row.organization_name || '', timezone: row.timezone || '' },
       spaces: memberships.map((membership) => ({ ...membership.space, role: membership.role, joinedAt: membership.joinedAt })),
       subscription: primarySubscription,
@@ -707,11 +983,14 @@ platformAdminRouter.get('/users/:id', requirePlatformCapability('readUsers'), (r
 
 platformAdminRouter.patch('/users/:id/status', (request, response) => {
   try {
-    const actor = requireRootActor(request, response); if (!actor) return;
+    const actor = requireControlPermission(request, response, 'users.manage'); if (!actor) return;
     const id = uuidSchema.parse(request.params.id);
     const input = z.object({ status: z.enum(accountStatuses), reason: reasonSchema }).strict().parse(request.body);
     if (id === actor.id && input.status !== 'active') {
       throw new PlatformAdminError('Use another root administrator to restrict your own account.', 409, 'ADMIN_SELF_RESTRICTION_BLOCKED');
+    }
+    if (!isRootPlatformAdmin(actor.id) && isRootPlatformAdmin(id)) {
+      throw new PlatformAdminError('Only a root administrator can restrict a root administrator account.', 403, 'ROOT_PLATFORM_ADMIN_REQUIRED');
     }
     const updated = db.transaction(() => {
       const current = db.prepare('SELECT id,COALESCE(account_status,\'active\') account_status FROM users WHERE id=?').get(id) as any;
@@ -733,9 +1012,12 @@ platformAdminRouter.patch('/users/:id/status', (request, response) => {
 
 platformAdminRouter.post('/users/:id/revoke-sessions', (request, response) => {
   try {
-    const actor = requireRootActor(request, response); if (!actor) return;
+    const actor = requireControlPermission(request, response, 'users.manage'); if (!actor) return;
     const id = uuidSchema.parse(request.params.id);
     const input = z.object({ reason: reasonSchema }).strict().parse(request.body);
+    if (!isRootPlatformAdmin(actor.id) && isRootPlatformAdmin(id)) {
+      throw new PlatformAdminError('Only a root administrator can revoke a root administrator session.', 403, 'ROOT_PLATFORM_ADMIN_REQUIRED');
+    }
     const changed = db.transaction(() => {
       const exists = db.prepare('SELECT id FROM users WHERE id=?').get(id);
       if (!exists) throw new PlatformAdminError('User not found.', 404, 'USER_NOT_FOUND');
@@ -867,6 +1149,7 @@ platformAdminRouter.get('/spaces/:id', requirePlatformCapability('readSpaces'), 
         (SELECT COUNT(*) FROM knowledge_bases WHERE space_id=?) knowledge_bases`).get(id, id, id, id, id, id, id) as any;
     return response.json({
       space: spaceSummary(row), members, subscription: subscriptionForSpace(id),
+      meteredUsage: currentMeteredUsage(id),
       counts: {
         surveys: Number(counts?.surveys || 0), responses: Number(counts?.responses || 0), campaigns: Number(counts?.campaigns || 0),
         agreements: Number(counts?.agreements || 0), aiJobs: Number(counts?.ai_jobs || 0),
@@ -878,7 +1161,7 @@ platformAdminRouter.get('/spaces/:id', requirePlatformCapability('readSpaces'), 
 
 platformAdminRouter.patch('/spaces/:id/status', (request, response) => {
   try {
-    const actor = requireRootActor(request, response); if (!actor) return;
+    const actor = requireControlPermission(request, response, 'spaces.manage'); if (!actor) return;
     const id = uuidSchema.parse(request.params.id);
     const input = z.object({ status: z.enum(spaceStatuses), reason: reasonSchema }).strict().parse(request.body);
     const result = db.transaction(() => {
@@ -913,6 +1196,85 @@ platformAdminRouter.get('/subscriptions', requirePlatformCapability('readSubscri
       JOIN spaces s ON s.id=subscription.space_id WHERE ${where}`).get(...parameters) as any)?.count || 0);
     const subscriptions = rows.map((row) => ({ ...subscriptionRow(row), space: { id: row.space_id, name: row.space_name } }));
     return response.json(paged('subscriptions', subscriptions, page, total));
+  } catch (error) { return sendPlatformError(response, error); }
+});
+
+platformAdminRouter.get('/plans', requirePlatformCapability('readSubscriptions'), (_request, response) => {
+  try {
+    const rows = db.prepare(`SELECT plan.*,
+        (SELECT COUNT(*) FROM platform_subscriptions subscription WHERE subscription.plan_code=plan.code AND subscription.status='active') active_subscriptions,
+        (SELECT COUNT(*) FROM platform_subscription_requests request WHERE request.requested_plan_code=plan.code AND request.status='pending') pending_requests
+      FROM platform_subscription_plans plan ORDER BY plan.display_order,plan.code`).all() as any[];
+    return response.json({ plans: rows.map(managedPlanRow) });
+  } catch (error) { return sendPlatformError(response, error); }
+});
+
+platformAdminRouter.put('/plans/:code', (request, response) => {
+  try {
+    const actor = requireControlPermission(request, response, 'subscriptions.manage'); if (!actor) return;
+    const code = planCodeSchema.parse(request.params.code);
+    const input = managedPlanSchema.parse(request.body);
+    const plan = db.transaction(() => {
+      const currentRow = db.prepare('SELECT * FROM platform_subscription_plans WHERE code=?').get(code) as any;
+      if (!currentRow) throw new PlatformAdminError('Subscription plan not found.', 404, 'SUBSCRIPTION_PLAN_NOT_FOUND');
+      const current = managedPlanRow(currentRow);
+      const now = new Date().toISOString();
+      const changed = db.prepare(`UPDATE platform_subscription_plans SET name=?,description=?,requestable=?,features_json=?,
+        limits_json=?,version=version+1,updated_at=? WHERE code=? AND version=?`).run(
+        input.name, input.description, input.requestable ? 1 : 0, JSON.stringify(input.features),
+        JSON.stringify(input.limits), now, code, input.expectedVersion
+      ).changes;
+      if (changed !== 1) throw new PlatformAdminError('The plan changed before this update.', 409, 'SUBSCRIPTION_PLAN_VERSION_CONFLICT');
+      const affectedSubscriptions = db.prepare(`UPDATE platform_subscriptions SET features_json=?,limits_json=?,
+        version=version+1,updated_at=? WHERE plan_code=?`).run(
+        JSON.stringify(input.features), JSON.stringify(input.limits), now, code
+      ).changes;
+      const pendingRequests = Number((db.prepare(`SELECT COUNT(*) count FROM platform_subscription_requests
+        WHERE requested_plan_code=? AND status='pending'`).get(code) as { count?: number } | undefined)?.count || 0);
+      recordAudit(request, actor, {
+        action: 'subscription_plan.updated', targetType: 'subscription_plan', targetId: code, reason: input.reason,
+        before: { name: current.name, description: current.description, requestable: current.requestable,
+          features: current.features, limits: current.limits, version: current.version },
+        after: { name: input.name, description: input.description, requestable: input.requestable,
+          features: input.features, limits: input.limits, version: input.expectedVersion + 1,
+          affectedSubscriptions, pendingRequestsRequireResubmission: pendingRequests }
+      });
+      return managedPlanByCode(code)!;
+    })();
+    return response.json({ plan });
+  } catch (error) { return sendPlatformError(response, error); }
+});
+
+platformAdminRouter.post('/plans/:code/reset', (request, response) => {
+  try {
+    const actor = requireControlPermission(request, response, 'subscriptions.manage'); if (!actor) return;
+    const code = planCodeSchema.parse(request.params.code);
+    const input = z.object({ expectedVersion: z.number().int().min(1), reason: reasonSchema }).strict().parse(request.body);
+    const defaults = defaultSubscriptionPlanCatalog.find((plan) => plan.code === code)!;
+    const plan = db.transaction(() => {
+      const currentRow = db.prepare('SELECT * FROM platform_subscription_plans WHERE code=?').get(code) as any;
+      if (!currentRow) throw new PlatformAdminError('Subscription plan not found.', 404, 'SUBSCRIPTION_PLAN_NOT_FOUND');
+      const current = managedPlanRow(currentRow);
+      const now = new Date().toISOString();
+      const changed = db.prepare(`UPDATE platform_subscription_plans SET name=?,description=?,requestable=?,features_json=?,
+        limits_json=?,version=version+1,updated_at=? WHERE code=? AND version=?`).run(
+        defaults.name, defaults.description, defaults.requestable ? 1 : 0, JSON.stringify(defaults.features),
+        JSON.stringify(defaults.limits), now, code, input.expectedVersion
+      ).changes;
+      if (changed !== 1) throw new PlatformAdminError('The plan changed before this reset.', 409, 'SUBSCRIPTION_PLAN_VERSION_CONFLICT');
+      const affectedSubscriptions = db.prepare(`UPDATE platform_subscriptions SET features_json=?,limits_json=?,
+        version=version+1,updated_at=? WHERE plan_code=?`).run(
+        JSON.stringify(defaults.features), JSON.stringify(defaults.limits), now, code
+      ).changes;
+      recordAudit(request, actor, {
+        action: 'subscription_plan.reset', targetType: 'subscription_plan', targetId: code, reason: input.reason,
+        before: { name: current.name, description: current.description, requestable: current.requestable,
+          features: current.features, limits: current.limits, version: current.version },
+        after: { ...defaults, version: input.expectedVersion + 1, affectedSubscriptions }
+      });
+      return managedPlanByCode(code)!;
+    })();
+    return response.json({ plan });
   } catch (error) { return sendPlatformError(response, error); }
 });
 
@@ -1125,7 +1487,7 @@ subscriptionRouter.use((request, response, next) => {
   next();
 });
 
-subscriptionRouter.get('/plans', (_request, response) => response.json({ plans: planCatalog }));
+subscriptionRouter.get('/plans', (_request, response) => response.json({ plans: listSubscriptionPlans() }));
 
 subscriptionRouter.get('/current', (request, response) => {
   const context = tenantContext(request, response); if (!context) return;
@@ -1139,7 +1501,8 @@ subscriptionRouter.get('/current', (request, response) => {
       source: effective.source,
       subscriptionStatus: effective.subscriptionStatus,
       catalogVersion: effective.catalogVersion
-    }
+    },
+    meteredUsage: currentMeteredUsage(context.space.id)
   });
 });
 

@@ -11,10 +11,8 @@ import {
   Bot,
   Settings,
   Menu,
-  LogOut,
+  LayoutGrid,
   User,
-  Sun,
-  Moon,
   Shield,
   GraduationCap,
   FileSignature,
@@ -29,10 +27,8 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { useTheme } from "next-themes";
-import { getAvailableThemeOptions } from "@/utils/themeConfig";
+import { exitRecruiterToHub } from "@/utils/productExit";
 import { useUser } from "@/context/UserContext";
-import { useAuth } from "@/context/AuthContext";
 import { useOrganization } from "@/context/OrganizationContext";
 import {
   DropdownMenu,
@@ -40,10 +36,6 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  DropdownMenuSub,
-  DropdownMenuSubTrigger,
-  DropdownMenuSubContent,
-  DropdownMenuPortal,
 } from "@/components/ui/dropdown-menu";
 import {
   Sheet,
@@ -55,8 +47,10 @@ import {
 import OrganizationSwitcher from "@/components/OrganizationSwitcher";
 import { Logo } from "@/components/ui/Logo";
 import NotificationDropdown from "@/components/NotificationDropdown";
+import { OpenAILogo } from "@/components/ui/openai-logo";
 import { useFeatureFlags } from "@/context/FeatureFlagsContext";
 import type { PlatformFeatureKey } from "@/lib/platformFeatures";
+import { useBrandConfig } from "@/context/BrandContext";
 
 type NavigationLink = {
   title: string;
@@ -74,33 +68,45 @@ type NavigationGroup = {
 
 type NavigationItem = NavigationLink | NavigationGroup;
 
-const navigationItems: NavigationItem[] = [
+const recruiterNavigationItems: NavigationItem[] = [
   { title: "Dashboard", href: "/dashboard", icon: Home },
-  { title: "My Documents", href: "/my-documents", icon: FileSignature, feature: "peopleTransitions" },
   {
     title: "Recruitment",
     icon: Users,
     children: [
       { title: "Candidates", href: "/candidates", icon: Users },
       { title: "Jobs", href: "/jobs", icon: Briefcase },
+      { title: "Employee Assessments", href: "/employee-assessments", icon: ClipboardList },
+      { title: "CV Processing", href: "/cv-processing", icon: ListChecks },
       { title: "AI Interviews", href: "/ai-interviews", icon: Bot, feature: "aiInterviews" },
     ],
   },
+  { title: "Calendar", href: "/calendar", icon: Calendar },
+];
+
+const peopleTransitionsNavigationItems: NavigationItem[] = [
+  { title: "Dashboard", href: "/people-transitions", icon: Home, feature: "peopleTransitions" },
   {
-    title: "People Transitions",
+    title: "Processes",
     icon: GraduationCap,
     feature: "peopleTransitions",
     children: [
-      { title: "Overview", href: "/people-transitions", icon: GraduationCap },
       { title: "Start Process", href: "/people-transitions/new", icon: PlusCircle },
       { title: "Segments", href: "/people-transitions/segments", icon: ListChecks },
-      { title: "Documents", href: "/people-transitions/documents", icon: FileText },
-      { title: "Templates", href: "/people-transitions/templates", icon: ClipboardList },
       { title: "Tasks", href: "/people-transitions/tasks", icon: ListTodo },
-      { title: "Analytics", href: "/people-transitions/analytics", icon: BarChart3 },
     ],
   },
-  { title: "Calendar", href: "/calendar", icon: Calendar },
+  {
+    title: "Documents & Signing",
+    icon: FileSignature,
+    feature: "peopleTransitions",
+    children: [
+      { title: "Documents", href: "/people-transitions/documents", icon: FileText },
+      { title: "Templates", href: "/people-transitions/templates", icon: ClipboardList },
+      { title: "My Documents", href: "/my-documents", icon: FileSignature },
+    ],
+  },
+  { title: "Analytics", href: "/people-transitions/analytics", icon: BarChart3, feature: "peopleTransitions" },
 ];
 
 // Directly use the Settings component for the icon
@@ -111,12 +117,19 @@ function isNavigationGroup(item: NavigationItem): item is NavigationGroup {
 }
 
 function isLinkActive(pathname: string | null, href: string) {
-  return Boolean(pathname?.startsWith(href));
+  return pathname === href || Boolean(pathname?.startsWith(`${href}/`));
 }
 
 function isGroupActive(pathname: string | null, item: NavigationGroup) {
   return item.children.some((child) => isLinkActive(pathname, child.href));
 }
+
+const PeopleTransitionsLockup = () => (
+  <Link href="/people-transitions" className="people-transitions-lockup" aria-label="Seemplify People Transitions">
+    <img src="/seemplify-wordmark.svg" alt="Seemplify" className="people-transitions-lockup__wordmark" />
+    <span className="people-transitions-lockup__product">People Transitions</span>
+  </Link>
+);
 
 interface NavLinkProps {
   item: NavigationLink;
@@ -130,16 +143,12 @@ const NavLink = ({ item, isMobile = false, onClick, pathname }: NavLinkProps) =>
     href={item.href}
     onClick={onClick}
     className={cn(
-      "flex items-center gap-2 transition-colors duration-200 ease-in-out",
-      isMobile
-        ? "text-lg font-medium p-3 rounded-lg"
-        : "text-sm font-medium px-3 py-2 rounded-md",
-      isLinkActive(pathname, item.href)
-        ? "bg-primary/10 text-primary"
-        : "text-foreground/70 hover:text-foreground hover:bg-accent"
+      "recruiter-nav-item",
+      isMobile ? "recruiter-nav-item--mobile" : "recruiter-nav-item--desktop",
+      isLinkActive(pathname, item.href) && "is-active"
     )}
   >
-    <item.icon className="h-5 w-5" />
+    <item.icon className="recruiter-nav-item__icon h-5 w-5" />
     <span>{item.title}</span>
   </Link>
 );
@@ -161,16 +170,14 @@ const NavDropdown = ({ item, pathname, isMobile = false, onItemClick }: NavDropd
           type="button"
           variant="ghost"
           className={cn(
-            "flex items-center justify-start gap-2 rounded-md transition-colors duration-200 ease-in-out",
-            isMobile ? "h-auto p-3 text-lg font-medium" : "h-auto px-3 py-2 text-sm font-medium",
-            active
-              ? "bg-primary/10 text-primary"
-              : "text-foreground/70 hover:bg-accent hover:text-foreground"
+            "recruiter-nav-item btn-sm",
+            isMobile ? "recruiter-nav-item--mobile" : "recruiter-nav-item--desktop",
+            active && "is-active"
           )}
         >
-          <item.icon className="h-5 w-5" />
+          <item.icon className="recruiter-nav-item__icon h-5 w-5" />
           <span>{item.title}</span>
-          <ChevronDown className="ml-auto h-4 w-4" />
+          <ChevronDown className="recruiter-nav-item__chevron ml-auto h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align={isMobile ? "start" : "center"} className="w-52">
@@ -189,13 +196,20 @@ const NavDropdown = ({ item, pathname, isMobile = false, onItemClick }: NavDropd
 
 const TopNavbar = () => {
   const pathname = usePathname();
-  const { theme, setTheme } = useTheme();
   const { state, getUserDisplayName, getUserAvatar } = useUser();
-  const { logout } = useAuth();
   const { user } = state;
   const { currentOrganization } = useOrganization();
+  const brand = useBrandConfig();
   const { isFeatureEnabled } = useFeatureFlags();
   const [isSheetOpen, setIsSheetOpen] = useState(false);
+  const isPeopleTransitionsWorkspace = Boolean(
+    pathname?.startsWith("/people-transitions") ||
+    pathname?.startsWith("/my-documents") ||
+    pathname?.startsWith("/onboarding")
+  );
+  const navigationItems = isPeopleTransitionsWorkspace
+    ? peopleTransitionsNavigationItems
+    : recruiterNavigationItems;
   const visibleNavigationItems = useMemo<NavigationItem[]>(() =>
     navigationItems.reduce<NavigationItem[]>((items, item) => {
       if (item.feature && !isFeatureEnabled(item.feature)) {
@@ -215,28 +229,29 @@ const TopNavbar = () => {
       items.push(item);
       return items;
     }, []),
-  [isFeatureEnabled]);
+  [isFeatureEnabled, navigationItems]);
   
-  // Get available theme options from environment configuration
-  const availableThemes = getAvailableThemeOptions();
-
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60" data-tutorial="app-navbar">
-      <div className="container flex h-20 items-center justify-between max-w-screen-2xl">
+    <header
+      className={cn("recruiter-topbar", isPeopleTransitionsWorkspace && "recruiter-topbar--people-transitions")}
+      data-tutorial="app-navbar"
+      data-workspace={isPeopleTransitionsWorkspace ? "people-transitions" : "recruiter"}
+    >
+      <div className="recruiter-topbar__inner">
         {/* Left Section - Logo and Mobile Menu */}
-        <div className="flex items-center gap-4">
-          <div className="md:hidden">
+        <div className="recruiter-topbar__brand">
+          <div className="xl:hidden">
             <Sheet open={isSheetOpen} onOpenChange={setIsSheetOpen}>
               <SheetTrigger asChild>
-                <Button variant="ghost" size="icon">
-                  <Menu className="h-6 w-6" />
+                <Button variant="ghost" size="icon" className="recruiter-topbar__menu-trigger btn-sm">
+                  <Menu className="h-5 w-5" />
                   <span className="sr-only">Open menu</span>
                 </Button>
               </SheetTrigger>
               <SheetContent side="left" className="w-[300px] sm:w-[340px]">
                 <SheetHeader className="mb-8">
                   <SheetTitle>
-                    <Logo size="sm" />
+                    {isPeopleTransitionsWorkspace && brand.id === "smarthr" ? <PeopleTransitionsLockup /> : <Logo size="sm" />}
                   </SheetTitle>
                 </SheetHeader>
                 <nav className="flex flex-col gap-4">
@@ -263,13 +278,24 @@ const TopNavbar = () => {
               </SheetContent>
             </Sheet>
           </div>
-          <div className="hidden md:block">
-            <Logo size="sm" />
+          <div className="recruiter-topbar__logo-wrap">
+            {isPeopleTransitionsWorkspace && brand.id === "smarthr" ? (
+              <PeopleTransitionsLockup />
+            ) : (
+              <>
+                <Logo size="sm" className="recruiter-topbar__logo" />
+                {isPeopleTransitionsWorkspace && (
+                  <span className="hidden border-l border-border pl-3 text-sm font-semibold text-foreground sm:inline">
+                    People Transitions
+                  </span>
+                )}
+              </>
+            )}
           </div>
         </div>
 
         {/* Center Section - Desktop Navigation */}
-        <nav className="hidden md:flex items-center gap-2">
+        <nav className="recruiter-topbar__desktop-nav">
           {visibleNavigationItems.map((item) => (
             isNavigationGroup(item) ? (
               <NavDropdown key={item.title} item={item} pathname={pathname} />
@@ -280,18 +306,51 @@ const TopNavbar = () => {
         </nav>
 
         {/* Right Section - Actions */}
-        <div className="flex items-center gap-4">
-          <div className="w-full flex-1 md:w-auto md:flex-none">
-            {currentOrganization && <OrganizationSwitcher showCreateOption={true} />}
+        <div className="recruiter-topbar__actions">
+          <div className="recruiter-topbar__organization">
+            {currentOrganization && (
+              <OrganizationSwitcher
+                className="recruiter-nav__org-trigger btn-sm"
+                showCreateOption={true}
+              />
+            )}
           </div>
-          <NotificationDropdown />
+          {/* Direct route to the ChatGPT connection: the AI runs on the
+              signed-in person's own account, so it needs a standing entry
+              point rather than only appearing when something blocks. */}
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="recruiter-nav__chatgpt btn-sm"
+            data-testid="nav-connect-chatgpt"
+          >
+            <Link href="/settings/ai-account">
+              <OpenAILogo className="h-4 w-4" />
+              <span>ChatGPT</span>
+            </Link>
+          </Button>
+          <div className="recruiter-topbar__notifications">
+            <NotificationDropdown />
+          </div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="relative h-10 w-10 rounded-full">
-                <Avatar className="h-10 w-10 border-2 border-transparent group-hover:border-primary transition-colors">
+              <Button
+                variant="ghost"
+                className="recruiter-nav__profile-trigger btn-sm group"
+                aria-label={`Open profile menu for ${getUserDisplayName()}`}
+              >
+                <Avatar className="recruiter-nav__profile-avatar">
                   <AvatarImage src={getUserAvatar() || undefined} alt={getUserDisplayName()} />
                   <AvatarFallback>{user?.profile?.firstName?.[0] || 'U'}</AvatarFallback>
                 </Avatar>
+                <span className="recruiter-nav__profile-copy">
+                  <span className="recruiter-nav__profile-name">{getUserDisplayName()}</span>
+                  <span className="recruiter-nav__profile-context">
+                    {currentOrganization?.name || user?.email || 'Account'}
+                  </span>
+                </span>
+                <ChevronDown className="recruiter-nav__profile-chevron h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent className="w-56" align="end" forceMount>
@@ -306,26 +365,6 @@ const TopNavbar = () => {
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  <Sun className="h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-                  <Moon className="absolute h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
-                  <span className="ml-2">Toggle Theme</span>
-                </DropdownMenuSubTrigger>
-                <DropdownMenuPortal>
-                  <DropdownMenuSubContent>
-                    {availableThemes.map((themeOption) => (
-                      <DropdownMenuItem 
-                        key={themeOption.value}
-                        onClick={() => setTheme(themeOption.value)}
-                      >
-                        {themeOption.label}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuSubContent>
-                </DropdownMenuPortal>
-              </DropdownMenuSub>
-              <DropdownMenuSeparator />
               {user?.email === 'michael.egbo@aiinnigeria.com' && (
                 <>
                   <DropdownMenuItem asChild>
@@ -337,9 +376,11 @@ const TopNavbar = () => {
                   <DropdownMenuSeparator />
                 </>
               )}
-              <DropdownMenuItem onClick={() => logout()}>
-                <LogOut className="mr-2 h-4 w-4" />
-                <span>Log out</span>
+              <DropdownMenuItem asChild>
+                <a href={process.env.NEXT_PUBLIC_IDP_URL || "https://auth.seemplifyai.com"} onClick={(event) => { event.preventDefault(); void exitRecruiterToHub(process.env.NEXT_PUBLIC_IDP_URL || "https://auth.seemplifyai.com"); }}>
+                  <LayoutGrid className="mr-2 h-4 w-4" />
+                  <span>Back to App Hub</span>
+                </a>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

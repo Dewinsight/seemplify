@@ -1,5 +1,7 @@
 import useSWR, { SWRConfiguration } from 'swr';
 import api from './api';
+import { useAuth } from '@/context/AuthContext';
+const EMPTY_LIST: never[] = [];
 
 // Default SWR config to prevent too frequent revalidation
 const defaultConfig: SWRConfiguration = {
@@ -23,7 +25,8 @@ const fetcher = async (url: string) => {
  * This is the primary hook for role-based UI rendering
  */
 export function useUserContext() {
-  const { data, error, isLoading, mutate } = useSWR('/user/context', fetcher, defaultConfig);
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const { data, error, isLoading, mutate } = useSWR(!authLoading && isAuthenticated ? '/user/context' : null, fetcher, defaultConfig);
 
   return {
     // User identity
@@ -40,7 +43,7 @@ export function useUserContext() {
     organization: data?.organization,
 
     // Teams
-    teams: data?.teams || [],
+    teams: data?.teams || EMPTY_LIST,
     primaryTeam: data?.primaryTeam,
     currentTeam: data?.currentTeam,
 
@@ -56,7 +59,7 @@ export function useUserContext() {
     features: data?.features || {},
 
     // SWR state
-    isLoading,
+    isLoading: authLoading || isLoading,
     isError: error,
     mutate,
   };
@@ -133,12 +136,12 @@ export function useOrganizations() {
 /**
  * Get direct reports for managers
  */
-export function useDirectReports() {
-  const { data, error, isLoading } = useSWR('/user/my-team-members', fetcher);
+export function useDirectReports(scope?: 'managed' | 'organization') {
+  const { data, error, isLoading } = useSWR(`/user/my-team-members${scope ? `?scope=${scope}` : ''}`, fetcher);
   return {
     isManager: data?.isManager || false,
-    managedTeams: data?.teams || [],
-    directReports: data?.directReports || [],
+    managedTeams: data?.teams || EMPTY_LIST,
+    directReports: data?.directReports || EMPTY_LIST,
     totalDirectReports: data?.totalDirectReports || 0,
     isLoading,
     isError: error,
@@ -265,9 +268,18 @@ export function useDirectReportsReviews(cycleId?: string) {
  * Get review cycles
  */
 export function useReviewCycles() {
-  const { data, error, isLoading, mutate } = useSWR('/reviews/cycles', fetcher);
+  // Temporary compatibility name for report/calibration screens. Data comes
+  // from the canonical AppraisalCycle engine; no legacy ReviewCycle writes are
+  // performed.
+  const { data, error, isLoading, mutate } = useSWR('/appraisals/cycles', fetcher);
+  const cycles = (Array.isArray(data) ? data : data?.data || []).map((cycle: any) => ({
+    ...cycle,
+    title: cycle.title || cycle.name,
+    startDate: cycle.startDate || cycle.periodStart,
+    endDate: cycle.endDate || cycle.periodEnd,
+  }));
   return {
-    cycles: data || [],
+    cycles,
     isLoading,
     isError: error,
     mutate,
@@ -330,6 +342,16 @@ export function useTeamAnalytics(teamId: string) {
   };
 }
 
+export function usePerformanceAnalytics(filters?: { cycleId?: string; teamId?: string; department?: string }) {
+  const query = new URLSearchParams();
+  if (filters?.cycleId) query.set('cycleId', filters.cycleId);
+  if (filters?.teamId) query.set('teamId', filters.teamId);
+  if (filters?.department) query.set('department', filters.department);
+  const url = `/analytics/performance${query.toString() ? `?${query.toString()}` : ''}`;
+  const { data, error, isLoading, mutate } = useSWR(url, fetcher, defaultConfig);
+  return { analytics: data, isLoading, isError: error, mutate };
+}
+
 /**
  * Get dashboard analytics (for managers)
  */
@@ -347,16 +369,19 @@ export function useDashboardAnalytics() {
 /**
  * Get 1:1 meetings
  */
-export function useOneOnOnes(filters?: { status?: string; upcoming?: boolean }) {
+export function useOneOnOnes(filters?: { status?: string; upcoming?: boolean; page?: number }) {
   const queryParams = new URLSearchParams();
   if (filters?.status) queryParams.append('status', filters.status);
-  if (filters?.upcoming !== undefined) queryParams.append('upcoming', String(filters.upcoming));
+  if (filters?.upcoming === true) queryParams.append('upcoming', 'true');
+  if (filters?.upcoming === false) queryParams.append('past', 'true');
+  if (filters?.page !== undefined) { queryParams.append('limit', '51'); queryParams.append('offset', String(filters.page * 50)); }
 
   const url = `/one-on-ones${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
-  const { data, error, isLoading, mutate } = useSWR(url, fetcher);
+  const { data, error, isLoading, mutate } = useSWR(url, fetcher, { keepPreviousData: true });
 
   return {
-    meetings: data || [],
+    meetings: filters?.page !== undefined ? (data || []).slice(0, 50) : data || [],
+    hasMore: filters?.page !== undefined && (data || []).length > 50,
     isLoading,
     isError: error,
     mutate,
@@ -403,6 +428,33 @@ export function useDevelopmentPlan(planId?: string) {
 
   return {
     plan: data,
+    isLoading,
+    isError: error,
+    mutate,
+  };
+}
+
+/** Get the Seemplify Learning transcript synchronized for an employee. */
+export function useLearningRecords(employeeId?: string) {
+  const query = employeeId ? `?employeeId=${encodeURIComponent(employeeId)}` : '';
+  const { data, error, isLoading, mutate } = useSWR(`/learning/records${query}`, fetcher, defaultConfig);
+
+  return {
+    records: data?.records || [],
+    summary: data?.summary || { total: 0, assigned: 0, inProgress: 0, completed: 0, overdue: 0 },
+    learningUrl: data?.learningUrl || 'https://learning.seemplifyai.com',
+    isLoading,
+    isError: error,
+    mutate,
+  };
+}
+
+/** Get the staff Learning summary available to a manager or HR administrator. */
+export function useTeamLearningRecords(enabled: boolean) {
+  const { data, error, isLoading, mutate } = useSWR(enabled ? '/learning/team' : null, fetcher, defaultConfig);
+  return {
+    learners: data?.learners || [],
+    totalLearners: data?.totalLearners || 0,
     isLoading,
     isError: error,
     mutate,
@@ -570,12 +622,14 @@ export function useMyAppraisals(filters?: { status?: string; cycleId?: string })
 /**
  * Get team appraisals (as manager)
  */
-export function useTeamAppraisals(filters?: { status?: string; cycleId?: string }) {
+export function useTeamAppraisals(filters?: { status?: string; cycleId?: string; enabled?: boolean }) {
   const queryParams = new URLSearchParams();
   if (filters?.status) queryParams.append('status', filters.status);
   if (filters?.cycleId) queryParams.append('cycleId', filters.cycleId);
 
-  const url = `/appraisals/team${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
+  const url = filters?.enabled === false
+    ? null
+    : `/appraisals/team${queryParams.toString() ? `?${queryParams.toString()}` : ''}`;
   const { data, error, isLoading, mutate } = useSWR(url, fetcher);
 
   return {
@@ -584,6 +638,11 @@ export function useTeamAppraisals(filters?: { status?: string; cycleId?: string 
     isError: error,
     mutate,
   };
+}
+
+export function useOrganizationAppraisals(enabled: boolean) {
+  const { data, error, isLoading, mutate } = useSWR(enabled ? '/appraisals/organization' : null, fetcher);
+  return { appraisals: Array.isArray(data) ? data : [], isLoading, isError: error, mutate };
 }
 
 /**

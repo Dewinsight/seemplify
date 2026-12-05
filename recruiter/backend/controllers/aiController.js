@@ -1,8 +1,10 @@
 const Job = require('../models/Job');
 const Candidate = require('../models/Candidate');
+const Department = require('../models/Department');
+const mongoose = require('mongoose');
 const AIModelService = require('../services/aiModelService');
 const gptAnalysisService = require('../services/gptAnalysisService');
-const { GROQ_120B } = require('../config/aiRuntimeCatalog');
+const { CHATGPT_MODEL } = require('../config/aiRuntimeCatalog');
 const memoryService = require('../services/memoryService');
 const chatMessageService = require('../services/chatMessageService');
 const AIToolExecutor = require('../services/aiToolExecutor');
@@ -14,6 +16,40 @@ const chatSessionService = require('../services/chatSessionService'); // Added f
 // Create the shared AI model service and tool executor.
 const aiModelService = new AIModelService();
 const aiToolExecutor = new AIToolExecutor();
+
+/**
+ * AI failures answer with the runtime error's own status and code — a 409
+ * "connect your ChatGPT account" is a user action, not a server fault, and
+ * the frontend runtime gate routes on the code.
+ */
+function sendAIFailure(res, failure, msg) {
+  return res.status(failure?.statusCode || 500).json({
+    msg,
+    code: failure?.code,
+    error: failure?.error || failure?.message
+  });
+}
+
+async function resolveDepartmentName(department, organizationId) {
+  const rawValue = department && typeof department === 'object'
+    ? (department._id || department.id || department.name)
+    : department;
+  if (!rawValue) return '';
+  if (!mongoose.isValidObjectId(rawValue)) return String(rawValue).trim();
+
+  const scopedDepartment = await Department.findOne({
+    _id: rawValue,
+    organization: organizationId,
+    isActive: { $ne: false }
+  }).select('name');
+  if (!scopedDepartment) {
+    const error = new Error('Department is not available in the active organization');
+    error.code = 'DEPARTMENT_NOT_FOUND';
+    error.statusCode = 400;
+    throw error;
+  }
+  return scopedDepartment.name;
+}
 
 // Generate job description using AI
 exports.generateJobDescription = async (req, res) => {
@@ -30,9 +66,10 @@ exports.generateJobDescription = async (req, res) => {
 
     console.log(`🤖 Generating job description for: ${title} in ${department}`);
 
+    const departmentName = await resolveDepartmentName(department, req.user.currentOrganization);
     const jobData = {
       title,
-      department,
+      department: departmentName,
       level: level || 'Mid',
       location: location || 'Not specified',
       type: type || 'Full-time',
@@ -43,10 +80,7 @@ exports.generateJobDescription = async (req, res) => {
     const result = await aiModelService.generateJobDescription(jobData);
 
     if (!result.success) {
-      return res.status(500).json({
-        msg: 'Failed to generate job description',
-        error: result.error
-      });
+      return sendAIFailure(res, result, 'Failed to generate job description');
     }
 
     console.log(`✅ Job description generated successfully for: ${title}`);
@@ -62,10 +96,7 @@ exports.generateJobDescription = async (req, res) => {
 
   } catch (error) {
     console.error('❌ Error generating job description:', error);
-    res.status(500).json({
-      msg: 'Server error generating job description',
-      error: error.message
-    });
+    sendAIFailure(res, error, 'Server error generating job description');
   }
 };
 
@@ -84,9 +115,10 @@ exports.generateJobRequirements = async (req, res) => {
 
     console.log(`🤖 Generating job requirements for: ${title} in ${department}`);
 
+    const departmentName = await resolveDepartmentName(department, req.user.currentOrganization);
     const jobData = {
       title,
-      department,
+      department: departmentName,
       level: level || 'Mid',
       type: type || 'Full-time',
       experience: experience || '1-3',
@@ -96,10 +128,7 @@ exports.generateJobRequirements = async (req, res) => {
     const result = await aiModelService.generateJobRequirements(jobData);
 
     if (!result.success) {
-      return res.status(500).json({
-        msg: 'Failed to generate job requirements',
-        error: result.error
-      });
+      return sendAIFailure(res, result, 'Failed to generate job requirements');
     }
 
     console.log(`✅ Job requirements generated successfully for: ${title}`);
@@ -111,10 +140,7 @@ exports.generateJobRequirements = async (req, res) => {
 
   } catch (error) {
     console.error('❌ Error generating job requirements:', error);
-    res.status(500).json({
-      msg: 'Server error generating job requirements',
-      error: error.message
-    });
+    sendAIFailure(res, error, 'Server error generating job requirements');
   }
 };
 
@@ -205,10 +231,7 @@ exports.chatPublic = async (req, res) => {
     const aiResult = await aiToolExecutor.processMessage(message, mockContext, null);
     
     if (!aiResult.success) {
-      return res.status(500).json({
-        msg: 'Failed to process request with AI tools',
-        error: aiResult.error
-      });
+      return sendAIFailure(res, aiResult, 'Failed to process request with AI tools');
     }
 
     // 🚀 IMMEDIATE RESPONSE TO FRONTEND (Public Test Mode)
@@ -231,10 +254,7 @@ exports.chatPublic = async (req, res) => {
 
   } catch (error) {
     console.error('❌ Error in public chat:', error);
-    res.status(500).json({
-      msg: 'Server error processing public chat',
-      error: error.message
-    });
+    sendAIFailure(res, error, 'Server error processing public chat');
   }
 };
 
@@ -1134,6 +1154,9 @@ exports.analyzeCandidates = async (req, res) => {
     4. Key trends or patterns`;
 
     const aiResult = await aiModelService.generateChatResponse(prompt, '', { activity: 'analytics.candidates' });
+    if (!aiResult.success) {
+      return sendAIFailure(res, aiResult, 'AI candidate analytics are unavailable');
+    }
 
     res.json({
       totalCandidates,
@@ -1150,38 +1173,33 @@ exports.analyzeCandidates = async (req, res) => {
 
   } catch (error) {
     console.error('❌ Error analyzing candidates:', error);
-    res.status(500).json({
-      msg: 'Server error analyzing candidates',
-      error: error.message
-    });
+    sendAIFailure(res, error, 'Server error analyzing candidates');
   }
 };
 
 // Analyze all jobs and provide insights
 exports.analyzeJobs = async (req, res) => {
   try {
-    const jobs = await Job.find();
+    const organizationId = req.user.currentOrganization;
+    const jobs = await Job.find({ organization: organizationId }).populate('department', 'name');
     const totalJobs = jobs.length;
     const activeJobs = jobs.filter(j => j.status === 'active').length;
     
     // Group jobs by various criteria
     const byDepartment = jobs.reduce((acc, job) => {
-      acc[job.department] = (acc[job.department] || 0) + 1;
+      const departmentName = job.department?.name || 'Unassigned';
+      acc[departmentName] = (acc[departmentName] || 0) + 1;
       return acc;
     }, {});
     
     const byType = jobs.reduce((acc, job) => {
-      acc[job.jobType] = (acc[job.jobType] || 0) + 1;
+      const jobType = job.type || 'Unspecified';
+      acc[jobType] = (acc[jobType] || 0) + 1;
       return acc;
     }, {});
-    
-    const avgSalary = jobs.reduce((sum, job) => {
-      const salary = parseInt(job.salaryRange?.replace(/[^0-9]/g, '') || 0);
-      return sum + salary;
-    }, 0) / (totalJobs || 1);
 
     // Calculate time to fill
-    const filledJobs = jobs.filter(j => j.status === 'Filled' && j.createdAt);
+    const filledJobs = jobs.filter(j => j.status === 'closed' && j.createdAt);
     const avgTimeToFill = filledJobs.length > 0 
       ? filledJobs.reduce((sum, job) => {
           const daysToFill = Math.floor((new Date(job.updatedAt) - new Date(job.createdAt)) / (1000 * 60 * 60 * 24));
@@ -1204,6 +1222,9 @@ exports.analyzeJobs = async (req, res) => {
     4. Recommendations for improving job postings`;
 
     const aiResult = await aiModelService.generateChatResponse(prompt, '', { activity: 'analytics.jobs' });
+    if (!aiResult.success) {
+      return sendAIFailure(res, aiResult, 'AI job analytics are unavailable');
+    }
 
     res.json({
       totalJobs,
@@ -1221,10 +1242,7 @@ exports.analyzeJobs = async (req, res) => {
 
   } catch (error) {
     console.error('❌ Error analyzing jobs:', error);
-    res.status(500).json({
-      msg: 'Server error analyzing jobs',
-      error: error.message
-    });
+    sendAIFailure(res, error, 'Server error analyzing jobs');
   }
 };
 
@@ -1232,11 +1250,12 @@ exports.analyzeJobs = async (req, res) => {
 exports.getMatchingReport = async (req, res) => {
   try {
     const { jobId } = req.params;
+    const organizationId = req.user.currentOrganization;
     const { topK = 10, forceRefresh = 'false' } = req.query;
     const requestedTopK = Math.min(Math.max(parseInt(topK, 10) || 10, 1), 5000);
     const shouldForceRefresh = forceRefresh === 'true' || forceRefresh === true;
     
-    const job = await Job.findById(jobId);
+    const job = await Job.findOne({ _id: jobId, organization: organizationId });
     if (!job) {
       return res.status(404).json({
         msg: 'Job not found',
@@ -1244,13 +1263,28 @@ exports.getMatchingReport = async (req, res) => {
       });
     }
 
+    const {
+      matchingJobFingerprint,
+      resolveMatchingRuntimeIdentity
+    } = require('../services/matchingCacheIdentityService');
+    const reportRuntimeIdentity = await resolveMatchingRuntimeIdentity(
+      'matching.report',
+      'matching-report-v2'
+    );
+    const reportCacheIdentity = {
+      ...reportRuntimeIdentity,
+      inputFingerprint: matchingJobFingerprint(job)
+    };
+
     // Check cache first unless force refresh is requested
     if (!shouldForceRefresh) {
       const aiMatchCacheService = require('../services/aiMatchCacheService');
-      const cachedReport = await aiMatchCacheService.getCachedReport(jobId);
-      const cachedCandidateCount = cachedReport?.data?.topCandidates?.length || 0;
+      const cachedReport = await aiMatchCacheService.getCachedReport(jobId, {
+        topK: requestedTopK,
+        identity: reportCacheIdentity
+      });
       
-      if (cachedReport && cachedReport.data && cachedCandidateCount >= requestedTopK) {
+      if (cachedReport?.data) {
         console.log(`⚡ Returning cached report for job ${jobId} (${cachedReport.cacheAgeMinutes} minutes old)`);
         // Explicitly set fromCache to true and ensure it's the first property to avoid any override issues
         const cachedResponse = {
@@ -1263,8 +1297,6 @@ exports.getMatchingReport = async (req, res) => {
         cachedResponse.fromCache = true;
         console.log(`💾 Cached response fromCache flag: ${cachedResponse.fromCache}`);
         return res.json(cachedResponse);
-      } else if (cachedReport && cachedReport.data) {
-        console.log(`Cached AI matching report has ${cachedCandidateCount} candidates, requested ${requestedTopK}; regenerating`);
       }
     } else {
       console.log(`🔄 Force refresh requested for job ${jobId} - bypassing cache`);
@@ -1317,7 +1349,13 @@ Based on these AI-powered matches, provide:
 4. Recommendations for improving the hiring process
 5. Insights on why these candidates scored high in the AI matching`;
 
-      const aiResult = await aiModelService.generateChatResponse(prompt, '', { activity: 'matching.report' });
+      const aiResult = await aiModelService.generateChatResponse(prompt, '', {
+        activity: 'matching.report',
+        promptVersion: 'matching-report-v2'
+      });
+      if (!aiResult.success) {
+        return sendAIFailure(res, aiResult, 'The AI matching report is unavailable');
+      }
       aiInsights = aiResult.response;
     } else {
       aiInsights = "No matching candidates found. Consider expanding your search criteria or posting the job on more platforms to attract qualified candidates.";
@@ -1365,8 +1403,11 @@ Based on these AI-powered matches, provide:
     const aiMatchCacheService = require('../services/aiMatchCacheService');
     aiMatchCacheService.setCachedReport(jobId, reportData, {
       candidateCount: matches.length,
+      requestedTopK,
+      exhausted: matches.length < requestedTopK,
       generationTime,
-      modelUsed: aiModelService.modelName,
+      modelUsed: reportCacheIdentity.model,
+      identity: reportCacheIdentity,
       version: 1
     }).catch(err => console.error('Failed to cache report:', err));
 
@@ -1380,18 +1421,16 @@ Based on these AI-powered matches, provide:
 
   } catch (error) {
     console.error('❌ Error getting AI matching report:', error);
-    res.status(500).json({
-      msg: 'Server error getting AI matching report',
-      error: error.message
-    });
+    sendAIFailure(res, error, 'Server error getting AI matching report');
   }
 };
 
 // Get comprehensive hiring analytics
 exports.getHiringAnalytics = async (req, res) => {
   try {
-    const candidates = await Candidate.find();
-    const jobs = await Job.find();
+    const organizationId = req.user.currentOrganization;
+    const candidates = await Candidate.find({ organization: organizationId });
+    const jobs = await Job.find({ organization: organizationId }).populate('department', 'name');
     
     // Calculate key metrics
     const totalCandidates = candidates.length;
@@ -1408,16 +1447,17 @@ exports.getHiringAnalytics = async (req, res) => {
     // Department metrics
     const departmentMetrics = {};
     jobs.forEach(job => {
-      if (!departmentMetrics[job.department]) {
-        departmentMetrics[job.department] = {
+      const departmentName = job.department?.name || 'Unassigned';
+      if (!departmentMetrics[departmentName]) {
+        departmentMetrics[departmentName] = {
           totalJobs: 0,
           openJobs: 0,
           candidates: 0
         };
       }
-      departmentMetrics[job.department].totalJobs++;
+      departmentMetrics[departmentName].totalJobs++;
       if (job.status === 'active') {
-        departmentMetrics[job.department].openJobs++;
+        departmentMetrics[departmentName].openJobs++;
       }
     });
 
@@ -1458,6 +1498,9 @@ exports.getHiringAnalytics = async (req, res) => {
     5. Areas for process improvement`;
 
     const aiResult = await aiModelService.generateChatResponse(prompt, '', { activity: 'analytics.hiring' });
+    if (!aiResult.success) {
+      return sendAIFailure(res, aiResult, 'AI hiring analytics are unavailable');
+    }
 
     res.json({
       overview: {
@@ -1485,10 +1528,7 @@ exports.getHiringAnalytics = async (req, res) => {
 
   } catch (error) {
     console.error('❌ Error getting hiring analytics:', error);
-    res.status(500).json({
-      msg: 'Server error getting hiring analytics',
-      error: error.message
-    });
+    sendAIFailure(res, error, 'Server error getting hiring analytics');
   }
 };
 
@@ -1503,8 +1543,8 @@ exports.testConnection = async (req, res) => {
       res.json({
         msg: 'AI model connection successful',
         model: aiModelService.modelName,
-        provider: 'groq',
-        defaultDeployment: GROQ_120B,
+        provider: 'chatgpt-connect',
+        defaultDeployment: CHATGPT_MODEL,
         matchingAnalysis: {
           enabled: gptAnalysisService.isEnabled,
           model: gptAnalysisService.modelName,
@@ -1512,11 +1552,12 @@ exports.testConnection = async (req, res) => {
         response: result.response,
       });
     } else {
-      res.status(500).json({
+      res.status(result.statusCode || 500).json({
         msg: 'AI model connection failed',
+        code: result.code,
         model: aiModelService.modelName,
-        provider: 'groq',
-        defaultDeployment: GROQ_120B,
+        provider: 'chatgpt-connect',
+        defaultDeployment: CHATGPT_MODEL,
         matchingAnalysis: {
           enabled: gptAnalysisService.isEnabled,
           model: gptAnalysisService.modelName,
@@ -1527,12 +1568,9 @@ exports.testConnection = async (req, res) => {
 
   } catch (error) {
     console.error('❌ Error testing connection:', error);
-    res.status(500).json({
-      msg: 'Server error testing connection',
-      error: error.message
-    });
+    sendAIFailure(res, error, 'Server error testing connection');
   }
-}; 
+};
 
 // Helper functions
 async function analyzeMessageForActions(message, aiResponse) {
@@ -1936,7 +1974,11 @@ exports.handleChatStream = async (req, res) => {
       onError: (error) => {
         console.error('SSE stream error:', error);
         if (!res.writableEnded) {
-            sendSseEvent('error', { message: error.message || 'An error occurred during streaming.' });
+            sendSseEvent('error', {
+              message: error.message || 'An error occurred during streaming.',
+              code: error.code,
+              statusCode: error.statusCode
+            });
             res.end();
         }
       },
@@ -2034,7 +2076,14 @@ exports.handleChatStream = async (req, res) => {
 
     // Call the LangChain agent service
     // chatHistoryMessages is now loaded by Mem0ChatMemory inside streamMessageWithAgent
-    langchainAgentService.streamMessageWithAgent(userInput, userId, chatSessionId, authToken, streamCallbacks);
+    langchainAgentService.streamMessageWithAgent(
+      userInput,
+      userId,
+      chatSessionId,
+      authToken,
+      streamCallbacks,
+      req.user.currentOrganization
+    );
 
     // Handle client disconnect
     req.on('close', () => {
@@ -2047,7 +2096,7 @@ exports.handleChatStream = async (req, res) => {
     console.error('❌ Error in handleChatStream:', error);
     // Ensure response isn't already sent
     if (!res.headersSent) {
-      res.status(500).json({ msg: 'Server error processing chat stream', error: error.message });
+      sendAIFailure(res, error, 'Server error processing chat stream');
     } else {
       // If headers sent, try to end the stream if it's still open.
       // This might not always work if the error is critical.

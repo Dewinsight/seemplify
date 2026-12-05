@@ -40,6 +40,12 @@ const TimeEntrySchema = new Schema({
         type: String
     },
 
+    workMode: { type: String, enum: ['office', 'remote', 'client_site', 'other'], default: 'office' },
+    locationId: String,
+    jobCode: String,
+    activityCode: String,
+    costCentreCode: String,
+
     // Entry Type
     entryType: {
         type: String,
@@ -82,7 +88,7 @@ const TimeEntrySchema = new Schema({
     // Source of the entry
     source: {
         type: String,
-        enum: ['web', 'mobile', 'kiosk', 'manual', 'import', 'auto'],
+        enum: ['web', 'hub', 'mobile', 'kiosk', 'manual', 'import', 'auto'],
         default: 'web',
     },
 
@@ -105,6 +111,20 @@ const TimeEntrySchema = new Schema({
         reason: String,
     },
 
+    // Approved correction requests never erase original punches. Replaced
+    // punches are retained as superseded audit evidence and excluded from
+    // normal attendance calculations.
+    correction: {
+        state: { type: String, enum: ['active', 'superseded'] },
+        exceptionId: { type: Schema.Types.ObjectId, ref: 'AttendanceException', index: true },
+        replacesEntryIds: [{ type: Schema.Types.ObjectId, ref: 'TimeEntry' }],
+        supersededAt: Date,
+        supersededBy: String,
+        supersededByName: String,
+        reason: String,
+        appliedAt: Date,
+    },
+
     // Auto clock-out state (stored on the originating clock_in entry)
     autoClockOut: {
         warningSentAt: Date,
@@ -125,6 +145,19 @@ const TimeEntrySchema = new Schema({
         ref: 'Timesheet',
     },
 
+    // Terminal events are always allowed so an employee cannot be trapped in
+    // an active session. If the source period is protected, this links the
+    // event to the automatically created correction version.
+    protectedPeriodAdjustment: {
+        sourceTimesheetId: { type: Schema.Types.ObjectId, ref: 'Timesheet' },
+        sourceTimesheetStatus: String,
+        sourceTimesheetVersion: Number,
+        adjustmentTimesheetId: { type: Schema.Types.ObjectId, ref: 'Timesheet' },
+        state: { type: String, enum: ['pending', 'version_created'] },
+        reason: String,
+        recordedAt: Date,
+    },
+
     // Metadata
     createdAt: {
         type: Date,
@@ -136,6 +169,13 @@ const TimeEntrySchema = new Schema({
     },
 }, {
     timestamps: true,
+});
+
+TimeEntrySchema.pre(/^find/, function excludeSupersededCorrections(next) {
+    if (!this.getOptions().includeSuperseded && this.getQuery()?.['correction.state'] === undefined) {
+        this.where({ 'correction.state': { $ne: 'superseded' } });
+    }
+    next();
 });
 
 // Compound indexes for common queries
@@ -161,13 +201,9 @@ TimeEntrySchema.methods.getPairedEntryType = function () {
 };
 
 // Static method to get today's entries for a user
-TimeEntrySchema.statics.getTodayEntries = async function (userId, organizationId, timezone = 'UTC') {
-    const { startOfDay, endOfDay } = require('date-fns');
-    const { zonedTimeToUtc } = require('date-fns-tz');
-
-    const now = new Date();
-    const todayStart = zonedTimeToUtc(startOfDay(now), timezone);
-    const todayEnd = zonedTimeToUtc(endOfDay(now), timezone);
+TimeEntrySchema.statics.getTodayEntries = async function (userId, organizationId, timezone = 'UTC', now = new Date()) {
+    const { localDayBounds } = require('../services/timeCalculationService');
+    const { start: todayStart, end: todayEnd } = localDayBounds(now, timezone);
 
     return this.find({
         userId,

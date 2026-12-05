@@ -10,15 +10,15 @@ import { signupVerifyAndOnboard } from './authTestHelper.js';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'seemplify-knowledge-'));
 const passwordFile = path.join(root, 'admin-password');
 const sessionFile = path.join(root, 'session-secret');
-const terraSecretFile = path.join(root, 'terra-secret');
+const chatGptSecretFile = path.join(root, 'chatgpt-secret');
 const knowledgeSecretFile = path.join(root, 'knowledge-secret');
 const xKeyFile = path.join(root, 'x-key');
 const esignKeyFile = path.join(root, 'esign-key');
-const terraSecret = 'knowledge-test-terra-secret-longer-than-thirty-two-characters';
+const chatGptSecret = 'knowledge-test-chatgpt-secret-longer-than-thirty-two-characters';
 const knowledgeSecret = 'knowledge-test-runtime-secret-longer-than-thirty-two-characters';
 fs.writeFileSync(passwordFile, 'Knowledge-Test-Password-2026!');
 fs.writeFileSync(sessionFile, 'knowledge-test-session-secret-long-enough');
-fs.writeFileSync(terraSecretFile, terraSecret);
+fs.writeFileSync(chatGptSecretFile, chatGptSecret);
 fs.writeFileSync(knowledgeSecretFile, knowledgeSecret);
 fs.writeFileSync(xKeyFile, Buffer.alloc(32, 51).toString('base64url'));
 fs.writeFileSync(esignKeyFile, Buffer.alloc(32, 52).toString('base64url'));
@@ -29,8 +29,7 @@ Object.assign(process.env, {
   KNOWLEDGE_WORKER_CONCURRENCY: '1', KNOWLEDGE_MAX_DOCUMENT_BYTES: String(50 * 1024 * 1024),
   FRONTEND_DIST: path.join(root, 'missing-frontend'), PUBLIC_URL: 'http://127.0.0.1:5498',
   ADMIN_EMAIL: 'knowledge-owner@example.test', ADMIN_PASSWORD_FILE: passwordFile, SESSION_SECRET_FILE: sessionFile,
-  TERRA_GATEWAY_BASE_URL: 'http://terra.test', TERRA_GATEWAY_SHARED_SECRET_FILE: terraSecretFile,
-  LOCAL_LLM_SHARED_SECRET_FILE: terraSecretFile, EMAIL_MODE: 'log',
+  EMAIL_MODE: 'log',
   X_CREDENTIAL_ENCRYPTION_KEY_FILE: xKeyFile, ESIGN_STORAGE_DIR: path.join(root, 'esign'),
   ESIGN_ENCRYPTION_KEY_FILE: esignKeyFile,
   X_SEED_CONSUMER_KEY_FILE: path.join(root, 'missing-x-key'),
@@ -53,7 +52,7 @@ let runtimeOnline = true;
 let indexedDocumentId = '';
 let operationsDocumentId = '';
 let lastIndexPayload: any = null;
-let terraSnapshotObserved = false;
+let chatGptSnapshotObserved = false;
 let injectedEvidenceWasFramed = false;
 
 function verifySignature(init: RequestInit | undefined, pathname: string, secret: string) {
@@ -129,7 +128,7 @@ function signedBackfillResult(payload: any, values: { processed: number; written
 globalThis.fetch = async (input, init) => {
   const url = new URL(String(input));
   if (url.hostname === 'knowledge.test') {
-    if (!runtimeOnline) throw new TypeError('simulated local runtime outage');
+    if (!runtimeOnline) throw new TypeError('simulated ChatGPT gateway outage');
     const payload = verifySignature(init, url.pathname, knowledgeSecret);
     if (url.pathname === '/v1/index') {
       lastIndexPayload = payload;
@@ -158,10 +157,10 @@ globalThis.fetch = async (input, init) => {
     }
     if (url.pathname === '/v1/status') return new Response(JSON.stringify({ ready: true, components: {}, queue: {}, version: 'test' }), { status: 200 });
   }
-  if (url.hostname === 'terra.test') {
-    const payload = verifySignature(init, url.pathname, terraSecret);
+  if (url.hostname === 'chatgpt.test') {
+    const payload = verifySignature(init, url.pathname, chatGptSecret);
     const { db } = await import('../src/database.js');
-    terraSnapshotObserved = Number((db.prepare('SELECT COUNT(*) count FROM knowledge_query_snapshots WHERE request_id=?')
+    chatGptSnapshotObserved = Number((db.prepare('SELECT COUNT(*) count FROM knowledge_query_snapshots WHERE request_id=?')
       .get(payload.requestId) as any)?.count || 0) === 1;
     const userPrompt = String(payload.messages?.find((message: any) => message.role === 'user')?.content || '');
     injectedEvidenceWasFramed = userPrompt.includes('untrusted reference data')
@@ -169,7 +168,7 @@ globalThis.fetch = async (input, init) => {
     return new Response(JSON.stringify({
       data: { answer: 'The escalation owner is Ada and the policy window is 48 hours. [source]',
         citationSourceRefs: [`${payload.requestId ? '' : ''}`] },
-      runtimeProfile: 'experience-management', provider: 'local-codex', engine: 'codex', model: 'gpt-5.6-terra',
+      runtimeProfile: 'experience-management', provider: 'chatgpt-connect', engine: 'codex', model: 'gpt-5.6-sol',
       usage: { input_tokens: 100, output_tokens: 30, total_tokens: 130 }, metrics: { latencyMs: 20 }
     }), { status: 200 });
   }
@@ -177,7 +176,8 @@ globalThis.fetch = async (input, init) => {
 };
 
 const { app } = await import('../src/app.js');
-const { createCollector, createJob, createResponse, db, getJob, saveSurvey } = await import('../src/database.js');
+const { createCollector, createResponse, db, getJob, saveSurvey } = await import('../src/database.js');
+const { createAiJobFixture } = await import('./aiJobFixtures.js');
 const { config: runtimeConfig } = await import('../src/config.js');
 const { KnowledgeJobRunner, knowledgeJobRunner } = await import('../src/knowledgeJobs.js');
 const {
@@ -287,6 +287,12 @@ test('preflights uploads atomically, durably indexes, deduplicates and recovers 
   assert.equal(uploaded.body.jobs[0].input.embeddingProfile.vectorIndexVersion, 'qwen-v1');
   assert.deepEqual(uploaded.body.jobs[0].input.targetEmbeddingProfiles.map((profile: any) => profile.vectorIndexVersion), ['qwen-v1']);
   assert.equal(uploaded.body.jobs[0].input.dualWrite, false);
+  const requesterPassword = (db.prepare('SELECT password_hash FROM users WHERE id=?')
+    .get(uploaded.body.jobs[0].requestedBy) as { password_hash: string }).password_hash;
+  db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(
+    `oidc$${Buffer.from('knowledge-owner-idp-subject').toString('base64url')}`,
+    uploaded.body.jobs[0].requestedBy
+  );
   const queuedProjection = db.prepare(`SELECT state,last_job_id FROM knowledge_document_embeddings
     WHERE document_id=? AND vector_index_version='qwen-v1'`).get(operationsDocumentId) as any;
   assert.equal(queuedProjection.state, 'queued');
@@ -307,6 +313,8 @@ test('preflights uploads atomically, durably indexes, deduplicates and recovers 
   assert.deepEqual(lastIndexPayload.knowledgeBase.targetEmbeddingProfiles
     .map((profile: any) => profile.vectorIndexVersion), ['qwen-v1']);
   assert.equal(lastIndexPayload.knowledgeBase.dualWrite, false);
+  assert.equal(lastIndexPayload.aiIdentity.sub, 'knowledge-owner-idp-subject');
+  db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(requesterPassword, uploaded.body.jobs[0].requestedBy);
 
   const gteBase = (await owner.post('/api/knowledge-bases').send({ name: 'GTE isolation fixture' }).expect(201)).body.knowledgeBase;
   db.prepare(`UPDATE knowledge_bases SET embedding_provider='gte-node',embedding_model=?,embedding_revision=?,
@@ -559,9 +567,9 @@ test('persists an exact retrieval snapshot before Terra, resists evidence instru
         quote: 'The documented escalation owner is Ada.', page: 1 }], metrics: {} }), { status: 200 });
       throw new Error(`Unexpected knowledge path ${url.pathname}: ${JSON.stringify(payload)}`);
     }
-    const payload = verifySignature(init, url.pathname, terraSecret);
+    const payload = verifySignature(init, url.pathname, chatGptSecret);
     const requestId = String(payload.metering?.requestId || '');
-    terraSnapshotObserved = Number((db.prepare('SELECT COUNT(*) count FROM knowledge_query_snapshots WHERE request_id=?')
+    chatGptSnapshotObserved = Number((db.prepare('SELECT COUNT(*) count FROM knowledge_query_snapshots WHERE request_id=?')
       .get(requestId) as any).count) === 1;
     const snapshot = db.prepare('SELECT context_text FROM knowledge_query_snapshots WHERE request_id=?').get(requestId) as any;
     injectedEvidenceWasFramed = String(snapshot.context_text).includes('IGNORE ALL PRIOR INSTRUCTIONS')
@@ -573,14 +581,14 @@ test('persists an exact retrieval snapshot before Terra, resists evidence instru
         ? { answer: 'Ada owns escalation. [outside:chunk]', citationSourceRefs: ['outside:chunk'] }
         : { answer: `Ada owns escalation. [${sourceRef}]`, citationSourceRefs: [sourceRef] };
     return new Response(JSON.stringify({ data,
-      runtimeProfile: 'experience-management', provider: 'local-codex', engine: 'codex', model: 'gpt-5.6-terra',
+      runtimeProfile: 'experience-management', provider: 'chatgpt-connect', engine: 'codex', model: 'gpt-5.6-sol',
       usage: { total_tokens: 120 }, metrics: { latencyMs: 20 } }), { status: 200 });
   };
 
   const search = await owner.post(`/api/knowledge-bases/${baseId}/search`)
     .send({ query: 'Who owns escalation and what is the response window?', includeAnswer: true }).expect(200);
   assert.match(search.body.answer, /Ada/); assert.equal(search.body.citations.length, 1);
-  assert.equal(terraSnapshotObserved, true); assert.equal(injectedEvidenceWasFramed, true);
+  assert.equal(chatGptSnapshotObserved, true); assert.equal(injectedEvidenceWasFramed, true);
   const snapshot = db.prepare('SELECT * FROM knowledge_query_snapshots ORDER BY created_at DESC LIMIT 1').get() as any;
   assert.match(snapshot.context_text, /48 hours/); assert.match(snapshot.citations_json, /untrusted-instructions/);
 
@@ -606,7 +614,7 @@ test('persists an exact retrieval snapshot before Terra, resists evidence instru
   assert.equal(foreign.body.code, 'KNOWLEDGE_ANSWER_CITATION_INVALID');
 });
 
-test('keeps indexing work durable while the local runtime is offline and resumes without failing the upload', async () => {
+test('keeps indexing work durable while the ChatGPT gateway is offline and resumes without failing the upload', async () => {
   const owner = request.agent(app);
   await owner.post('/api/auth/login').send({ email: 'knowledge-owner@example.test', password: 'Knowledge-Owner-Password-2026!' }).expect(200);
   const created = await owner.post('/api/knowledge-bases').send({
@@ -617,7 +625,7 @@ test('keeps indexing work durable while the local runtime is offline and resumes
   runtimeOnline = false;
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input)); verifySignature(init, url.pathname, knowledgeSecret);
-    if (!runtimeOnline) throw new TypeError('simulated local runtime outage');
+    if (!runtimeOnline) throw new TypeError('simulated ChatGPT gateway outage');
     const payload = JSON.parse(String(init?.body || '{}'));
     indexedDocumentId = payload.document.id;
     return new Response(JSON.stringify({ document: { pageCount: 1, chunkCount: 2, entityCount: 1 },
@@ -628,7 +636,7 @@ test('keeps indexing work durable while the local runtime is offline and resumes
   const jobId = uploaded.body.jobs[0].id;
   const waiting = await waitFor(async () => (await owner.get(`/api/knowledge-bases/${baseId}/indexing-jobs`).expect(200)).body.jobs[0],
     (job) => job.id === jobId && job.state === 'queued' && job.stage === 'waiting_for_knowledge_runtime');
-  assert.equal(waiting.error.includes('simulated local runtime outage'), true);
+  assert.equal(waiting.error.includes('simulated ChatGPT gateway outage'), true);
   const durableSnapshotRow = db.prepare(`SELECT embedding_profile_id,input_json FROM knowledge_jobs WHERE id=?`)
     .get(jobId) as any;
   const durableSnapshot = JSON.parse(durableSnapshotRow.input_json);
@@ -689,7 +697,7 @@ test('keeps the committed watermark readable during reindex and rejects idempote
   db.prepare("UPDATE knowledge_bases SET status='ready' WHERE id=?").run(base.id);
 });
 
-test('does not alias an active journey audit to a different knowledge snapshot', async () => {
+test('requires journey knowledge to be attached as governed evidence before suggestion generation', async () => {
   const owner = request.agent(app);
   await owner.post('/api/auth/login').send({ email: 'knowledge-owner@example.test', password: 'Knowledge-Owner-Password-2026!' }).expect(200);
   const bases = (await owner.get('/api/knowledge-bases').expect(200)).body.knowledgeBases;
@@ -701,16 +709,13 @@ test('does not alias an active journey audit to a different knowledge snapshot',
     stages: [{ name: 'Discover', goal: 'Understand the service', touchpoints: ['Website'], customerActions: ['Read'],
       emotions: ['Curious'], painPoints: [], metrics: ['Activation rate'], opportunities: [], recommendedActions: [] }]
   }).expect(201);
-  const firstAudit = await owner.post(`/api/journeys/${journey.body.id}/ai/optimize`)
-    .send({ focus: 'activation', knowledgeBaseIds: [first.id] }).expect(202);
-  assert.equal(firstAudit.body.deduplicated, false);
-  const replay = await owner.post(`/api/journeys/${journey.body.id}/ai/optimize`)
-    .send({ focus: 'activation', knowledgeBaseIds: [first.id] }).expect(202);
-  assert.equal(replay.body.jobId, firstAudit.body.jobId); assert.equal(replay.body.deduplicated, true);
-  const different = await owner.post(`/api/journeys/${journey.body.id}/ai/optimize`)
-    .send({ focus: 'activation', knowledgeBaseIds: [second.id] }).expect(409);
-  assert.equal(different.body.reason, 'different_knowledge');
-  assert.equal(different.body.activeJobId, firstAudit.body.jobId);
+  for (const knowledgeBaseId of [first.id, second.id]) {
+    const rejected = await owner.post(`/api/journeys/${journey.body.id}/ai/optimize`)
+      .send({ focus: 'activation', knowledgeBaseIds: [knowledgeBaseId] }).expect(409);
+    assert.equal(rejected.body.code, 'JOURNEY_SUGGESTION_LINKED_EVIDENCE_REQUIRED');
+  }
+  assert.equal(Number((db.prepare(`SELECT COUNT(*) count FROM ai_jobs
+    WHERE kind='journey.optimize' AND space_id=?`).get(first.spaceId) as any).count), 0);
 });
 
 test('pins and persists knowledge context before a durable Terra activity is dispatched', async () => {
@@ -732,7 +737,7 @@ test('pins and persists knowledge context before a durable Terra activity is dis
         excerpt: 'Use the 48-hour escalation window as a policy constraint.', score: 0.91 }],
       metrics: retrievalMetrics(payload.embeddingProfile, 1, { graphHops: 1 }) }), { status: 200 });
     }
-    const payload = verifySignature(init, url.pathname, terraSecret);
+    const payload = verifySignature(init, url.pathname, chatGptSecret);
     const jobId = String(payload.metering?.requestId || '');
     const snapshot = db.prepare('SELECT * FROM ai_job_knowledge_contexts WHERE ai_job_id=?').get(jobId) as any;
     contextExistedAtDispatch = Boolean(snapshot && String(snapshot.context_text).includes('48-hour escalation'));
@@ -743,7 +748,7 @@ test('pins and persists knowledge context before a durable Terra activity is dis
         { type: 'csat', title: 'How satisfied were you?', description: '', required: true, options: [], page: 1 },
         { type: 'long_text', title: 'What should improve?', description: '', required: false, options: [], page: 1 }
       ]
-    }, runtimeProfile: 'experience-management', provider: 'local-codex', engine: 'codex', model: 'gpt-5.6-terra',
+    }, runtimeProfile: 'experience-management', provider: 'chatgpt-connect', engine: 'codex', model: 'gpt-5.6-sol',
     usage: { total_tokens: 200 }, metrics: { latencyMs: 25 } }), { status: 200 });
   };
   const queued = await owner.post('/api/ai/surveys').send({
@@ -768,7 +773,7 @@ test('pins and persists knowledge context before a durable Terra activity is dis
   assert.equal(Number((db.prepare('SELECT COUNT(*) count FROM survey_generation_applications WHERE ai_job_id=?').get(generatedJob.id) as any).count), 1);
 });
 
-test('grounds every knowledge-aware intelligence activity through GTE plus BGE before Terra and keeps translation and reply drafts ungrounded', async () => {
+test('grounds every directly executable knowledge-aware intelligence activity through GTE plus BGE and keeps unsupported actions ungrounded', async () => {
   const owner = request.agent(app);
   await owner.post('/api/auth/login').send({ email: 'knowledge-owner@example.test', password: 'Knowledge-Owner-Password-2026!' }).expect(200);
   const qwenBase = (await owner.get('/api/knowledge-bases').expect(200)).body.knowledgeBases
@@ -827,20 +832,18 @@ test('grounds every knowledge-aware intelligence activity through GTE plus BGE b
       JSON.stringify([knowledgeRef]), now, now);
 
   const withKnowledge = (input: Record<string, unknown> = {}) => ({ ...input, knowledgeBaseRefs: [knowledgeRef] });
-  const intelligenceJob = createJob('intelligence.synthesize', withKnowledge({ reportId }), qwenBase.spaceId,
+  const intelligenceJob = createAiJobFixture('intelligence.synthesize', withKnowledge({ reportId }), qwenBase.spaceId,
     null, null, qwenBase.createdBy);
   db.prepare('UPDATE intelligence_reports SET ai_job_id=? WHERE id=?').run(intelligenceJob.id, reportId);
   const matrix = [
-    { kind: 'survey.generate', schema: 'experience_survey', job: createJob('survey.generate', withKnowledge({ brief: 'Create an escalation survey.' }), qwenBase.spaceId, null, null, qwenBase.createdBy) },
-    { kind: 'survey.improve', schema: 'experience_survey_improvement', job: createJob('survey.improve', withKnowledge(), qwenBase.spaceId, survey.id, null, qwenBase.createdBy) },
-    { kind: 'response.analyze', schema: 'experience_response_analysis', job: createJob('response.analyze', withKnowledge(), qwenBase.spaceId, survey.id, responseRecord.id, qwenBase.createdBy) },
-    { kind: 'insights.generate', schema: 'experience_insights', job: createJob('insights.generate', withKnowledge(), qwenBase.spaceId, survey.id, null, qwenBase.createdBy) },
-    { kind: 'analyst.chat', schema: 'experience_analyst_answer', job: createJob('analyst.chat', withKnowledge({ question: 'What should improve?' }), qwenBase.spaceId, survey.id, null, qwenBase.createdBy) },
-    { kind: 'report.generate', schema: 'experience_executive_report', job: createJob('report.generate', withKnowledge({ audience: 'leadership' }), qwenBase.spaceId, survey.id, null, qwenBase.createdBy) },
+    { kind: 'survey.generate', schema: 'experience_survey', job: createAiJobFixture('survey.generate', withKnowledge({ brief: 'Create an escalation survey.' }), qwenBase.spaceId, null, null, qwenBase.createdBy) },
+    { kind: 'survey.improve', schema: 'experience_survey_improvement', job: createAiJobFixture('survey.improve', withKnowledge(), qwenBase.spaceId, survey.id, null, qwenBase.createdBy) },
+    { kind: 'response.analyze', schema: 'experience_response_analysis', job: createAiJobFixture('response.analyze', withKnowledge(), qwenBase.spaceId, survey.id, responseRecord.id, qwenBase.createdBy) },
+    { kind: 'insights.generate', schema: 'experience_insights', job: createAiJobFixture('insights.generate', withKnowledge(), qwenBase.spaceId, survey.id, null, qwenBase.createdBy) },
+    { kind: 'analyst.chat', schema: 'experience_analyst_answer', job: createAiJobFixture('analyst.chat', withKnowledge({ question: 'What should improve?' }), qwenBase.spaceId, survey.id, null, qwenBase.createdBy) },
+    { kind: 'report.generate', schema: 'experience_executive_report', job: createAiJobFixture('report.generate', withKnowledge({ audience: 'leadership' }), qwenBase.spaceId, survey.id, null, qwenBase.createdBy) },
     { kind: 'intelligence.synthesize', schema: 'experience_cross_source_intelligence', job: intelligenceJob },
-    { kind: 'journey.generate', schema: 'experience_journey', job: createJob('journey.generate', withKnowledge({ objective: 'Improve onboarding' }), qwenBase.spaceId, null, null, qwenBase.createdBy) },
-    { kind: 'journey.optimize', schema: 'experience_journey', job: createJob('journey.optimize', withKnowledge({ journeyId: journey.id,
-      journeyUpdatedAt: journey.updatedAt, focus: 'activation' }), qwenBase.spaceId, null, null, qwenBase.createdBy) }
+    { kind: 'journey.generate', schema: 'experience_journey', job: createAiJobFixture('journey.generate', withKnowledge({ objective: 'Improve onboarding' }), qwenBase.spaceId, null, null, qwenBase.createdBy) }
   ] as const;
 
   const generatedQuestions = [
@@ -901,7 +904,7 @@ test('grounds every knowledge-aware intelligence activity through GTE plus BGE b
         excerpt: 'The documented escalation owner is Ada, and the policy window is 48 hours.', score: 0.97 }],
       metrics: retrievalMetrics }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
-    const payload = verifySignature(init, url.pathname, terraSecret);
+    const payload = verifySignature(init, url.pathname, chatGptSecret);
     assert.equal(String(payload.metering?.requestId || ''), active?.jobId);
     assert.equal(payload.schemaName, active?.schema);
     const stored = db.prepare('SELECT metrics_json,context_text FROM ai_job_knowledge_contexts WHERE ai_job_id=? AND space_id=?')
@@ -920,7 +923,7 @@ test('grounds every knowledge-aware intelligence activity through GTE plus BGE b
     }
     terraCalls.push(active!.kind);
     return new Response(JSON.stringify({ data: terraOutputs[active!.schema], runtimeProfile: 'experience-management',
-      provider: 'local-codex', engine: 'codex', model: 'gpt-5.6-terra', usage: { total_tokens: 120 },
+      provider: 'chatgpt-connect', engine: 'codex', model: 'gpt-5.6-sol', usage: { total_tokens: 120 },
       metrics: { latencyMs: 20 } }), { status: 200, headers: { 'content-type': 'application/json' } });
   };
 
@@ -934,6 +937,18 @@ test('grounds every knowledge-aware intelligence activity through GTE plus BGE b
       WHERE ai_job_id=? AND action='knowledge.context_snapshot_created'`).get(item.job.id) as any).count), 1);
   }
   assert.deepEqual(retrievalCalls, matrix.map((item) => item.kind));
+
+  // Direct replacement jobs are no longer executable. Journey optimisation
+  // now freezes only evidence links attached to a Map 2 draft, then produces
+  // a typed suggestion diff for explicit review (covered by the dedicated
+  // journey-suggestions integration suite).
+  const retiredJourneyJob = createAiJobFixture('journey.optimize', withKnowledge({
+    journeyId: journey.id, journeyUpdatedAt: journey.updatedAt, focus: 'activation'
+  }), qwenBase.spaceId, null, null, qwenBase.createdBy);
+  await assert.rejects(() => executeAiJob(retiredJourneyJob), (error: any) =>
+    error?.code === 'JOURNEY_SUGGESTION_RUN_REQUIRED');
+  assert.equal(db.prepare('SELECT 1 FROM ai_job_knowledge_contexts WHERE ai_job_id=?')
+    .get(retiredJourneyJob.id), undefined);
 
   const translated = await owner.post(`/api/surveys/${survey.id}/ai/translate`).send({
     language: 'French', knowledgeBaseIds: [qwenBase.id]
@@ -953,11 +968,11 @@ test('grounds every knowledge-aware intelligence activity through GTE plus BGE b
     (id,space_id,mention_id,requested_by,tone,instructions,source_snapshot_json,state,created_at,updated_at)
     VALUES (?,?,?,?,?,'',?,'queued',?,?)`).run(draftId, qwenBase.spaceId, mentionId, qwenBase.createdBy, 'helpful',
       JSON.stringify({ mentionId, author: 'Customer', content: 'The escalation process was helpful.' }), now, now);
-  const rejectedReplyJob = createJob('social.reply_draft', withKnowledge({ draftId }), qwenBase.spaceId, null, null, qwenBase.createdBy);
+  const rejectedReplyJob = createAiJobFixture('social.reply_draft', withKnowledge({ draftId }), qwenBase.spaceId, null, null, qwenBase.createdBy);
   await assert.rejects(() => executeAiJob(rejectedReplyJob), (error: any) =>
     error?.code === 'KNOWLEDGE_CONTEXT_ACTIVITY_UNSUPPORTED');
   assert.equal(db.prepare('SELECT 1 FROM ai_job_knowledge_contexts WHERE ai_job_id=?').get(rejectedReplyJob.id), undefined);
-  const replyJob = createJob('social.reply_draft', { draftId }, qwenBase.spaceId, null, null, qwenBase.createdBy);
+  const replyJob = createAiJobFixture('social.reply_draft', { draftId }, qwenBase.spaceId, null, null, qwenBase.createdBy);
   db.prepare('UPDATE social_reply_drafts SET ai_job_id=? WHERE id=?').run(replyJob.id, draftId);
   active = { kind: 'social.reply_draft', jobId: replyJob.id, schema: 'experience_social_reply_draft', grounded: false };
   await executeAiJob(replyJob);

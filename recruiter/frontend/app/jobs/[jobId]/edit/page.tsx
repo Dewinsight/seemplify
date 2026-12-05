@@ -1,5 +1,7 @@
 "use client"
 
+import { jobRecordPath } from "@/lib/jobWorkspace";
+import { useJobWorkspace } from "@/hooks/use-job-workspace";
 import { useState, useEffect, use } from "react"
 import { useRouter } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -29,7 +31,7 @@ import { getCurrencies } from "@/services/currencyService"
 
 const jobFormSchema = z.object({
   title: z.string().min(2, {
-    message: "Job title must be at least 2 characters.",
+    message: "Title must be at least 2 characters.",
   }),
   department: z.string().min(1, {
     message: "Please select a department.",
@@ -38,19 +40,19 @@ const jobFormSchema = z.object({
     message: "Location must be at least 2 characters.",
   }),
   type: z.enum(['Full-time', 'Part-time', 'Contract', 'Internship', 'Freelance'], {
-    required_error: "Please select a job type.",
+    required_error: "Please select a type.",
   }),
   level: z.enum(['Entry', 'Mid', 'Senior', 'Lead', 'Executive'], {
-    required_error: "Please select a job level.",
+    required_error: "Please select a level.",
   }),
   description: z.string().min(10, {
-    message: "Job description must be at least 10 characters.",
+    message: "Description must be at least 10 characters.",
   }),
   requirements: z.string().min(10, {
-    message: "Job requirements must be at least 10 characters.",
+    message: "Requirements must be at least 10 characters.",
   }),
   responsibilities: z.string().min(10, {
-    message: "Job responsibilities must be at least 10 characters.",
+    message: "Responsibilities must be at least 10 characters.",
   }),
   experience: z.enum(['0-1', '1-3', '3-5', '5-10', '10+'], {
     required_error: "Please select experience requirement.",
@@ -89,6 +91,7 @@ interface EditJobPageProps {
 }
 
 export default function EditJobPage({ params }: EditJobPageProps) {
+  const workspace = useJobWorkspace();
   const resolvedParams = use(params)
   const router = useRouter()
   const [activeTab, setActiveTab] = useState("basic")
@@ -122,6 +125,10 @@ export default function EditJobPage({ params }: EditJobPageProps) {
       try {
         setIsLoading(true)
         const job = await getJobById(resolvedParams.jobId)
+      if ((job.workflowType || 'recruitment') !== workspace.workflowType) {
+        router.replace(jobRecordPath(job, '/edit') + window.location.search);
+        return;
+      }
         setJobData(job)
         
         // Convert job data to form values
@@ -155,9 +162,9 @@ export default function EditJobPage({ params }: EditJobPageProps) {
         setIsLoading(false)
       } catch (error: unknown) {
         console.error("Failed to load job:", error)
-        const message = error instanceof Error ? error.message : "Failed to load job data."
+        const message = error instanceof Error ? error.message : workspace.copy("Failed to load job data.")
         toast({
-          title: "Error Loading Job",
+          title: workspace.copy("Error Loading Job"),
           description: message,
           variant: "destructive",
         })
@@ -207,15 +214,15 @@ export default function EditJobPage({ params }: EditJobPageProps) {
       
       setIsSubmitting(false);
       toast({
-        title: "Job Updated Successfully",
+        title: workspace.copy("Job Updated Successfully"),
         description: `${result.title} has been updated.`,
       });
-      router.push(`/jobs/${resolvedParams.jobId}`);
+      router.push(`${workspace.basePath}/${resolvedParams.jobId}`);
     } catch (error: unknown) {
       setIsSubmitting(false);
       const message = error instanceof Error ? error.message : "An unexpected error occurred."
       toast({
-        title: "Error Updating Job",
+        title: workspace.copy("Error Updating Job"),
         description: message,
         variant: "destructive",
       });
@@ -229,7 +236,7 @@ export default function EditJobPage({ params }: EditJobPageProps) {
         <div className="flex items-center justify-center h-64">
           <div className="flex items-center gap-2">
             <Loader2 className="h-6 w-6 animate-spin" />
-            <span>Loading job data...</span>
+            <span>{workspace.copy("Loading job data...")}</span>
           </div>
         </div>
       </div>
@@ -240,10 +247,10 @@ export default function EditJobPage({ params }: EditJobPageProps) {
     return (
       <div className="container mx-auto p-6">
         <div className="text-center">
-          <h1 className="text-2xl font-bold mb-4">Job Not Found</h1>
-          <p className="text-muted-foreground mb-4">The job you're trying to edit doesn't exist.</p>
-          <Link href="/jobs">
-            <Button>Back to Jobs</Button>
+          <h1 className="text-2xl font-bold mb-4">{workspace.copy("Job Not Found")}</h1>
+          <p className="text-muted-foreground mb-4">{workspace.copy("The job you're trying to edit doesn't exist.")}</p>
+          <Link href={workspace.path("/jobs")}>
+            <Button>{workspace.copy("Back to Jobs")}</Button>
           </Link>
         </div>
       </div>
@@ -255,15 +262,14 @@ export default function EditJobPage({ params }: EditJobPageProps) {
       {/* Enhanced Header Section */}
       <div className="mb-8">
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 mb-4">
-          <Link href={`/jobs/${resolvedParams.jobId}`} className="flex-shrink-0">
+          <Link href={`${workspace.basePath}/${resolvedParams.jobId}`} className="flex-shrink-0">
             <Button variant="ghost" size="icon" className="hover:bg-gray-100">
               <ArrowLeft className="h-4 w-4" />
             </Button>
           </Link>
           <div className="min-w-0 flex-1">
             <h1 className="text-3xl sm:text-4xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-              Edit Job
-            </h1>
+              {workspace.copy(" Edit Job ")}</h1>
             <p className="text-muted-foreground text-lg mt-1 truncate">
               Updating: "{jobData.title}"
             </p>
@@ -321,8 +327,7 @@ export default function EditJobPage({ params }: EditJobPageProps) {
                     Basic Information
                   </CardTitle>
                   <CardDescription>
-                    Essential details about the job position
-                  </CardDescription>
+                    {workspace.copy(" Essential details about the job position ")}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -331,7 +336,7 @@ export default function EditJobPage({ params }: EditJobPageProps) {
                       name="title"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Job Title</FormLabel>
+                          <FormLabel>{workspace.copy("Job Title")}</FormLabel>
                           <FormControl>
                             <Input placeholder="e.g. Senior Frontend Developer" {...field} />
                           </FormControl>
@@ -377,11 +382,11 @@ export default function EditJobPage({ params }: EditJobPageProps) {
                       name="type"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Job Type</FormLabel>
+                          <FormLabel>{workspace.copy("Job Type")}</FormLabel>
                           <Select onValueChange={field.onChange} value={field.value}>
                             <FormControl>
                               <SelectTrigger>
-                                <SelectValue placeholder="Select job type" />
+                                <SelectValue placeholder={workspace.copy("Select job type")} />
                               </SelectTrigger>
                             </FormControl>
                             <SelectContent>
@@ -486,7 +491,7 @@ export default function EditJobPage({ params }: EditJobPageProps) {
                       name="status"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Job Status</FormLabel>
+                          <FormLabel>{workspace.copy("Job Status")}</FormLabel>
                           <Select onValueChange={field.onChange} value={field.value}>
                             <FormControl>
                               <SelectTrigger>
@@ -516,8 +521,7 @@ export default function EditJobPage({ params }: EditJobPageProps) {
                 <CardHeader className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-t-lg border-b">
                   <CardTitle className="text-xl flex items-center gap-2">
                     <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                    Job Description
-                  </CardTitle>
+                    {workspace.copy(" Job Description ")}</CardTitle>
                   <CardDescription>
                     Detailed description of the role and company
                   </CardDescription>
@@ -528,7 +532,7 @@ export default function EditJobPage({ params }: EditJobPageProps) {
                     name="description"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Job Description</FormLabel>
+                        <FormLabel>{workspace.copy("Job Description")}</FormLabel>
                         <FormControl>
                           <Textarea
                             placeholder="Describe the role, responsibilities, and what makes this position exciting..."
@@ -537,8 +541,7 @@ export default function EditJobPage({ params }: EditJobPageProps) {
                           />
                         </FormControl>
                         <FormDescription>
-                          Provide a compelling description that attracts the right candidates
-                        </FormDescription>
+                          {workspace.copy(" Provide a compelling description that attracts the right candidates ")}</FormDescription>
                         <FormMessage />
                       </FormItem>
                     )}
@@ -595,8 +598,7 @@ export default function EditJobPage({ params }: EditJobPageProps) {
                 <CardHeader className="bg-gradient-to-r from-orange-50 to-amber-50 rounded-t-lg border-b">
                   <CardTitle className="text-xl flex items-center gap-2">
                     <div className="w-2 h-2 bg-orange-500 rounded-full"></div>
-                    Job Requirements
-                  </CardTitle>
+                    {workspace.copy(" Job Requirements ")}</CardTitle>
                   <CardDescription>
                     Skills, experience, and qualifications needed
                   </CardDescription>
@@ -689,8 +691,7 @@ export default function EditJobPage({ params }: EditJobPageProps) {
                           />
                         </FormControl>
                         <FormDescription>
-                          What specific skills and technologies should candidates have?
-                        </FormDescription>
+                          {workspace.copy(" What specific skills and technologies should candidates have? ")}</FormDescription>
                         <FormMessage />
                       </FormItem>
                     )}
@@ -790,10 +791,9 @@ export default function EditJobPage({ params }: EditJobPageProps) {
                   {/* Public Job Settings */}
                   <div className="space-y-4 border-t pt-6 mt-6">
                     <div>
-                      <h3 className="text-lg font-medium mb-1">Public Job Settings</h3>
+                      <h3 className="text-lg font-medium mb-1">{workspace.copy("Public Job Settings")}</h3>
                       <p className="text-sm text-muted-foreground">
-                        Control how external candidates can apply and manage your credit allocation
-                      </p>
+                        {workspace.copy(" Control how external candidates can apply and manage your credit allocation ")}</p>
                     </div>
                     
                     <FormField
@@ -809,11 +809,9 @@ export default function EditJobPage({ params }: EditJobPageProps) {
                           </FormControl>
                           <div className="space-y-1 leading-none">
                             <FormLabel className="text-base">
-                              Make this job public
-                            </FormLabel>
+                              {workspace.copy(" Make this job public ")}</FormLabel>
                             <FormDescription className="text-sm leading-relaxed">
-                              Enable external candidates to apply directly. Each application uses credits for AI-powered CV parsing, analysis, and matching.
-                            </FormDescription>
+                              {workspace.copy(" Enable external candidates to apply directly. Each application uses credits for AI-powered CV parsing, analysis, and matching. ")}</FormDescription>
                           </div>
                         </FormItem>
                       )}
@@ -840,7 +838,7 @@ export default function EditJobPage({ params }: EditJobPageProps) {
                                       <li>• <strong>Cost Control:</strong> Each application triggers AI CV parsing, analysis, and matching</li>
                                       <li>• <strong>Budget Planning:</strong> Credits are reserved upfront so you know exact costs</li>
                                       <li>• <strong>Resource Management:</strong> Helps the system allocate processing capacity</li>
-                                      <li>• <strong>Quality Focus:</strong> Encourages targeted, well-defined job postings</li>
+                                      <li>• <strong>Quality Focus:</strong> {workspace.copy(" Encourages targeted, well-defined job postings")}</li>
                                     </ul>
                                   </TooltipContent>
                                 </Tooltip>
@@ -865,15 +863,13 @@ export default function EditJobPage({ params }: EditJobPageProps) {
                                 <div className="bg-white dark:bg-gray-900 rounded p-3 border border-blue-300 dark:border-blue-700">
                                   <p className="text-xs font-medium text-muted-foreground mb-1">💡 Cost Breakdown:</p>
                                   <p className="text-sm">
-                                    Each application includes AI-powered CV parsing, data extraction, candidate scoring, and intelligent matching.
-                                  </p>
+                                    {workspace.copy(" Each application includes AI-powered CV parsing, data extraction, candidate scoring, and intelligent matching. ")}</p>
                                   <div className="mt-2 pt-2 border-t border-blue-200 dark:border-blue-800">
                                     <p className="font-semibold text-blue-700 dark:text-blue-300">
                                       {field.value || 0} applications × 3 credits = <span className="text-lg">{(field.value || 0) * 3} credits</span> reserved
                                     </p>
                                     <p className="text-xs text-muted-foreground mt-1">
-                                      Credits are reserved upfront. Unused credits are automatically refunded if you unpublish or delete this job.
-                                    </p>
+                                      {workspace.copy(" Credits are reserved upfront. Unused credits are automatically refunded if you unpublish or delete this job. ")}</p>
                                   </div>
                                 </div>
                               </div>
@@ -943,13 +939,11 @@ export default function EditJobPage({ params }: EditJobPageProps) {
                 {isSubmitting ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Updating Job...
-                  </>
+                    {workspace.copy(" Updating Job... ")}</>
                 ) : (
                   <>
                     <Check className="mr-2 h-4 w-4" />
-                    Update Job
-                  </>
+                    {workspace.copy(" Update Job ")}</>
                 )}
               </Button>
             </div>
@@ -1000,4 +994,4 @@ export default function EditJobPage({ params }: EditJobPageProps) {
       />
     </div>
   )
-} 
+}

@@ -23,7 +23,7 @@ interface ReportData {
   okrAssessment?: {
     okrId: string;
     okrTitle: string;
-    completionPercentage: number;
+    completionPercentage: number | null;
     selfComments: string;
   }[];
   suggestedOverallRating: number | null;
@@ -52,6 +52,7 @@ interface ReportPreviewProps {
   onSubmit: () => Promise<void>;
   onRegenerate: () => Promise<void>;
   isSubmitting: boolean;
+  submitDisabled?: boolean;
   isRegenerating: boolean;
   requireSelfRating?: boolean;
 }
@@ -236,6 +237,7 @@ export default function ReportPreview({
   onSubmit,
   onRegenerate,
   isSubmitting,
+  submitDisabled = false,
   isRegenerating,
   requireSelfRating = true
 }: ReportPreviewProps) {
@@ -275,7 +277,7 @@ export default function ReportPreview({
           mb: 2,
           borderRadius: 2.5,
           borderColor: alpha(theme.palette.primary.main, 0.25),
-          backgroundImage: `linear-gradient(145deg, ${alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.16 : 0.08)} 0%, ${alpha(theme.palette.background.paper, 0.86)} 100%)`
+          bgcolor: 'background.paper'
         }}
       >
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
@@ -500,8 +502,14 @@ export default function ReportPreview({
                 </Typography>
                 <Chip
                   size="small"
-                  label={`${okr.completionPercentage}% complete`}
-                  color={okr.completionPercentage >= 80 ? 'success' : okr.completionPercentage >= 50 ? 'warning' : 'error'}
+                  label={okr.completionPercentage === null ? 'Not rated' : `${okr.completionPercentage}% complete`}
+                  color={okr.completionPercentage === null
+                    ? 'default'
+                    : okr.completionPercentage >= 80
+                      ? 'success'
+                      : okr.completionPercentage >= 50
+                        ? 'warning'
+                        : 'error'}
                   sx={{ mt: 1 }}
                 />
                 {okr.selfComments && (
@@ -574,7 +582,7 @@ export default function ReportPreview({
           size="large"
           startIcon={isSubmitting ? <CircularProgress size={20} color="inherit" /> : <Send />}
           onClick={onSubmit}
-          disabled={isSubmitting || isRegenerating || (requireSelfRating && !overallSelfRating)}
+          disabled={submitDisabled || isSubmitting || isRegenerating || (requireSelfRating && !overallSelfRating)}
           sx={{ borderRadius: 999, width: { xs: '100%', sm: 'auto' }, px: 3 }}
         >
           Submit Self-Assessment

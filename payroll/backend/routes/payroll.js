@@ -7,9 +7,57 @@ const PayrollProfile = require('../models/PayrollProfile');
 const CompensationRequest = require('../models/CompensationRequest');
 const PayrollEngineService = require('../services/PayrollEngineService');
 const taxService = require('../services/TaxCalculationService');
+const organizationCurrencyService = require('../services/OrganizationCurrencyService');
+const payComponentTaxService = require('../services/PayComponentTaxService');
+const payrollReportingService = require('../services/PayrollReportingService');
+const payrollFinalizationService = require('../services/PayrollFinalizationService');
+const payrollRetractionService = require('../services/PayrollRetractionService');
+const payrollAnalyticsService = require('../services/PayrollAnalyticsService');
+const employerEntityService = require('../services/PayrollEmployerEntityService');
+const payrollCountryAutomationService = require('../services/PayrollCountryAutomationService');
 const { buildPayrollRegisterCsv } = require('../services/payrollExportService');
+const { hash: hashPayrollTotals, runTotals: getPayrollRunTotals } = require('../services/PayrollCycleService');
+const payrollCycleService = require('../services/PayrollCycleService');
 const { createPayslipPdf } = require('../services/payslipPdfService');
+const { hasPayConfiguration } = require('../services/contractPayService');
+const { getIdentityProviderIssuerUrl } = require('../config/identityProvider');
+const peopleTransitionsClient = require('../services/peopleTransitionsClient');
+const taxWithholdingTreatmentService = require('../services/TaxWithholdingTreatmentService');
 const payrollEngineService = new PayrollEngineService();
+const PAY_FREQUENCIES = new Set(['monthly', 'semi-monthly', 'bi-weekly', 'weekly']);
+const ANALYTICS_PAYSLIP_STATUSES = ['draft', 'pending_approval', 'approved', 'exported', 'paid', 'revised'];
+
+function reportingMetadata(reporting) {
+  return {
+    currency: reporting.reportingCurrency,
+    reportingCurrency: reporting.reportingCurrency,
+    hasAggregateTotals: reporting.hasAggregateTotals,
+    isMultiCurrency: reporting.isMultiCurrency,
+    currencies: reporting.currencies,
+    currencyBreakdown: reporting.currencyBreakdown,
+    unconvertedCurrencies: reporting.unconvertedCurrencies,
+    conversionWarnings: reporting.conversionWarnings,
+  };
+}
+
+function aggregatePreparedSubset(prepared, rows) {
+  return payrollReportingService.aggregatePreparedRows(rows, {
+    reportingCurrency: prepared.reportingCurrency,
+    reportingMinorUnits: prepared.reportingMinorUnits,
+  });
+}
+
+function percentageGrowth(current, previous) {
+  if (current === null || previous === null) return null;
+  if (previous <= 0) return 0;
+  return Math.round((((current - previous) / previous) * 100) * 10) / 10;
+}
+
+function roundReportingAmount(value, minorUnits = 2) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return null;
+  const factor = 10 ** minorUnits;
+  return Math.round((Number(value) + Number.EPSILON) * factor) / factor;
+}
 
 // Import RBAC middleware
 const { requireAuth, requireHRAdmin, requireManager, requirePermission } = require('../middleware/rbac');
@@ -21,12 +69,60 @@ const { emailService } = require('../services/emailService');
 const getUserInfo = (req) => ({
   userId: req.session?.user?.sub || req.session?.user?.id,
   organizationId: req.currentOrganization?.id || req.session?.currentOrganizationId,
+  organizationName: req.currentOrganization?.name
+    || req.session?.user?.currentOrganization?.name
+    || req.session?.user?.organizations?.find((organization) => (
+      organization.id === (req.currentOrganization?.id || req.session?.currentOrganizationId)
+    ))?.name,
   name: req.session?.user?.name,
   role: req.currentOrganization?.role || req.session?.user?.currentRole
 });
 
 const HR_ADMIN_ORG_ROLES = new Set(['owner', 'admin', 'hr_manager']);
 const ORG_ADMIN_ONLY_ROLES = new Set(['owner', 'admin']);
+
+function getRunBlockingIssues(run = {}) {
+  const issues = [];
+  const errors = Array.isArray(run.errors) ? run.errors : [];
+  const employeeErrors = (Array.isArray(run.employees) ? run.employees : [])
+    .filter((employee) => employee?.status === 'error');
+  const errorCount = Number(run.summary?.errorCount || 0);
+  if (errors.length > 0) issues.push(`${errors.length} calculation error(s)`);
+  if (employeeErrors.length > 0) issues.push(`${employeeErrors.length} employee calculation failure(s)`);
+  if (errorCount > 0) issues.push(`${errorCount} summary error(s)`);
+  return Array.from(new Set(issues));
+}
+
+function assertRunHasNoBlockingIssues(run) {
+  const issues = getRunBlockingIssues(run);
+  if (issues.length === 0) return;
+  const error = new Error(`Payroll cannot proceed while blocking calculation issues remain: ${issues.join(', ')}. Recalculate after correcting them.`);
+  error.statusCode = 409;
+  error.code = 'PAYROLL_RUN_HAS_BLOCKING_ERRORS';
+  throw error;
+}
+
+async function markRunCalculationFailure(run, error) {
+  if (!run?._id || !run?.organizationId) return;
+  const errorType = String(error?.code || 'RUN_CALCULATION_FAILED');
+  const errorMessage = String(error?.message || 'Payroll calculation failed before completion.');
+  await PayrollRun.updateOne(
+    { _id: run._id, organizationId: run.organizationId, status: 'calculating' },
+    {
+      $set: { status: 'pending_review' },
+      $inc: { 'summary.errorCount': 1 },
+      $push: {
+        errors: {
+          userId: '',
+          employeeName: 'Payroll run',
+          errorType,
+          errorMessage,
+          occurredAt: new Date(),
+        },
+      },
+    }
+  );
+}
 
 function getVisiblePayslipStatusesForRole(role) {
   if (HR_ADMIN_ORG_ROLES.has(role)) {
@@ -49,12 +145,10 @@ function requireOrganizationAdminOnly(req, res, next) {
   });
 }
 
-const getIdpBaseUrl = () =>
-  process.env.IDP_URL ||
-  process.env.IDP_ISSUER_URL ||
-  process.env.OIDC_ISSUER_URL ||
-  process.env.OIDC_ISSUER ||
-  'http://localhost:4000';
+// Use the same production-safe issuer resolution as OIDC itself. Falling back
+// independently here previously sent roster/payroll-sync calls to localhost
+// inside the production container even though login used the live IDP.
+const getIdpBaseUrl = () => getIdentityProviderIssuerUrl('http://localhost:4000').replace(/\/$/, '');
 
 function getBearerAccessToken(req) {
   const authHeader = String(req.headers?.authorization || '').trim();
@@ -114,9 +208,49 @@ async function fetchIdpMemberPayrollSync(accessToken, organizationId, memberId) 
   return res.data;
 }
 
+async function attachPeopleTransitionPayrollSync(member, organizationId, memberId) {
+  const subjectId = String(member?.sub || member?.id || memberId || '').trim();
+  if (!subjectId) return member;
+  const transitionData = await peopleTransitionsClient.getTransitionSummaries({
+    idpOrganizationId: organizationId,
+    subjectIds: [subjectId],
+  });
+  const summary = (Array.isArray(transitionData?.summaries) ? transitionData.summaries : [])
+    .find((item) => String(item?.subjectId || '') === subjectId);
+  if (!summary?.payrollSync) return member;
+  const transitionPayrollSync = {
+    ...summary.payrollSync,
+    emergencyContact: summary.payrollSync.emergencyContact
+      || summary.payrollSync.personalInfo?.emergencyContact,
+    dependentsCount: Number(
+      summary.payrollSync.dependentsCount
+      || summary.payrollSync.dependentsDeclaration?.count
+      || 0
+    ),
+  };
+  return {
+    ...member,
+    payrollSync: {
+      ...(member?.payrollSync || {}),
+      ...transitionPayrollSync,
+      personalInfo: {
+        ...(member?.payrollSync?.personalInfo || {}),
+        ...(transitionPayrollSync.personalInfo || {}),
+      },
+      taxInfo: {
+        ...(member?.payrollSync?.taxInfo || {}),
+        ...(transitionPayrollSync.taxInfo || {}),
+      },
+    },
+    peopleTransition: summary,
+  };
+}
+
 async function fetchIdpOrgTeams(accessToken, organizationId) {
   const idpBaseUrl = getIdpBaseUrl();
-  const url = `${idpBaseUrl}/api/organizations/${organizationId}/teams`;
+  // The IDP teams router is mounted at /api/teams and retains its
+  // organization-scoped route prefix beneath that mount.
+  const url = `${idpBaseUrl}/api/teams/organizations/${organizationId}/teams`;
 
   const res = await axios.get(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -151,43 +285,6 @@ async function addIdpTeamMember(accessToken, teamId, payload) {
   return res.data;
 }
 
-async function assignIdpOnboarding(accessToken, organizationId, payload) {
-  const idpBaseUrl = getIdpBaseUrl();
-  const url = `${idpBaseUrl}/api/organizations/${organizationId}/onboarding/assign`;
-
-  const res = await axios.post(url, payload, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-    timeout: 15000,
-  });
-
-  return res.data;
-}
-
-async function sendIdpOnboardingReminder(accessToken, organizationId, memberId) {
-  const idpBaseUrl = getIdpBaseUrl();
-  const encodedMemberId = encodeURIComponent(String(memberId || '').trim());
-  const url = `${idpBaseUrl}/api/organizations/${organizationId}/onboarding/members/${encodedMemberId}/reminder`;
-
-  const res = await axios.post(url, {}, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-    timeout: 15000,
-  });
-
-  return res.data;
-}
-
-async function updateIdpOnboardingStatus(accessToken, organizationId, memberId, payload) {
-  const idpBaseUrl = getIdpBaseUrl();
-  const url = `${idpBaseUrl}/api/organizations/${organizationId}/onboarding/members/${memberId}/status`;
-
-  const res = await axios.patch(url, payload, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-    timeout: 15000,
-  });
-
-  return res.data;
-}
-
 function getPrimaryMemberTeam(member = {}) {
   const teamIds = Array.isArray(member?.teamIds) ? member.teamIds.map((value) => String(value || '').trim()).filter(Boolean) : [];
   const teamNames = Array.isArray(member?.teamNames) ? member.teamNames.map((value) => String(value || '').trim()).filter(Boolean) : [];
@@ -214,6 +311,7 @@ function buildEmployeeSnapshotFromMember(member = {}, existingEmployeeInfo = {})
     teamId: teamId || existingEmployeeInfo?.teamId || '',
     teamName: teamName || existingEmployeeInfo?.teamName || '',
     dateOfBirth: idpDateOfBirth || existingEmployeeInfo?.dateOfBirth || null,
+    countryName: member?.payrollSync?.personalInfo?.mailingAddress?.country || existingEmployeeInfo?.countryName || '',
     lastSyncedAt: new Date()
   };
 }
@@ -248,6 +346,7 @@ function buildPayrollBankAccountsFromMember(member = {}, existingBankAccounts = 
       const country = String(account.country || member?.payrollSync?.banking?.country || '').trim();
       return {
         isPrimary: hasExplicitPrimary ? account.isPrimary === true : index === 0,
+        country,
         accountName: account.accountHolderName || member.name || 'Primary',
         accountNumber: account.accountNumber || '',
         bankName: account.bankName || '',
@@ -277,16 +376,46 @@ function buildEmergencyContactFromMember(member = {}, existingEmergencyContact =
   };
 }
 
-function applyPayrollSyncFromMember(profile, member = {}) {
+function applyPayrollSyncFromMember(profile, member = {}, options = {}) {
   profile.employeeInfo = buildEmployeeSnapshotFromMember(member, profile.employeeInfo);
-  profile.bankAccounts = buildPayrollBankAccountsFromMember(member, profile.bankAccounts);
+  // An approved Recruiter onboarding snapshot is imported only while Payroll
+  // has no account. Later refreshes must never overwrite an admin update or an
+  // HR-approved employee request.
+  if (options.importLegacyBanking !== false
+    && (!Array.isArray(profile.bankAccounts) || profile.bankAccounts.length === 0)) {
+    profile.bankAccounts = buildPayrollBankAccountsFromMember(member, []);
+  }
   profile.emergencyContact = buildEmergencyContactFromMember(member, profile.emergencyContact);
 
-  const dependentsCount = Number(member?.payrollSync?.dependentsCount || 0);
-  if (dependentsCount > 0 && Number(profile?.taxConfig?.dependents || 0) === 0) {
+  // Approved onboarding dependents are imported once. Payroll is authoritative
+  // as soon as any local dependent or declaration exists.
+  const legacyDependents = Array.isArray(member?.payrollSync?.dependents) ? member.payrollSync.dependents : [];
+  const hasLocalDependentDecision = (Array.isArray(profile.dependents) && profile.dependents.length > 0)
+    || ['none', 'provided'].includes(String(profile?.dependentsDeclaration?.status || ''));
+  if (!hasLocalDependentDecision && legacyDependents.length > 0) {
+    profile.dependents = legacyDependents.map((dependent) => ({
+      name: dependent.name,
+      relationship: dependent.relationship || 'other',
+      dateOfBirth: dependent.dateOfBirth,
+      taxDependent: dependent.taxDependent !== false,
+      benefitEligible: dependent.benefitEligible !== false,
+      isBeneficiary: dependent.isBeneficiary === true,
+      beneficiaryPercentage: Number(dependent.beneficiaryPercentage || 0),
+    }));
+    profile.dependentsDeclaration = { status: 'provided', confirmedAt: new Date(), lastUpdated: new Date() };
+  } else if (!hasLocalDependentDecision && member?.payrollSync?.dependentsDeclaration?.status === 'none') {
+    profile.dependentsDeclaration = { status: 'none', confirmedAt: new Date(), lastUpdated: new Date() };
+  }
+
+  const taxId = String(member?.payrollSync?.taxInfo?.taxId || '').trim();
+  const dependentsCount = Array.isArray(profile.dependents) && profile.dependents.length
+    ? profile.dependents.filter((dependent) => dependent.taxDependent !== false).length
+    : Number(member?.payrollSync?.dependentsCount || 0);
+  if (taxId || (dependentsCount > 0 && Number(profile?.taxConfig?.dependents || 0) === 0)) {
     profile.taxConfig = {
       ...(profile.taxConfig || {}),
-      dependents: dependentsCount,
+      ...(taxId ? { taxId } : {}),
+      ...(dependentsCount > 0 ? { dependents: dependentsCount } : {}),
     };
   }
 
@@ -322,6 +451,10 @@ function normalizeTaxConfigPayload(input) {
       ? normalized.employeeTaxInputs
       : {},
     taxValidation: normalizeTaxValidationPayload(normalized.taxValidation),
+    withholdingMode: taxWithholdingTreatmentService.normalizeMode(input?.withholdingMode),
+    withholdingReason: String(input?.withholdingReason || '').trim(),
+    withholdingEffectiveFrom: input?.withholdingEffectiveFrom || null,
+    withholdingEffectiveTo: input?.withholdingEffectiveTo || null,
     flatTaxRate: Number(normalized.flatTaxRate || 0),
     manualTaxFreeAllowance: Number(normalized.manualTaxFreeAllowance || 0),
     socialSecurityRate: Number(normalized.socialSecurityRate || 0),
@@ -340,6 +473,38 @@ function normalizeTaxConfigPayload(input) {
       }))
       : [],
   };
+}
+
+function validateTaxWithholdingTreatment(taxConfig = {}) {
+  if (taxConfig.withholdingMode !== 'employee_responsible') return;
+  if (String(taxConfig.withholdingReason || '').trim().length < 5) {
+    const error = new Error('Enter a reason for assigning tax responsibility to the employee.');
+    error.statusCode = 400;
+    error.code = 'TAX_RESPONSIBILITY_REASON_REQUIRED';
+    throw error;
+  }
+  const effectiveFrom = new Date(taxConfig.withholdingEffectiveFrom || '');
+  if (Number.isNaN(effectiveFrom.getTime())) {
+    const error = new Error('An effective-from date is required when the employee handles their own tax.');
+    error.statusCode = 400;
+    error.code = 'TAX_RESPONSIBILITY_EFFECTIVE_DATE_REQUIRED';
+    throw error;
+  }
+  if (taxConfig.withholdingEffectiveTo) {
+    const effectiveTo = new Date(taxConfig.withholdingEffectiveTo);
+    if (Number.isNaN(effectiveTo.getTime()) || effectiveTo < effectiveFrom) {
+      const error = new Error('The tax responsibility end date must be on or after its start date.');
+      error.statusCode = 400;
+      error.code = 'TAX_RESPONSIBILITY_DATE_RANGE_INVALID';
+      throw error;
+    }
+  }
+}
+
+function comparableDate(value) {
+  if (!value) return '';
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toISOString();
 }
 
 function normalizeTaxValidationPayload(input = {}) {
@@ -372,18 +537,37 @@ function normalizeTaxValidationPayload(input = {}) {
   };
 }
 
-function normalizePayrollFlagsPayload(input, basicSalary, existingFlags = {}) {
+function normalizePayrollFlagsPayload(input, basicSalary, existingFlags = {}, workTerms = {}) {
   const merged = {
+    excludeFromNextRun: false,
     ...(existingFlags || {}),
     ...(input || {}),
   };
+  const manualExclusionReason = 'Excluded from payroll run by payroll admin.';
+  const inputHasManualPreference = !!input
+    && Object.prototype.hasOwnProperty.call(input, 'excludeFromNextRun');
 
-  if (!(Number(basicSalary || 0) > 0)) {
+  if (inputHasManualPreference) {
+    merged.excludeFromNextRun = input.excludeFromNextRun === true;
+    merged.includeInNextRun = !merged.excludeFromNextRun;
+    merged.requiresReview = false;
+    merged.reviewReason = merged.excludeFromNextRun ? manualExclusionReason : '';
+  } else if (merged.excludeFromNextRun !== true
+    && String(merged.reviewReason || '').trim() === manualExclusionReason) {
+    // Backfill the explicit preference for profiles excluded by the legacy UI.
+    merged.excludeFromNextRun = true;
+  }
+
+  if (!hasPayConfiguration({ basicSalary, workTerms })) {
     merged.includeInNextRun = false;
     merged.requiresReview = true;
     if (!String(merged.reviewReason || '').trim()) {
       merged.reviewReason = 'Automatically excluded from payroll until payroll setup is completed.';
     }
+  } else if (merged.excludeFromNextRun) {
+    merged.includeInNextRun = false;
+    merged.requiresReview = false;
+    merged.reviewReason = manualExclusionReason;
   }
 
   return merged;
@@ -397,6 +581,13 @@ function roundMoney(value) {
 function toNumber(value, fallback = 0) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function isEffectiveOn(item, date, startKey = 'effectiveFrom', endKey = 'effectiveTo') {
+  const asOf = new Date(date);
+  const start = item?.[startKey] ? new Date(item[startKey]) : null;
+  const end = item?.[endKey] ? new Date(item[endKey]) : null;
+  return (!start || asOf >= start) && (!end || asOf <= end);
 }
 
 function extractValidationMessages(error) {
@@ -448,11 +639,16 @@ router.get('/profile/me', requireAuth, async (req, res) => {
 
     if (!profile) {
       // Create a basic profile if none exists
+      await organizationCurrencyService.getPolicy(organizationId, {
+        userId,
+        name: req.session.user?.name,
+      });
+      const defaultPaymentCurrency = await organizationCurrencyService.getDefaultPaymentCurrency(organizationId);
       profile = new PayrollProfile({
         userId,
         organizationId,
         basicSalary: 0,
-        currency: 'USD',
+        currency: defaultPaymentCurrency,
         payrollFlags: normalizePayrollFlagsPayload({}, 0, {}),
         employeeInfo: {
           name: req.session.user?.name,
@@ -467,10 +663,12 @@ router.get('/profile/me', requireAuth, async (req, res) => {
       id: profile._id,
       employeeInfo: profile.employeeInfo,
       basicSalary: profile.basicSalary,
+      workTerms: profile.workTerms,
       currency: profile.currency,
       salaryGrade: profile.salaryGrade,
       allowances: profile.allowances,
       recurringDeductions: profile.recurringDeductions,
+      benefitItems: profile.benefitItems,
       benefits: profile.benefits,
       status: profile.status,
       grossMonthlySalary: profile.grossMonthlySalary,
@@ -506,16 +704,10 @@ router.get('/dashboard-stats', requireAuth, async (req, res) => {
       status: { $in: visibleStatuses }
     }).sort({ 'payPeriod.month': -1 });
 
-    // Calculate YTD
-    let ytdGrossEarnings = 0;
-    let ytdTotalTax = 0;
-    let ytdNetPay = 0;
-
-    for (const slip of payslips) {
-      ytdGrossEarnings += slip.earningsSummary?.grossPay || 0;
-      ytdTotalTax += slip.taxBreakdown?.taxAmount || 0;
-      ytdNetPay += slip.netPay || 0;
-    }
+    const reporting = await payrollReportingService.preparePayslips(
+      organizationId,
+      payslips
+    );
 
     // Get next payday from latest payroll run
     const nextRun = await PayrollRun.findOne({
@@ -537,15 +729,16 @@ router.get('/dashboard-stats', requireAuth, async (req, res) => {
 
     res.json({
       ytd: {
-        grossEarnings: ytdGrossEarnings,
-        totalTax: ytdTotalTax,
-        netPay: ytdNetPay
+        grossEarnings: reporting.totals.grossPay,
+        totalTax: reporting.totals.totalTax,
+        netPay: reporting.totals.netPay
       },
       totalPayslips: payslips.length,
       nextPayday: nextPayday?.toISOString().split('T')[0] || null,
-      currency: profile?.currency || 'USD',
+      ...reportingMetadata(reporting),
+      paymentCurrency: profile?.currency || 'USD',
       profileStatus: profile?.status || 'pending_setup',
-      hasProfile: !!profile && profile.basicSalary > 0
+      hasProfile: !!profile && hasPayConfiguration(profile)
     });
   } catch (err) {
     console.error('Get Dashboard Stats Error:', err);
@@ -568,14 +761,14 @@ router.get('/admin/overview', requireHRAdmin, async (req, res) => {
       pendingRuns,
       latestRun
     ] = await Promise.all([
-      PayrollProfile.find({ organizationId, isActive: true }, { userId: 1, basicSalary: 1 }).lean(),
+      PayrollProfile.find({ organizationId, isActive: true }, { userId: 1, basicSalary: 1, workTerms: 1 }).lean(),
       CompensationRequest.countDocuments({ organizationId, status: { $in: ['pending', 'approved_l1'] } }),
       PayrollRun.countDocuments({ organizationId, status: { $in: ['pending_review', 'pending_approval'] } }),
       PayrollRun.getLatestByOrganization(organizationId).lean()
     ]);
 
     let activeEmployees = activeProfiles.length;
-    let profilesNeedingSetup = activeProfiles.filter((p) => Number(p.basicSalary || 0) <= 0).length;
+    let profilesNeedingSetup = activeProfiles.filter((p) => !hasPayConfiguration(p)).length;
 
     const idpSync = {
       source: 'payroll_profiles',
@@ -609,7 +802,7 @@ router.get('/admin/overview', requireHRAdmin, async (req, res) => {
               missingProfiles += 1;
               continue;
             }
-            if (Number(profile.basicSalary || 0) <= 0) {
+            if (!hasPayConfiguration(profile)) {
               incompleteProfiles += 1;
             }
           }
@@ -666,11 +859,56 @@ router.get('/idp/members', requireHRAdmin, async (req, res) => {
     }
 
     const data = await fetchIdpOrgMembers(accessToken, organizationId);
+    const members = Array.isArray(data?.members) ? data.members : [];
+    let transitionSyncAvailable = true;
+    let transitionSyncError = '';
+    let summaries = [];
+    try {
+      const subjectIds = members
+        .map((member) => String(member?.id || member?.sub || '').trim())
+        .filter(Boolean);
+      if (subjectIds.length) {
+        const transitionData = await peopleTransitionsClient.getTransitionSummaries({
+          idpOrganizationId: organizationId,
+          subjectIds,
+        });
+        summaries = Array.isArray(transitionData?.summaries) ? transitionData.summaries : [];
+      }
+    } catch (transitionError) {
+      transitionSyncAvailable = false;
+      transitionSyncError = transitionError.message || 'People Transitions sync is unavailable';
+      console.error('People Transitions Summary Error:', transitionError.response || transitionError.message || transitionError);
+    }
+    const summaryBySubjectId = new Map(summaries.map((summary) => [String(summary.subjectId), summary]));
     res.json({
       ...data,
       organizationId: data?.organizationId || organizationId,
-      members: Array.isArray(data?.members) ? data.members : [],
-      syncAvailable: true
+      members: members.map((member) => {
+        const peopleTransition = summaryBySubjectId.get(String(member?.id || member?.sub || '')) || null;
+        return {
+          ...member,
+          ...(peopleTransition?.payrollSync
+            ? {
+                payrollSync: {
+                  ...(member?.payrollSync || {}),
+                  ...peopleTransition.payrollSync,
+                  personalInfo: {
+                    ...(member?.payrollSync?.personalInfo || {}),
+                    ...(peopleTransition.payrollSync.personalInfo || {}),
+                  },
+                  taxInfo: {
+                    ...(member?.payrollSync?.taxInfo || {}),
+                    ...(peopleTransition.payrollSync.taxInfo || {}),
+                  },
+                },
+              }
+            : {}),
+          peopleTransition,
+        };
+      }),
+      syncAvailable: true,
+      transitionSyncAvailable,
+      transitionSyncError,
     });
   } catch (err) {
     console.error('IDP Members Proxy Error:', err?.response?.data || err.message || err);
@@ -752,8 +990,8 @@ router.post('/idp/teams/:teamId/members', requireHRAdmin, async (req, res) => {
 
 router.post('/idp/onboarding/assign', requireHRAdmin, async (req, res) => {
   try {
-    const { organizationId } = getUserInfo(req);
-    const accessToken = getIdpAccessToken(req);
+    const userInfo = getUserInfo(req);
+    const { organizationId } = userInfo;
     const memberId = String(req.body?.memberId || '').trim();
     const dueAt = req.body?.dueAt;
 
@@ -761,93 +999,76 @@ router.post('/idp/onboarding/assign', requireHRAdmin, async (req, res) => {
       return res.status(400).json({ error: 'No organization selected' });
     }
 
-    if (!accessToken) {
-      return res.status(502).json({ error: 'Identity Provider sync is currently unavailable' });
-    }
-
     if (!memberId) {
       return res.status(400).json({ error: 'memberId is required' });
     }
 
-    const data = await assignIdpOnboarding(accessToken, organizationId, {
-      memberId,
-      workflowType: 'onboarding',
-      useDefaultTemplate: true,
-      dueAt
+    const data = await peopleTransitionsClient.startMemberOnboarding({
+      idpOrganizationId: organizationId,
+      member: {
+        id: memberId,
+        email: req.body?.email,
+        name: req.body?.name,
+        phone: req.body?.phone,
+        employeeId: req.body?.employeeId,
+        designation: req.body?.designation,
+        departmentId: req.body?.departmentId,
+        departmentName: req.body?.departmentName,
+        role: req.body?.role,
+      },
+      dueAt,
+      requestedBy: {
+        subjectId: userInfo.userId,
+        email: req.session?.user?.email,
+        name: userInfo.name,
+      },
     });
 
     res.status(201).json(data);
   } catch (err) {
-    console.error('IDP Onboarding Assign Proxy Error:', err?.response?.data || err.message || err);
-    const status = isIdpUpstreamAuthFailure(err) ? 502 : (err?.response?.status || 500);
-    res.status(status).json({
-      error: getIdpProxyErrorMessage(err, 'Failed to assign onboarding')
+    console.error('People Transitions Start Error:', err?.response || err.message || err);
+    res.status(err.statusCode || 502).json({
+      error: err.message || 'Failed to start onboarding in People Transitions'
     });
   }
 });
 
 router.post('/idp/onboarding/members/:memberId/reminder', requireHRAdmin, async (req, res) => {
   try {
-    const { organizationId } = getUserInfo(req);
-    const accessToken = getIdpAccessToken(req);
+    const userInfo = getUserInfo(req);
+    const { organizationId } = userInfo;
     const memberId = String(req.params?.memberId || '').trim();
 
     if (!organizationId) {
       return res.status(400).json({ error: 'No organization selected' });
     }
 
-    if (!accessToken) {
-      return res.status(502).json({ error: 'Identity Provider sync is currently unavailable' });
-    }
-
     if (!memberId) {
       return res.status(400).json({ error: 'memberId is required' });
     }
 
-    const data = await sendIdpOnboardingReminder(accessToken, organizationId, memberId);
+    const data = await peopleTransitionsClient.remindMemberOnboarding({
+      idpOrganizationId: organizationId,
+      subjectId: memberId,
+      requestedBy: {
+        subjectId: userInfo.userId,
+        email: req.session?.user?.email,
+        name: userInfo.name,
+      },
+    });
     res.json(data);
   } catch (err) {
-    console.error('IDP Onboarding Reminder Proxy Error:', err?.response?.data || err.message || err);
-    const status = isIdpUpstreamAuthFailure(err) ? 502 : (err?.response?.status || 500);
-    res.status(status).json({
-      error: getIdpProxyErrorMessage(err, 'Failed to send onboarding reminder')
+    console.error('People Transitions Reminder Error:', err?.response || err.message || err);
+    res.status(err.statusCode || 502).json({
+      error: err.message || 'Failed to send onboarding reminder'
     });
   }
 });
 
 router.patch('/idp/onboarding/members/:memberId/status', requireHRAdmin, async (req, res) => {
-  try {
-    const { organizationId } = getUserInfo(req);
-    const accessToken = getIdpAccessToken(req);
-    const memberId = String(req.params?.memberId || '').trim();
-    const status = String(req.body?.status || '').trim().toLowerCase();
-    const clearOverride = req.body?.clearOverride === true;
-
-    if (!organizationId) {
-      return res.status(400).json({ error: 'No organization selected' });
-    }
-
-    if (!accessToken) {
-      return res.status(502).json({ error: 'Identity Provider sync is currently unavailable' });
-    }
-
-    if (!memberId) {
-      return res.status(400).json({ error: 'memberId is required' });
-    }
-
-    const data = await updateIdpOnboardingStatus(accessToken, organizationId, memberId, {
-      status,
-      clearOverride
-    });
-
-    res.json(data);
-  } catch (err) {
-    console.error('IDP Onboarding Status Proxy Error:', err?.response?.data || err.message || err);
-    const statusCode = isIdpUpstreamAuthFailure(err) ? 502 : (err?.response?.status || 500);
-    res.status(statusCode).json({
-      error: getIdpProxyErrorMessage(err, 'Failed to update onboarding status')
-    });
-  }
+  res.status(410).json({
+    error: 'Manual onboarding status overrides have been retired. Complete and approve onboarding in Recruiter People Transitions, or configure the employee manually in Payroll.',
+  });
 });
 
 /**
@@ -904,7 +1125,8 @@ router.get('/profiles/:userId', requireHRAdmin, async (req, res) => {
 
     if (accessToken) {
       try {
-        const member = await fetchIdpMemberPayrollSync(accessToken, organizationId, req.params.userId);
+        let member = await fetchIdpMemberPayrollSync(accessToken, organizationId, req.params.userId);
+        member = await attachPeopleTransitionPayrollSync(member, organizationId, req.params.userId);
         if (member) {
           idpSync = member;
           applyPayrollSyncFromMember(profile, member);
@@ -918,6 +1140,13 @@ router.get('/profiles/:userId', requireHRAdmin, async (req, res) => {
         console.warn('Profile IDP sync failed:', syncErr?.message || syncErr);
       }
     }
+
+    const automationResult = await payrollCountryAutomationService.reconcileProfile(profile, organizationId, {
+      countryHint: idpSync?.payrollSync?.personalInfo?.mailingAddress?.country,
+      validateBankDetails: false,
+    });
+    payrollCountryAutomationService.applyReadiness(profile, automationResult);
+    await profile.save();
 
     const payload = profile.toObject({ virtuals: true });
     if (idpSync) {
@@ -951,6 +1180,7 @@ router.post('/profiles/:userId/tax-preview', requireHRAdmin, async (req, res) =>
     const currency = String(req.body?.currency || profile.currency || 'USD').trim().toUpperCase() || 'USD';
     const payFrequency = String(req.body?.payFrequency || profile.payFrequency || 'monthly').trim() || 'monthly';
     const allowances = Array.isArray(req.body?.allowances) ? req.body.allowances : (profile.allowances || []);
+    const benefitItems = Array.isArray(req.body?.benefitItems) ? req.body.benefitItems : (profile.benefitItems || []);
     const recurringDeductions = Array.isArray(req.body?.recurringDeductions)
       ? req.body.recurringDeductions
       : (profile.recurringDeductions || []);
@@ -961,26 +1191,52 @@ router.post('/profiles/:userId/tax-preview', requireHRAdmin, async (req, res) =>
     const taxConfig = normalizeTaxConfigPayload(
       req.body?.taxConfig !== undefined ? req.body.taxConfig : (profile.taxConfig || {})
     ) || {};
+    validateTaxWithholdingTreatment(taxConfig);
     const statutoryContributions = {
       ...(profile.statutoryContributions || {}),
       ...(req.body?.statutoryContributions || {}),
     };
 
-    const totalAllowances = sumAllowanceAmount(allowances);
-    const taxableAllowances = sumAllowanceAmount(allowances, { taxableOnly: true });
-    const grossPay = roundMoney(basicSalary + totalAllowances);
-    const taxableEarnings = roundMoney(basicSalary + taxableAllowances);
-    const recurringPreTaxDeductions = sumRecurringDeductionAmount(recurringDeductions, grossPay, { isPreTax: true });
-    const recurringPostTaxDeductions = sumRecurringDeductionAmount(recurringDeductions, grossPay, { isPreTax: false });
+    const previewDate = req.body?.paymentDate ? new Date(req.body.paymentDate) : new Date();
+    const jurisdictionCode = String(taxConfig.jurisdictionCode || '').toUpperCase();
+    const componentReviewErrors = [];
+    const activeAllowances = allowances
+      .filter((item) => item && item.isActive !== false && isEffectiveOn(item, previewDate));
+    const activeBenefits = benefitItems
+      .filter((item) => item && item.isActive !== false && isEffectiveOn(item, previewDate));
+    const activeRecurringDeductions = recurringDeductions
+      .filter((item) => item && item.isActive !== false && isEffectiveOn(item, previewDate, 'startDate', 'endDate'));
+    const resolvedAllowances = activeAllowances
+      .map((item) => payComponentTaxService.resolveComponent(item, previewDate, jurisdictionCode));
+    const resolvedBenefits = activeBenefits
+      .map((item) => payComponentTaxService.resolveComponent(item, previewDate, jurisdictionCode));
+    [...resolvedAllowances, ...resolvedBenefits].forEach((item) => {
+      if (item.requiresReview) componentReviewErrors.push(item.reviewMessage);
+    });
+    const cashAllowances = resolvedAllowances.reduce((sum, item) => sum + (item.cashPayable ? item.value : 0), 0);
+    const cashBenefits = resolvedBenefits.reduce((sum, item) => sum + (item.cashPayable ? item.value : 0), 0);
+    const taxableAllowances = resolvedAllowances.reduce((sum, item) => sum + item.taxableAmount, 0);
+    const taxableBenefits = resolvedBenefits.reduce((sum, item) => sum + item.taxableAmount, 0);
+    const grossPay = roundMoney(basicSalary + cashAllowances + cashBenefits);
+    const taxableEarnings = roundMoney(basicSalary + taxableAllowances + taxableBenefits);
+    const ungovernedPreTax = activeRecurringDeductions.find((item) => item?.isPreTax);
+    if (ungovernedPreTax) {
+      componentReviewErrors.push(`Recurring deduction "${ungovernedPreTax.name || 'Unnamed deduction'}" cannot reduce taxable income from a profile flag. Configure it through the statutory pack.`);
+    }
+    const recurringPreTaxDeductions = 0;
+    const recurringPostTaxDeductions = sumRecurringDeductionAmount(activeRecurringDeductions, grossPay, { isPreTax: false });
     const effectivePension = taxService.resolveEffectivePensionSettings(taxConfig, statutoryContributions);
-    const employeePensionAmount = effectivePension.enabled
+    const pensionIsPackManaged = jurisdictionCode === 'NG';
+    const employeePensionAmount = effectivePension.enabled && !pensionIsPackManaged
       ? roundMoney(grossPay * (toNumber(effectivePension.employeePercent) / 100))
       : 0;
-    const employerPensionAmount = effectivePension.enabled
+    const employerPensionAmount = effectivePension.enabled && !pensionIsPackManaged
       ? roundMoney(grossPay * (toNumber(effectivePension.employerPercent) / 100))
       : 0;
-    const preTaxDeductions = roundMoney(recurringPreTaxDeductions + employeePensionAmount);
-    const taxableIncome = Math.max(0, roundMoney(taxableEarnings - preTaxDeductions));
+    // Voluntary profile pension settings are post-tax unless the statutory pack
+    // explicitly owns and limits the relief.
+    const preTaxDeductions = 0;
+    const taxableIncome = Math.max(0, roundMoney(taxableEarnings));
 
     const taxResult = await taxService.calculatePayrollTaxes({
       organizationId,
@@ -990,15 +1246,28 @@ router.post('/profiles/:userId/tax-preview', requireHRAdmin, async (req, res) =>
       taxableIncome,
       basicSalary,
       preTaxDeductions,
-      paymentDate: new Date(),
+      paymentDate: previewDate,
       payFrequency,
       employeeInfo,
       ytdGrossPay: 0,
       ytdTaxableIncome: 0,
+      currency,
+      statutoryBases: {
+        pensionablePay: roundMoney(basicSalary + activeAllowances
+          .filter((item) => ['hra', 'transport'].includes(item?.type))
+          .reduce((sum, item) => sum + Math.max(0, toNumber(item?.amount)), 0)),
+        socialSecurityPay: taxableEarnings,
+        insurablePay: taxableEarnings,
+      },
     });
 
-    const statutoryDeductions = roundMoney(taxResult?.statutoryContributions?.totalAmount || 0);
-    const incomeTax = roundMoney(taxResult?.incomeTax?.taxAmount || 0);
+    const withholdingTreatment = taxWithholdingTreatmentService.applyTaxWithholdingTreatment(
+      taxResult,
+      taxConfig,
+      previewDate
+    );
+    const statutoryDeductions = roundMoney(withholdingTreatment.employeeStatutoryAmount);
+    const incomeTax = roundMoney(withholdingTreatment.incomeTaxAmount);
     const estimatedEmployeeDeductions = roundMoney(
       recurringPreTaxDeductions
       + employeePensionAmount
@@ -1012,7 +1281,17 @@ router.post('/profiles/:userId/tax-preview', requireHRAdmin, async (req, res) =>
       currency,
       payFrequency,
       calculationMode: taxConfig.calculationMode,
-      validationErrors: Array.isArray(taxResult?.validationErrors) ? taxResult.validationErrors : [],
+      withholdingTreatment: {
+        mode: withholdingTreatment.mode,
+        employeeResponsible: withholdingTreatment.employeeResponsible,
+        reason: withholdingTreatment.reason,
+      },
+      validationErrors: [...componentReviewErrors, ...(Array.isArray(taxResult?.validationErrors) ? taxResult.validationErrors : [])],
+      blockingErrors: [...componentReviewErrors, ...(Array.isArray(taxResult?.blockingErrors) ? taxResult.blockingErrors : [])],
+      payrollRunnable: componentReviewErrors.length === 0 && taxResult?.payrollRunnable !== false,
+      compliance: taxResult?.compliance || {},
+      calculationCurrency: taxResult?.calculationCurrency || currency,
+      currencyConversion: taxResult?.currencyConversion || null,
       jurisdictionVersion: taxResult?.jurisdictionVersion ? {
         _id: taxResult.jurisdictionVersion._id,
         label: taxResult.jurisdictionVersion.label,
@@ -1023,11 +1302,13 @@ router.post('/profiles/:userId/tax-preview', requireHRAdmin, async (req, res) =>
       summary: {
         basicSalary: roundMoney(basicSalary),
         grossPay,
+        taxableBenefits: roundMoney(taxableBenefits),
         taxableEarnings,
         recurringPreTaxDeductions,
         recurringPostTaxDeductions,
         employeePensionAmount,
         employerPensionAmount,
+        statutoryEmployerContributions: roundMoney(taxResult?.statutoryContributions?.totalEmployerAmount || 0),
         statutoryDeductions,
         incomeTax,
         estimatedEmployeeDeductions,
@@ -1039,14 +1320,31 @@ router.post('/profiles/:userId/tax-preview', requireHRAdmin, async (req, res) =>
         employerPercent: roundMoney(effectivePension.employerPercent),
         source: effectivePension.source,
       },
-      incomeTax: taxResult?.incomeTax || {},
-      statutoryContributions: taxResult?.statutoryContributions || { totalAmount: 0, reducesTaxableIncome: 0, components: [] },
+      incomeTax: {
+        ...(taxResult?.incomeTax || {}),
+        taxAmount: incomeTax,
+        method: withholdingTreatment.employeeResponsible
+          ? 'employee_responsible'
+          : taxResult?.incomeTax?.method,
+        notes: [
+          ...(Array.isArray(taxResult?.incomeTax?.notes) ? taxResult.incomeTax.notes : []),
+          ...(withholdingTreatment.employeeResponsible
+            ? ['No employee tax will be withheld because this employee is responsible for their own tax.']
+            : []),
+        ],
+      },
+      statutoryContributions: {
+        ...(taxResult?.statutoryContributions || {}),
+        totalAmount: statutoryDeductions,
+        components: withholdingTreatment.statutoryComponents,
+      },
     });
   } catch (err) {
     console.error('Tax Preview Error:', err);
-    res.status(500).json({
-      error: 'Failed to preview payroll tax',
+    res.status(err.statusCode || 500).json({
+      error: err.statusCode ? err.message : 'Failed to preview payroll tax',
       details: err.message,
+      code: err.code,
     });
   }
 });
@@ -1057,16 +1355,18 @@ router.post('/profiles/:userId/tax-preview', requireHRAdmin, async (req, res) =>
  */
 router.put('/profiles/:userId', requireHRAdmin, async (req, res) => {
   try {
-    const { organizationId, userId: adminId, name: adminName } = getUserInfo(req);
+    const { organizationId, organizationName, userId: adminId, name: adminName } = getUserInfo(req);
     const accessToken = getIdpAccessToken(req);
     const {
       basicSalary,
       currency,
       payFrequency,
+      workTerms,
       employeeInfo,
       allowances,
       recurringDeductions,
       benefits,
+      benefitItems,
       taxConfig,
       statutoryContributions,
       bankAccounts,
@@ -1077,9 +1377,12 @@ router.put('/profiles/:userId', requireHRAdmin, async (req, res) => {
       terminationReason,
       notes,
       tags,
+      employerEntityId,
+      taxAssignment,
       idpProfileSync
     } = req.body || {};
     const normalizedTaxConfig = normalizeTaxConfigPayload(taxConfig);
+    if (normalizedTaxConfig !== undefined) validateTaxWithholdingTreatment(normalizedTaxConfig);
     const normalizedBasicSalary = Math.max(0, toNumber(basicSalary, 0));
     let syncedMember = null;
 
@@ -1118,29 +1421,105 @@ router.put('/profiles/:userId', requireHRAdmin, async (req, res) => {
     }
 
     // Update other fields
-    if (currency !== undefined) profile.currency = currency;
+    if (currency !== undefined) {
+      profile.currency = String(currency || '').trim().toUpperCase();
+    }
     if (payFrequency !== undefined) profile.payFrequency = payFrequency;
+    if (workTerms !== undefined) {
+      const existingWorkTerms = profile.workTerms?.toObject?.() || profile.workTerms || {};
+      profile.workTerms = { ...existingWorkTerms, ...(workTerms || {}) };
+    }
     if (employeeInfo !== undefined) {
       profile.employeeInfo = { ...(profile.employeeInfo || {}), ...(employeeInfo || {}) };
+    }
+    const usesContractPeriod = profile.workTerms?.payBasis === 'fixed_contract'
+      || profile.employeeInfo?.employmentType === 'contract';
+    if (!usesContractPeriod && profile.workTerms) {
+      profile.workTerms.contractStartDate = null;
+      profile.workTerms.contractEndDate = null;
+      profile.workTerms.contractReference = '';
     }
     if (allowances !== undefined) profile.allowances = allowances;
     if (recurringDeductions !== undefined) profile.recurringDeductions = recurringDeductions;
     if (benefits !== undefined) profile.benefits = benefits;
-    if (normalizedTaxConfig !== undefined) profile.taxConfig = normalizedTaxConfig;
+    if (benefitItems !== undefined) profile.benefitItems = benefitItems;
+    if (normalizedTaxConfig !== undefined) {
+      const currentTaxConfig = profile.taxConfig?.toObject?.() || profile.taxConfig || {};
+      const previousMode = taxWithholdingTreatmentService.normalizeMode(currentTaxConfig.withholdingMode);
+      const nextMode = normalizedTaxConfig.withholdingMode;
+      const taxTreatmentChanged = previousMode !== nextMode
+        || String(currentTaxConfig.withholdingReason || '') !== String(normalizedTaxConfig.withholdingReason || '')
+        || comparableDate(currentTaxConfig.withholdingEffectiveFrom) !== comparableDate(normalizedTaxConfig.withholdingEffectiveFrom)
+        || comparableDate(currentTaxConfig.withholdingEffectiveTo) !== comparableDate(normalizedTaxConfig.withholdingEffectiveTo);
+
+      if (taxTreatmentChanged) {
+        const reviewedAt = new Date();
+        normalizedTaxConfig.withholdingReviewedBy = adminId;
+        normalizedTaxConfig.withholdingReviewedByName = adminName || '';
+        normalizedTaxConfig.withholdingReviewedAt = reviewedAt;
+        profile.taxTreatmentHistory = profile.taxTreatmentHistory || [];
+        profile.taxTreatmentHistory.push({
+          previousMode,
+          newMode: nextMode,
+          reason: normalizedTaxConfig.withholdingReason,
+          effectiveFrom: normalizedTaxConfig.withholdingEffectiveFrom || null,
+          effectiveTo: normalizedTaxConfig.withholdingEffectiveTo || null,
+          changedBy: adminId,
+          changedByName: adminName || '',
+          changedAt: reviewedAt,
+        });
+      } else {
+        normalizedTaxConfig.withholdingReviewedBy = currentTaxConfig.withholdingReviewedBy || '';
+        normalizedTaxConfig.withholdingReviewedByName = currentTaxConfig.withholdingReviewedByName || '';
+        normalizedTaxConfig.withholdingReviewedAt = currentTaxConfig.withholdingReviewedAt || null;
+      }
+      profile.taxConfig = normalizedTaxConfig;
+    }
     if (statutoryContributions !== undefined) {
       profile.statutoryContributions = { ...(profile.statutoryContributions || {}), ...(statutoryContributions || {}) };
     }
-    if (bankAccounts !== undefined) profile.bankAccounts = bankAccounts;
+    if (bankAccounts !== undefined) {
+      // Direct edits on this HR-only endpoint are authoritative Payroll
+      // updates. Mark them verified so they stay in sync with employee
+      // requests that become active only after HR approval.
+      profile.bankAccounts = (Array.isArray(bankAccounts) ? bankAccounts : []).map((account) => ({
+        ...account,
+        isVerified: true,
+        verifiedAt: new Date(),
+      }));
+    }
     if (status !== undefined) profile.status = status;
     if (isActive !== undefined) profile.isActive = !!isActive;
     if (terminationDate !== undefined) profile.terminationDate = terminationDate ? new Date(terminationDate) : null;
     if (terminationReason !== undefined) profile.terminationReason = terminationReason;
     if (notes !== undefined) profile.notes = notes;
     if (tags !== undefined) profile.tags = tags;
-    if (syncedMember) {
-      applyPayrollSyncFromMember(profile, syncedMember);
+    if (employerEntityId !== undefined) profile.employerEntityId = employerEntityId || null;
+    if (taxAssignment !== undefined) {
+      profile.taxAssignment = { ...(profile.taxAssignment?.toObject?.() || profile.taxAssignment || {}), ...(taxAssignment || {}) };
     }
-    profile.payrollFlags = normalizePayrollFlagsPayload(payrollFlags, profile.basicSalary, profile.payrollFlags);
+    if (syncedMember) {
+      applyPayrollSyncFromMember(profile, syncedMember, { importLegacyBanking: bankAccounts === undefined });
+    }
+    profile.payrollFlags = normalizePayrollFlagsPayload(payrollFlags, profile.basicSalary, profile.payrollFlags, profile.workTerms);
+
+    const automationResult = await payrollCountryAutomationService.reconcileProfile(profile, organizationId, {
+      countryHint: taxAssignment?.workCountryCode
+        || idpProfileSync?.personalInfo?.mailingAddress?.country
+        || syncedMember?.payrollSync?.personalInfo?.mailingAddress?.country,
+      autoCreateEmployer: true,
+      actor: { userId: adminId, name: adminName, organizationName },
+    });
+    payrollCountryAutomationService.applyReadiness(profile, automationResult);
+
+    if (profile.employerEntityId) {
+      const employerEntity = await employerEntityService.assertAssignableEntity(profile.employerEntityId, organizationId);
+      employerEntityService.assertProfileAssignment(profile, employerEntity);
+    } else if (profile.payrollFlags?.includeInNextRun) {
+      profile.payrollFlags.includeInNextRun = false;
+      profile.payrollFlags.requiresReview = true;
+      profile.payrollFlags.reviewReason = 'Assign a legal employer before including this employee in payroll.';
+    }
 
     profile.lastModifiedBy = adminId;
     await profile.save();
@@ -1154,97 +1533,32 @@ router.put('/profiles/:userId', requireHRAdmin, async (req, res) => {
         details: extractValidationMessages(err)
       });
     }
-    res.status(500).json({ error: 'Failed to update profile' });
+    res.status(err.statusCode || 500).json({ error: err.message || 'Failed to update profile', details: err.details });
   }
 });
 
 /**
  * POST /api/payroll/profiles
- * Create new payroll profile (HR Admin only)
+ *
+ * Retired: Payroll does not own employee identities. A payroll configuration
+ * may only be initialized for a member verified against the selected Identity
+ * Provider organization through /profiles/sync-from-idp.
  */
-router.post('/profiles', requireHRAdmin, async (req, res) => {
-  try {
-    const { organizationId, userId: adminId } = getUserInfo(req);
-    const {
-      userId,
-      basicSalary,
-      currency,
-      payFrequency,
-      employeeInfo,
-      allowances,
-      recurringDeductions,
-      benefits,
-      taxConfig,
-      statutoryContributions,
-      bankAccounts,
-      payrollFlags,
-      status,
-      isActive,
-      notes,
-      tags
-    } = req.body || {};
-    const normalizedTaxConfig = normalizeTaxConfigPayload(taxConfig);
-    const normalizedBasicSalary = Math.max(0, toNumber(basicSalary, 0));
-
-    const existing = await PayrollProfile.findOne({ userId, organizationId });
-    if (existing) {
-      return res.status(400).json({ error: 'Profile already exists for this user' });
-    }
-
-    const profile = new PayrollProfile({
-      userId,
-      organizationId,
-      basicSalary: normalizedBasicSalary,
-      currency: currency || 'USD',
-      payFrequency: payFrequency || 'monthly',
-      employeeInfo: employeeInfo || {},
-      allowances: allowances || [],
-      recurringDeductions: recurringDeductions || [],
-      benefits: benefits || {},
-      taxConfig: normalizedTaxConfig || {},
-      statutoryContributions: statutoryContributions || {},
-      bankAccounts: bankAccounts || [],
-      payrollFlags: normalizePayrollFlagsPayload(payrollFlags, normalizedBasicSalary, {}),
-      status: status || 'active',
-      isActive: isActive !== undefined ? !!isActive : true,
-      notes,
-      tags,
-      createdBy: adminId
-    });
-
-    // Record initial salary
-    if (normalizedBasicSalary > 0) {
-      profile.salaryHistory.push({
-        effectiveDate: new Date(),
-        newSalary: normalizedBasicSalary,
-        changeReason: 'joining',
-        approvedBy: adminId
-      });
-    }
-
-    await profile.save();
-    res.status(201).json({ success: true, profile });
-  } catch (err) {
-    console.error('Create Profile Error:', err);
-    if (err?.name === 'ValidationError') {
-      return res.status(400).json({
-        error: 'Invalid payroll profile data',
-        details: extractValidationMessages(err)
-      });
-    }
-    res.status(500).json({ error: 'Failed to create profile' });
-  }
+router.post('/profiles', requireHRAdmin, (_req, res) => {
+  res.status(410).json({
+    error: 'Payroll cannot create employees. Configure an existing Identity Provider member instead.',
+    code: 'PAYROLL_PROFILE_REQUIRES_IDP_MEMBER',
+    replacement: '/api/payroll/profiles/sync-from-idp'
+  });
 });
 
 /**
- * POST /api/payroll/profiles/import-from-idp
- * Create a payroll profile for an IDP member (HR Admin only)
- *
- * Body: { userId: "<idp_sub>" }
+ * Initialize or refresh the payroll-only configuration attached to an
+ * authoritative IDP member. This never creates an employee identity.
  */
-router.post('/profiles/import-from-idp', requireHRAdmin, async (req, res) => {
+async function syncPayrollProfileFromIdp(req, res) {
   try {
-    const { organizationId, userId: adminId } = getUserInfo(req);
+    const { organizationId, organizationName, userId: adminId, name: adminName } = getUserInfo(req);
     const accessToken = getIdpAccessToken(req);
     const targetUserId = String(req.body?.userId || '').trim();
 
@@ -1260,7 +1574,8 @@ router.post('/profiles/import-from-idp', requireHRAdmin, async (req, res) => {
       return res.status(400).json({ error: 'userId is required' });
     }
 
-    const member = await fetchIdpMemberPayrollSync(accessToken, organizationId, targetUserId);
+    let member = await fetchIdpMemberPayrollSync(accessToken, organizationId, targetUserId);
+    member = await attachPeopleTransitionPayrollSync(member, organizationId, targetUserId);
 
     if (!member) {
       return res.status(404).json({ error: 'Employee not found in IDP organization members' });
@@ -1275,35 +1590,83 @@ router.post('/profiles/import-from-idp', requireHRAdmin, async (req, res) => {
     if (existing) {
       existing.userId = resolvedUserId;
       applyPayrollSyncFromMember(existing, member);
-      existing.payrollFlags = normalizePayrollFlagsPayload(undefined, existing.basicSalary, existing.payrollFlags);
+      existing.payrollFlags = normalizePayrollFlagsPayload(undefined, existing.basicSalary, existing.payrollFlags, existing.workTerms);
+      const automationResult = await payrollCountryAutomationService.reconcileProfile(existing, organizationId, {
+        countryHint: member?.payrollSync?.personalInfo?.mailingAddress?.country,
+        validateBankDetails: false,
+        autoCreateEmployer: true,
+        actor: { userId: adminId, name: adminName, organizationName },
+      });
+      payrollCountryAutomationService.applyReadiness(existing, automationResult);
       await existing.save();
-      return res.json({ success: true, profile: existing, existed: true });
+      return res.json({
+        success: true,
+        profile: existing,
+        existed: true,
+        identitySource: 'identity_provider'
+      });
     }
 
+    await organizationCurrencyService.getPolicy(organizationId, { userId: adminId });
+    const defaultPaymentCurrency = await organizationCurrencyService.getDefaultPaymentCurrency(organizationId);
     const profile = new PayrollProfile({
       userId: resolvedUserId,
       organizationId,
       basicSalary: 0,
+      currency: defaultPaymentCurrency,
       employeeInfo: buildEmployeeSnapshotFromMember(member),
       bankAccounts: buildPayrollBankAccountsFromMember(member, []),
       emergencyContact: buildEmergencyContactFromMember(member, null),
-      taxConfig: Number(member?.payrollSync?.dependentsCount || 0) > 0
-        ? { dependents: Number(member.payrollSync.dependentsCount) }
-        : {},
+      taxConfig: {
+        ...(String(member?.payrollSync?.taxInfo?.taxId || '').trim()
+          ? { taxId: String(member.payrollSync.taxInfo.taxId).trim() }
+          : {}),
+        ...(Number(member?.payrollSync?.dependentsCount || 0) > 0
+          ? { dependents: Number(member.payrollSync.dependentsCount) }
+          : {}),
+      },
       payrollFlags: normalizePayrollFlagsPayload({}, 0, {}),
       createdBy: adminId,
       status: 'active',
       isActive: true,
     });
+    applyPayrollSyncFromMember(profile, member);
+
+    const automationResult = await payrollCountryAutomationService.reconcileProfile(profile, organizationId, {
+      countryHint: member?.payrollSync?.personalInfo?.mailingAddress?.country
+        || member?.payrollSync?.banking?.country,
+      validateBankDetails: false,
+      autoCreateEmployer: true,
+      actor: { userId: adminId, name: adminName, organizationName },
+    });
+    payrollCountryAutomationService.applyReadiness(profile, automationResult);
 
     await profile.save();
 
-    res.status(201).json({ success: true, profile, existed: false });
+    res.status(201).json({ success: true, profile, existed: false, identitySource: 'identity_provider' });
   } catch (err) {
-    console.error('Import Profile From IDP Error:', err);
-    const statusCode = isIdpUpstreamAuthFailure(err) ? 502 : 500;
-    res.status(statusCode).json({ error: getIdpProxyErrorMessage(err, 'Failed to import profile from IDP') });
+    console.error('Sync Payroll Profile From IDP Error:', err);
+    const upstreamStatus = Number(err?.response?.status || 0);
+    const statusCode = err?.statusCode || (isIdpUpstreamAuthFailure(err)
+      ? 502
+      : (upstreamStatus === 404 ? 404 : 500));
+    res.status(statusCode).json({ error: getIdpProxyErrorMessage(err, 'Failed to synchronize payroll configuration from IDP') });
   }
+}
+
+/**
+ * POST /api/payroll/profiles/sync-from-idp
+ * Initialize or refresh payroll configuration for an existing IDP member.
+ * Body: { userId: "<idp_sub>" }
+ */
+router.post('/profiles/sync-from-idp', requireHRAdmin, syncPayrollProfileFromIdp);
+
+// Compatibility alias for already-deployed clients. It retains the same
+// IDP-membership verification and cannot create a payroll-only employee.
+router.post('/profiles/import-from-idp', requireHRAdmin, (req, res) => {
+  res.set('Deprecation', 'true');
+  res.set('Link', '</api/payroll/profiles/sync-from-idp>; rel="successor-version"');
+  return syncPayrollProfileFromIdp(req, res);
 });
 
 // =====================================================
@@ -1476,11 +1839,12 @@ router.get('/payslips/:id/pdf', requireAuth, async (req, res) => {
 router.get('/runs', requireHRAdmin, async (req, res) => {
   try {
     const { organizationId } = getUserInfo(req);
-    const { year, status, limit = 12 } = req.query;
+    const { year, status, employerEntityId, limit = 12 } = req.query;
 
     const runs = await PayrollRun.getByOrganization(organizationId, {
       year: year ? parseInt(year) : undefined,
       status,
+      employerEntityId,
       limit: parseInt(limit)
     });
 
@@ -1520,37 +1884,101 @@ router.get('/runs/:id', requireHRAdmin, async (req, res) => {
  * Create and process a new payroll run
  */
 router.post('/runs', requireHRAdmin, async (req, res) => {
+  let createdRun = null;
   try {
-    const { organizationId, userId: adminId, name: adminName } = getUserInfo(req);
-    const { month, year, settings = {}, paymentDate } = req.body;
+    const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
+    const { month, year, settings = {}, paymentDate, workInputs = [], employerEntityId } = req.body;
+    const payFrequency = String(req.body?.payFrequency || settings.payFrequency || 'monthly').trim().toLowerCase();
 
     // Validate month/year
-    if (!month || !year) {
-      return res.status(400).json({ error: 'Month and year are required' });
+    if (!Number.isInteger(Number(month)) || Number(month) < 1 || Number(month) > 12
+      || !Number.isInteger(Number(year)) || Number(year) < 2000 || Number(year) > 2200) {
+      return res.status(400).json({ error: 'Month must be an integer from 1 to 12 and year must be an integer from 2000 to 2200.' });
+    }
+    if (!PAY_FREQUENCIES.has(payFrequency)) {
+      return res.status(400).json({ error: 'Pay frequency must be monthly, semi-monthly, bi-weekly, or weekly' });
+    }
+    if (payFrequency !== 'monthly') {
+      return res.status(422).json({
+        error: 'Only monthly payroll runs are currently certified. Weekly, bi-weekly, and semi-monthly runs remain blocked until salary-frequency, period-overlap, and leave-period rules are certified.',
+        code: 'PAY_FREQUENCY_NOT_CERTIFIED',
+      });
     }
 
-    // Check if run already exists
-    const exists = await PayrollRun.existsForPeriod(organizationId, year, month);
-    if (exists) {
-      return res.status(400).json({ error: 'Payroll run for this period already exists' });
+    if (req.body?.startDate !== undefined || req.body?.endDate !== undefined) {
+      return res.status(400).json({
+        error: 'Monthly payroll periods use canonical calendar-month boundaries; startDate and endDate cannot be overridden.',
+        code: 'PAYROLL_PERIOD_OVERRIDE_NOT_ALLOWED',
+      });
     }
 
-    // Generate run number
-    const runNumber = await PayrollRun.generateRunNumber(organizationId, year, month);
-
-    // Calculate pay period dates
-    const startDate = new Date(year, month - 1, 1);
-    const endDate = new Date(year, month, 0); // Last day of month
+    const normalizedMonth = Number(month);
+    const normalizedYear = Number(year);
+    const startDate = new Date(Date.UTC(normalizedYear, normalizedMonth - 1, 1));
+    const endDate = new Date(Date.UTC(normalizedYear, normalizedMonth, 0, 23, 59, 59, 999));
     const defaultPaymentDate = paymentDate ? new Date(paymentDate) : endDate;
+    if (Number.isNaN(defaultPaymentDate.getTime())) {
+      return res.status(400).json({ error: 'Payment date is invalid' });
+    }
+    if (!employerEntityId) {
+      return res.status(422).json({
+        error: 'Select the legal employer that owns this payroll run.',
+        code: 'PAYROLL_EMPLOYER_ENTITY_REQUIRED',
+      });
+    }
+    const employerContext = await employerEntityService.assertRunEntity(
+      employerEntityId,
+      organizationId,
+      defaultPaymentDate
+    );
+
+    const exists = await PayrollRun.existsForPeriod(organizationId, normalizedYear, normalizedMonth, {
+      type: payFrequency,
+      employerEntityId,
+    });
+    if (exists) {
+      return res.status(409).json({ error: 'Payroll run for this legal employer and period already exists' });
+    }
+
+    const runNumber = await PayrollRun.generateRunNumber(organizationId, normalizedYear, normalizedMonth);
+    const currencyPolicy = await organizationCurrencyService.getPolicy(organizationId, {
+      userId: adminId,
+      name: adminName,
+    });
+    const reportingCurrency = await organizationCurrencyService.assertReportingCurrency(
+      organizationId,
+      settings.reportingCurrency || employerContext.entity.defaultCurrency
+    );
+    if (reportingCurrency !== employerContext.entity.defaultCurrency) {
+      return res.status(422).json({
+        error: `Payroll runs must use the legal employer currency ${employerContext.entity.defaultCurrency}. Cross-currency reporting remains available outside the statutory run.`,
+        code: 'PAYROLL_RUN_CURRENCY_MUST_MATCH_EMPLOYER',
+      });
+    }
 
     // Create Run Record
     const run = new PayrollRun({
       runNumber,
       organizationId,
+      employerEntityId: employerContext.entity._id,
+      employerEntitySnapshot: {
+        code: employerContext.entity.code,
+        legalName: employerContext.entity.legalName,
+        employerType: employerContext.entity.employerType,
+        countryCode: employerContext.entity.countryCode,
+        jurisdictionCode: employerContext.entity.jurisdictionCode,
+        currency: employerContext.entity.defaultCurrency,
+        taxJurisdictionConfigId: employerContext.entity.taxJurisdictionConfigId,
+        taxJurisdictionVersionId: employerContext.entity.taxJurisdictionVersionId,
+        taxAdapterCandidateId: employerContext.entity.taxAdapterCandidateId,
+        taxPackContentHash: employerContext.readiness.taxPack?.contentHash || '',
+        payrollRunnableAtCreation: employerContext.readiness.payrollRunnable,
+        blockingIssuesAtCreation: employerContext.readiness.blockingIssues,
+      },
       payPeriod: {
-        type: 'monthly',
-        month,
-        year,
+        type: payFrequency,
+        month: normalizedMonth,
+        year: normalizedYear,
         startDate,
         endDate,
         paymentDate: defaultPaymentDate
@@ -1560,22 +1988,43 @@ router.post('/runs', requireHRAdmin, async (req, res) => {
         includeAllowances: settings.includeAllowances !== false,
         includeBonuses: settings.includeBonuses !== false,
         includeOvertime: settings.includeOvertime !== false,
+        includeCommissions: settings.includeCommissions !== false,
         processStatutoryDeductions: settings.processStatutoryDeductions !== false,
+        processLoans: settings.processLoans !== false,
+        // Leave verification is a payroll control, not an optional employee deduction toggle.
+        processUnpaidLeave: true,
         calculateTax: settings.calculateTax !== false,
         prorate: settings.prorate !== false,
-        ...settings
+        departments: Array.isArray(settings.departments) ? settings.departments : [],
+        teams: Array.isArray(settings.teams) ? settings.teams : [],
+        employmentTypes: Array.isArray(settings.employmentTypes) ? settings.employmentTypes : [],
+        reportingCurrency,
       },
+      workInputs: (Array.isArray(workInputs) ? workInputs : []).map(input => ({
+        userId: String(input?.userId || '').trim(),
+        employeeName: String(input?.employeeName || '').trim(),
+        regularHours: Math.max(0, toNumber(input?.regularHours)),
+        daysWorked: Math.max(0, toNumber(input?.daysWorked)),
+        notes: String(input?.notes || '').trim(),
+        enteredBy: adminId,
+        enteredAt: new Date(),
+      })).filter(input => input.userId),
       createdBy: adminId,
       createdByName: adminName
     });
 
     await run.save();
+    createdRun = run;
 
     // =====================================================
     // DELEGATE TO PAYROLL ENGINE SERVICE
     // =====================================================
 
     const result = await payrollEngineService.calculateRun(run._id, organizationId);
+    const calculatedRun = await PayrollRun.findOne({ _id: run._id, organizationId });
+    calculatedRun.calculationTotalsHash = hashPayrollTotals(getPayrollRunTotals(calculatedRun));
+    await calculatedRun.save();
+    result.run = calculatedRun;
 
     // =====================================================
     // SEND EMAIL NOTIFICATIONS (async, don't block response)
@@ -1588,7 +2037,7 @@ router.post('/runs', requireHRAdmin, async (req, res) => {
           await emailService.sendPayrollCompleteNotification(
             req.session.user.email,
             adminName,
-            { month, year },
+            { month: normalizedMonth, year: normalizedYear },
             result.summary?.processed || result.summary?.totalEmployees || 0,
             result.summary?.totalGrossPayroll || 0,
             result.run?.summary?.currency || 'USD'
@@ -1607,7 +2056,13 @@ router.post('/runs', requireHRAdmin, async (req, res) => {
     });
   } catch (err) {
     console.error('Create Payroll Run Error:', err);
-    res.status(500).json({ error: 'Failed to create payroll run', details: err.message });
+    try {
+      await markRunCalculationFailure(createdRun, err);
+    } catch (statusError) {
+      console.error('Failed to mark payroll run for review:', statusError.message);
+    }
+    const statusCode = err?.code === 11000 ? 409 : (err?.statusCode || (err?.code === 'PAY_FREQUENCY_NOT_CERTIFIED' ? 422 : 500));
+    res.status(statusCode).json({ error: 'Failed to create payroll run', details: err.message, code: err?.code });
   }
 });
 
@@ -1619,9 +2074,10 @@ router.post('/runs', requireHRAdmin, async (req, res) => {
  * Allowed only before submission for approval.
  */
 router.post('/runs/:id/recalculate', requireHRAdmin, async (req, res) => {
+  let run = null;
   try {
     const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
-    const run = await PayrollRun.findOne({ _id: req.params.id, organizationId });
+    run = await PayrollRun.findOne({ _id: req.params.id, organizationId });
 
     if (!run) {
       return res.status(404).json({ error: 'Payroll run not found' });
@@ -1632,10 +2088,18 @@ router.post('/runs/:id/recalculate', requireHRAdmin, async (req, res) => {
     }
 
     run.status = 'calculating';
+    run.calculationRevision = Number(run.calculationRevision || 1) + 1;
+    run.submittedRevision = undefined;
+    run.submittedTotalsHash = undefined;
+    run.currentApprovalLevel = 0;
     run.addApproval('revised', adminId, adminName, role, req.body?.comments || 'Recalculated');
     await run.save();
 
     const result = await payrollEngineService.calculateRun(run._id, organizationId);
+    const calculatedRun = await PayrollRun.findOne({ _id: run._id, organizationId });
+    calculatedRun.calculationTotalsHash = hashPayrollTotals(getPayrollRunTotals(calculatedRun));
+    await calculatedRun.save();
+    result.run = calculatedRun;
 
     res.json({
       success: true,
@@ -1645,7 +2109,54 @@ router.post('/runs/:id/recalculate', requireHRAdmin, async (req, res) => {
     });
   } catch (err) {
     console.error('Recalculate Run Error:', err);
-    res.status(500).json({ error: 'Failed to recalculate payroll run', details: err.message });
+    try {
+      await markRunCalculationFailure(run, err);
+    } catch (statusError) {
+      console.error('Failed to mark recalculated payroll run for review:', statusError.message);
+    }
+    res.status(err?.statusCode || 500).json({ error: 'Failed to recalculate payroll run', details: err.message, code: err?.code });
+  }
+});
+
+/**
+ * PUT /api/payroll/runs/:id/work-inputs
+ * Revise period work records and immediately recalculate draft payroll.
+ */
+router.put('/runs/:id/work-inputs', requireHRAdmin, async (req, res) => {
+  try {
+    const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
+    const run = await PayrollRun.findOne({ _id: req.params.id, organizationId });
+    if (!run) return res.status(404).json({ error: 'Payroll run not found' });
+    if (!['calculated', 'pending_review'].includes(run.status)) {
+      return res.status(400).json({ error: `Work inputs cannot be changed while run is ${run.status}` });
+    }
+
+    const workInputs = Array.isArray(req.body?.workInputs) ? req.body.workInputs : [];
+    run.workInputs = workInputs.map(input => ({
+      userId: String(input?.userId || '').trim(),
+      employeeName: String(input?.employeeName || '').trim(),
+      regularHours: Math.max(0, toNumber(input?.regularHours)),
+      daysWorked: Math.max(0, toNumber(input?.daysWorked)),
+      notes: String(input?.notes || '').trim(),
+      enteredBy: adminId,
+      enteredAt: new Date(),
+    })).filter(input => input.userId);
+    run.calculationRevision = Number(run.calculationRevision || 1) + 1;
+    run.submittedRevision = undefined;
+    run.submittedTotalsHash = undefined;
+    run.currentApprovalLevel = 0;
+    run.addApproval('revised', adminId, adminName, role, req.body?.comments || 'Period work records revised');
+    await run.save();
+
+    const result = await payrollEngineService.calculateRun(run._id, organizationId);
+    const calculatedRun = await PayrollRun.findOne({ _id: run._id, organizationId });
+    calculatedRun.calculationTotalsHash = hashPayrollTotals(getPayrollRunTotals(calculatedRun));
+    await calculatedRun.save();
+    result.run = calculatedRun;
+    res.json({ success: true, ...result });
+  } catch (err) {
+    console.error('Update Work Inputs Error:', err);
+    res.status(500).json({ error: 'Failed to update period work records', details: err.message });
   }
 });
 
@@ -1655,7 +2166,7 @@ router.post('/runs/:id/recalculate', requireHRAdmin, async (req, res) => {
  */
 router.post('/runs/:id/submit-for-approval', requireHRAdmin, async (req, res) => {
   try {
-    const { organizationId, userId: adminId, name: adminName } = getUserInfo(req);
+    const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
 
     const run = await PayrollRun.findOne({
       _id: req.params.id,
@@ -1666,12 +2177,24 @@ router.post('/runs/:id/submit-for-approval', requireHRAdmin, async (req, res) =>
       return res.status(404).json({ error: 'Payroll run not found' });
     }
 
-    if (!['calculated', 'pending_review'].includes(run.status)) {
+    if (run.status === 'pending_approval') {
+      return res.json({ success: true, run, idempotent: true });
+    }
+
+    if (run.status !== 'calculated') {
       return res.status(400).json({ error: `Cannot submit run with status: ${run.status}` });
     }
 
-    run.addApproval('submitted', adminId, adminName, 'hr_admin', req.body.comments);
+    assertRunHasNoBlockingIssues(run);
+
+    const approvalPolicy = await payrollCycleService.getPolicy(organizationId, null, { userId: adminId, name: adminName });
+
+    run.requiredApprovalLevels = Math.max(1, approvalPolicy.levels.length);
+    run.addApproval('submitted', adminId, adminName, role, req.body.comments);
     run.status = 'pending_approval';
+    run.calculationTotalsHash = run.calculationTotalsHash || hashPayrollTotals(getPayrollRunTotals(run));
+    run.submittedRevision = run.calculationRevision;
+    run.submittedTotalsHash = run.calculationTotalsHash;
     await run.save();
 
     // Update all payslips status
@@ -1680,10 +2203,19 @@ router.post('/runs/:id/submit-for-approval', requireHRAdmin, async (req, res) =>
       { status: 'pending_approval' }
     );
 
+
+    if (approvalPolicy.approvalRequired === false && approvalPolicy.automaticRelease !== false) {
+      run.status = 'approved';
+      await run.save();
+      await Payslip.updateMany({ payrollRunId: run._id }, { status: 'approved' });
+      const releasedRun = await finalizePayrollRun(run._id, organizationId, adminId, adminName, req.body.comments);
+      return res.json({ success: true, run: releasedRun, released: true });
+    }
+
     res.json({ success: true, run });
   } catch (err) {
     console.error('Submit Run Error:', err);
-    res.status(500).json({ error: 'Failed to submit payroll run' });
+    res.status(err.statusCode || 500).json({ error: err.message || 'Failed to submit payroll run', code: err.code });
   }
 });
 
@@ -1704,11 +2236,41 @@ router.post('/runs/:id/approve', requireHRAdmin, async (req, res) => {
       return res.status(404).json({ error: 'Payroll run not found' });
     }
 
+    if (['exported', 'paid'].includes(run.status)) {
+      return res.json({ success: true, run, released: true, idempotent: true });
+    }
+    if (run.status === 'approved') {
+      const releasedRun = await finalizePayrollRun(run._id, organizationId, adminId, adminName, req.body.comments);
+      return res.json({ success: true, run: releasedRun, released: true, idempotent: true });
+    }
     if (run.status !== 'pending_approval') {
       return res.status(400).json({ error: `Cannot approve run with status: ${run.status}` });
     }
 
+    assertRunHasNoBlockingIssues(run);
+
+    const approvalPolicy = await payrollCycleService.getPolicy(organizationId, null, { userId: adminId, name: adminName });
+    const submitted = [...(run.approvals || [])].reverse().find(entry => entry.action === 'submitted');
+    const organizationAdminOverride = ORG_ADMIN_ONLY_ROLES.has(role);
+    if (!organizationAdminOverride && approvalPolicy.requireSeparationOfDuties && String(submitted?.actionBy || '') === String(adminId)) {
+      return res.status(403).json({ error: 'The submitter cannot approve this payroll run.', code: 'PAYROLL_SEPARATION_OF_DUTIES' });
+    }
+    const approvalLevel = approvalPolicy.levels[Math.min(run.currentApprovalLevel, approvalPolicy.levels.length - 1)];
+    if (!organizationAdminOverride && approvalLevel?.roles?.length && !approvalLevel.roles.includes(role)) {
+      return res.status(403).json({ error: 'Your role cannot approve this payroll level.', code: 'PAYROLL_APPROVER_ROLE_REQUIRED' });
+    }
+
+    const currentTotalsHash = hashPayrollTotals(getPayrollRunTotals(run));
+    if (run.submittedRevision !== run.calculationRevision || run.submittedTotalsHash !== currentTotalsHash) {
+      return res.status(409).json({ error: 'This payroll changed after submission. Recalculate and submit the current revision.', code: 'PAYROLL_RUN_REVISION_CHANGED' });
+    }
+
     run.addApproval('approved', adminId, adminName, role, req.body.comments);
+    if (organizationAdminOverride && run.status !== 'approved') {
+      run.currentApprovalLevel = Math.max(run.currentApprovalLevel, run.requiredApprovalLevels || 1);
+      run.status = 'approved';
+      run.approvedAt = new Date();
+    }
     await run.save();
 
     // Update payslips status if run is fully approved
@@ -1719,10 +2281,13 @@ router.post('/runs/:id/approve', requireHRAdmin, async (req, res) => {
       );
     }
 
-    res.json({ success: true, run });
+    const releasedRun = run.status === 'approved'
+      ? await finalizePayrollRun(run._id, organizationId, adminId, adminName, req.body.comments)
+      : run;
+    res.json({ success: true, run: releasedRun, released: releasedRun.status === 'exported' });
   } catch (err) {
     console.error('Approve Run Error:', err);
-    res.status(500).json({ error: 'Failed to approve payroll run' });
+    res.status(err.statusCode || 500).json({ error: err.message || 'Failed to approve payroll run', code: err.code });
   }
 });
 
@@ -1772,9 +2337,10 @@ router.get('/runs/:id/export', requireHRAdmin, async (req, res) => {
       return res.status(404).json({ error: 'Payroll run not found' });
     }
 
-    if (run.status === 'cancelled') {
-      return res.status(400).json({ error: 'Cannot export a retracted payroll run' });
+    if (!['approved', 'exported', 'paid'].includes(run.status)) {
+      return res.status(400).json({ error: `Cannot export a payroll run with status: ${run.status}` });
     }
+    assertRunHasNoBlockingIssues(run);
 
     const payslips = await Payslip.find({
       payrollRunId: run._id,
@@ -1802,226 +2368,44 @@ router.get('/runs/:id/export', requireHRAdmin, async (req, res) => {
     res.send(csv);
   } catch (err) {
     console.error('Export Run Error:', err);
-    res.status(500).json({ error: 'Failed to export payroll run' });
+    res.status(err.statusCode || 500).json({ error: err.message || 'Failed to export payroll run', code: err.code });
   }
 });
 
 async function retractPayrollRun(runId, organizationId, adminId, adminName, comments) {
-  const run = await PayrollRun.findOne({ _id: runId, organizationId });
-  if (!run) {
-    const err = new Error('Payroll run not found');
-    err.statusCode = 404;
-    throw err;
-  }
-
-  if (run.status === 'cancelled') {
-    const err = new Error('This payroll run has already been retracted');
-    err.statusCode = 400;
-    throw err;
-  }
-
-  if (['calculating', 'processing_payment'].includes(run.status)) {
-    const err = new Error(`Cannot retract run while status is ${run.status}`);
-    err.statusCode = 400;
-    throw err;
-  }
-
-  const payslips = await Payslip.find({ payrollRunId: run._id, organizationId });
-
-  if (['exported', 'paid'].includes(run.status)) {
-    for (const payslip of payslips) {
-      if (!Array.isArray(payslip.deductions) || payslip.deductions.length === 0) continue;
-
-      const loanDeductions = payslip.deductions.filter((deduction) => deduction.type === 'loan_repayment');
-      if (loanDeductions.length === 0) continue;
-
-      const profile = await PayrollProfile.findOne({ userId: payslip.userId, organizationId });
-      if (!profile || !Array.isArray(profile.recurringDeductions)) continue;
-
-      let modified = false;
-      for (const deduction of loanDeductions) {
-        const profileDeduction = profile.recurringDeductions.find((item) =>
-          item.type === 'loan_repayment' && item.name === deduction.name
-        );
-        if (!profileDeduction) continue;
-
-        const currentRemaining = Number(profileDeduction.remainingAmount || 0);
-        const totalAmount = Number(
-          profileDeduction.totalAmount
-          || profileDeduction.remainingAmount
-          || deduction.amount
-          || 0
-        );
-        const restoredBalance = currentRemaining + Number(deduction.amount || 0);
-
-        profileDeduction.remainingAmount = totalAmount > 0
-          ? Math.min(restoredBalance, totalAmount)
-          : restoredBalance;
-
-        if (profileDeduction.remainingAmount > 0) {
-          profileDeduction.isActive = true;
-        }
-
-        modified = true;
-      }
-
-      if (modified) {
-        await profile.save();
-      }
-    }
-  }
-
-  const processedRequests = await CompensationRequest.find({
+  const result = await payrollRetractionService.retractRun({
+    runId,
     organizationId,
-    processedInRunId: run._id
-  }).select('_id').lean();
-  const processedRequestIds = processedRequests.map((request) => request._id);
-
-  if (processedRequestIds.length > 0) {
-    await CompensationRequest.updateMany(
-      {
-        _id: { $in: processedRequestIds },
-        organizationId
-      },
-      {
-        $set: {
-          status: 'approved',
-          processedInRunId: null
-        },
-        $unset: {
-          processedAt: ''
-        }
-      }
-    );
-  }
-
-  const deletedPayslips = await Payslip.deleteMany({
-    payrollRunId: run._id,
-    organizationId
+    adminId,
+    adminName,
+    comments,
   });
 
-  run.status = 'cancelled';
-  run.retractedAt = new Date();
-  run.retractedBy = adminId;
-  run.retractedByName = adminName;
-  run.retractionReason = comments || 'Retracted by organization admin';
-  run.addApproval('retracted', adminId, adminName, 'admin', comments || 'Retracted payroll run');
-
-  const warningNotes = [
-    `Retracted on ${run.retractedAt.toISOString()} by ${adminName || adminId}.`,
-    `Removed ${deletedPayslips.deletedCount || 0} payslip(s).`,
-    `Reset ${processedRequestIds.length} processed compensation request(s).`
-  ];
-  run.internalNotes = [run.internalNotes, ...warningNotes].filter(Boolean).join(' ');
-
-  await run.save();
-
-  return {
-    run,
-    deletedPayslips: deletedPayslips.deletedCount || 0,
-    resetCompensationRequests: processedRequestIds.length
-  };
+  return result;
 }
 
 async function finalizePayrollRun(runId, organizationId, adminId, adminName, comments) {
-  const run = await PayrollRun.findOne({ _id: runId, organizationId });
-  if (!run) {
-    const err = new Error('Payroll run not found');
-    err.statusCode = 404;
-    throw err;
-  }
-
-  if (!['approved', 'exported', 'paid'].includes(run.status)) {
-    const err = new Error(`Cannot finalize run with status: ${run.status}`);
-    err.statusCode = 400;
-    throw err;
-  }
-
-  if (run.status === 'exported') {
-    return run;
-  }
-
-  const payslips = await Payslip.find({ payrollRunId: run._id, organizationId });
-
-  // Update loan balances for deductions that were applied in this run
-  for (const payslip of payslips) {
-    if (!Array.isArray(payslip.deductions) || payslip.deductions.length === 0) continue;
-
-    const loanDeductions = payslip.deductions.filter(d => d.type === 'loan_repayment');
-    if (loanDeductions.length === 0) continue;
-
-    const profile = await PayrollProfile.findOne({ userId: payslip.userId, organizationId });
-    if (!profile || !Array.isArray(profile.recurringDeductions)) continue;
-
-    let modified = false;
-    loanDeductions.forEach(deduction => {
-      const profileDeduction = profile.recurringDeductions.find(pd =>
-        pd.type === 'loan_repayment' && pd.name === deduction.name
-      );
-      if (!profileDeduction || !(profileDeduction.remainingAmount > 0)) return;
-
-      profileDeduction.remainingAmount -= deduction.amount;
-      if (profileDeduction.remainingAmount < 0) profileDeduction.remainingAmount = 0;
-
-      if (profileDeduction.remainingAmount === 0) {
-        profileDeduction.isActive = false;
-        profileDeduction.notes = (profileDeduction.notes || '') + ` [Finalized via Run ${run.runNumber}]`;
-      }
-      modified = true;
-    });
-
-    if (modified) await profile.save();
-  }
-
-  // Mark variable comp requests included in payslips as processed
-  const requestIds = new Set();
-  for (const payslip of payslips) {
-    for (const e of payslip.earnings || []) {
-      if (e?.linkedRequestId) requestIds.add(e.linkedRequestId);
-    }
-  }
-
-  if (requestIds.size > 0) {
-    await CompensationRequest.updateMany(
-      {
-        _id: { $in: Array.from(requestIds) },
+  return payrollFinalizationService.finalizeRun({
+    runId,
+    organizationId,
+    adminId,
+    adminName,
+    comments,
+    assertRunReady: async (run) => {
+      assertRunHasNoBlockingIssues(run);
+      const employerContext = await employerEntityService.assertRunEntity(
+        run.employerEntityId,
         organizationId,
-        status: { $in: ['approved', 'approved_l1', 'approved_l2'] }
-      },
-      {
-        $set: {
-          status: 'processed',
-          processedAt: new Date(),
-          processedInRunId: run._id
-        }
+        run.payPeriod?.paymentDate
+      );
+      if (!employerContext.readiness.payrollRunnable) {
+        const error = new Error(`Payroll cannot be finalized: ${employerContext.readiness.blockingIssues.join(' ')}`);
+        error.statusCode = 409;
+        error.code = 'PAYROLL_EMPLOYER_NOT_RUNNABLE';
+        throw error;
       }
-    );
-  }
-
-  // Mark payslips as exported/finalized
-  await Payslip.updateMany(
-    { payrollRunId: run._id, organizationId },
-    { status: 'exported' }
-  );
-
-  run.status = 'exported';
-  run.exportedAt = new Date();
-  run.exportedBy = adminId;
-  run.exportedByName = adminName;
-  if (comments) {
-    run.approvals = run.approvals || [];
-    run.approvals.push({
-      action: 'finalized',
-      actionBy: adminId,
-      actionByName: adminName,
-      actionByRole: 'hr_admin',
-      comments,
-      level: run.currentApprovalLevel + 1
-    });
-  }
-
-  await run.save();
-  return run;
+    },
+  });
 }
 
 /**
@@ -2035,7 +2419,11 @@ router.post('/runs/:id/finalize', requireHRAdmin, async (req, res) => {
     res.json({ success: true, run });
   } catch (err) {
     console.error('Finalize Run Error:', err);
-    res.status(err.statusCode || 500).json({ error: err.message || 'Failed to finalize payroll run' });
+    res.status(err.statusCode || 500).json({
+      error: err.message || 'Failed to finalize payroll run',
+      code: err.code,
+      retryable: err.retryable === true,
+    });
   }
 });
 
@@ -2050,7 +2438,11 @@ router.post('/runs/:id/process-payment', requireHRAdmin, async (req, res) => {
     res.json({ success: true, run });
   } catch (err) {
     console.error('Process Payment (Legacy) Error:', err);
-    res.status(err.statusCode || 500).json({ error: err.message || 'Failed to finalize payroll run' });
+    res.status(err.statusCode || 500).json({
+      error: err.message || 'Failed to finalize payroll run',
+      code: err.code,
+      retryable: err.retryable === true,
+    });
   }
 });
 
@@ -2076,15 +2468,21 @@ router.post('/runs/:id/retract', requireOrganizationAdminOnly, async (req, res) 
       run: result.run,
       deletedPayslips: result.deletedPayslips,
       resetCompensationRequests: result.resetCompensationRequests,
+      resetTimeAttendanceImports: result.resetTimeAttendanceImports,
       warnings: [
         'Generated payslips for this run were removed.',
         'Compensation requests finalized by this run were reopened.',
+        'Time and Attendance imports applied by this run were reopened.',
         'Use this only when you need to re-run payroll for the month.'
       ]
     });
   } catch (err) {
     console.error('Retract Run Error:', err);
-    res.status(err.statusCode || 500).json({ error: err.message || 'Failed to retract payroll run' });
+    res.status(err.statusCode || 500).json({
+      error: err.message || 'Failed to retract payroll run',
+      code: err.code,
+      retryable: err.retryable === true,
+    });
   }
 });
 
@@ -2100,38 +2498,53 @@ router.get('/analytics/summary', requireHRAdmin, async (req, res) => {
   try {
     const { organizationId } = getUserInfo(req);
     const { year = new Date().getFullYear() } = req.query;
+    const selectedYear = parseInt(year);
 
     // Get all runs for the year
     const runs = await PayrollRun.find({
       organizationId,
-      'payPeriod.year': parseInt(year),
+      'payPeriod.year': selectedYear,
       status: { $in: ['calculated', 'approved', 'exported', 'paid'] }
     }).sort({ 'payPeriod.month': 1 });
+    const runIds = runs.map((run) => run._id);
+    const payslips = runIds.length > 0
+      ? await Payslip.find({ organizationId, payrollRunId: { $in: runIds } })
+      : [];
+    const reporting = await payrollReportingService.preparePayslips(
+      organizationId,
+      payslips
+    );
 
-    // Calculate yearly totals
     const summary = {
-      year: parseInt(year),
+      year: selectedYear,
       totalPayrollRuns: runs.length,
-      totalEmployeesPaid: 0,
-      totalGrossPayroll: 0,
-      totalNetPayroll: 0,
-      totalTaxWithheld: 0,
+      totalEmployeesPaid: reporting.employeeCount,
+      totalGrossPayroll: reporting.totals.grossPay,
+      totalNetPayroll: reporting.totals.netPay,
+      totalTaxWithheld: reporting.totals.totalTax,
+      totalEmployerContributions: reporting.totals.totalEmployerContributions,
+      totalEmployerCost: reporting.totals.totalEmployerCost,
+      ...reportingMetadata(reporting),
       monthlyBreakdown: []
     };
 
     runs.forEach(run => {
-      summary.totalEmployeesPaid += run.summary?.processedCount || 0;
-      summary.totalGrossPayroll += run.summary?.totalGrossPayroll || 0;
-      summary.totalNetPayroll += run.summary?.totalNetPayroll || 0;
-      summary.totalTaxWithheld += run.summary?.totalTaxWithheld || 0;
+      const runRows = reporting.rows.filter((row) => (
+        String(row.payslip?.payrollRunId) === String(run._id)
+      ));
+      const runReporting = aggregatePreparedSubset(reporting, runRows);
 
       summary.monthlyBreakdown.push({
         month: run.payPeriod.month,
         year: run.payPeriod.year,
-        grossPayroll: run.summary?.totalGrossPayroll || 0,
-        netPayroll: run.summary?.totalNetPayroll || 0,
-        employees: run.summary?.processedCount || 0,
-        status: run.status
+        grossPayroll: runReporting.totals.grossPay,
+        netPayroll: runReporting.totals.netPay,
+        tax: runReporting.totals.totalTax,
+        employerContributions: runReporting.totals.totalEmployerContributions,
+        employerCost: runReporting.totals.totalEmployerCost,
+        employees: runReporting.employeeCount,
+        status: run.status,
+        ...reportingMetadata(runReporting),
       });
     });
 
@@ -2166,129 +2579,165 @@ router.get('/analytics/comprehensive', requireHRAdmin, async (req, res) => {
       Payslip.find({
         organizationId,
         'payPeriod.year': currentYear,
-        status: { $in: ['approved', 'exported', 'paid'] }
+        status: { $in: ANALYTICS_PAYSLIP_STATUSES }
       }),
       Payslip.find({
         organizationId,
         'payPeriod.year': previousYear,
-        status: { $in: ['approved', 'exported', 'paid'] }
+        status: { $in: ANALYTICS_PAYSLIP_STATUSES }
       }),
       PayrollProfile.find({ organizationId }),
       PayrollRun.find({
         organizationId,
         'payPeriod.year': currentYear,
-        status: { $in: ['calculated', 'approved', 'exported', 'paid'] }
+        status: { $in: ['calculated', 'pending_review', 'pending_approval', 'approved', 'exported', 'paid'] }
       }).sort({ 'payPeriod.month': 1 })
     ]);
 
-    // Calculate current year totals
-    let currentYearGross = 0;
-    let currentYearNet = 0;
-    let currentYearTax = 0;
-    let currentYearDeductions = 0;
-
-    currentYearPayslips.forEach(slip => {
-      currentYearGross += slip.earningsSummary?.grossPay || 0;
-      currentYearNet += slip.netPay || 0;
-      currentYearTax += slip.taxBreakdown?.taxAmount || 0;
-      currentYearDeductions += slip.deductionsSummary?.totalDeductions || 0;
-    });
-
-    // Calculate previous year totals for comparison
-    let previousYearGross = 0;
-    let previousYearNet = 0;
-
-    previousYearPayslips.forEach(slip => {
-      previousYearGross += slip.earningsSummary?.grossPay || 0;
-      previousYearNet += slip.netPay || 0;
-    });
-
-    // Calculate YoY growth
-    const yoyGrossGrowth = previousYearGross > 0 
-      ? ((currentYearGross - previousYearGross) / previousYearGross * 100).toFixed(1)
-      : 0;
-    const yoyNetGrowth = previousYearNet > 0 
-      ? ((currentYearNet - previousYearNet) / previousYearNet * 100).toFixed(1)
-      : 0;
+    const [currentReporting, previousReporting] = await Promise.all([
+      payrollReportingService.preparePayslips(organizationId, currentYearPayslips),
+      payrollReportingService.preparePayslips(organizationId, previousYearPayslips),
+    ]);
+    const currentYearGross = currentReporting.totals.grossPay;
+    const currentYearNet = currentReporting.totals.netPay;
+    const previousYearGross = previousReporting.totals.grossPay;
+    const previousYearNet = previousReporting.totals.netPay;
+    const yoyGrossGrowth = percentageGrowth(currentYearGross, previousYearGross);
+    const yoyNetGrowth = percentageGrowth(currentYearNet, previousYearNet);
 
     // Monthly breakdown with comparison
     const monthlyData = [];
     for (let month = 1; month <= 12; month++) {
-      const monthSlips = currentYearPayslips.filter(s => s.payPeriod?.month === month);
-      const prevMonthSlips = previousYearPayslips.filter(s => s.payPeriod?.month === month);
-      
-      const monthGross = monthSlips.reduce((sum, s) => sum + (s.earningsSummary?.grossPay || 0), 0);
-      const monthNet = monthSlips.reduce((sum, s) => sum + (s.netPay || 0), 0);
-      const monthTax = monthSlips.reduce((sum, s) => sum + (s.taxBreakdown?.taxAmount || 0), 0);
-      const prevMonthGross = prevMonthSlips.reduce((sum, s) => sum + (s.earningsSummary?.grossPay || 0), 0);
-      
+      const monthReporting = aggregatePreparedSubset(
+        currentReporting,
+        currentReporting.rows.filter((row) => row.payslip?.payPeriod?.month === month)
+      );
+      const previousMonthReporting = aggregatePreparedSubset(
+        previousReporting,
+        previousReporting.rows.filter((row) => row.payslip?.payPeriod?.month === month)
+      );
+
       monthlyData.push({
         month,
-        grossPayroll: monthGross,
-        netPayroll: monthNet,
-        tax: monthTax,
-        employees: monthSlips.length,
-        previousYearGross: prevMonthGross,
-        growth: prevMonthGross > 0 ? ((monthGross - prevMonthGross) / prevMonthGross * 100).toFixed(1) : 0
+        grossPayroll: monthReporting.totals.grossPay,
+        netPayroll: monthReporting.totals.netPay,
+        tax: monthReporting.totals.totalTax,
+        employees: monthReporting.employeeCount,
+        previousYearGross: previousMonthReporting.totals.grossPay,
+        growth: percentageGrowth(
+          monthReporting.totals.grossPay,
+          previousMonthReporting.totals.grossPay
+        ),
+        ...reportingMetadata(monthReporting),
+        previousYearReporting: reportingMetadata(previousMonthReporting),
       });
     }
 
     // Department breakdown
-    const deptMap = new Map();
-    currentYearPayslips.forEach(slip => {
-      const dept = slip.employeeSnapshot?.department || 'Unassigned';
-      const current = deptMap.get(dept) || { 
-        department: dept, 
-        totalGross: 0, 
-        totalNet: 0, 
-        employeeCount: new Set(),
-        avgSalary: 0 
+    const activeProfiles = allProfiles.filter(payrollAnalyticsService.isCurrentWorkforceProfile);
+    const currentDepartmentByUser = payrollAnalyticsService.currentDepartmentByUser(allProfiles);
+    const departmentRoster = payrollAnalyticsService.buildDepartmentRoster(allProfiles);
+    const deptMap = new Map(
+      Array.from(departmentRoster.entries()).map(([department, roster]) => [department, {
+        rows: [],
+        currentHeadcount: roster.userIds.size,
+        activeHeadcount: roster.active,
+        onNoticeHeadcount: roster.onNotice,
+        onLeaveHeadcount: roster.onLeave,
+      }])
+    );
+    currentReporting.rows.forEach((row) => {
+      const userId = String(row.payslip?.userId || '');
+      const department = currentDepartmentByUser.get(userId)
+        || payrollAnalyticsService.normalizeDepartment(row.payslip?.employeeSnapshot?.department);
+      const bucket = deptMap.get(department) || {
+        rows: [], currentHeadcount: 0, activeHeadcount: 0, onNoticeHeadcount: 0, onLeaveHeadcount: 0,
       };
-      current.totalGross += slip.earningsSummary?.grossPay || 0;
-      current.totalNet += slip.netPay || 0;
-      current.employeeCount.add(slip.userId);
-      deptMap.set(dept, current);
+      bucket.rows.push(row);
+      deptMap.set(department, bucket);
     });
 
-    const departmentBreakdown = Array.from(deptMap.values()).map(d => ({
-      department: d.department,
-      totalGross: d.totalGross,
-      totalNet: d.totalNet,
-      employeeCount: d.employeeCount.size,
-      avgSalary: d.employeeCount.size > 0 ? Math.round(d.totalGross / d.employeeCount.size / 12) : 0
-    })).sort((a, b) => b.totalGross - a.totalGross);
+    const departmentBreakdown = Array.from(deptMap.entries()).map(([department, bucket]) => {
+      const departmentReporting = aggregatePreparedSubset(currentReporting, bucket.rows);
+      return {
+        department,
+        totalGross: departmentReporting.totals.grossPay,
+        totalNet: departmentReporting.totals.netPay,
+        totalEmployerContributions: departmentReporting.totals.totalEmployerContributions,
+        totalEmployerCost: departmentReporting.totals.totalEmployerCost,
+        employeeCount: bucket.currentHeadcount,
+        currentHeadcount: bucket.currentHeadcount,
+        activeHeadcount: bucket.activeHeadcount,
+        onNoticeHeadcount: bucket.onNoticeHeadcount,
+        onLeaveHeadcount: bucket.onLeaveHeadcount,
+        payrollEmployeeCount: departmentReporting.employeeCount,
+        payslipCount: departmentReporting.payslipCount,
+        avgPayPerPayslip: departmentReporting.totals.grossPay === null || departmentReporting.payslipCount === 0
+          ? null
+          : roundReportingAmount(
+            departmentReporting.totals.grossPay / departmentReporting.payslipCount,
+            currentReporting.reportingMinorUnits
+          ),
+        avgSalary: departmentReporting.totals.grossPay === null || departmentReporting.payslipCount === 0
+          ? null
+          : roundReportingAmount(
+            departmentReporting.totals.grossPay / departmentReporting.payslipCount,
+            currentReporting.reportingMinorUnits
+          ),
+        ...reportingMetadata(departmentReporting),
+      };
+    }).sort((a, b) => b.currentHeadcount - a.currentHeadcount || (b.totalGross ?? -Infinity) - (a.totalGross ?? -Infinity));
 
     // Salary distribution
-    const activeProfiles = allProfiles.filter(p => p.isActive);
     const salaryRanges = [
-      { min: 0, max: 30000, label: '$0-30K' },
-      { min: 30000, max: 50000, label: '$30K-50K' },
-      { min: 50000, max: 75000, label: '$50K-75K' },
-      { min: 75000, max: 100000, label: '$75K-100K' },
-      { min: 100000, max: 150000, label: '$100K-150K' },
-      { min: 150000, max: Infinity, label: '$150K+' }
+      { min: 0, max: 30000, label: `0-30K ${currentReporting.reportingCurrency}` },
+      { min: 30000, max: 50000, label: `30K-50K ${currentReporting.reportingCurrency}` },
+      { min: 50000, max: 75000, label: `50K-75K ${currentReporting.reportingCurrency}` },
+      { min: 75000, max: 100000, label: `75K-100K ${currentReporting.reportingCurrency}` },
+      { min: 100000, max: 150000, label: `100K-150K ${currentReporting.reportingCurrency}` },
+      { min: 150000, max: Infinity, label: `150K+ ${currentReporting.reportingCurrency}` }
     ];
-
-    const salaryDistribution = salaryRanges.map(range => {
-      const count = activeProfiles.filter(p => {
-        const annual = (p.basicSalary || 0) * 12;
-        return annual >= range.min && annual < range.max;
-      }).length;
-      return { label: range.label, count };
+    const activeUserIds = new Set(activeProfiles.map((profile) => String(profile.userId)));
+    const latestRowByUser = new Map();
+    currentReporting.rows.forEach((row) => {
+      const userId = String(row.payslip?.userId || '');
+      if (!activeUserIds.has(userId)) return;
+      const current = latestRowByUser.get(userId);
+      if (!current || (row.paymentDate?.getTime() || 0) > (current.paymentDate?.getTime() || 0)) {
+        latestRowByUser.set(userId, row);
+      }
     });
+    const salaryDistributionAvailable = latestRowByUser.size === activeProfiles.length
+      && Array.from(latestRowByUser.values()).every((row) => Number.isFinite(row.reportingRate));
+    const annualBasicSalaries = salaryDistributionAvailable
+      ? Array.from(latestRowByUser.values()).map((row) => roundReportingAmount(
+        Number(row.payslip?.earningsSummary?.basicSalary || 0) * 12 * row.reportingRate,
+        currentReporting.reportingMinorUnits
+      ))
+      : [];
+    const salaryDistribution = salaryDistributionAvailable
+      ? salaryRanges.map((range) => ({
+        label: range.label,
+        count: annualBasicSalaries.filter((annual) => annual >= range.min && annual < range.max).length,
+      }))
+      : [];
 
     // Top earners (anonymized)
     const topEarnersByDept = {};
-    departmentBreakdown.forEach(d => {
-      const deptSlips = currentYearPayslips.filter(
-        s => (s.employeeSnapshot?.department || 'Unassigned') === d.department
-      );
-      const userTotals = {};
-      deptSlips.forEach(s => {
-        userTotals[s.userId] = (userTotals[s.userId] || 0) + (s.earningsSummary?.grossPay || 0);
+    deptMap.forEach((bucket, department) => {
+      const userRows = new Map();
+      bucket.rows.forEach((row) => {
+        const userId = String(row.payslip?.userId || '');
+        const rows = userRows.get(userId) || [];
+        rows.push(row);
+        userRows.set(userId, rows);
       });
-      const maxEarner = Object.values(userTotals).sort((a, b) => b - a)[0] || 0;
-      topEarnersByDept[d.department] = maxEarner;
+      const totals = Array.from(userRows.values()).map((rows) => (
+        aggregatePreparedSubset(currentReporting, rows).totals.grossPay
+      ));
+      topEarnersByDept[department] = totals.some((total) => total === null)
+        ? null
+        : (totals.sort((a, b) => b - a)[0] || 0);
     });
 
     // Payroll run status summary
@@ -2296,65 +2745,64 @@ router.get('/analytics/comprehensive', requireHRAdmin, async (req, res) => {
       total: currentYearRuns.length,
       paid: currentYearRuns.filter(r => r.status === 'paid').length,
       approved: currentYearRuns.filter(r => r.status === 'approved').length,
-      pending: currentYearRuns.filter(r => r.status === 'pending_approval').length
+      calculated: currentYearRuns.filter(r => r.status === 'calculated').length,
+      pending: currentYearRuns.filter(r => ['pending_review', 'pending_approval'].includes(r.status)).length
     };
 
-    // Deduction breakdown
-    const deductionTypes = {};
-    currentYearPayslips.forEach(slip => {
-      (slip.deductions || []).forEach(d => {
-        if (!deductionTypes[d.type]) {
-          deductionTypes[d.type] = { type: d.type, name: d.name, total: 0 };
-        }
-        deductionTypes[d.type].total += d.amount || 0;
-      });
-    });
-
-    const deductionBreakdown = Object.values(deductionTypes)
-      .sort((a, b) => b.total - a.total)
+    const deductionBreakdown = payrollReportingService
+      .aggregateLineItems(currentReporting.rows, 'deductions')
+      .sort((a, b) => (b.total ?? -Infinity) - (a.total ?? -Infinity))
       .slice(0, 8);
 
-    // Earning breakdown
-    const earningTypes = {};
-    currentYearPayslips.forEach(slip => {
-      (slip.earnings || []).forEach(e => {
-        if (!earningTypes[e.type]) {
-          earningTypes[e.type] = { type: e.type, name: e.name, total: 0 };
-        }
-        earningTypes[e.type].total += e.amount || 0;
-      });
-    });
-
-    const earningBreakdown = Object.values(earningTypes)
-      .sort((a, b) => b.total - a.total)
+    const earningBreakdown = payrollReportingService
+      .aggregateLineItems(currentReporting.rows, 'earnings')
+      .sort((a, b) => (b.total ?? -Infinity) - (a.total ?? -Infinity))
       .slice(0, 8);
 
     // Cost per employee metrics
-    const avgCostPerEmployee = activeProfiles.length > 0 
-      ? Math.round(currentYearGross / activeProfiles.length)
-      : 0;
+    const currentYearEmployerCost = currentReporting.totals.totalEmployerCost;
+    const avgCostPerEmployee = currentYearEmployerCost === null || activeProfiles.length === 0
+      ? (activeProfiles.length === 0 ? 0 : null)
+      : roundReportingAmount(
+        currentYearEmployerCost / activeProfiles.length,
+        currentReporting.reportingMinorUnits
+      );
 
-    const avgMonthlyPayroll = currentYearRuns.length > 0
-      ? Math.round(currentYearGross / currentYearRuns.length)
-      : 0;
+    const payrollMonths = new Set(currentReporting.rows.map((row) => row.payslip?.payPeriod?.month).filter(Boolean));
+    const avgMonthlyPayroll = currentYearGross === null || payrollMonths.size === 0
+      ? (payrollMonths.size === 0 ? 0 : null)
+      : roundReportingAmount(
+        currentYearGross / payrollMonths.size,
+        currentReporting.reportingMinorUnits
+      );
 
+    res.set('Cache-Control', 'no-store');
     res.json({
       year: currentYear,
+      ...reportingMetadata(currentReporting),
+      previousYearReporting: {
+        year: previousYear,
+        ...reportingMetadata(previousReporting),
+      },
       overview: {
         totalGrossPayroll: currentYearGross,
         totalNetPayroll: currentYearNet,
-        totalTaxWithheld: currentYearTax,
-        totalDeductions: currentYearDeductions,
+        totalTaxWithheld: currentReporting.totals.totalTax,
+        totalDeductions: currentReporting.totals.totalDeductions,
+        totalEmployerContributions: currentReporting.totals.totalEmployerContributions,
+        totalEmployerCost: currentYearEmployerCost,
         totalEmployees: activeProfiles.length,
         totalPayslips: currentYearPayslips.length,
         avgCostPerEmployee,
         avgMonthlyPayroll,
-        yoyGrossGrowth: parseFloat(yoyGrossGrowth),
-        yoyNetGrowth: parseFloat(yoyNetGrowth)
+        yoyGrossGrowth,
+        yoyNetGrowth
       },
       monthlyTrend: monthlyData,
       departmentBreakdown,
       salaryDistribution,
+      salaryDistributionAvailable,
+      salaryDistributionEmployeeCount: latestRowByUser.size,
       runStatusSummary,
       deductionBreakdown,
       earningBreakdown,
@@ -2376,56 +2824,8 @@ router.get('/analytics/headcount', requireHRAdmin, async (req, res) => {
 
     const profiles = await PayrollProfile.find({ organizationId });
 
-    // Status breakdown
-    const statusBreakdown = {
-      active: profiles.filter(p => p.status === 'active').length,
-      on_notice: profiles.filter(p => p.status === 'on_notice').length,
-      on_leave: profiles.filter(p => p.status === 'on_leave').length,
-      terminated: profiles.filter(p => p.status === 'terminated').length,
-      suspended: profiles.filter(p => p.status === 'suspended').length
-    };
-
-    // Employment type breakdown
-    const employmentTypes = {
-      full_time: profiles.filter(p => p.employeeInfo?.employmentType === 'full_time').length,
-      part_time: profiles.filter(p => p.employeeInfo?.employmentType === 'part_time').length,
-      contract: profiles.filter(p => p.employeeInfo?.employmentType === 'contract').length,
-      intern: profiles.filter(p => p.employeeInfo?.employmentType === 'intern').length
-    };
-
-    // Department headcount
-    const departmentHeadcount = {};
-    profiles.forEach(p => {
-      const dept = p.employeeInfo?.department || 'Unassigned';
-      departmentHeadcount[dept] = (departmentHeadcount[dept] || 0) + 1;
-    });
-
-    // Tenure distribution
-    const today = new Date();
-    const tenureRanges = {
-      'Less than 1 year': 0,
-      '1-2 years': 0,
-      '2-5 years': 0,
-      '5+ years': 0
-    };
-
-    profiles.forEach(p => {
-      if (p.employeeInfo?.dateOfJoining) {
-        const years = (today - new Date(p.employeeInfo.dateOfJoining)) / (365.25 * 24 * 60 * 60 * 1000);
-        if (years < 1) tenureRanges['Less than 1 year']++;
-        else if (years < 2) tenureRanges['1-2 years']++;
-        else if (years < 5) tenureRanges['2-5 years']++;
-        else tenureRanges['5+ years']++;
-      }
-    });
-
-    res.json({
-      total: profiles.length,
-      statusBreakdown,
-      employmentTypes,
-      departmentHeadcount,
-      tenureDistribution: Object.entries(tenureRanges).map(([label, count]) => ({ label, count }))
-    });
+    res.set('Cache-Control', 'no-store');
+    res.json(payrollAnalyticsService.buildHeadcountAnalytics(profiles));
   } catch (err) {
     console.error('Headcount Analytics Error:', err);
     res.status(500).json({ error: 'Failed to fetch headcount analytics' });
@@ -2446,32 +2846,39 @@ router.get('/analytics/ytd/:userId', requireHRAdmin, async (req, res) => {
       organizationId,
       'payPeriod.year': parseInt(year),
       status: { $in: ['approved', 'exported', 'paid'] }
-    });
+    }).sort({ 'payPeriod.paymentDate': 1 });
+    const reporting = await payrollReportingService.preparePayslips(
+      organizationId,
+      payslips
+    );
 
     const ytd = {
       year: parseInt(year),
       userId: req.params.userId,
       totalPayslips: payslips.length,
-      totalGrossEarnings: 0,
-      totalDeductions: 0,
-      totalTax: 0,
-      totalNetPay: 0,
-      breakdown: []
+      totalGrossEarnings: reporting.totals.grossPay,
+      totalDeductions: reporting.totals.totalDeductions,
+      totalTax: reporting.totals.totalTax,
+      totalNetPay: reporting.totals.netPay,
+      ...reportingMetadata(reporting),
+      breakdown: reporting.rows.map((row) => ({
+        month: row.payslip.payPeriod.month,
+        paymentDate: row.paymentDate?.toISOString() || null,
+        grossPay: row.convertedAmounts?.grossPay ?? null,
+        deductions: row.convertedAmounts?.totalDeductions ?? null,
+        tax: row.convertedAmounts?.totalTax ?? null,
+        netPay: row.convertedAmounts?.netPay ?? null,
+        currency: reporting.reportingCurrency,
+        sourceCurrency: row.sourceCurrency,
+        sourceGrossPay: row.sourceAmounts.grossPay,
+        sourceDeductions: row.sourceAmounts.totalDeductions,
+        sourceTax: row.sourceAmounts.totalTax,
+        sourceNetPay: row.sourceAmounts.netPay,
+        exchangeRate: row.reportingRate,
+        exchangeRateMetadata: row.rateMetadata,
+        conversionWarning: row.conversionWarning,
+      }))
     };
-
-    payslips.forEach(payslip => {
-      ytd.totalGrossEarnings += payslip.earningsSummary?.grossPay || 0;
-      ytd.totalDeductions += payslip.deductionsSummary?.totalDeductions || 0;
-      ytd.totalTax += payslip.taxBreakdown?.taxAmount || 0;
-      ytd.totalNetPay += payslip.netPay || 0;
-
-      ytd.breakdown.push({
-        month: payslip.payPeriod.month,
-        grossPay: payslip.earningsSummary?.grossPay || 0,
-        deductions: payslip.deductionsSummary?.totalDeductions || 0,
-        netPay: payslip.netPay
-      });
-    });
 
     res.json(ytd);
   } catch (err) {
@@ -2495,32 +2902,39 @@ router.get('/my-ytd', requireAuth, async (req, res) => {
       organizationId,
       'payPeriod.year': parseInt(year),
       status: { $in: visibleStatuses }
-    });
+    }).sort({ 'payPeriod.paymentDate': 1 });
+    const reporting = await payrollReportingService.preparePayslips(
+      organizationId,
+      payslips
+    );
 
     const ytd = {
       year: parseInt(year),
       totalPayslips: payslips.length,
-      totalGrossEarnings: 0,
-      totalDeductions: 0,
-      totalTax: 0,
-      totalNetPay: 0,
-      breakdown: []
+      totalGrossEarnings: reporting.totals.grossPay,
+      totalDeductions: reporting.totals.totalDeductions,
+      totalTax: reporting.totals.totalTax,
+      totalNetPay: reporting.totals.netPay,
+      ...reportingMetadata(reporting),
+      breakdown: reporting.rows.map((row) => ({
+        month: row.payslip.payPeriod.month,
+        periodDisplay: row.payslip.periodDisplay,
+        paymentDate: row.paymentDate?.toISOString() || null,
+        grossPay: row.convertedAmounts?.grossPay ?? null,
+        deductions: row.convertedAmounts?.totalDeductions ?? null,
+        tax: row.convertedAmounts?.totalTax ?? null,
+        netPay: row.convertedAmounts?.netPay ?? null,
+        currency: reporting.reportingCurrency,
+        sourceCurrency: row.sourceCurrency,
+        sourceGrossPay: row.sourceAmounts.grossPay,
+        sourceDeductions: row.sourceAmounts.totalDeductions,
+        sourceTax: row.sourceAmounts.totalTax,
+        sourceNetPay: row.sourceAmounts.netPay,
+        exchangeRate: row.reportingRate,
+        exchangeRateMetadata: row.rateMetadata,
+        conversionWarning: row.conversionWarning,
+      }))
     };
-
-    payslips.forEach(payslip => {
-      ytd.totalGrossEarnings += payslip.earningsSummary?.grossPay || 0;
-      ytd.totalDeductions += payslip.deductionsSummary?.totalDeductions || 0;
-      ytd.totalTax += payslip.taxBreakdown?.taxAmount || 0;
-      ytd.totalNetPay += payslip.netPay || 0;
-
-      ytd.breakdown.push({
-        month: payslip.payPeriod.month,
-        periodDisplay: payslip.periodDisplay,
-        grossPay: payslip.earningsSummary?.grossPay || 0,
-        deductions: payslip.deductionsSummary?.totalDeductions || 0,
-        netPay: payslip.netPay
-      });
-    });
 
     res.json(ytd);
   } catch (err) {

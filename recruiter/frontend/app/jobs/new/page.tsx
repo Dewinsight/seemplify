@@ -1,5 +1,6 @@
 "use client"
 
+import { useJobWorkspace } from "@/hooks/use-job-workspace";
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -7,6 +8,8 @@ import { useForm, useWatch, type SubmitHandler } from "react-hook-form"
 import { z } from "zod"
 import { ChevronRight, Check, Loader2, Sparkles, Wand2, Plus, CheckCircle, XCircle, Settings } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import Link from "next/link"
+import { isUsageLimitFailure, messageFromAiFailure } from "@/utils/aiError"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card"
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
@@ -35,7 +38,7 @@ import { useFeatureFlags } from "@/context/FeatureFlagsContext"
 
 const jobFormSchema = z.object({
   title: z.string().min(2, {
-    message: "Job title must be at least 2 characters.",
+    message: "Title must be at least 2 characters.",
   }),
   department: z.string().min(1, {
     message: "Please select a department.",
@@ -44,19 +47,19 @@ const jobFormSchema = z.object({
     message: "Location must be at least 2 characters.",
   }),
   type: z.enum(['Full-time', 'Part-time', 'Contract', 'Internship', 'Freelance'], {
-    required_error: "Please select a job type.",
+    required_error: "Please select a type.",
   }),
   level: z.enum(['Entry', 'Mid', 'Senior', 'Lead', 'Executive'], {
-    required_error: "Please select a job level.",
+    required_error: "Please select a level.",
   }),
   description: z.string().min(10, {
-    message: "Job description must be at least 10 characters.",
+    message: "Description must be at least 10 characters.",
   }),
   requirements: z.string().min(10, {
-    message: "Job requirements must be at least 10 characters.",
+    message: "Requirements must be at least 10 characters.",
   }),
   responsibilities: z.string().min(10, {
-    message: "Job responsibilities must be at least 10 characters.",
+    message: "Responsibilities must be at least 10 characters.",
   }),
   experience: z.enum(['0-1', '1-3', '3-5', '5-10', '10+'], {
     required_error: "Please select experience requirement.",
@@ -119,6 +122,7 @@ const TAB_FIELD_MAPPING = {
 }
 
 export default function CreateJobPage() {
+  const workspace = useJobWorkspace();
   const router = useRouter()
   const { creditError, showCreditDialog, setShowCreditDialog, handleError } = useCreditError()
   const { isFeatureEnabled } = useFeatureFlags()
@@ -141,6 +145,7 @@ export default function CreateJobPage() {
   const [showCurrencyDialog, setShowCurrencyDialog] = useState(false)
   const [currencyRefreshKey, setCurrencyRefreshKey] = useState(0)
   const [aiAssistantError, setAiAssistantError] = useState<string>("")
+  const [aiAssistantLimited, setAiAssistantLimited] = useState(false)
 
   const form = useForm<JobFormValues>({
     resolver: zodResolver(jobFormSchema) as any,
@@ -181,8 +186,14 @@ export default function CreateJobPage() {
   const watchedLocation = useWatch({ control: form.control, name: "location" })
 
   useEffect(() => {
-    // Clear error if all required fields are filled
-    if (aiAssistantError && watchedTitle && watchedDepartment && watchedLocation) {
+    // Only the "fill in these fields first" hint clears itself once the fields
+    // are filled. A generation failure must stay on screen: this effect used to
+    // clear every error, which erased API failures on the very next render and
+    // left the user watching a silent button.
+    if (
+      aiAssistantError.startsWith("Please fill in")
+      && watchedTitle && watchedDepartment && watchedLocation
+    ) {
       setAiAssistantError("")
     }
   }, [watchedTitle, watchedDepartment, watchedLocation, aiAssistantError])
@@ -193,7 +204,7 @@ export default function CreateJobPage() {
 
     try {
       // Step 1: Preparing job data
-      setCreationStep("Preparing job data...")
+      setCreationStep(workspace.copy("Preparing job data..."))
       await new Promise(resolve => setTimeout(resolve, 500))
 
       // Decode HTML entities from all text fields to prevent &amp; appearing as &amp; instead of &
@@ -201,6 +212,7 @@ export default function CreateJobPage() {
 
       // Transform form data to match API expectations
       const jobData: JobFormData = {
+        workflowType: workspace.workflowType,
         title: cleanedData.title,
         department: cleanedData.department,
         location: cleanedData.location,
@@ -230,13 +242,13 @@ export default function CreateJobPage() {
       };
 
       // Step 2: Creating job posting
-      setCreationStep("Creating job posting...")
+      setCreationStep(workspace.copy("Creating job posting..."))
       await new Promise(resolve => setTimeout(resolve, 300))
 
       const result = await createJob(jobData);
 
       // Step 3: Finalizing
-      setCreationStep("Finalizing job creation...")
+      setCreationStep(workspace.copy("Finalizing job creation..."))
       await new Promise(resolve => setTimeout(resolve, 300))
 
       setIsSubmitting(false);
@@ -256,7 +268,7 @@ export default function CreateJobPage() {
 
       if (!isCreditError) {
         // Show error modal for non-credit errors
-        setErrorDetails(error.message || "An unexpected error occurred while creating the job.");
+        setErrorDetails(error.message || workspace.copy("An unexpected error occurred while creating the job."));
         setShowErrorModal(true);
       }
 
@@ -278,12 +290,13 @@ export default function CreateJobPage() {
 
     // Validate required fields
     const missingFields: string[] = []
-    if (!title) missingFields.push("job title")
+    if (!title) missingFields.push(workspace.copy("job title"))
     if (!department) missingFields.push("department")
     if (!location) missingFields.push("location")
 
     if (missingFields.length > 0) {
-      const errorMessage = `Please fill in ${missingFields.join(", ")} before generating the job description.`
+      const errorMessage = ("Please fill in " + (missingFields.join(", ")) + workspace.copy(" before generating the job description."))
+      setAiAssistantLimited(false)
       setAiAssistantError(errorMessage)
       toast({
         title: "Missing Information",
@@ -331,11 +344,12 @@ export default function CreateJobPage() {
 
       toast({
         title: "Description Generated",
-        description: "AI has created a comprehensive job description based on your inputs.",
+        description: workspace.copy("AI has created a comprehensive job description based on your inputs."),
       })
     } catch (error: any) {
       setIsGeneratingDescription(false)
-      const errorMessage = error.message || "Failed to generate job description. Please try again."
+      const errorMessage = messageFromAiFailure(error, workspace.copy("Failed to generate job description. Please try again."))
+      setAiAssistantLimited(isUsageLimitFailure(error))
       setAiAssistantError(errorMessage)
       toast({
         title: "Generation Failed",
@@ -359,12 +373,13 @@ export default function CreateJobPage() {
 
     // Validate required fields
     const missingFields: string[] = []
-    if (!title) missingFields.push("job title")
+    if (!title) missingFields.push(workspace.copy("job title"))
     if (!department) missingFields.push("department")
     if (!location) missingFields.push("location")
 
     if (missingFields.length > 0) {
-      const errorMessage = `Please fill in ${missingFields.join(", ")} before generating the job requirements.`
+      const errorMessage = ("Please fill in " + (missingFields.join(", ")) + workspace.copy(" before generating the job requirements."))
+      setAiAssistantLimited(false)
       setAiAssistantError(errorMessage)
       toast({
         title: "Missing Information",
@@ -392,11 +407,12 @@ export default function CreateJobPage() {
 
       toast({
         title: "Requirements Generated",
-        description: "AI has created detailed job requirements based on your inputs.",
+        description: workspace.copy("AI has created detailed job requirements based on your inputs."),
       })
     } catch (error: any) {
       setIsGeneratingRequirements(false)
-      const errorMessage = error.message || "Failed to generate job requirements. Please try again."
+      const errorMessage = messageFromAiFailure(error, workspace.copy("Failed to generate job requirements. Please try again."))
+      setAiAssistantLimited(isUsageLimitFailure(error))
       setAiAssistantError(errorMessage)
       toast({
         title: "Generation Failed",
@@ -458,7 +474,7 @@ export default function CreateJobPage() {
   const handleViewJob = () => {
     setShowSuccessModal(false)
     if (createdJob) {
-      router.push(`/jobs/${createdJob._id}`)
+      router.push(`${workspace.basePath}/${createdJob._id}`)
     }
   }
 
@@ -475,7 +491,7 @@ export default function CreateJobPage() {
 
   const handleCancelJobCreation = () => {
     setShowErrorModal(false)
-    router.push('/jobs')
+    router.push(workspace.path("/jobs"))
   }
 
 
@@ -484,16 +500,15 @@ export default function CreateJobPage() {
     <div className="container mx-auto p-4 sm:p-6">
       <div className="mb-6 flex flex-col sm:flex-row items-start sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Create New Job</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">{workspace.copy("Create New Job")}</h1>
           <p className="text-muted-foreground text-sm sm:text-base">
-            Fill out the form below to create a new job posting.
-          </p>
+            {workspace.copy(" Fill out the form below to create a new job posting. ")}</p>
           {showProgress && (
             <div className="mt-4 p-4 bg-blue-50 rounded-lg border border-blue-200">
               <div className="flex items-center space-x-3">
                 <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
                 <div>
-                  <p className="text-sm font-medium text-blue-900">Creating your job posting...</p>
+                  <p className="text-sm font-medium text-blue-900">{workspace.copy("Creating your job posting...")}</p>
                   <p className="text-xs text-blue-600">{creationStep}</p>
                 </div>
               </div>
@@ -506,10 +521,9 @@ export default function CreateJobPage() {
         <div className={aiAssistantEnabled ? "w-full lg:w-2/3" : "w-full"}>
           <Card>
             <CardHeader>
-              <CardTitle>Job Details</CardTitle>
+              <CardTitle>{workspace.copy("Job Details")}</CardTitle>
               <CardDescription>
-                Enter the details for the new job posting. All fields marked with * are required.
-              </CardDescription>
+                {workspace.copy(" Enter the details for the new job posting. All fields marked with * are required. ")}</CardDescription>
             </CardHeader>
             <CardContent>
               <Tabs value={activeTab} onValueChange={onTabChange} className="w-full">
@@ -529,7 +543,7 @@ export default function CreateJobPage() {
                           name="title"
                           render={({ field }) => (
                             <FormItem>
-                              <FormLabel>Job Title *</FormLabel>
+                              <FormLabel>{workspace.copy("Job Title *")}</FormLabel>
                               <FormControl>
                                 <Input placeholder="e.g. Senior Software Engineer" {...field} />
                               </FormControl>
@@ -574,11 +588,11 @@ export default function CreateJobPage() {
                           name="type"
                           render={({ field }) => (
                             <FormItem>
-                              <FormLabel>Job Type *</FormLabel>
+                              <FormLabel>{workspace.copy("Job Type *")}</FormLabel>
                               <Select onValueChange={field.onChange} defaultValue={field.value}>
                                 <FormControl>
                                   <SelectTrigger>
-                                    <SelectValue placeholder="Select job type" />
+                                    <SelectValue placeholder={workspace.copy("Select job type")} />
                                   </SelectTrigger>
                                 </FormControl>
                                 <SelectContent>
@@ -600,11 +614,11 @@ export default function CreateJobPage() {
                           name="level"
                           render={({ field }) => (
                             <FormItem>
-                              <FormLabel>Job Level *</FormLabel>
+                              <FormLabel>{workspace.copy("Job Level *")}</FormLabel>
                               <Select onValueChange={field.onChange} defaultValue={field.value}>
                                 <FormControl>
                                   <SelectTrigger>
-                                    <SelectValue placeholder="Select job level" />
+                                    <SelectValue placeholder={workspace.copy("Select job level")} />
                                   </SelectTrigger>
                                 </FormControl>
                                 <SelectContent>
@@ -698,7 +712,7 @@ export default function CreateJobPage() {
 
                     <TabsContent value="description" className="space-y-4">
                       <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-medium">Job Description *</h3>
+                        <h3 className="text-sm font-medium">{workspace.copy("Job Description *")}</h3>
                         {aiAssistantEnabled && <TooltipProvider>
                           <Tooltip>
                             <TooltipTrigger asChild>
@@ -723,7 +737,7 @@ export default function CreateJobPage() {
                               </Button>
                             </TooltipTrigger>
                             <TooltipContent>
-                              <p>Generate a job description based on the title and department</p>
+                              <p>{workspace.copy("Generate a job description based on the title and department")}</p>
                             </TooltipContent>
                           </Tooltip>
                         </TooltipProvider>}
@@ -735,7 +749,7 @@ export default function CreateJobPage() {
                           <FormItem>
                             <FormControl>
                               <Textarea
-                                placeholder="Enter a detailed job description..."
+                                placeholder={workspace.copy("Enter a detailed job description...")}
                                 className="min-h-[200px]"
                                 {...field}
                               />
@@ -752,10 +766,10 @@ export default function CreateJobPage() {
                         name="responsibilities"
                         render={({ field }) => (
                           <FormItem>
-                            <FormLabel>Job Responsibilities *</FormLabel>
+                            <FormLabel>{workspace.copy("Job Responsibilities *")}</FormLabel>
                             <FormControl>
                               <Textarea
-                                placeholder="Enter job responsibilities..."
+                                placeholder={workspace.copy("Enter job responsibilities...")}
                                 className="min-h-[150px]"
                                 {...field}
                               />
@@ -779,7 +793,7 @@ export default function CreateJobPage() {
 
                     <TabsContent value="requirements" className="space-y-4">
                       <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-medium">Job Requirements *</h3>
+                        <h3 className="text-sm font-medium">{workspace.copy("Job Requirements *")}</h3>
                         {aiAssistantEnabled && <TooltipProvider>
                           <Tooltip>
                             <TooltipTrigger asChild>
@@ -804,7 +818,7 @@ export default function CreateJobPage() {
                               </Button>
                             </TooltipTrigger>
                             <TooltipContent>
-                              <p>Generate job requirements based on the title and department</p>
+                              <p>{workspace.copy("Generate job requirements based on the title and department")}</p>
                             </TooltipContent>
                           </Tooltip>
                         </TooltipProvider>}
@@ -815,7 +829,7 @@ export default function CreateJobPage() {
                         render={({ field }) => (
                           <FormItem>
                             <FormControl>
-                              <Textarea placeholder="Enter job requirements..." className="min-h-[200px]" {...field} />
+                              <Textarea placeholder={workspace.copy("Enter job requirements...")} className="min-h-[200px]" {...field} />
                             </FormControl>
                             <FormDescription>
                               List qualifications, skills, experience, and education requirements.
@@ -976,8 +990,7 @@ export default function CreateJobPage() {
                                 />
                               </FormControl>
                               <FormDescription>
-                                Describe the benefits package, perks, and company culture. This can also be auto-generated when using AI job description.
-                              </FormDescription>
+                                {workspace.copy(" Describe the benefits package, perks, and company culture. This can also be auto-generated when using AI job description. ")}</FormDescription>
                               <FormMessage />
                             </FormItem>
                           )}
@@ -987,10 +1000,9 @@ export default function CreateJobPage() {
                       {/* Public Job Settings */}
                       <div className="space-y-4 border-t pt-6">
                         <div>
-                          <h3 className="text-lg font-medium mb-1">Public Job Settings</h3>
+                          <h3 className="text-lg font-medium mb-1">{workspace.copy("Public Job Settings")}</h3>
                           <p className="text-sm text-muted-foreground">
-                            Control how external candidates can apply and manage your credit allocation
-                          </p>
+                            {workspace.copy(" Control how external candidates can apply and manage your credit allocation ")}</p>
                         </div>
 
                         <FormField
@@ -1006,11 +1018,9 @@ export default function CreateJobPage() {
                               </FormControl>
                               <div className="space-y-1 leading-none">
                                 <FormLabel className="text-base">
-                                  Make this job public
-                                </FormLabel>
+                                  {workspace.copy(" Make this job public ")}</FormLabel>
                                 <FormDescription className="text-sm leading-relaxed">
-                                  Enable external candidates to apply directly. Each application uses credits for AI-powered CV parsing, analysis, and matching.
-                                </FormDescription>
+                                  {workspace.copy(" Enable external candidates to apply directly. Each application uses credits for AI-powered CV parsing, analysis, and matching. ")}</FormDescription>
                               </div>
                             </FormItem>
                           )}
@@ -1037,7 +1047,7 @@ export default function CreateJobPage() {
                                           <li>• <strong>Cost Control:</strong> Each application triggers AI CV parsing, analysis, and matching</li>
                                           <li>• <strong>Budget Planning:</strong> Credits are reserved upfront so you know exact costs</li>
                                           <li>• <strong>Resource Management:</strong> Helps the system allocate processing capacity</li>
-                                          <li>• <strong>Quality Focus:</strong> Encourages targeted, well-defined job postings</li>
+                                          <li>• <strong>Quality Focus:</strong> {workspace.copy(" Encourages targeted, well-defined job postings")}</li>
                                         </ul>
                                       </TooltipContent>
                                     </Tooltip>
@@ -1061,15 +1071,13 @@ export default function CreateJobPage() {
                                     <div className="bg-white dark:bg-gray-900 rounded p-3 border border-blue-300 dark:border-blue-700">
                                       <p className="text-xs font-medium text-muted-foreground mb-1">💡 Cost Breakdown:</p>
                                       <p className="text-sm">
-                                        Each application includes AI-powered CV parsing, data extraction, candidate scoring, and intelligent matching.
-                                      </p>
+                                        {workspace.copy(" Each application includes AI-powered CV parsing, data extraction, candidate scoring, and intelligent matching. ")}</p>
                                       <div className="mt-2 pt-2 border-t border-blue-200 dark:border-blue-800">
                                         <p className="font-semibold text-blue-700 dark:text-blue-300">
                                           {field.value || 0} applications × 3 credits = <span className="text-lg">{(field.value || 0) * 3} credits</span> reserved
                                         </p>
                                         <p className="text-xs text-muted-foreground mt-1">
-                                          Credits are reserved upfront. Unused credits are automatically refunded if you unpublish or delete this job.
-                                        </p>
+                                          {workspace.copy(" Credits are reserved upfront. Unused credits are automatically refunded if you unpublish or delete this job. ")}</p>
                                       </div>
                                     </div>
                                   </div>
@@ -1094,8 +1102,7 @@ export default function CreateJobPage() {
                           ) : (
                             <>
                               <Plus className="mr-2 h-4 w-4" />
-                              Create Job Posting
-                            </>
+                              {workspace.copy(" Create Job Posting ")}</>
                           )}
                         </Button>
                       </div>
@@ -1113,7 +1120,7 @@ export default function CreateJobPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-lg">AI Assistant</CardTitle>
-              <CardDescription>Let AI help you create an effective job posting</CardDescription>
+              <CardDescription>{workspace.copy("Let AI help you create an effective job posting")}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="rounded-md bg-muted p-4">
@@ -1124,7 +1131,7 @@ export default function CreateJobPage() {
                 <ul className="space-y-3 text-sm">
                   <li className="flex items-start gap-2">
                     <Wand2 className="h-4 w-4 text-purple-500 mt-0.5 shrink-0" />
-                    <span>Generate job descriptions and requirements with one click</span>
+                    <span>{workspace.copy("Generate job descriptions and requirements with one click")}</span>
                   </li>
                 </ul>
               </div>
@@ -1133,7 +1140,19 @@ export default function CreateJobPage() {
                 <div className="rounded-md bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800 p-3">
                   <div className="flex items-start gap-2">
                     <XCircle className="h-4 w-4 text-red-600 dark:text-red-400 mt-0.5 shrink-0" />
-                    <p className="text-sm text-red-800 dark:text-red-200">{aiAssistantError}</p>
+                    <div className="space-y-1">
+                      <p className="text-sm text-red-800 dark:text-red-200">{aiAssistantError}</p>
+                      {/* Out of plan is not a product fault, so the useful next
+                          step is the plan itself rather than another retry. */}
+                      {aiAssistantLimited && (
+                        <Link
+                          href="/settings/ai-account"
+                          className="inline-block text-xs font-medium text-red-900 underline underline-offset-2 dark:text-red-200"
+                        >
+                          See your ChatGPT plan and limits
+                        </Link>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}
@@ -1150,8 +1169,7 @@ export default function CreateJobPage() {
                   ) : (
                     <Wand2 className="h-4 w-4" />
                   )}
-                  Generate Job Description
-                </Button>
+                  {workspace.copy(" Generate Job Description ")}</Button>
 
                 <Button
                   variant="outline"
@@ -1220,11 +1238,9 @@ export default function CreateJobPage() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-green-600">
               <CheckCircle className="h-6 w-6" />
-              Job Created Successfully!
-            </DialogTitle>
+              {workspace.copy(" Job Created Successfully! ")}</DialogTitle>
             <DialogDescription>
-              Your job posting has been created and is now active.
-            </DialogDescription>
+              {workspace.copy(" Your job posting has been created and is now active. ")}</DialogDescription>
           </DialogHeader>
 
           <div className="py-6 text-center">
@@ -1247,8 +1263,7 @@ export default function CreateJobPage() {
               className="flex-1"
               onClick={handleViewJob}
             >
-              View Job
-            </Button>
+              {workspace.copy(" View Job ")}</Button>
             <Button
               variant="outline"
               className="flex-1"
@@ -1266,11 +1281,9 @@ export default function CreateJobPage() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-red-600">
               <XCircle className="h-6 w-6" />
-              Job Creation Failed
-            </DialogTitle>
+              {workspace.copy(" Job Creation Failed ")}</DialogTitle>
             <DialogDescription>
-              We encountered an error while creating your job posting.
-            </DialogDescription>
+              {workspace.copy(" We encountered an error while creating your job posting. ")}</DialogDescription>
           </DialogHeader>
 
           <div className="py-6 text-center">
@@ -1279,7 +1292,7 @@ export default function CreateJobPage() {
             </div>
 
             <div className="space-y-2">
-              <p className="text-sm font-medium">Failed to create job posting</p>
+              <p className="text-sm font-medium">{workspace.copy("Failed to create job posting")}</p>
               {errorDetails && (
                 <p className="text-xs text-muted-foreground px-4">
                   {errorDetails}

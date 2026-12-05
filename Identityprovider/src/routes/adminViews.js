@@ -1,5 +1,6 @@
 import express from 'express'
-import { requireAdminAuth, setAdminContext } from '../middleware/adminAuth.js'
+import { adminRateLimit, auditLog, requireAdminAuth, requireSuperAdmin, setAdminContext } from '../middleware/adminAuth.js'
+import { disableSecretResponseCaching, requireSensitiveAdminAction } from '../middleware/sensitiveAdminAction.js'
 import { subscriptionService } from '../services/subscriptionService.js'
 import { Organization } from '../models/Organization.js'
 import { Account } from '../models/Account.js'
@@ -12,8 +13,27 @@ import { Team } from '../models/Team.js'
 import { OrganizationInvite } from '../models/OrganizationInvite.js'
 import DemoRequest from '../models/DemoRequest.js'
 import { buildRecruiterAdminLaunchUrl } from '../services/recruiterAdminSsoService.js'
+import { buildExperienceAdminLaunchUrl } from '../services/experienceAdminSsoService.js'
+import { buildLearningAdminLaunchUrl } from '../services/learningAdminSsoService.js'
 import { getWorkforceOperationsAnalytics } from '../services/adminAnalyticsService.js'
 import { emailService } from '../services/emailService.js'
+import { getSharedAIGatewayAdminDashboard } from '../services/sharedAIGatewayAdminService.js'
+import {
+  deleteNylasConfiguration,
+  getNylasConfigurationStatus,
+  saveNylasConfiguration
+} from '../services/nylasPlatformConfigurationService.js'
+import {
+  deleteMediaConfiguration,
+  getAzureBlobAdminCredentialReveal,
+  getCloudinaryAdminCredentialReveal,
+  getAzureSpeechAdminCredentialReveal,
+  getMediaConfigurationStatus,
+  saveAzureBlobConfiguration,
+  saveAzureSpeechConfiguration,
+  saveCloudinaryConfiguration,
+  saveStorageDefaults
+} from '../services/mediaPlatformConfigurationService.js'
 import {
   ADMIN_ORGANIZATION_ACTIONS,
   deleteOrganizationAccounts,
@@ -21,6 +41,11 @@ import {
   removeMembersFromOrganization
 } from '../services/adminOrganizationManagementService.js'
 import { invalidateClaimsCache } from '../index.js'
+import {
+  endAllWorkspaceCalls,
+  endWorkspaceCall,
+  getWorkspaceCallDashboard
+} from '../services/workspaceCallAdminService.js'
 
 const router = express.Router()
 const SIMPLE_LMS_EXTERNAL_BASE_URL = String(
@@ -204,6 +229,46 @@ router.get('/', async (req, res) => {
   }
 })
 
+router.get('/calls', async (req, res) => {
+  let dashboard = { generatedAt: null, totals: {}, resources: {}, calls: [] }
+  let callsError = ''
+  try { dashboard = await getWorkspaceCallDashboard() }
+  catch (error) {
+    console.error('Error loading Workspace call administration:', error)
+    callsError = error.message || 'Live call data could not be loaded.'
+  }
+  return res.render('admin/calls', {
+    dashboard,
+    callsError,
+    notice: String(req.query.notice || ''),
+    noticeType: String(req.query.noticeType || 'success'),
+    user: req.user
+  })
+})
+
+router.post('/calls/end-all', requireSuperAdmin, auditLog('end_all_workspace_calls'), async (_req, res) => {
+  try {
+    const result = await endAllWorkspaceCalls()
+    const notice = `${result.endedCalls || 0} calls ended; `
+      + `${result.disconnectedParticipants || 0} participants disconnected.`
+    return res.redirect(`/admin/calls?notice=${encodeURIComponent(notice)}`)
+  } catch (error) {
+    const notice = encodeURIComponent(error.message || 'Calls could not be ended.')
+    return res.redirect(`/admin/calls?noticeType=error&notice=${notice}`)
+  }
+})
+
+router.post('/calls/:callId/end', requireSuperAdmin, auditLog('end_workspace_call'), async (req, res) => {
+  try {
+    const result = await endWorkspaceCall(req.params.callId)
+    const notice = encodeURIComponent(`Call ended; ${result.participantCount || 0} participants disconnected.`)
+    return res.redirect(`/admin/calls?notice=${notice}`)
+  } catch (error) {
+    const notice = encodeURIComponent(error.message || 'The call could not be ended.')
+    return res.redirect(`/admin/calls?noticeType=error&notice=${notice}`)
+  }
+})
+
 router.get('/demo-requests', async (req, res) => {
   try {
     const status = String(req.query.status || 'all').trim().toLowerCase()
@@ -319,14 +384,16 @@ router.post('/demo-requests/:requestId/update', async (req, res) => {
  */
 router.get('/plans', async (req, res) => {
   try {
-    const { getHubApps, getAllComingSoonCards } = await import('../config/hubApps.js')
-    const hubApps = getHubApps()
+    const { getAllOrganizationManagedHubApps, getAllComingSoonCards } = await import('../config/hubApps.js')
+    const { PLAN_FEATURES } = await import('../config/planFeatures.js')
+    const hubApps = getAllOrganizationManagedHubApps()
     const comingSoonCards = getAllComingSoonCards()
     const plans = await subscriptionService.getAllPlans()
 
     res.render('admin/plans', {
       plans,
       hubApps,
+      planFeatures: PLAN_FEATURES,
       comingSoonCards,
       simpleLmsExternalWorkspaceUrl: SIMPLE_LMS_EXTERNAL_WORKSPACE_URL,
       user: req.user
@@ -426,11 +493,12 @@ router.get('/subscriptions', async (req, res) => {
 
 /**
  * GET /admin/simple-lms
- * Legacy IDP Simple LMS route. Redirect to external Seemplify Learning app.
+ * Launch Learning administration with the current IdP administrator identity.
  */
 router.get('/simple-lms', async (req, res) => {
   try {
-    res.redirect(SIMPLE_LMS_EXTERNAL_WORKSPACE_URL)
+    res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer')
+    res.redirect(await buildLearningAdminLaunchUrl(req.user))
   } catch (error) {
     console.error('Error redirecting to external Simple LMS workspace:', error)
     res.status(500).render('error', {
@@ -447,12 +515,223 @@ router.get('/simple-lms', async (req, res) => {
 router.get('/recruiter-admin', async (req, res) => {
   try {
     const launchUrl = await buildRecruiterAdminLaunchUrl(req.user)
+    res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer')
     res.redirect(launchUrl)
   } catch (error) {
     console.error('Error launching recruiter admin:', error)
     res.status(500).render('error', {
       title: 'Error',
       message: 'Failed to open recruiter admin'
+    })
+  }
+})
+
+router.get('/shared-ai', async (req, res) => {
+  const filters = {
+    days: req.query.days,
+    page: req.query.page,
+    limit: req.query.limit,
+    sourceApp: req.query.sourceApp,
+    activity: req.query.activity,
+    provider: req.query.provider,
+    model: req.query.model,
+    organizationId: req.query.organizationId,
+    status: req.query.status,
+    runtimeOwner: req.query.runtimeOwner,
+    search: req.query.q
+  }
+
+  try {
+    const dashboard = await getSharedAIGatewayAdminDashboard(filters)
+    res.render('admin/shared-ai', {
+      dashboard,
+      analyticsError: '',
+      user: req.user
+    })
+  } catch (error) {
+    console.error('Error loading shared AI admin analytics:', error)
+    res.render('admin/shared-ai', {
+      dashboard: {
+        filters: { days: Number.parseInt(String(req.query.days || '30'), 10) || 30, page: 1, limit: 50 },
+        totals: {},
+        breakdowns: {},
+        history: { events: [], total: 0, page: 1, pages: 1 },
+        connectedAccounts: { statuses: {}, consents: {}, recent: [] },
+        audit: [],
+        health: { gateway: {}, queue: {} }
+      },
+      analyticsError: error.code === 'SHARED_AI_ADMIN_NOT_CONFIGURED'
+        ? 'Shared AI analytics has not been configured on this deployment.'
+        : 'The shared AI telemetry service is temporarily unavailable. Refresh this page after the gateway recovers.',
+      user: req.user
+    })
+  }
+})
+
+router.get('/integrations/nylas', async (req, res) => {
+  try {
+    const status = await getNylasConfigurationStatus()
+    res.render('admin/nylas-integration', {
+      status,
+      notice: typeof req.query.notice === 'string' ? req.query.notice : '',
+      noticeType: req.query.noticeType === 'error' ? 'error' : 'success',
+      user: req.user
+    })
+  } catch (error) {
+    console.error('Error loading Nylas integration settings:', error.message)
+    res.status(500).render('error', { title: 'Error', message: 'Failed to load Nylas integration settings' })
+  }
+})
+
+router.post('/integrations/nylas', requireSuperAdmin, auditLog('update_nylas_platform_configuration'), async (req, res) => {
+  try {
+    await saveNylasConfiguration(req.body || {}, req.user._id)
+    return res.redirect('/admin/integrations/nylas?notice=Nylas+settings+saved')
+  } catch (error) {
+    console.error('Error saving Nylas integration settings:', error.message)
+    return res.redirect(`/admin/integrations/nylas?notice=${encodeURIComponent(error.message || 'Failed to save Nylas settings')}&noticeType=error`)
+  }
+})
+
+router.post('/integrations/nylas/remove', requireSuperAdmin, auditLog('remove_nylas_platform_configuration'), async (_req, res) => {
+  try {
+    await deleteNylasConfiguration()
+    return res.redirect('/admin/integrations/nylas?notice=Nylas+settings+removed')
+  } catch (error) {
+    console.error('Error removing Nylas integration settings:', error.message)
+    return res.redirect('/admin/integrations/nylas?notice=Failed+to+remove+Nylas+settings&noticeType=error')
+  }
+})
+
+router.get('/integrations/media-ai', async (req, res) => {
+  try {
+    res.render('admin/media-ai-integration', {
+      status: await getMediaConfigurationStatus(),
+      notice: typeof req.query.notice === 'string' ? req.query.notice : '',
+      noticeType: req.query.noticeType === 'error' ? 'error' : 'success',
+      user: req.user
+    })
+  } catch (error) {
+    console.error('Error loading media integration settings:', error.message)
+    res.status(500).render('error', { title: 'Error', message: 'Failed to load media integration settings' })
+  }
+})
+
+router.post('/integrations/media-ai/cloudinary', requireSuperAdmin, auditLog('update_cloudinary_platform_configuration'), async (req, res) => {
+  try {
+    await saveCloudinaryConfiguration(req.body || {}, req.user._id)
+    return res.redirect('/admin/integrations/media-ai?notice=Cloudinary+settings+saved')
+  } catch (error) {
+    return res.redirect(`/admin/integrations/media-ai?notice=${encodeURIComponent(error.message || 'Failed to save Cloudinary settings')}&noticeType=error`)
+  }
+})
+
+router.post('/integrations/media-ai/azure-speech', requireSuperAdmin, auditLog('update_azure_speech_platform_configuration'), async (req, res) => {
+  try {
+    await saveAzureSpeechConfiguration(req.body || {}, req.user._id)
+    return res.redirect('/admin/integrations/media-ai?notice=Azure+Speech+settings+saved')
+  } catch (error) {
+    return res.redirect(`/admin/integrations/media-ai?notice=${encodeURIComponent(error.message || 'Failed to save Azure Speech settings')}&noticeType=error`)
+  }
+})
+
+router.post('/integrations/media-ai/azure-blob', requireSuperAdmin, auditLog('update_azure_blob_platform_configuration'), async (req, res) => {
+  try {
+    await saveAzureBlobConfiguration(req.body || {}, req.user._id)
+    return res.redirect('/admin/integrations/media-ai?notice=Azure+Blob+settings+saved')
+  } catch (error) {
+    return res.redirect(`/admin/integrations/media-ai?notice=${encodeURIComponent(error.message || 'Failed to save Azure Blob settings')}&noticeType=error`)
+  }
+})
+
+router.post('/integrations/media-ai/storage-defaults', requireSuperAdmin, auditLog('update_storage_platform_defaults'), async (req, res) => {
+  try {
+    await saveStorageDefaults(req.body || {}, req.user._id)
+    return res.redirect('/admin/integrations/media-ai?notice=Storage+defaults+saved')
+  } catch (error) {
+    return res.redirect(`/admin/integrations/media-ai?notice=${encodeURIComponent(error.message || 'Failed to save storage defaults')}&noticeType=error`)
+  }
+})
+
+router.post(
+  '/api/integrations/media-ai/azure-blob/reveal',
+  requireSuperAdmin,
+  disableSecretResponseCaching,
+  auditLog('reveal_azure_blob_platform_credential'),
+  requireSensitiveAdminAction('reveal-azure-storage-key'),
+  adminRateLimit({ windowMs: 60_000, maxRequests: 6, keyPrefix: 'azure-storage-key-reveal' }),
+  async (_req, res) => {
+    try {
+      return res.json(await getAzureBlobAdminCredentialReveal())
+    } catch (error) {
+      const missing = error.message === 'Azure Storage account key is not configured.'
+      return res.status(missing ? 404 : 500).json({
+        error: missing ? error.message : 'Failed to reveal the Azure Storage account key.'
+      })
+    }
+  }
+)
+
+router.post(
+  '/api/integrations/media-ai/cloudinary/reveal',
+  requireSuperAdmin,
+  disableSecretResponseCaching,
+  auditLog('reveal_cloudinary_platform_credential'),
+  requireSensitiveAdminAction('reveal-cloudinary-url'),
+  adminRateLimit({ windowMs: 60_000, maxRequests: 6, keyPrefix: 'cloudinary-url-reveal' }),
+  async (_req, res) => {
+    try {
+      return res.json(await getCloudinaryAdminCredentialReveal())
+    } catch (error) {
+      const missing = error.message === 'Cloudinary credentials are not configured.'
+      return res.status(missing ? 404 : 500).json({
+        error: missing ? error.message : 'Failed to reveal the Cloudinary API environment variable.'
+      })
+    }
+  }
+)
+
+router.post(
+  '/api/integrations/media-ai/azure-speech/reveal',
+  requireSuperAdmin,
+  disableSecretResponseCaching,
+  auditLog('reveal_azure_speech_platform_credential'),
+  requireSensitiveAdminAction('reveal-azure-speech-key'),
+  adminRateLimit({ windowMs: 60_000, maxRequests: 6, keyPrefix: 'azure-speech-key-reveal' }),
+  async (_req, res) => {
+    try {
+      return res.json(await getAzureSpeechAdminCredentialReveal())
+    } catch (error) {
+      const missing = error.message === 'Azure Speech key is not configured.'
+      return res.status(missing ? 404 : 500).json({
+        error: missing ? error.message : 'Failed to reveal Azure Speech key.'
+      })
+    }
+  }
+)
+
+router.post('/integrations/media-ai/:integration/remove', requireSuperAdmin, auditLog('remove_media_platform_configuration'), async (req, res) => {
+  try {
+    await deleteMediaConfiguration(req.params.integration)
+    return res.redirect('/admin/integrations/media-ai?notice=Integration+settings+removed')
+  } catch (error) {
+    return res.redirect(`/admin/integrations/media-ai?notice=${encodeURIComponent(error.message || 'Failed to remove integration settings')}&noticeType=error`)
+  }
+})
+
+/**
+ * GET /admin/experience-admin
+ * Launch the application-specific Experience control plane with IdP authority.
+ */
+router.get('/experience-admin', async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer')
+    res.redirect(await buildExperienceAdminLaunchUrl(req.user))
+  } catch (error) {
+    console.error('Error launching Experience admin:', error)
+    res.status(500).render('error', {
+      title: 'Error',
+      message: 'Failed to open Experience Management admin'
     })
   }
 })
@@ -742,7 +1021,7 @@ router.post('/organizations/:organizationId/members/action', async (req, res) =>
 
     if (action === ADMIN_ORGANIZATION_ACTIONS.DELETE_ORGANIZATION) {
       result = await deleteOrganizationCascade(organization, { deletedBy: req.user._id })
-      await invalidateClaimsForAccounts(result.deletedMemberIds || [])
+      await invalidateClaimsForAccounts(result.affectedAccountIds || result.deletedMemberIds || [])
       return res.redirect(buildOrganizationsRedirectPath(
         `Organization "${organization.name}" was deleted successfully.`
       ))
@@ -772,7 +1051,8 @@ router.post('/organizations/:organizationId/members/action', async (req, res) =>
       ...(result.removedMemberIds || []),
       ...(result.deletedAccountIds || []),
       ...(result.promotedAccountIds || []),
-      ...(result.deletedMemberIds || [])
+      ...(result.deletedMemberIds || []),
+      ...(result.affectedAccountIds || [])
     ]
     await invalidateClaimsForAccounts(affectedAccountIds)
 

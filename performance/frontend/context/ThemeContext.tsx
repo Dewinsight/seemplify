@@ -4,17 +4,22 @@ import { createContext, useContext, useState, useEffect, ReactNode, useMemo } fr
 import { ThemeProvider, createTheme, PaletteMode } from '@mui/material/styles';
 import CssBaseline from '@mui/material/CssBaseline';
 import { getDesignTokens } from '@/app/theme';
+import { applyThemePreference, readThemePreference, ThemePreference, writeThemePreference } from '@/lib/theme-sync';
 
 interface ThemeContextType {
   mode: PaletteMode;
+  preference: ThemePreference;
   toggleColorMode: () => void;
   setMode: (mode: PaletteMode) => void;
+  setPreference: (preference: ThemePreference) => void;
 }
 
 const ThemeContext = createContext<ThemeContextType>({
   mode: 'dark',
+  preference: 'system',
   toggleColorMode: () => {},
   setMode: () => {},
+  setPreference: () => {},
 });
 
 export const useThemeMode = () => useContext(ThemeContext);
@@ -24,63 +29,68 @@ interface ThemeProviderWrapperProps {
 }
 
 export function ThemeProviderWrapper({ children }: ThemeProviderWrapperProps) {
-  const [mode, setMode] = useState<PaletteMode>('dark');
-  const [mounted, setMounted] = useState(false);
+  const [mode, setModeState] = useState<PaletteMode>('light');
+  const [preference, setPreferenceState] = useState<ThemePreference>('system');
 
-  // Load saved preference on mount
+  // The inline head bootstrap sets the root palette before this provider hydrates.
   useEffect(() => {
-    setMounted(true);
-    const savedMode = localStorage.getItem('themeMode') as PaletteMode;
-    if (savedMode && (savedMode === 'light' || savedMode === 'dark')) {
-      setMode(savedMode);
-      document.documentElement.setAttribute('data-theme', savedMode);
-      document.documentElement.classList.toggle('dark', savedMode === 'dark');
-    } else {
-      // Check system preference
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      const systemMode: PaletteMode = prefersDark ? 'dark' : 'light';
-      setMode(systemMode);
-      document.documentElement.setAttribute('data-theme', systemMode);
-      document.documentElement.classList.toggle('dark', systemMode === 'dark');
-    }
+    const savedPreference = readThemePreference();
+    setPreferenceState(savedPreference);
+    applyThemePreference(savedPreference);
+    setModeState(document.documentElement.classList.contains('dark') ? 'dark' : 'light');
   }, []);
 
-  // Save preference when it changes
+  // Keep system changes and updates made in another Seemplify app in sync.
   useEffect(() => {
-    if (mounted) {
-      localStorage.setItem('themeMode', mode);
-      // Update document attribute for CSS
-      document.documentElement.setAttribute('data-theme', mode);
-      // Tailwind's dark variant relies on the `dark` class by default.
-      // Keep it in sync with our `data-theme` attribute.
-      document.documentElement.classList.toggle('dark', mode === 'dark');
-    }
-  }, [mode, mounted]);
+    const sync = () => {
+      const next = readThemePreference();
+      setPreferenceState(next);
+      applyThemePreference(next);
+      setModeState(document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+    };
+    const syncResolvedMode = () => {
+      setModeState(document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+    };
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const observer = new MutationObserver(syncResolvedMode);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'data-theme'],
+    });
+    window.addEventListener('focus', sync);
+    window.addEventListener('storage', sync);
+    document.addEventListener('visibilitychange', sync);
+    const syncSystem = () => {
+      if (readThemePreference() === 'system') sync();
+    };
+    media.addEventListener('change', syncSystem);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('focus', sync);
+      window.removeEventListener('storage', sync);
+      document.removeEventListener('visibilitychange', sync);
+      media.removeEventListener('change', syncSystem);
+    };
+  }, []);
+
+  const updatePreference = (next: ThemePreference) => {
+    writeThemePreference(next);
+    setPreferenceState(next);
+    setModeState(document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+  };
 
   const colorMode = useMemo(
     () => ({
       mode,
-      toggleColorMode: () => {
-        setMode((prevMode) => (prevMode === 'light' ? 'dark' : 'light'));
-      },
-      setMode,
+      preference,
+      toggleColorMode: () => updatePreference(mode === 'light' ? 'dark' : 'light'),
+      setMode: (nextMode: PaletteMode) => updatePreference(nextMode),
+      setPreference: updatePreference,
     }),
-    [mode]
+    [mode, preference]
   );
 
   const theme = useMemo(() => createTheme(getDesignTokens(mode)), [mode]);
-
-  // Prevent flash of wrong theme
-  if (!mounted) {
-    return (
-      <ThemeContext.Provider value={colorMode}>
-        <ThemeProvider theme={createTheme(getDesignTokens('dark'))}>
-          <CssBaseline />
-          <div style={{ visibility: 'hidden' }}>{children}</div>
-        </ThemeProvider>
-      </ThemeContext.Provider>
-    );
-  }
 
   return (
     <ThemeContext.Provider value={colorMode}>

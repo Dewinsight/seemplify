@@ -6,59 +6,30 @@
  */
 
 import { Organization } from '../models/Organization.js'
+import { normalizeAppAccess } from './appAccess.js'
+import {
+  getOrCreateGlobalAccessPolicy,
+  resolveOrganizationAuthorization
+} from '../services/accessControlService.js'
+import {
+  PRODUCT_PERMISSION_CATALOG,
+  getDefaultRolePermissions
+} from '../config/accessControlCatalog.js'
 
-// Base permissions (organization-level)
-const basePermissions = {
-  owner: ['*'], // All permissions
-  admin: [
-    'manage_users',
-    'manage_organizations',
-    'manage_invitations',
-    'manage_members',
-    'manage_roles',
-    'manage_jobs',
-    'manage_candidates',
-    'view_analytics'
-  ],
-  hr_manager: [
-    'manage_jobs',
-    'manage_candidates',
-    'view_analytics'
-  ],
-  recruiter: [
-    'manage_candidates',
-    'view_jobs',
-    'view_candidates'
-  ],
-  interviewer: [
-    'view_candidates',
-    'view_jobs'
-  ]
+export function organizationClaimAppAccess(accountMembership, organizationMember) {
+  // The Organization member is the canonical authorization record used by
+  // app launch checks. An older embedded Account membership may still carry
+  // its historical default `all`; it must not mask a newer selected-app rule.
+  return normalizeAppAccess(organizationMember?.appAccess || accountMembership?.appAccess)
 }
 
-// App-specific permissions (extensible)
+// Organization roles are resolved exclusively from the canonical catalogue.
+// This empty fallback remains only for dynamically registered non-org roles.
+const basePermissions = {}
+
+// App-specific permissions for product-local roles that are not IdP
+// organization roles (for example the Simple LMS evaluator roles).
 const appPermissions = {
-  // SmartHR permissions
-  smarthr: {
-    owner: ['*'],
-    admin: ['manage_users', 'manage_jobs', 'manage_candidates', 'view_analytics'],
-    hr_manager: ['manage_jobs', 'manage_candidates', 'view_analytics'],
-    recruiter: ['manage_candidates', 'view_jobs', 'view_candidates'],
-    interviewer: ['view_candidates', 'view_jobs']
-  },
-
-  // Leave Management permissions
-  'leave-management': {
-    owner: ['*'],
-    admin: ['manage_leaves', 'approve_leaves', 'view_all_leaves', 'manage_policies'],
-    hr_manager: ['approve_leaves', 'view_all_leaves', 'view_analytics'],
-    recruiter: ['view_own_leaves', 'request_leaves'],
-    interviewer: ['view_own_leaves', 'request_leaves'],
-    // Team-based permissions (separate from organization role)
-    line_manager: ['approve_leaves', 'view_team_leaves', 'view_direct_reports_leaves'],
-    team_lead: ['approve_leaves', 'view_team_leaves', 'view_direct_reports_leaves']
-  },
-
   // LMS permissions (role-based, not org-role based)
   // Based on Frappe LMS DocType permissions
   lms: {
@@ -162,6 +133,12 @@ const appPermissions = {
  * @returns {string[]} - Array of permission strings
  */
 export function getPermissionsForRole(role, appContext = null) {
+  // Keep legacy/fallback claims aligned with the canonical IdP policy. This
+  // path is used only when a resolved authorization matrix is unavailable,
+  // but it must never silently restore the old restricted role tables.
+  const canonicalPermissions = getDefaultRolePermissions(role, appContext || 'identity')
+  if (canonicalPermissions !== null) return canonicalPermissions
+
   // If app context provided, return app-specific permissions
   if (appContext && appPermissions[appContext]) {
     return appPermissions[appContext][role] || []
@@ -212,10 +189,10 @@ export function getAccountPermissions(account) {
     permissions[orgId] = {
       role: org.role,
       basePermissions: getPermissionsForRole(org.role),
-      appPermissions: {
-        smarthr: getPermissionsForRole(org.role, 'smarthr'),
-        'leave-management': getPermissionsForRole(org.role, 'leave-management')
-      }
+      appPermissions: Object.fromEntries(PRODUCT_PERMISSION_CATALOG.map((product) => [
+        product.appId,
+        getPermissionsForRole(org.role, product.appId)
+      ]))
     }
   }
 
@@ -253,7 +230,7 @@ export async function buildOrganizationClaims(account) {
 
   const organizationDocs = organizationIds.length > 0
     ? await Organization.find({ _id: { $in: organizationIds } })
-      .select('name departments members.account members.status members.designation members.employeeId')
+      .select('name departments branches accessControl members.account members.status members.role members.designation members.employeeId members.branch members.appAccess members.accessControl')
       .lean()
     : []
 
@@ -261,18 +238,44 @@ export async function buildOrganizationClaims(account) {
     organizationDocs.map((orgDoc) => [orgDoc._id.toString(), orgDoc])
   )
 
-  // Build claims in PARALLEL for all organizations
-  const claimsPromises = activeOrgs.map(async (org) => {
-    const orgDoc = org.organization
-    const orgId = orgDoc._id?.toString() || orgDoc.toString()
-    const fullOrgDoc = organizationDocById.get(orgId) || orgDoc
-    const departments = Array.isArray(fullOrgDoc.departments) ? fullOrgDoc.departments : []
-    const memberEntry = Array.isArray(fullOrgDoc.members)
+  const canonicalMemberByOrganizationId = new Map()
+  for (const org of activeOrgs) {
+    const orgId = org.organization?._id?.toString() || org.organization?.toString()
+    const fullOrgDoc = organizationDocById.get(orgId)
+    const memberEntry = Array.isArray(fullOrgDoc?.members)
       ? fullOrgDoc.members.find((member) =>
         member?.status === 'active' &&
         member.account?.toString() === account._id.toString()
       )
       : null
+    if (memberEntry) canonicalMemberByOrganizationId.set(orgId, memberEntry)
+  }
+
+  // A stale Account membership must fail closed without consulting any other
+  // authorization store. Besides avoiding an unnecessary database request,
+  // this ensures removal from the canonical Organization is sufficient to
+  // prevent OIDC claims from being minted during partial outages.
+  if (canonicalMemberByOrganizationId.size === 0) {
+    console.log(`⏱️ [PERF] buildOrganizationClaims: no canonical memberships (${Date.now() - startTime}ms)`)
+    return []
+  }
+
+  const accessPolicy = await getOrCreateGlobalAccessPolicy()
+
+  // Build claims in PARALLEL for all organizations
+  const claimsPromises = activeOrgs.map(async (org) => {
+    const orgDoc = org.organization
+    const orgId = orgDoc._id?.toString() || orgDoc.toString()
+    const fullOrgDoc = organizationDocById.get(orgId)
+    // Account.organizations is a denormalized navigation aid, not the
+    // authorization authority. A crash between removing the canonical
+    // Organization member and pruning Account.organizations must fail closed.
+    // Never mint an OIDC organization claim unless the canonical organization
+    // still contains this account as an active member.
+    if (!fullOrgDoc) return null
+    const departments = Array.isArray(fullOrgDoc.departments) ? fullOrgDoc.departments : []
+    const branches = Array.isArray(fullOrgDoc.branches) ? fullOrgDoc.branches : []
+    const memberEntry = canonicalMemberByOrganizationId.get(orgId) || null
     const memberDepartmentIds = Array.from(new Set(
       (account.teams || [])
         .filter((teamMembership) =>
@@ -286,6 +289,11 @@ export async function buildOrganizationClaims(account) {
     const memberDepartment = memberDepartmentId
       ? departments.find((department) => department._id?.toString() === memberDepartmentId)
       : null
+    if (!memberEntry) return null
+    const memberBranchId = memberEntry?.branch?.toString() || null
+    const memberBranch = memberBranchId
+      ? branches.find((branch) => branch._id?.toString() === memberBranchId)
+      : null
     const headedDepartments = departments
       .filter((department) => department.headAccount?.toString() === account._id.toString())
       .map((department) => ({
@@ -294,30 +302,48 @@ export async function buildOrganizationClaims(account) {
         permissions: ['approve_leaves', 'view_team_leaves', 'view_direct_reports_leaves', 'manage_attendance', 'manage_performance', 'manage_idp_department']
       }))
 
-    // Get team permissions for this organization (now optimized)
-    const teamPermissions = await getTeamPermissions(account, orgId)
+    // Get team permissions and the complete IdP-managed product permission
+    // matrix for this organization.
+    const [teamPermissions, authorization] = await Promise.all([
+      getTeamPermissions(account, orgId),
+      resolveOrganizationAuthorization({
+        account,
+        organization: fullOrgDoc,
+        member: memberEntry,
+        policy: accessPolicy
+      })
+    ])
 
     return {
       id: orgId,
       name: fullOrgDoc.name || orgDoc.name || null,
-      role: org.role,
+      role: memberEntry.role || org.role,
       designation: memberEntry?.designation || null,
       employeeId: memberEntry?.employeeId || null,
       departmentId: memberDepartmentId,
       departmentName: memberDepartment?.name || null,
+      branchId: memberBranchId,
+      branchName: memberBranch?.name || null,
+      branchCode: memberBranch?.code || null,
+      // Downstream apps use this signed claim to distinguish organization
+      // membership from authorization to enter a particular product.
+      appAccess: organizationClaimAppAccess(org, memberEntry),
       departmentHeadPermissions: headedDepartments,
-      permissions: getPermissionsForRole(org.role),
-      appPermissions: {
-        smarthr: getPermissionsForRole(org.role, 'smarthr'),
-        'leave-management': getPermissionsForRole(org.role, 'leave-management')
-      },
+      permissions: authorization?.permissionsByApp?.identity || getPermissionsForRole(memberEntry.role || org.role),
+      appPermissions: authorization?.permissionsByApp || Object.fromEntries(
+        PRODUCT_PERMISSION_CATALOG.map((product) => [
+          product.appId,
+          getPermissionsForRole(memberEntry.role || org.role, product.appId)
+        ])
+      ),
+      authorization,
       // Team-based permissions for this organization
       teamPermissions: teamPermissions,
       joinedAt: org.joinedAt
     }
   })
 
-  const claims = await Promise.all(claimsPromises)
+  const claims = (await Promise.all(claimsPromises)).filter(Boolean)
 
   console.log(`⏱️ [PERF] buildOrganizationClaims: ${claims.length} orgs in ${Date.now() - startTime}ms`)
 
@@ -329,7 +355,10 @@ export async function buildOrganizationClaims(account) {
  * @returns {string[]} - Array of app identifiers
  */
 export function getRegisteredApps() {
-  return Object.keys(appPermissions)
+  return Array.from(new Set([
+    ...PRODUCT_PERMISSION_CATALOG.map((product) => product.appId),
+    ...Object.keys(appPermissions)
+  ]))
 }
 
 /**

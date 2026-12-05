@@ -6,6 +6,23 @@ import {
   getGeneralDepartment,
   normalizeDepartmentName
 } from '../utils/departments.js'
+import { getDefaultRolePermissions } from '../config/accessControlCatalog.js'
+
+const PermissionGrantSchema = new mongoose.Schema({
+  appId: { type: String, required: true, trim: true },
+  permissions: { type: [String], default: [] }
+}, { _id: false })
+
+const OrganizationRoleOverrideSchema = new mongoose.Schema({
+  roleKey: { type: String, required: true, trim: true },
+  name: { type: String, default: '', trim: true, maxLength: 100 },
+  description: { type: String, default: '', trim: true, maxLength: 500 },
+  grants: { type: [PermissionGrantSchema], default: [] },
+  denies: { type: [PermissionGrantSchema], default: [] },
+  isActive: { type: Boolean, default: true },
+  updatedAt: { type: Date, default: Date.now },
+  updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'AiinAccount', default: null }
+}, { _id: false })
 
 function normalizeEmployeeId(value = '') {
   return String(value || '').trim()
@@ -57,6 +74,10 @@ const OrganizationSchema = new mongoose.Schema({
       type: mongoose.Schema.Types.ObjectId,
       default: null
     },
+    branch: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null
+    },
     appAccess: {
       mode: {
         type: String,
@@ -67,6 +88,13 @@ const OrganizationSchema = new mongoose.Schema({
         type: [String],
         default: []
       }
+    },
+    accessControl: {
+      roleKeys: { type: [String], default: [] },
+      grants: { type: [PermissionGrantSchema], default: [] },
+      denies: { type: [PermissionGrantSchema], default: [] },
+      updatedAt: { type: Date, default: null },
+      updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'AiinAccount', default: null }
     },
     onboardingStatusOverride: {
       type: String,
@@ -121,6 +149,12 @@ const OrganizationSchema = new mongoose.Schema({
       }
     }
   },
+  accessControl: {
+    revision: { type: Number, default: 1 },
+    roleOverrides: { type: [OrganizationRoleOverrideSchema], default: [] },
+    updatedAt: { type: Date, default: null },
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'AiinAccount', default: null }
+  },
   departments: [{
     name: {
       type: String,
@@ -155,23 +189,74 @@ const OrganizationSchema = new mongoose.Schema({
       default: Date.now
     }
   }],
+  branches: [{
+    name: {
+      type: String,
+      required: true,
+      trim: true,
+      maxLength: 120
+    },
+    code: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      maxLength: 24
+    },
+    address: {
+      type: String,
+      trim: true,
+      maxLength: 240
+    },
+    city: {
+      type: String,
+      trim: true,
+      maxLength: 100
+    },
+    state: {
+      type: String,
+      trim: true,
+      maxLength: 100
+    },
+    country: {
+      type: String,
+      trim: true,
+      maxLength: 100
+    },
+    countryCode: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      maxLength: 2
+    },
+    stateCode: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      maxLength: 10
+    },
+    managerAccount: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'AiinAccount',
+      default: null
+    },
+    isHeadOffice: {
+      type: Boolean,
+      default: false
+    },
+    createdAt: {
+      type: Date,
+      default: Date.now
+    },
+    updatedAt: {
+      type: Date,
+      default: Date.now
+    }
+  }],
   // For linking with SmartHR organization during migration
   smarthrOrganizationId: {
     type: String,
     sparse: true,
     index: true
-  },
-  // Zulip realm ID for multi-organization isolation
-  // Each organization gets its own Zulip realm
-  zulipRealmId: {
-    type: String,
-    sparse: true,
-    index: true
-  },
-  // Zulip realm name (for display purposes)
-  zulipRealmName: {
-    type: String,
-    sparse: true
   },
   // Active subscription reference
   activeSubscription: {
@@ -219,11 +304,15 @@ OrganizationSchema.pre('save', function(next) {
   }
 
   const departmentLookup = buildDepartmentLookup(this.departments)
+  const branchLookup = new Set((this.branches || []).map((branch) => branch._id.toString()))
 
   if (Array.isArray(this.members)) {
     this.members.forEach((member) => {
       if (member.department && !departmentLookup.has(member.department.toString())) {
         member.department = null
+      }
+      if (member.branch && !branchLookup.has(member.branch.toString())) {
+        member.branch = null
       }
     })
   }
@@ -231,6 +320,12 @@ OrganizationSchema.pre('save', function(next) {
   if (Array.isArray(this.departments)) {
     this.departments.forEach((department) => {
       department.updatedAt = Date.now()
+    })
+  }
+
+  if (Array.isArray(this.branches)) {
+    this.branches.forEach((branch) => {
+      branch.updatedAt = Date.now()
     })
   }
 
@@ -345,6 +440,9 @@ OrganizationSchema.methods.updateDepartment = async function(departmentId, updat
     if (!nextName) {
       throw new Error('Department name is required')
     }
+    if (department.isSystem && nextName !== department.name) {
+      throw new Error('The General department is the organization root and cannot be renamed')
+    }
     const duplicate = (this.departments || []).some((candidate) =>
       candidate._id.toString() !== department._id.toString() &&
       normalizeDepartmentName(candidate.name).toLowerCase() === nextName.toLowerCase()
@@ -365,6 +463,9 @@ OrganizationSchema.methods.updateDepartment = async function(departmentId, updat
 
   if (Object.prototype.hasOwnProperty.call(updates, 'parentDepartment')) {
     const parentDepartment = updates.parentDepartment || null
+    if (department.isSystem && parentDepartment) {
+      throw new Error('The General department must remain at the organization root')
+    }
     if (parentDepartment && parentDepartment.toString() === department._id.toString()) {
       throw new Error('Department cannot be its own parent')
     }
@@ -379,13 +480,176 @@ OrganizationSchema.methods.updateDepartment = async function(departmentId, updat
   return department
 }
 
-OrganizationSchema.methods.getDerivedMemberDepartmentId = async function(accountId) {
+OrganizationSchema.methods.removeDepartment = async function(departmentId) {
+  const department = this.getDepartmentById(departmentId)
+  if (!department) throw new Error('Department not found')
+  if (department.isSystem) {
+    throw new Error('The General department is the organization root and cannot be deleted')
+  }
+
+  const childCount = (this.departments || []).filter((candidate) => (
+    candidate.parentDepartment?.toString() === department._id.toString()
+  )).length
+  if (childCount > 0) {
+    throw new Error(`Move or delete ${childCount} child department${childCount === 1 ? '' : 's'} before deleting this department`)
+  }
+
+  const assignedCount = (this.members || []).filter((member) => (
+    member.status === 'active' && member.department?.toString() === department._id.toString()
+  )).length
+  if (assignedCount > 0) {
+    throw new Error(`Reassign ${assignedCount} member${assignedCount === 1 ? '' : 's'} before deleting this department`)
+  }
+
+  this.departments.pull(department._id)
+  await this.save()
+  return department
+}
+
+OrganizationSchema.methods.getBranchById = function(branchId) {
+  const targetId = branchId?.toString()
+  return (this.branches || []).find((branch) => branch._id.toString() === targetId) || null
+}
+
+OrganizationSchema.methods.addBranch = async function(data = {}) {
+  const name = String(data.name || '').trim()
+  if (!name) {
+    throw new Error('Branch name is required')
+  }
+
+  const duplicateName = (this.branches || []).some(
+    (branch) => branch.name.toLowerCase() === name.toLowerCase()
+  )
+  if (duplicateName) {
+    throw new Error('Branch with this name already exists')
+  }
+
+  const code = String(data.code || '').trim().toUpperCase()
+  const duplicateCode = code && (this.branches || []).some(
+    (branch) => String(branch.code || '').toUpperCase() === code
+  )
+  if (duplicateCode) {
+    throw new Error('Branch code is already in use')
+  }
+
+  if (data.managerAccount) {
+    const managerIsMember = (this.members || []).some((member) =>
+      member.status === 'active' && member.account?.toString() === data.managerAccount.toString()
+    )
+    if (!managerIsMember) {
+      throw new Error('Branch manager must be an active organization member')
+    }
+  }
+
+  if (data.isHeadOffice) {
+    (this.branches || []).forEach((branch) => { branch.isHeadOffice = false })
+  }
+
+  this.branches.push({
+    name,
+    code: code || undefined,
+    address: String(data.address || '').trim(),
+    city: String(data.city || '').trim(),
+    state: String(data.state || '').trim(),
+    country: String(data.country || '').trim(),
+    countryCode: String(data.countryCode || '').trim().toUpperCase(),
+    stateCode: String(data.stateCode || '').trim().toUpperCase(),
+    managerAccount: data.managerAccount || null,
+    isHeadOffice: !!data.isHeadOffice,
+    createdAt: new Date(),
+    updatedAt: new Date()
+  })
+
+  await this.save()
+  return this.branches[this.branches.length - 1]
+}
+
+OrganizationSchema.methods.updateBranch = async function(branchId, updates = {}) {
+  const branch = this.getBranchById(branchId)
+  if (!branch) {
+    throw new Error('Branch not found')
+  }
+
+  if (Object.prototype.hasOwnProperty.call(updates, 'name')) {
+    const name = String(updates.name || '').trim()
+    if (!name) throw new Error('Branch name is required')
+    const duplicate = (this.branches || []).some((candidate) =>
+      candidate._id.toString() !== branch._id.toString() && candidate.name.toLowerCase() === name.toLowerCase()
+    )
+    if (duplicate) throw new Error('Branch with this name already exists')
+    branch.name = name
+  }
+
+  if (Object.prototype.hasOwnProperty.call(updates, 'code')) {
+    const code = String(updates.code || '').trim().toUpperCase()
+    const duplicate = code && (this.branches || []).some((candidate) =>
+      candidate._id.toString() !== branch._id.toString() && String(candidate.code || '').toUpperCase() === code
+    )
+    if (duplicate) throw new Error('Branch code is already in use')
+    branch.code = code || undefined
+  }
+
+  for (const field of ['address', 'city', 'state', 'country']) {
+    if (Object.prototype.hasOwnProperty.call(updates, field)) {
+      branch[field] = String(updates[field] || '').trim()
+    }
+  }
+
+  for (const field of ['countryCode', 'stateCode']) {
+    if (Object.prototype.hasOwnProperty.call(updates, field)) {
+      branch[field] = String(updates[field] || '').trim().toUpperCase()
+    }
+  }
+
+  if (Object.prototype.hasOwnProperty.call(updates, 'managerAccount')) {
+    const managerAccount = updates.managerAccount || null
+    if (managerAccount) {
+      const managerIsMember = (this.members || []).some((member) =>
+        member.status === 'active' && member.account?.toString() === managerAccount.toString()
+      )
+      if (!managerIsMember) throw new Error('Branch manager must be an active organization member')
+    }
+    branch.managerAccount = managerAccount
+  }
+
+  if (Object.prototype.hasOwnProperty.call(updates, 'isHeadOffice')) {
+    if (updates.isHeadOffice) {
+      (this.branches || []).forEach((candidate) => { candidate.isHeadOffice = false })
+    }
+    branch.isHeadOffice = !!updates.isHeadOffice
+  }
+
+  branch.updatedAt = new Date()
+  await this.save()
+  return branch
+}
+
+OrganizationSchema.methods.removeBranch = async function(branchId) {
+  const branch = this.getBranchById(branchId)
+  if (!branch) throw new Error('Branch not found')
+
+  const assignedCount = (this.members || []).filter(
+    (member) => member.status === 'active' && member.branch?.toString() === branch._id.toString()
+  ).length
+  if (assignedCount > 0) {
+    throw new Error(`Move ${assignedCount} assigned member${assignedCount === 1 ? '' : 's'} before deleting this branch`)
+  }
+
+  this.branches.pull(branch._id)
+  await this.save()
+  return branch
+}
+
+OrganizationSchema.methods.getDerivedMemberDepartmentId = async function(accountId, options = {}) {
+  const session = options.session || null
   const Team = mongoose.model('AiinTeam')
-  const teams = await Team.find({
+  let teamQuery = Team.find({
     organization: this._id,
     'members.account': accountId,
     'members.status': 'active'
-  }).select('department').lean()
+  }).select('department')
+  if (session) teamQuery = teamQuery.session(session)
+  const teams = await teamQuery.lean()
 
   const departmentIds = Array.from(new Set(
     teams
@@ -396,7 +660,8 @@ OrganizationSchema.methods.getDerivedMemberDepartmentId = async function(account
   return departmentIds[0] || null
 }
 
-OrganizationSchema.methods.syncMemberDepartmentFromTeams = async function(accountId) {
+OrganizationSchema.methods.syncMemberDepartmentFromTeams = async function(accountId, options = {}) {
+  const session = options.session || null
   const member = this.members.find(
     m => m.account.toString() === accountId.toString()
   )
@@ -405,16 +670,17 @@ OrganizationSchema.methods.syncMemberDepartmentFromTeams = async function(accoun
     return null
   }
 
-  const departmentId = await this.getDerivedMemberDepartmentId(accountId)
+  const departmentId = await this.getDerivedMemberDepartmentId(accountId, options)
   member.department = departmentId
 
   const Account = mongoose.model('AiinAccount')
   await Account.updateOne(
     { _id: accountId, 'organizations.organization': this._id },
-    { $set: { 'organizations.$.department': departmentId } }
+    { $set: { 'organizations.$.department': departmentId } },
+    session ? { session } : undefined
   )
 
-  await this.save()
+  await this.save(session ? { session } : undefined)
   return departmentId
 }
 
@@ -427,7 +693,10 @@ OrganizationSchema.methods.syncMemberDepartmentsFromTeams = async function(accou
 // Add member to organization
 OrganizationSchema.methods.addMember = async function(accountId, role = 'recruiter', invitedBy = null, appAccess = null, options = {}) {
   const normalizedAppAccess = normalizeAppAccess(appAccess)
-  const departmentId = null
+  const requestedDepartmentId = options.departmentId || null
+  const departmentId = requestedDepartmentId && this.departments.id(requestedDepartmentId)
+    ? requestedDepartmentId
+    : null
   const designation = String(options.designation || '').trim() || undefined
   const employeeId = normalizeEmployeeId(options.employeeId) || undefined
 
@@ -455,7 +724,19 @@ OrganizationSchema.methods.addMember = async function(accountId, role = 'recruit
 
     // Update Account's organizations array
     const Account = mongoose.model('AiinAccount')
-    await Account.updateOne(
+    const accountMembershipUpdate = await Account.updateOne(
+      { _id: accountId, 'organizations.organization': this._id },
+      {
+        $set: {
+          'organizations.$.role': role,
+          'organizations.$.department': departmentId,
+          'organizations.$.appAccess': normalizedAppAccess,
+          'organizations.$.joinedAt': new Date(),
+          'organizations.$.isActive': true
+        }
+      }
+    )
+    if (!accountMembershipUpdate.matchedCount) await Account.updateOne(
       { _id: accountId },
       {
         $push: {
@@ -541,7 +822,8 @@ OrganizationSchema.methods.addMember = async function(accountId, role = 'recruit
 
 // Remove member from organization
 // CRITICAL: Prevent removing last owner
-OrganizationSchema.methods.removeMember = async function(accountId) {
+OrganizationSchema.methods.removeMember = async function(accountId, options = {}) {
+  const session = options.session || null
   const member = this.members.find(
     m => m.account.toString() === accountId.toString()
   )
@@ -558,17 +840,26 @@ OrganizationSchema.methods.removeMember = async function(accountId) {
     }
   }
 
-  this.members = this.members.filter(
-    m => m.account.toString() !== accountId.toString()
-  )
+  member.status = 'inactive'
+  member.updatedAt = new Date()
 
-  await this.save()
+  await this.save(session ? { session } : undefined)
 
-  // Also remove from Account's organizations array
+  // Preserve the membership history on the account while revoking access.
   const Account = mongoose.model('AiinAccount')
   await Account.updateOne(
-    { _id: accountId },
-    { $pull: { organizations: { organization: this._id } } }
+    { _id: accountId, 'organizations.organization': this._id },
+    {
+      $set: {
+        'organizations.$.isActive': false
+      }
+    },
+    session ? { session } : undefined
+  )
+  await Account.updateOne(
+    { _id: accountId, currentOrganization: this._id },
+    { $set: { currentOrganization: null } },
+    session ? { session } : undefined
   )
 
   return this
@@ -576,7 +867,8 @@ OrganizationSchema.methods.removeMember = async function(accountId) {
 
 // Update member role
 // CRITICAL: Prevent demoting last owner
-OrganizationSchema.methods.updateMemberRole = async function(accountId, newRole, updatedBy) {
+OrganizationSchema.methods.updateMemberRole = async function(accountId, newRole, updatedBy, options = {}) {
+  const session = options.session || null
   const member = this.members.find(
     m => m.account.toString() === accountId.toString()
   )
@@ -607,19 +899,21 @@ OrganizationSchema.methods.updateMemberRole = async function(accountId, newRole,
   member.updatedAt = new Date()
   member.updatedBy = updatedBy
 
-  await this.save()
+  await this.save(session ? { session } : undefined)
 
   // Update Account's organizations array
   const Account = mongoose.model('AiinAccount')
   await Account.updateOne(
     { _id: accountId, 'organizations.organization': this._id },
-    { $set: { 'organizations.$.role': newRole } }
+    { $set: { 'organizations.$.role': newRole } },
+    session ? { session } : undefined
   )
 
   return this
 }
 
-OrganizationSchema.methods.updateMemberDetails = async function(accountId, updates = {}, updatedBy) {
+OrganizationSchema.methods.updateMemberDetails = async function(accountId, updates = {}, updatedBy, options = {}) {
+  const session = options.session || null
   const member = this.members.find(
     m => m.account.toString() === accountId.toString()
   )
@@ -642,6 +936,21 @@ OrganizationSchema.methods.updateMemberDetails = async function(accountId, updat
     throw new Error('Department is derived from active team assignments')
   }
 
+  if (Object.prototype.hasOwnProperty.call(updates, 'branch')) {
+    const branchId = updates.branch || null
+    if (branchId && !this.getBranchById(branchId)) {
+      throw new Error('Branch not found')
+    }
+    member.branch = branchId
+
+    const Account = mongoose.model('AiinAccount')
+    await Account.updateOne(
+      { _id: accountId, 'organizations.organization': this._id },
+      { $set: { 'organizations.$.branch': branchId } },
+      session ? { session } : undefined
+    )
+  }
+
   if (Object.prototype.hasOwnProperty.call(updates, 'appAccess')) {
     const normalizedAppAccess = normalizeAppAccess(updates.appAccess)
     member.appAccess = normalizedAppAccess
@@ -649,14 +958,15 @@ OrganizationSchema.methods.updateMemberDetails = async function(accountId, updat
     const Account = mongoose.model('AiinAccount')
     await Account.updateOne(
       { _id: accountId, 'organizations.organization': this._id },
-      { $set: { 'organizations.$.appAccess': normalizedAppAccess } }
+      { $set: { 'organizations.$.appAccess': normalizedAppAccess } },
+      session ? { session } : undefined
     )
   }
 
   member.updatedAt = new Date()
   member.updatedBy = updatedBy
 
-  await this.save()
+  await this.save(session ? { session } : undefined)
 
   return member
 }
@@ -771,38 +1081,8 @@ OrganizationSchema.methods.hasPermission = function(accountId, permission) {
 
   if (!member) return false
 
-  // Define permissions for each role
-  const rolePermissions = {
-    owner: ['*'], // All permissions
-    admin: [
-      'manage_users',
-      'manage_organizations',
-      'manage_invitations',
-      'manage_members',
-      'manage_roles',
-      'manage_jobs',
-      'manage_candidates',
-      'view_analytics'
-    ],
-    hr_manager: [
-      'manage_jobs',
-      'manage_candidates',
-      'view_analytics'
-    ],
-    recruiter: [
-      'manage_candidates',
-      'view_jobs',
-      'view_candidates'
-    ],
-    interviewer: [
-      'view_candidates',
-      'view_jobs'
-    ],
-    staff: [] // Staff role has no permissions by default
-  }
-
-  const permissions = rolePermissions[member.role] || []
-  return permissions.includes('*') || permissions.includes(permission)
+  const permissions = getDefaultRolePermissions(member.role, 'identity') || []
+  return permissions.includes(permission)
 }
 
 // Static method to find organizations for an account

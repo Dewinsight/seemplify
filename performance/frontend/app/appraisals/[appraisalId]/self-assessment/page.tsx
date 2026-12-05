@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter, useParams } from 'next/navigation';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { useRouter, useParams, usePathname, useSearchParams } from 'next/navigation';
 import { useAppraisal } from '@/lib/hooks';
 import api from '@/lib/api';
+import { hydrateAppraisalDraft, type AppraisalDraftBaseline } from '@/lib/appraisal-draft-hydration';
 import {
   Box,
   Typography,
@@ -18,11 +19,17 @@ import {
   Grid,
   TextField,
   Rating,
-  Snackbar
+  Snackbar,
+  Tabs,
+  Tab
 } from '@mui/material';
 import { ArrowBack, AutoAwesome, EditNote, Save, Send } from '@mui/icons-material';
 import { alpha, useTheme } from '@mui/material/styles';
 import ConversationalAssessment from './conversational/ConversationalAssessment';
+import ChatGptConversationGate from './conversational/ChatGptConversationGate';
+import CustomAssessmentSections, { type CustomAssessmentSectionsHandle } from '@/components/appraisals/CustomAssessmentSections';
+import AppraisalDocuments from '@/components/appraisals/AppraisalDocuments';
+import AppraisalCvEvidence from '@/components/competency/assessment/AppraisalCvEvidence';
 
 type ManualSelfAssessmentForm = {
   overallSummary: {
@@ -36,13 +43,13 @@ type ManualSelfAssessmentForm = {
   competencyRatings: Array<{
     competencyId: string;
     competencyName: string;
-    selfRating: number;
+    selfRating: number | null;
     selfComments: string;
   }>;
   okrAssessment: Array<{
     okrId: string;
     okrTitle: string;
-    completionPercentage: number;
+    completionPercentage: number | null;
     selfComments: string;
   }>;
 };
@@ -72,14 +79,16 @@ function buildManualForm(appraisal: any): ManualSelfAssessmentForm {
       return {
         competencyId: competency.id,
         competencyName: competency.name,
-        selfRating: existing?.selfRating || 3,
+        selfRating: existing
+          ? (typeof existing.selfRating === 'number' ? existing.selfRating : null)
+          : 3,
         selfComments: existing?.selfComments || ''
       };
     })
     : existingCompetencies.map((item: any) => ({
       competencyId: item.competencyId || '',
       competencyName: item.competencyName || 'Competency',
-      selfRating: item.selfRating || 3,
+      selfRating: typeof item.selfRating === 'number' ? item.selfRating : null,
       selfComments: item.selfComments || ''
     }));
 
@@ -87,7 +96,7 @@ function buildManualForm(appraisal: any): ManualSelfAssessmentForm {
     ? selfAssessment.okrAssessment.map((item: any) => ({
       okrId: item.okrId || '',
       okrTitle: item.okrTitle || 'OKR',
-      completionPercentage: typeof item.completionPercentage === 'number' ? item.completionPercentage : 0,
+      completionPercentage: typeof item.completionPercentage === 'number' ? item.completionPercentage : null,
       selfComments: item.selfComments || ''
     }))
     : [];
@@ -100,13 +109,30 @@ function buildManualForm(appraisal: any): ManualSelfAssessmentForm {
   };
 }
 
-export default function SelfAssessmentPage() {
+function SelfAssessmentContent() {
   const theme = useTheme();
   const params = useParams();
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const appraisalId = params.appraisalId as string;
 
   const { appraisal, isLoading, mutate } = useAppraisal(appraisalId);
+  const [conversationOpened, setConversationOpened] = useState(searchParams.get('assessmentMode') !== 'form');
+  const [conversationBusy, setConversationBusy] = useState(false);
+  const [switchingView, setSwitchingView] = useState(false);
+  const chooseManualForm = () => {
+    setConversationOpened(true);
+    const query = new URLSearchParams(searchParams.toString());
+    query.set('assessmentMode', 'form');
+    router.replace(`${pathname}?${query.toString()}`, { scroll: false });
+  };
+  const refreshDocuments = async () => {
+    // SWR's revalidation-only mutate can retain stale data on a failed GET.
+    // Fetch explicitly so the uploader can distinguish saved-but-not-refreshed.
+    const response = await api.get(`/appraisals/${appraisalId}`);
+    return mutate(response.data.data, { revalidate: false });
+  };
   const [manualForm, setManualForm] = useState<ManualSelfAssessmentForm>({
     overallSummary: EMPTY_SUMMARY,
     overallSelfRating: null,
@@ -114,7 +140,12 @@ export default function SelfAssessmentPage() {
     okrAssessment: []
   });
   const [saving, setSaving] = useState(false);
+  const [documentsBusy, setDocumentsBusy] = useState(false);
+  const [cvBusy, setCvBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const customSectionsRef = useRef<CustomAssessmentSectionsHandle>(null);
+  const draftBaseline = useRef<AppraisalDraftBaseline<ManualSelfAssessmentForm> | null>(null);
+  const persistPending = useRef(false);
   const [snackbar, setSnackbar] = useState<{ open: boolean; message: string; severity: 'success' | 'error' }>({
     open: false,
     message: '',
@@ -122,9 +153,12 @@ export default function SelfAssessmentPage() {
   });
 
   useEffect(() => {
-    if (!appraisal) return;
-    setManualForm(buildManualForm(appraisal));
-  }, [appraisal]);
+    if (!appraisal || String(appraisal._id) !== appraisalId) return;
+    const incoming = buildManualForm(appraisal);
+    const previous = draftBaseline.current;
+    draftBaseline.current = { resourceId: appraisalId, value: incoming };
+    setManualForm(current => hydrateAppraisalDraft(appraisalId, String(appraisal._id), current, previous, incoming));
+  }, [appraisal, appraisalId]);
 
   const handleConversationComplete = () => {
     mutate();
@@ -147,8 +181,11 @@ export default function SelfAssessmentPage() {
 
   const editableStatuses = ['self_assessment_pending', 'self_assessment_in_progress'];
   const isEditable = editableStatuses.includes(appraisal.status);
-  const aiAssistEnabled = appraisal?.cycleId?.settings?.enableAiAssist !== false;
+  const aiAssistEnabled = appraisal?.cycleId?.settings?.enableAiAssist !== false && appraisal?.cycleConfigurationSnapshot?.appraisalFlow?.assessmentMode !== 'form';
+  const conversationSelected = aiAssistEnabled && searchParams.get('assessmentMode') !== 'form';
   const requireSelfRating = appraisal?.cycleId?.settings?.allowSelfRating !== false;
+  const cvRequired = appraisal.cycleConfigurationSnapshot?.cvRequired === true;
+  const cvMissing = cvRequired && appraisal.cvRequirement?.fulfilled !== true;
 
   if (appraisal.selfAssessment?.submittedAt) {
     return (
@@ -185,11 +222,17 @@ export default function SelfAssessmentPage() {
   }
 
   const persistManualAssessment = async (submit: boolean) => {
-    if (submit && requireSelfRating && !manualForm.overallSelfRating) {
+    if (persistPending.current) return;
+    if (submit && cvMissing) {
+      setSnackbar({ open: true, message: 'Upload your CV before submitting this self-assessment.', severity: 'error' });
+      return;
+    }
+    if (submit && requireSelfRating && manualForm.overallSelfRating === null) {
       setSnackbar({ open: true, message: 'Please choose your overall self-rating before submitting.', severity: 'error' });
       return;
     }
 
+    persistPending.current = true;
     if (submit) {
       setSubmitting(true);
     } else {
@@ -197,6 +240,8 @@ export default function SelfAssessmentPage() {
     }
 
     try {
+      const customResponsesSaved = await customSectionsRef.current?.save(submit);
+      if (customResponsesSaved === false) return;
       const payload: any = {
         overallSummary: {
           achievements: manualForm.overallSummary.achievements.trim(),
@@ -225,9 +270,11 @@ export default function SelfAssessmentPage() {
 
       await api.post(`/appraisals/${appraisalId}/self-assessment`, {
         selfAssessment: payload,
+        assessmentMode: 'form',
         submit
       });
 
+      draftBaseline.current = { resourceId: appraisalId, value: manualForm };
       await mutate();
       setSnackbar({
         open: true,
@@ -246,8 +293,30 @@ export default function SelfAssessmentPage() {
         severity: 'error'
       });
     } finally {
+      persistPending.current = false;
       setSaving(false);
       setSubmitting(false);
+    }
+  };
+
+  const changeAssessmentView = async (next: 'conversation' | 'form') => {
+    if (switchingView || saving || submitting || conversationBusy || documentsBusy || cvBusy) return;
+    setSwitchingView(true);
+    try {
+      // Flush the form's cycle answers before resuming the shared question flow.
+      // Summary drafts live in this page and survive switching either way.
+      if (next === 'conversation' && !conversationSelected) {
+        if (await customSectionsRef.current?.save(false) === false) return;
+      }
+      await refreshDocuments();
+      setConversationOpened(true);
+      const query = new URLSearchParams(searchParams.toString());
+      query.set('assessmentMode', next);
+      router.replace(`${pathname}?${query.toString()}`, { scroll: false });
+    } catch {
+      setSnackbar({ open: true, message: 'Your view could not be changed. Your text is still here; please try again.', severity: 'error' });
+    } finally {
+      setSwitchingView(false);
     }
   };
 
@@ -260,7 +329,7 @@ export default function SelfAssessmentPage() {
           mb: 3,
           borderRadius: 2.5,
           borderColor: alpha(theme.palette.primary.main, 0.25),
-          backgroundImage: `linear-gradient(145deg, ${alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.16 : 0.08)} 0%, ${alpha(theme.palette.background.paper, 0.86)} 100%)`
+          bgcolor: 'background.paper'
         }}
       >
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
@@ -281,14 +350,35 @@ export default function SelfAssessmentPage() {
               {appraisal.cycleId?.name || 'Performance Review'}
             </Typography>
           </Box>
+          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
           <Chip
-            icon={aiAssistEnabled ? <AutoAwesome /> : <EditNote />}
-            color={aiAssistEnabled ? 'primary' : 'default'}
+            icon={conversationSelected ? <AutoAwesome /> : <EditNote />}
+            color={conversationSelected ? 'primary' : 'default'}
             variant="outlined"
-            label={aiAssistEnabled ? 'Conversational Mode' : 'Manual Mode'}
+            label={conversationSelected ? 'Conversational Mode' : 'Manual Mode'}
             sx={{ fontWeight: 600 }}
           />
+          </Box>
         </Box>
+        {aiAssistEnabled && (
+          <Box sx={{ mt: 2 }}>
+            <Tabs
+              value={conversationSelected ? 'conversation' : 'form'}
+              onChange={(_, value: 'conversation' | 'form') => { void changeAssessmentView(value); }}
+              aria-label="Assessment view"
+              variant="fullWidth"
+              sx={{ maxWidth: 480 }}
+            >
+              <Tab value="conversation" label="AI chat" icon={<AutoAwesome fontSize="small" />} iconPosition="start"
+                disabled={switchingView || saving || submitting || conversationBusy || documentsBusy || cvBusy} />
+              <Tab value="form" label="Answer form" icon={<EditNote fontSize="small" />} iconPosition="start"
+                disabled={switchingView || saving || submitting || conversationBusy || documentsBusy || cvBusy} />
+            </Tabs>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+              Use AI chat for guided questions, or enter answers directly in the form. Switch back without losing your place.
+            </Typography>
+          </Box>
+        )}
       </Paper>
 
       {appraisal.deadlines?.selfAssessmentDue && (
@@ -301,21 +391,45 @@ export default function SelfAssessmentPage() {
         </Alert>
       )}
 
-      {aiAssistEnabled ? (
-        <Fade in>
-          <Box>
-            <ConversationalAssessment
-              appraisalId={appraisalId}
-              onComplete={handleConversationComplete}
-            />
+      {cvMissing && <Alert severity="info" sx={{ mb: 3 }}>A CV is required for this appraisal. Upload one before submitting your self-assessment.</Alert>}
+      <AppraisalCvEvidence appraisalId={appraisalId} required={cvRequired} onChanged={refreshDocuments}
+        preferFallback={appraisal.documents?.some((document: { category?: string }) => document.category === 'cv')}
+        fallback={<AppraisalDocuments key={`cv-${appraisalId}`} kind="cv" cvRequired={cvRequired} appraisalId={appraisalId} documents={appraisal.documents}
+          onChanged={refreshDocuments} disabled={saving || submitting || documentsBusy} onBusyChange={setCvBusy} />} />
+
+      {aiAssistEnabled && (conversationSelected || conversationOpened) && (
+          <Box hidden={!conversationSelected}>
+            <ChatGptConversationGate appraisalId={appraisalId} active={conversationSelected} onUseManualForm={chooseManualForm}>
+              {({ requireChatGptConnection }) => (
+                <ConversationalAssessment
+                  appraisalId={appraisalId}
+                  active={conversationSelected}
+                  onBusyChange={setConversationBusy}
+                  onAppraisalChanged={refreshDocuments}
+                  evidenceBusy={cvBusy || documentsBusy || cvMissing}
+                  onComplete={handleConversationComplete}
+                  onChatGptUnavailable={requireChatGptConnection}
+                />
+              )}
+            </ChatGptConversationGate>
           </Box>
-        </Fade>
-      ) : (
+      )}
+      {!conversationSelected && (
         <Fade in>
           <Box>
+            <CustomAssessmentSections
+              ref={customSectionsRef}
+              appraisal={appraisal}
+              respondentRole="employee"
+              onSaveError={(message) => setSnackbar({ open: true, message, severity: 'error' })}
+            />
+
             <Alert severity="info" sx={{ mb: 3 }}>
-              AI assistance is disabled for this appraisal cycle. Use this manual form to complete and submit your self-assessment.
+              This appraisal uses a manual assessment form. Complete and submit your self-assessment here; a ChatGPT connection is not required.
             </Alert>
+
+            <AppraisalDocuments key={appraisalId} excludeCv appraisalId={appraisalId} documents={appraisal.documents} onChanged={refreshDocuments}
+              disabled={saving || submitting || cvBusy} onBusyChange={setDocumentsBusy} />
 
             <Card sx={{ mb: 3 }}>
               <CardContent>
@@ -427,11 +541,10 @@ export default function SelfAssessmentPage() {
                           <Rating
                             value={competency.selfRating}
                             onChange={(_, value) => {
-                              const nextValue = value || 3;
                               setManualForm((prev) => ({
                                 ...prev,
                                 competencyRatings: prev.competencyRatings.map((item, itemIndex) =>
-                                  itemIndex === index ? { ...item, selfRating: nextValue } : item
+                                  itemIndex === index ? { ...item, selfRating: value } : item
                                 )
                               }));
                             }}
@@ -478,10 +591,19 @@ export default function SelfAssessmentPage() {
                             fullWidth
                             type="number"
                             label="Completion (%)"
-                            value={okr.completionPercentage}
+                            value={okr.completionPercentage ?? ''}
                             onChange={(e) => {
+                              if (e.target.value === '') {
+                                setManualForm((prev) => ({
+                                  ...prev,
+                                  okrAssessment: prev.okrAssessment.map((item, itemIndex) =>
+                                    itemIndex === index ? { ...item, completionPercentage: null } : item
+                                  )
+                                }));
+                                return;
+                              }
                               const nextValue = Number(e.target.value);
-                              const clamped = Number.isNaN(nextValue) ? 0 : Math.max(0, Math.min(100, nextValue));
+                              const clamped = Number.isNaN(nextValue) ? null : Math.max(0, Math.min(100, nextValue));
                               setManualForm((prev) => ({
                                 ...prev,
                                 okrAssessment: prev.okrAssessment.map((item, itemIndex) =>
@@ -489,6 +611,7 @@ export default function SelfAssessmentPage() {
                                 )
                               }));
                             }}
+                            helperText={okr.completionPercentage === null ? 'Not rated at the appraisal cutoff' : undefined}
                             sx={{ mb: 1.5 }}
                           />
                           <TextField
@@ -520,7 +643,7 @@ export default function SelfAssessmentPage() {
                 variant="outlined"
                 startIcon={saving ? <CircularProgress size={16} /> : <Save />}
                 onClick={() => persistManualAssessment(false)}
-                disabled={saving || submitting}
+                disabled={saving || submitting || documentsBusy || cvBusy}
               >
                 Save Draft
               </Button>
@@ -529,7 +652,7 @@ export default function SelfAssessmentPage() {
                 color="success"
                 startIcon={submitting ? <CircularProgress size={16} color="inherit" /> : <Send />}
                 onClick={() => persistManualAssessment(true)}
-                disabled={saving || submitting}
+                disabled={saving || submitting || documentsBusy || cvBusy || cvMissing}
               >
                 Submit Self-Assessment
               </Button>
@@ -546,4 +669,10 @@ export default function SelfAssessmentPage() {
       />
     </Box>
   );
+}
+
+export default function SelfAssessmentPage() {
+  return <Suspense fallback={<Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}><CircularProgress /></Box>}>
+    <SelfAssessmentContent />
+  </Suspense>;
 }

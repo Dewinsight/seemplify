@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { reportsApi } from '@/lib/api';
+import { getApiErrorMessage } from '@/lib/apiError';
 import {
     BarChart3,
     Download,
@@ -15,9 +16,22 @@ import {
 } from 'lucide-react';
 import { format } from 'date-fns';
 
+type ReportTab = 'exceptions' | 'attendance' | 'overtime' | 'lateness' | 'geofence-violations' | 'location-accuracy' | 'location-history' | 'analytics' | 'capacity';
+
+const ARRAY_REPORT_TABS: ReportTab[] = ['attendance', 'overtime', 'lateness'];
+
+function getReportRows(payload: unknown): any[] | null {
+    if (Array.isArray(payload)) return payload;
+    if (payload && typeof payload === 'object' && Array.isArray((payload as { report?: unknown }).report)) {
+        return (payload as { report: any[] }).report;
+    }
+    return null;
+}
+
 export default function ReportsPage() {
-    const [activeTab, setActiveTab] = useState<'attendance' | 'overtime' | 'lateness' | 'geofence-violations' | 'location-accuracy' | 'location-history'>('attendance');
+    const [activeTab, setActiveTab] = useState<ReportTab>('exceptions');
     const [data, setData] = useState<any>(null);
+    const [errorMessage, setErrorMessage] = useState('');
     const [loading, setLoading] = useState(false);
     const [month, setMonth] = useState(new Date());
     const [selectedUserId, setSelectedUserId] = useState<string>('');
@@ -29,11 +43,16 @@ export default function ReportsPage() {
     const fetchReport = async () => {
         try {
             setLoading(true);
+            setData(null);
+            setErrorMessage('');
             const start = new Date(month.getFullYear(), month.getMonth(), 1).toISOString();
             const end = new Date(month.getFullYear(), month.getMonth() + 1, 0).toISOString();
 
             let response;
             switch (activeTab) {
+                case 'exceptions':
+                    response = await reportsApi.getExceptions(start.slice(0, 10), end.slice(0, 10));
+                    break;
                 case 'attendance':
                     response = await reportsApi.getMonthlyAttendance(start, end);
                     break;
@@ -56,18 +75,50 @@ export default function ReportsPage() {
                     }
                     response = await reportsApi.getLocationHistory(selectedUserId, start, end);
                     break;
+                case 'analytics':
+                    response = await reportsApi.getAnalytics(start, end);
+                    break;
+                case 'capacity':
+                    response = await reportsApi.getCapacityForecast(start, end);
+                    break;
+            }
+
+            if (ARRAY_REPORT_TABS.includes(activeTab) && getReportRows(response) === null) {
+                throw new Error('The report returned an unexpected response. Please refresh and try again.');
             }
             setData(response);
         } catch (error) {
             console.error('Failed to fetch report', error);
+            setData(null);
+            setErrorMessage(getApiErrorMessage(error, 'Failed to load the report.'));
         } finally {
             setLoading(false);
         }
     };
 
-    const handleExport = () => {
-        // In a real app, this would trigger a CSV/PDF download
-        alert('Report export started...');
+    const handleExport = async () => {
+        try {
+            setErrorMessage('');
+            const start = new Date(month.getFullYear(), month.getMonth(), 1).toISOString().slice(0, 10);
+            const end = new Date(month.getFullYear(), month.getMonth() + 1, 0).toISOString().slice(0, 10);
+            const { blob, filename } = activeTab === 'exceptions'
+                ? await reportsApi.exportExceptions(start, end)
+                : await reportsApi.exportAttendance(start, end);
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url; link.download = filename; link.click();
+            URL.revokeObjectURL(url);
+        } catch (error) {
+            setErrorMessage(getApiErrorMessage(error, 'Failed to export the report.'));
+        }
+    };
+
+    const reportRows = getReportRows(data) || [];
+
+    const selectTab = (tab: ReportTab) => {
+        setData(null);
+        setErrorMessage('');
+        setActiveTab(tab);
     };
 
     return (
@@ -82,7 +133,7 @@ export default function ReportsPage() {
                     className="flex items-center gap-2 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-white rounded-lg transition-colors border border-zinc-700"
                 >
                     <Download className="h-4 w-4" />
-                    Export CSV
+                    Export Excel
                 </button>
             </div>
 
@@ -90,16 +141,19 @@ export default function ReportsPage() {
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-zinc-900/50 border border-white/5 p-2 rounded-xl">
                 <div className="flex bg-zinc-950 p-1 rounded-lg border border-zinc-800 w-full sm:w-auto overflow-x-auto">
                     {([
-                        { key: 'attendance', label: 'Attendance' },
-                        { key: 'overtime', label: 'Overtime' },
-                        { key: 'lateness', label: 'Lateness' },
+                        { key: 'exceptions', label: 'Exceptions', icon: AlertTriangle },
+                        { key: 'attendance', label: 'Attendance', icon: undefined },
+                        { key: 'overtime', label: 'Overtime', icon: undefined },
+                        { key: 'lateness', label: 'Lateness', icon: undefined },
                         { key: 'geofence-violations', label: 'Geofence Violations', icon: Shield },
                         { key: 'location-accuracy', label: 'Location Accuracy', icon: TrendingUp },
                         { key: 'location-history', label: 'Location History', icon: MapPin },
+                        { key: 'analytics', label: 'Operations', icon: BarChart3 },
+                        { key: 'capacity', label: 'Capacity', icon: TrendingUp },
                     ] as const).map(({ key, label, icon: Icon }) => (
                         <button
                             key={key}
-                            onClick={() => setActiveTab(key as any)}
+                            onClick={() => selectTab(key)}
                             className={`flex items-center gap-1.5 flex-1 sm:flex-none px-4 py-1.5 rounded-md text-sm font-medium transition-all ${activeTab === key
                                     ? 'bg-zinc-800 text-white shadow-sm'
                                     : 'text-zinc-400 hover:text-white'
@@ -135,11 +189,17 @@ export default function ReportsPage() {
 
             {/* Content Area */}
             <div className="bg-zinc-900/50 border border-white/5 rounded-2xl p-6 min-h-[400px]">
-                {loading ? (
+                {errorMessage ? (
+                    <div role="alert" className="flex min-h-[300px] flex-col items-center justify-center gap-3 text-center">
+                        <AlertTriangle className="h-7 w-7 text-amber-400" />
+                        <p className="max-w-xl text-sm text-zinc-300">{errorMessage}</p>
+                        <button type="button" onClick={() => void fetchReport()} className="rounded-md border border-zinc-700 px-3 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800">Try again</button>
+                    </div>
+                ) : loading ? (
                     <div className="flex items-center justify-center h-full min-h-[300px]">
                         <div className="animate-spin h-8 w-8 border-2 border-teal-500 rounded-full border-t-transparent"></div>
                     </div>
-                ) : !data || (Array.isArray(data) && data.length === 0) || (data.report && data.report.length === 0) || (data.violations && data.violations.length === 0) ? (
+                ) : !data || (Array.isArray(data) && data.length === 0) || (data.rows && data.rows.length === 0) || (data.report && data.report.length === 0) || (data.violations && data.violations.length === 0) ? (
                     <div className="flex flex-col items-center justify-center h-full min-h-[300px] text-zinc-500 gap-4">
                         <div className="p-4 rounded-full bg-zinc-800/50">
                             <BarChart3 className="h-8 w-8 text-zinc-600" />
@@ -150,6 +210,42 @@ export default function ReportsPage() {
                     <div className="space-y-6">
 
                         {/* Conditional Rendering based on Report Type */}
+                        {activeTab === 'exceptions' && (
+                            <div className="space-y-5">
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-px overflow-hidden rounded-lg border border-zinc-800 bg-zinc-800">
+                                    {[
+                                        ['Exceptions', data.summary?.totalExceptions || 0],
+                                        ['People affected', data.summary?.affectedPeople || 0],
+                                        ['Days requiring review', data.summary?.affectedDays || 0],
+                                    ].map(([name, value]) => (
+                                        <div key={String(name)} className="bg-zinc-950 px-4 py-3">
+                                            <div className="text-xs text-zinc-500">{name}</div>
+                                            <div className="mt-1 text-xl font-semibold text-white">{value}</div>
+                                        </div>
+                                    ))}
+                                </div>
+                                <div className="overflow-x-auto border border-zinc-800 rounded-lg">
+                                    <table className="w-full text-sm text-left">
+                                        <thead className="text-xs text-zinc-500 bg-zinc-950 border-b border-zinc-800">
+                                            <tr><th className="px-4 py-3">Date</th><th className="px-4 py-3">Employee</th><th className="px-4 py-3">Team</th><th className="px-4 py-3">Time</th><th className="px-4 py-3">Review needed</th><th className="px-4 py-3">Source</th></tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-zinc-800">
+                                            {(data.rows || []).map((row: any, index: number) => (
+                                                <tr key={`${row.userId}-${row.date}-${index}`} className="bg-zinc-900/30 hover:bg-zinc-800/40">
+                                                    <td className="px-4 py-3 text-zinc-300 whitespace-nowrap">{row.date}</td>
+                                                    <td className="px-4 py-3"><div className="font-medium text-white">{row.userName}</div><div className="text-xs text-zinc-500">{row.userEmail}</div></td>
+                                                    <td className="px-4 py-3 text-zinc-400">{row.teamName}</td>
+                                                    <td className="px-4 py-3 text-zinc-300 whitespace-nowrap">{Math.floor(row.workMinutes / 60)}h {row.workMinutes % 60}m</td>
+                                                    <td className="px-4 py-3 text-zinc-300">{row.exceptions.map((item: any) => item.type.replaceAll('_', ' ')).join(', ')}</td>
+                                                    <td className="px-4 py-3 text-zinc-400">{row.sources.join(', ')}</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        )}
+
                         {activeTab === 'attendance' && (
                             <div className="overflow-x-auto">
                                 <table className="w-full text-sm text-left">
@@ -164,14 +260,14 @@ export default function ReportsPage() {
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-zinc-800/50">
-                                        {(data.report || data || []).map((row: any, i: number) => (
+                                        {reportRows.map((row: any, i: number) => (
                                             <tr key={i} className="hover:bg-zinc-800/30">
-                                                <td className="px-4 py-3 font-medium text-white">{row.user?.name || 'Unknown'}</td>
-                                                <td className="px-4 py-3 text-zinc-400">{row.user?.department || 'N/A'}</td>
-                                                <td className="px-4 py-3 text-right text-emerald-400">{row.presentDays}</td>
+                                                <td className="px-4 py-3 font-medium text-white">{row.user?.name || row.userName || 'Unknown'}</td>
+                                                <td className="px-4 py-3 text-zinc-400">{row.user?.department || row.teamName || 'N/A'}</td>
+                                                <td className="px-4 py-3 text-right text-emerald-400">{row.presentDays ?? row.daysWorked ?? 0}</td>
                                                 <td className="px-4 py-3 text-right text-zinc-300">{row.avgStartTime || '--:--'}</td>
                                                 <td className="px-4 py-3 text-right text-zinc-300">{row.avgEndTime || '--:--'}</td>
-                                                <td className="px-4 py-3 text-right font-mono text-white">{Math.round(row.totalMinutes / 60)}h</td>
+                                                <td className="px-4 py-3 text-right font-mono text-white">{Math.round(row.totalMinutes != null ? row.totalMinutes / 60 : row.totalHours || 0)}h</td>
                                             </tr>
                                         ))}
                                     </tbody>
@@ -191,12 +287,12 @@ export default function ReportsPage() {
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-zinc-800/50">
-                                        {(data.report || data || []).map((row: any, i: number) => (
+                                        {reportRows.map((row: any, i: number) => (
                                             <tr key={i} className="hover:bg-zinc-800/30">
-                                                <td className="px-4 py-3 font-medium text-white">{row.user?.name}</td>
-                                                <td className="px-4 py-3 text-right text-amber-400 font-bold">{Math.round(row.totalOvertimeMinutes / 60)}h</td>
-                                                <td className="px-4 py-3 text-right text-zinc-300">{row.overtimeDays}</td>
-                                                <td className="px-4 py-3 text-right text-zinc-300">{Math.round(row.maxOvertimeMinutes / 60)}h</td>
+                                                <td className="px-4 py-3 font-medium text-white">{row.user?.name || row.userName}</td>
+                                                <td className="px-4 py-3 text-right text-amber-400 font-bold">{row.totalOvertimeMinutes != null ? Math.round(row.totalOvertimeMinutes / 60) : Number(row.totalOvertimeHours || 0).toFixed(1)}h</td>
+                                                <td className="px-4 py-3 text-right text-zinc-300">{row.overtimeDays ?? row.occurrences ?? 0}</td>
+                                                <td className="px-4 py-3 text-right text-zinc-300">{row.maxOvertimeMinutes != null ? Math.round(row.maxOvertimeMinutes / 60) : Number(row.maxOvertimeHours || 0).toFixed(1)}h</td>
                                             </tr>
                                         ))}
                                     </tbody>
@@ -206,20 +302,20 @@ export default function ReportsPage() {
 
                         {activeTab === 'lateness' && (
                             <div className="grid grid-cols-1 gap-4">
-                                {(data.report || data || []).map((row: any, i: number) => (
+                                {reportRows.map((row: any, i: number) => (
                                     <div key={i} className="flex items-center justify-between p-4 bg-zinc-950/50 border border-zinc-800 rounded-lg">
                                         <div className="flex items-center gap-4">
                                             <div className="p-2 bg-red-500/10 text-red-500 rounded-lg">
                                                 <Clock className="h-5 w-5" />
                                             </div>
                                             <div>
-                                                <div className="font-medium text-white">{row.user?.name}</div>
+                                                <div className="font-medium text-white">{row.user?.name || row.userName}</div>
                                                 <div className="text-xs text-zinc-500">{row.lateDays} Late Arrivals</div>
                                             </div>
                                         </div>
                                         <div className="text-right">
-                                            <div className="text-lg font-bold text-red-400">{row.totalLateMinutes}m</div>
-                                            <div className="text-xs text-zinc-500">Total Delay</div>
+                                            <div className="text-lg font-bold text-red-400">{row.totalLateMinutes != null ? `${row.totalLateMinutes}m` : `${row.earlyDepartures || 0} / ${row.incompleteEntries || 0}`}</div>
+                                            <div className="text-xs text-zinc-500">Early / incomplete</div>
                                         </div>
                                     </div>
                                 ))}
@@ -353,6 +449,35 @@ export default function ReportsPage() {
                                         </div>
                                     ))}
                                 </div>
+                            </div>
+                        )}
+
+                        {activeTab === 'analytics' && data && (
+                            <div className="grid gap-6 lg:grid-cols-2">
+                                <div>
+                                    <h3 className="text-sm font-semibold text-white">Exception queue</h3>
+                                    <div className="mt-3 space-y-2">{data.exceptions?.map((row: any) => <div key={`${row._id.type}-${row._id.status}`} className="flex justify-between rounded-lg border border-zinc-800 bg-zinc-950/50 px-3 py-2 text-sm"><span className="capitalize text-zinc-300">{row._id.type.replaceAll('_', ' ')} · {row._id.status.replaceAll('_', ' ')}</span><span className="text-zinc-500">{row.count}</span></div>)}</div>
+                                </div>
+                                <div>
+                                    <h3 className="text-sm font-semibold text-white">Timesheet aging</h3>
+                                    <div className="mt-3 space-y-2">{data.timesheetAging?.slice(0, 12).map((row: any) => <div key={row._id} className="flex justify-between rounded-lg border border-zinc-800 bg-zinc-950/50 px-3 py-2 text-sm"><span className="text-zinc-300">{row.userName || row.userId} · {row.status}</span><span className={row.ageDays > 7 ? 'text-amber-400' : 'text-zinc-500'}>{row.ageDays} days</span></div>)}</div>
+                                </div>
+                                <div>
+                                    <h3 className="text-sm font-semibold text-white">Payroll transfer</h3>
+                                    <div className="mt-3 flex flex-wrap gap-3">{data.payrollTransfers?.map((row: any) => <div key={row._id || 'unknown'} className="rounded-lg border border-zinc-800 bg-zinc-950/50 p-3"><div className="text-xs text-zinc-500">{row._id || 'not queued'}</div><div className="mt-1 text-lg font-semibold text-white">{row.count}</div></div>)}</div>
+                                </div>
+                                <div>
+                                    <h3 className="text-sm font-semibold text-white">Presence evidence health</h3>
+                                    <p className="mt-1 text-xs text-zinc-500">Availability only—never productivity scoring.</p>
+                                    <div className="mt-3 space-y-2">{data.presenceEvidenceHealth?.map((row: any) => <div key={`${row._id.appId}-${row._id.status}`} className="flex justify-between text-sm"><span className="text-zinc-300">{row._id.appId} · {row._id.status}</span><span className="text-zinc-500">{row.sessions} sessions</span></div>)}</div>
+                                </div>
+                            </div>
+                        )}
+
+                        {activeTab === 'capacity' && data && (
+                            <div>
+                                <div className="mb-4 rounded-lg border border-zinc-800 bg-zinc-950/50 p-4 text-sm text-zinc-400">{data.explanation}</div>
+                                <div className="space-y-2">{data.rows?.map((row: any) => <div key={row._id} className="flex items-center justify-between rounded-lg border border-zinc-800 px-4 py-3"><div><div className="text-sm font-medium text-white">{row._id}</div><div className="mt-1 text-xs text-zinc-500">{row.shiftCount} shifts · threshold {Number(data.thresholdHours).toFixed(1)}h</div></div><div className={`text-sm font-semibold ${row.warning ? 'text-amber-400' : 'text-teal-400'}`}>{Number(row.scheduledHours).toFixed(1)}h{row.warning ? ` (+${Number(row.excessHours).toFixed(1)}h)` : ''}</div></div>)}</div>
                             </div>
                         )}
 

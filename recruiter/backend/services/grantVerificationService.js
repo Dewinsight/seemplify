@@ -60,7 +60,17 @@ class GrantVerificationService {
 
       // Verify with Nylas API
       try {
-        const grantInfo = await this.nylasService.getGrantInfo(user.nylasGrantId);
+        let accountCredentials = null;
+        if (user.nylasAccountId) {
+          const NylasAccount = require('../models/NylasAccount');
+          const account = await NylasAccount.findById(user.nylasAccountId).select('+apiKey');
+          if (!account?.apiKey) {
+            return { valid: false, error: 'Linked calendar account credentials are unavailable',
+              requiresReauth: false, temporaryError: true, user };
+          }
+          accountCredentials = { apiKey: account.apiKey, region: account.region, clientId: account.clientId };
+        }
+        const grantInfo = await this.nylasService.getGrantInfo(user.nylasGrantId, accountCredentials);
         
         if (grantInfo && grantInfo.status === 'valid') {
           // Update user status to valid if it was previously invalid
@@ -92,7 +102,8 @@ class GrantVerificationService {
         console.error('Nylas API error during grant verification:', apiError);
         
         // Check if it's a 404 (grant not found) or 401 (invalid grant)
-        if (apiError.status === 404 || apiError.status === 401) {
+        const status = apiError.statusCode || apiError.status;
+        if (status === 404 || status === 401) {
           user.nylasGrantStatus = 'invalid';
           user.calendarConnected = false;
           await user.save();

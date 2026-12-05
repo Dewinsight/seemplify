@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const Schema = mongoose.Schema;
+const { defaultSchedulingSettings } = require('../services/schedulingPolicyService');
 
 /**
  * AttendancePolicy Model
@@ -49,6 +50,18 @@ const OvertimeSchema = new Schema({
         type: Boolean,
         default: true
     },
+    minimumIncrementMinutes: {
+        type: Number,
+        default: 0,
+        min: 0,
+        max: 240,
+    },
+    dailyLimitHours: {
+        type: Number,
+        default: null,
+        min: 0,
+        max: 24,
+    },
 }, { _id: false });
 
 // Grace period configuration
@@ -79,6 +92,54 @@ const GeofenceLocationSchema = new Schema({
     },
 }, { _id: false });
 
+const ApprovalLevelSchema = new Schema({
+    name: { type: String, required: true },
+    approverType: {
+        type: String,
+        enum: ['line_manager', 'department_head', 'hr', 'explicit'],
+        default: 'line_manager',
+    },
+    approverId: String,
+    approverName: String,
+    approverEmail: String,
+}, { _id: false });
+
+const ApprovalDelegationSchema = new Schema({
+    fromUserId: { type: String, required: true },
+    toUserId: { type: String, required: true },
+    startsAt: { type: Date, required: true },
+    endsAt: { type: Date, required: true },
+}, { _id: false });
+
+const SchedulingRequestPolicySchema = new Schema({
+    approvalRequired: { type: Boolean, default: true },
+    approvalMode: { type: String, enum: ['single', 'multi'], default: 'single' },
+    approvalLevels: {
+        type: [ApprovalLevelSchema],
+        default: () => [{ name: 'Line manager', approverType: 'line_manager' }],
+        validate: {
+            validator: levels => Array.isArray(levels) && levels.length > 0 && levels.length <= 10,
+            message: 'Between one and ten approval levels are required',
+        },
+    },
+}, { _id: false });
+
+const SchedulingSettingsSchema = new Schema({
+    usePublishedShiftsAsAttendanceSchedule: { type: Boolean, default: true },
+    enforceAvailability: { type: Boolean, default: true },
+    requireAvailabilityRecord: { type: Boolean, default: false },
+    enforceMinimumRest: { type: Boolean, default: true },
+    enforceMaximumWeeklyHours: { type: Boolean, default: true },
+    allowConflictOverride: { type: Boolean, default: false },
+    allowEmployeeRelease: { type: Boolean, default: true },
+    allowShiftSwap: { type: Boolean, default: true },
+    requestPolicies: {
+        cover: { type: SchedulingRequestPolicySchema, default: () => ({}) },
+        release: { type: SchedulingRequestPolicySchema, default: () => ({}) },
+        swap: { type: SchedulingRequestPolicySchema, default: () => ({}) },
+    },
+}, { _id: false });
+
 const AttendancePolicySchema = new Schema({
     // Organization (from IdP)
     organizationId: {
@@ -90,7 +151,6 @@ const AttendancePolicySchema = new Schema({
     organizationName: {
         type: String
     },
-
     // Work Schedule
     workSchedule: {
         type: {
@@ -106,6 +166,12 @@ const AttendancePolicySchema = new Schema({
             type: Number,
             default: 40
         },
+        maximumHoursPerWeek: {
+            type: Number,
+            default: 48,
+            min: 0,
+            max: 168,
+        },
         workDays: {
             type: [Number],
             default: [1, 2, 3, 4, 5]  // Monday to Friday (0=Sunday)
@@ -119,11 +185,26 @@ const AttendancePolicySchema = new Schema({
     // Grace Periods
     gracePeriod: GracePeriodSchema,
 
+    restRules: {
+        minimumMinutesBetweenShifts: { type: Number, default: 660, min: 0, max: 1440 },
+    },
+
+    schedulingSettings: {
+        type: SchedulingSettingsSchema,
+        default: defaultSchedulingSettings,
+    },
+
+    breakRules: {
+        requiredAfterMinutes: { type: Number, default: 360, min: 0, max: 1440 },
+        minimumBreakMinutes: { type: Number, default: 30, min: 0, max: 1440 },
+        paid: { type: Boolean, default: false },
+    },
+
     // Timesheet Settings
     timesheetSettings: {
         periodType: {
             type: String,
-            enum: ['weekly', 'bi-weekly', 'monthly'],
+            enum: ['daily', 'weekly', 'fortnightly', 'bi-weekly', 'semi-monthly', 'monthly'],
             default: 'weekly'
         },
         autoSubmit: {
@@ -142,6 +223,29 @@ const AttendancePolicySchema = new Schema({
             type: Number,
             default: 3  // Days after submission
         },
+        approvalMode: {
+            type: String,
+            enum: ['single', 'multi'],
+            default: 'single',
+        },
+        approvalLevels: {
+            type: [ApprovalLevelSchema],
+            default: () => [{ name: 'Line manager', approverType: 'line_manager' }],
+            validate: {
+                validator: levels => Array.isArray(levels) && levels.length > 0 && levels.length <= 10,
+                message: 'Between one and ten approval levels are required',
+            },
+        },
+        approvalDelegations: {
+            type: [ApprovalDelegationSchema],
+            default: () => [],
+            validate: {
+                validator: delegations => Array.isArray(delegations)
+                    && delegations.length <= 100
+                    && delegations.every(item => new Date(item.endsAt) >= new Date(item.startsAt)),
+                message: 'Approval delegation dates are invalid',
+            },
+        },
     },
 
     // Clock Settings
@@ -158,11 +262,40 @@ const AttendancePolicySchema = new Schema({
             type: Boolean,
             default: true
         },
+        enforceClockInWindow: { type: Boolean, default: false },
+        earliestClockInMinutes: { type: Number, min: 0, max: 720, default: 60 },
+        latestClockInMinutes: { type: Number, min: 0, max: 720, default: 240 },
+        nonWorkingDayClockIn: {
+            type: String,
+            enum: ['allow', 'warn', 'block'],
+            default: 'warn'
+        },
         autoClockOut: {
             enabled: { type: Boolean, default: false },
             afterHours: { type: Number, default: 10 },  // Auto clock out after 10 hours
             warningMinutesBefore: { type: Number, default: 30 }, // Warning email before auto clock-out
         },
+        rounding: {
+            enabled: { type: Boolean, default: false },
+            incrementMinutes: { type: Number, default: 5, min: 1, max: 60 },
+            mode: {
+                type: String,
+                enum: ['nearest', 'up', 'down'],
+                default: 'nearest',
+            },
+        },
+        maximumLocationAccuracyMeters: {
+            type: Number,
+            default: 250,
+            min: 1,
+            max: 10000,
+        },
+    },
+
+    breakRules: {
+        requiredAfterMinutes: { type: Number, min: 0, max: 1440, default: 360 },
+        minimumBreakMinutes: { type: Number, min: 0, max: 480, default: 20 },
+        maximumContinuousWorkMinutes: { type: Number, min: 0, max: 1440, default: 360 },
     },
 
     // Geofencing (future feature)
@@ -185,6 +318,10 @@ const AttendancePolicySchema = new Schema({
         emailOnRejection: { type: Boolean, default: true },
         reminderBeforeDeadline: { type: Boolean, default: true },
         reminderHoursBefore: { type: Number, default: 24 },
+        clockInReminder: { type: Boolean, default: true },
+        clockInReminderMinutesAfter: { type: Number, min: 0, max: 240, default: 15 },
+        clockOutReminder: { type: Boolean, default: true },
+        clockOutReminderMinutesAfter: { type: Number, min: 0, max: 240, default: 0 },
         managerReports: {
             enabled: { type: Boolean, default: true },
             frequency: {
@@ -195,6 +332,41 @@ const AttendancePolicySchema = new Schema({
             sendHourUtc: { type: Number, default: 9 }, // 0-23
             includeExcel: { type: Boolean, default: true },
         },
+    },
+
+    payroll: {
+        enabled: { type: Boolean, default: true },
+        holidayRateMultiplier: { type: Number, default: 1, min: 0, max: 10 },
+        payCodes: {
+            regular: { type: String, default: 'REGULAR' },
+            overtime: { type: String, default: 'OVERTIME' },
+            unpaidBreak: { type: String, default: 'UNPAID_BREAK' },
+            holiday: { type: String, default: 'HOLIDAY' },
+            allowance: { type: String, default: 'ALLOWANCE' },
+            differential: { type: String, default: 'DIFFERENTIAL' },
+        },
+    },
+
+    presence: {
+        enabled: { type: Boolean, default: true },
+        rawEventRetentionDays: { type: Number, default: 90, min: 1, max: 90 },
+        dailySummaryRetentionDays: { type: Number, default: 730, min: 30, max: 2555 },
+    },
+
+    // Organization defaults used by calculations and rule selection.
+    timezone: {
+        type: String,
+        default: 'Africa/Lagos',
+        trim: true,
+    },
+    jurisdiction: {
+        countryCode: { type: String, default: 'NG', uppercase: true, trim: true },
+        subdivisionCode: { type: String, trim: true },
+    },
+    activeRulePack: {
+        rulePackId: { type: Schema.Types.ObjectId, ref: 'AttendanceRulePack' },
+        version: Number,
+        appliedAt: Date,
     },
 
     // Created/Updated by
@@ -229,10 +401,13 @@ AttendancePolicySchema.statics.getOrCreateDefault = async function (organization
             organizationId,
             organizationName,
             createdBy: creatorId,
+            timezone: 'Africa/Lagos',
+            jurisdiction: { countryCode: 'NG' },
             workSchedule: {
                 type: 'fixed',
                 standardHoursPerDay: 8,
                 standardHoursPerWeek: 40,
+                maximumHoursPerWeek: 48,
                 workDays: [1, 2, 3, 4, 5],
                 defaultShift: {
                     name: 'Standard Shift',
@@ -252,11 +427,23 @@ AttendancePolicySchema.statics.getOrCreateDefault = async function (organization
                 lateArrival: 15,
                 earlyDeparture: 15,
             },
+            schedulingSettings: defaultSchedulingSettings(),
         });
 
         await policy.save();
     }
 
+    // Mongoose can hydrate defaults for a legacy document without persisting
+    // them. Store the seeded policy so every service observes the same values.
+    await this.updateOne(
+        { organizationId, schedulingSettings: { $exists: false } },
+        { $set: { schedulingSettings: defaultSchedulingSettings() } }
+    );
+    await this.updateOne(
+        { organizationId, 'workSchedule.maximumHoursPerWeek': { $exists: false } },
+        { $set: { 'workSchedule.maximumHoursPerWeek': 48 } }
+    );
+    if (!policy.schedulingSettings) policy = await this.findOne({ organizationId });
     return policy;
 };
 
