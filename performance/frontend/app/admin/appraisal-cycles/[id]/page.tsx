@@ -208,7 +208,7 @@ export default function AppraisalCycleDetailsPage() {
                                             </Box>
                                             <Box sx={{ flex: 1 }}>
                                                 <Typography variant="body2" color="text.secondary">
-                                                    {phase.startDate ? new Date(phase.startDate).toLocaleDateString() : 'Not set'} - {phase.endDate ? new Date(phase.endDate).toLocaleDateString() : 'Not set'}
+                                                    {phase.startDate ? new Date(phase.startDate).toLocaleDateString(undefined, { timeZone: 'UTC' }) : 'Not set'} - {phase.endDate ? new Date(phase.endDate).toLocaleDateString(undefined, { timeZone: 'UTC' }) : 'Not set'}
                                                 </Typography>
                                             </Box>
                                             {phase.isActive && <Chip label="Active" color="success" size="small" />}
