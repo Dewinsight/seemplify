@@ -17,7 +17,18 @@ const MAX_NAME_LENGTH = 100;
 // The shared primary and destructive colours fall just under 4.5:1 with
 // white text (destructive in light mode, primary in dark mode). These
 // overrides darken them for this panel only, without touching the tokens.
-const PRIMARY_CONTRAST = 'dark:bg-[hsl(239_84%_60%)] dark:hover:bg-[hsl(239_84%_55%)]';
+// The shared hover (primary at 90% opacity) also drops to 4.45:1 in light
+// mode, so the hover here darkens the primary instead of fading it.
+const PRIMARY_CONTRAST = 'hover:bg-[color:color-mix(in_srgb,hsl(var(--primary))_88%,black)] dark:bg-[hsl(239_84%_60%)] dark:hover:bg-[hsl(239_84%_55%)]';
+
+// Dialogs must fit a short viewport (200% zoom, a phone held sideways): the
+// panel never grows past the screen, the title and buttons stay put and only
+// the middle scrolls.
+const DIALOG_OVERLAY = 'fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4';
+const DIALOG_PANEL = 'flex max-h-full w-full max-w-md flex-col rounded-lg border border-border bg-background shadow-xl outline-none';
+const DIALOG_HEADER = 'shrink-0 px-5 pt-5 sm:px-6 sm:pt-6';
+const DIALOG_BODY = 'min-h-0 flex-1 overflow-y-auto px-5 pb-1 sm:px-6';
+const DIALOG_FOOTER = 'flex shrink-0 flex-wrap justify-end gap-2 border-t border-border px-5 py-3 sm:px-6 sm:py-4';
 const DESTRUCTIVE_CONTRAST = 'bg-red-700 text-white hover:bg-red-800 dark:bg-destructive dark:hover:bg-destructive/90';
 
 function utcDate(date: string) {
@@ -162,7 +173,12 @@ function HolidayFormDialog({
         setErrors({});
         setConflicts(found);
         setSaving(false);
-        requestAnimationFrame(() => conflictRef.current?.focus());
+        // Start the callout at its heading: on a short screen it can be
+        // taller than the scroll area, and plain focus would show its end.
+        requestAnimationFrame(() => {
+          conflictRef.current?.focus({ preventScroll: true });
+          conflictRef.current?.scrollIntoView({ block: 'start' });
+        });
         return;
       }
       setConflicts(null);
@@ -180,75 +196,79 @@ function HolidayFormDialog({
 
   // Rendered on <body> so no parent spacing or overflow can shift the overlay.
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className="w-full max-w-md rounded-lg border border-border bg-background shadow-xl outline-none">
-        <form onSubmit={save} noValidate className="p-6">
+    <div className={DIALOG_OVERLAY}>
+      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className={DIALOG_PANEL}>
+        <div className={DIALOG_HEADER}>
           <h3 id={titleId} className="text-lg font-semibold">{holiday ? 'Edit public holiday' : 'Add public holiday'}</h3>
-          {holiday?.needsConfirmation && (
-            <p className="mt-2 text-sm text-muted-foreground">This date is an estimate. Check it against the Federal Government’s announcement. Saving confirms it.</p>
-          )}
-          {errors.form && <p role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{errors.form}</p>}
-          <div className="mt-5 space-y-4">
-            <div>
-              <label htmlFor={`${ids}-name`} className="text-sm font-medium">Name</label>
-              <input
-                id={`${ids}-name`}
-                ref={(node) => { nameRef.current = node; initialFocusRef.current = node; }}
-                value={name}
-                maxLength={MAX_NAME_LENGTH}
-                onChange={(event) => { setName(event.target.value); if (errors.name) setErrors({ ...errors, name: undefined }); }}
-                aria-invalid={Boolean(errors.name)}
-                aria-describedby={errors.name ? nameErrorId : undefined}
-                autoComplete="off"
-                className={cn('mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2', errors.name ? 'border-red-600 dark:border-red-400' : 'border-input')}
-                placeholder="Democracy Day"
-              />
-              {errors.name && <p id={nameErrorId} className="mt-1 text-sm text-red-700 dark:text-red-300">{errors.name}</p>}
-            </div>
-            <div>
-              <label htmlFor={`${ids}-date`} className="text-sm font-medium">Date</label>
-              <input
-                id={`${ids}-date`}
-                ref={dateRef}
-                type="date"
-                value={date}
-                onChange={(event) => { setDate(event.target.value); clearConflicts(); if (errors.date) setErrors({ ...errors, date: undefined }); }}
-                aria-invalid={Boolean(errors.date)}
-                aria-describedby={[errors.date ? dateErrorId : '', dateInYear ? dateHintId : ''].filter(Boolean).join(' ') || undefined}
-                className={cn('mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2', errors.date ? 'border-red-600 dark:border-red-400' : 'border-input')}
-              />
-              {errors.date && <p id={dateErrorId} className="mt-1 text-sm text-red-700 dark:text-red-300">{errors.date}</p>}
-              {dateInYear && !errors.date && <p id={dateHintId} className="mt-1 text-xs text-muted-foreground">This date is outside {year}, so it won’t show in the {year} list.</p>}
-            </div>
-            <div className="flex items-start gap-3 rounded-md border border-border p-3">
-              <input
-                id={`${ids}-repeat`}
-                type="checkbox"
-                checked={isRecurring}
-                onChange={(event) => { setIsRecurring(event.target.checked); clearConflicts(); if (errors.date) setErrors({ ...errors, date: undefined }); }}
-                aria-describedby={repeatHintId}
-                className="mt-0.5 h-4 w-4 rounded border-input focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              />
+        </div>
+        <form onSubmit={save} noValidate className="flex min-h-0 flex-1 flex-col">
+          <div className={DIALOG_BODY}>
+            {holiday?.needsConfirmation && (
+              <p className="mt-2 text-sm text-muted-foreground">This date is an estimate. Check it against the Federal Government’s announcement. Saving confirms it.</p>
+            )}
+            {errors.form && <p role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{errors.form}</p>}
+            <div className="mt-4 space-y-4">
               <div>
-                <label htmlFor={`${ids}-repeat`} className="text-sm font-medium">Repeat every year</label>
-                <p id={repeatHintId} className="mt-0.5 text-xs text-muted-foreground">For fixed dates such as Christmas Day. Leave it off for dates that move, such as Easter or Eid.</p>
+                <label htmlFor={`${ids}-name`} className="text-sm font-medium">Name</label>
+                <input
+                  id={`${ids}-name`}
+                  ref={(node) => { nameRef.current = node; initialFocusRef.current = node; }}
+                  value={name}
+                  maxLength={MAX_NAME_LENGTH}
+                  onChange={(event) => { setName(event.target.value); if (errors.name) setErrors({ ...errors, name: undefined }); }}
+                  aria-invalid={Boolean(errors.name)}
+                  aria-describedby={errors.name ? nameErrorId : undefined}
+                  autoComplete="off"
+                  className={cn('mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2', errors.name ? 'border-red-600 dark:border-red-400' : 'border-input')}
+                  placeholder="Democracy Day"
+                />
+                {errors.name && <p id={nameErrorId} className="mt-1 text-sm text-red-700 dark:text-red-300">{errors.name}</p>}
+              </div>
+              <div>
+                <label htmlFor={`${ids}-date`} className="text-sm font-medium">Date</label>
+                <input
+                  id={`${ids}-date`}
+                  ref={dateRef}
+                  type="date"
+                  value={date}
+                  onChange={(event) => { setDate(event.target.value); clearConflicts(); if (errors.date) setErrors({ ...errors, date: undefined }); }}
+                  aria-invalid={Boolean(errors.date)}
+                  aria-describedby={[errors.date ? dateErrorId : '', dateInYear ? dateHintId : ''].filter(Boolean).join(' ') || undefined}
+                  className={cn('mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2', errors.date ? 'border-red-600 dark:border-red-400' : 'border-input')}
+                />
+                {errors.date && <p id={dateErrorId} className="mt-1 text-sm text-red-700 dark:text-red-300">{errors.date}</p>}
+                {dateInYear && !errors.date && <p id={dateHintId} className="mt-1 text-xs text-muted-foreground">This date is outside {year}, so it won’t show in the {year} list.</p>}
+              </div>
+              <div className="flex items-start gap-3 rounded-md border border-border p-3">
+                <input
+                  id={`${ids}-repeat`}
+                  type="checkbox"
+                  checked={isRecurring}
+                  onChange={(event) => { setIsRecurring(event.target.checked); clearConflicts(); if (errors.date) setErrors({ ...errors, date: undefined }); }}
+                  aria-describedby={repeatHintId}
+                  className="mt-0.5 h-4 w-4 rounded border-input focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                />
+                <div>
+                  <label htmlFor={`${ids}-repeat`} className="text-sm font-medium">Repeat every year</label>
+                  <p id={repeatHintId} className="mt-0.5 text-xs text-muted-foreground">For fixed dates such as Christmas Day. Leave it off for dates that move, such as Easter or Eid.</p>
+                </div>
               </div>
             </div>
+            {conflicts && (
+              <div ref={conflictRef} tabIndex={-1} role="group" aria-labelledby={`${ids}-conflict-title`} aria-describedby={`${ids}-conflict-list ${ids}-conflict-body`} className="mt-5 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+                <p id={`${ids}-conflict-title`} className="font-medium">
+                  {conflicts.length === 1 ? 'This day already has a holiday for one year only' : `This day already has ${conflicts.length} holidays for single years`}
+                </p>
+                <ul id={`${ids}-conflict-list`} className="mt-2 list-disc space-y-0.5 pl-5">
+                  {conflicts.map((conflict) => <li key={conflict.id}>{conflict.name || 'Holiday'}, {longDate(conflict.date)}</li>)}
+                </ul>
+                <p id={`${ids}-conflict-body`} className="mt-2">
+                  A holiday that repeats every year replaces {conflicts.length === 1 ? 'it, so that year stays a holiday' : 'them, so those years stay holidays'}.
+                </p>
+              </div>
+            )}
           </div>
-          {conflicts && (
-            <div ref={conflictRef} tabIndex={-1} role="group" aria-labelledby={`${ids}-conflict-title`} aria-describedby={`${ids}-conflict-list ${ids}-conflict-body`} className="mt-5 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
-              <p id={`${ids}-conflict-title`} className="font-medium">
-                {conflicts.length === 1 ? 'This day already has a holiday for one year only' : `This day already has ${conflicts.length} holidays for single years`}
-              </p>
-              <ul id={`${ids}-conflict-list`} className="mt-2 list-disc space-y-0.5 pl-5">
-                {conflicts.map((conflict) => <li key={conflict.id}>{conflict.name || 'Holiday'}, {longDate(conflict.date)}</li>)}
-              </ul>
-              <p id={`${ids}-conflict-body`} className="mt-2">
-                A holiday that repeats every year replaces {conflicts.length === 1 ? 'it, so that year stays a holiday' : 'them, so those years stay holidays'}.
-              </p>
-            </div>
-          )}
-          <div className="mt-6 flex flex-wrap justify-end gap-2">
+          <div className={cn(DIALOG_FOOTER, 'mt-4')}>
             {conflicts
               ? <Button type="button" variant="outline" onClick={() => { setConflicts(null); dateRef.current?.focus(); }} disabled={saving}>Go back</Button>
               : <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>}
@@ -295,12 +315,16 @@ function DeleteHolidayDialog({
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div ref={dialogRef} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby={`${ids}-title`} aria-describedby={`${ids}-body`} className="w-full max-w-md rounded-lg border border-border bg-background p-6 shadow-xl outline-none">
-        <h3 id={`${ids}-title`} className="text-lg font-semibold">Delete {holiday.name}?</h3>
-        <p id={`${ids}-body`} className="mt-2 text-sm text-muted-foreground">Leave requests will count {when} as a working day again.</p>
-        {error && <p role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
-        <div className="mt-6 flex justify-end gap-2">
+    <div className={DIALOG_OVERLAY}>
+      <div ref={dialogRef} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby={`${ids}-title`} aria-describedby={`${ids}-body`} className={DIALOG_PANEL}>
+        <div className={DIALOG_HEADER}>
+          <h3 id={`${ids}-title`} className="text-lg font-semibold">Delete {holiday.name}?</h3>
+        </div>
+        <div className={DIALOG_BODY}>
+          <p id={`${ids}-body`} className="mt-2 text-sm text-muted-foreground">Leave requests will count {when} as a working day again.</p>
+          {error && <p role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+        </div>
+        <div className={cn(DIALOG_FOOTER, 'mt-4')}>
           <Button ref={(node) => { initialFocusRef.current = node; }} type="button" variant="outline" onClick={onClose} disabled={deleting}>Keep holiday</Button>
           <Button type="button" variant="destructive" onClick={confirmDelete} disabled={deleting} className={DESTRUCTIVE_CONTRAST}>{deleting ? 'Deleting…' : 'Delete holiday'}</Button>
         </div>
@@ -364,6 +388,7 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
   const [applyingPreset, setApplyingPreset] = useState(false);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const presetButtonRef = useRef<HTMLButtonElement>(null);
   const yearOptions = [currentYear - 1, currentYear, currentYear + 1, currentYear + 2];
 
   useEffect(() => {
@@ -431,7 +456,7 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
           <p className="mt-1 text-sm text-muted-foreground">Leave requests don’t use up days on these dates. Yearly holidays apply every year; other dates apply only to their own year.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" onClick={applyNigeriaPreset} aria-disabled={presetBusy} className={cn(presetBusy && 'cursor-not-allowed opacity-50')}>
+          <Button ref={presetButtonRef} type="button" variant="outline" onClick={applyNigeriaPreset} aria-disabled={presetBusy} className={cn(presetBusy && 'cursor-not-allowed opacity-50')}>
             <CalendarPlus className="h-4 w-4" aria-hidden="true" />
             {applyingPreset ? 'Adding holidays…' : `Add Nigeria public holidays for ${year}`}
           </Button>
@@ -463,7 +488,7 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
 
       <div aria-live="polite" className="space-y-3">
         {message && <p className="rounded-md border border-border bg-muted/30 px-4 py-3 text-sm">{message}</p>}
-        {presetResult && <PresetSummary result={presetResult} onDismiss={() => setPresetResult(null)} />}
+        {presetResult && <PresetSummary result={presetResult} onDismiss={() => { setPresetResult(null); presetButtonRef.current?.focus(); }} />}
       </div>
       {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 
