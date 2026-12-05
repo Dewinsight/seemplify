@@ -24,7 +24,21 @@ const Schema = mongoose.Schema;
  * - bumps `version` and writes an immutable PayTemplateVersion snapshot with a
  *   sha256 `contentHash` of { inputs, components }.
  * Pass a session (`doc.$session(session)`) to write both in one transaction.
+ *
+ * Concurrent edits: the schema uses optimistic concurrency, and a stale or
+ * racing save rejects with PayTemplateConflictError (statusCode 409) instead
+ * of overwriting another editor's change or leaving a mismatched snapshot.
  */
+
+class PayTemplateConflictError extends Error {
+  constructor(message, { cause } = {}) {
+    super(message);
+    this.name = 'PayTemplateConflictError';
+    this.code = 'PAY_TEMPLATE_CONFLICT';
+    this.statusCode = 409;
+    if (cause) this.cause = cause;
+  }
+}
 
 const SelectOptionSchema = new Schema({
   value: { type: String, required: true, trim: true },
@@ -98,6 +112,7 @@ const PayTemplateSchema = new Schema({
 }, {
   timestamps: true,
   minimize: false,
+  optimisticConcurrency: true,
 });
 
 PayTemplateSchema.index({ organizationId: 1, status: 1 });
@@ -135,10 +150,21 @@ function buildSnapshot(template) {
   return snapshot;
 }
 
-/** sha256 (hex) of the canonical JSON of { inputs, components }. */
+/**
+ * sha256 (hex) of the canonical JSON of everything that changes a calculation:
+ * inputs and components (spec 4.2) plus currency, payFrequency and taxYear
+ * (the tax-year start moves the period index and so cumulative tax).
+ * The name, country and entity are labels and are left out.
+ */
 function computeContentHash(template) {
   const snapshot = buildSnapshot(template);
-  const content = JSON.stringify({ components: snapshot.components || [], inputs: snapshot.inputs || [] });
+  const content = JSON.stringify({
+    components: snapshot.components || [],
+    currency: snapshot.currency ?? null,
+    inputs: snapshot.inputs || [],
+    payFrequency: snapshot.payFrequency ?? null,
+    taxYear: snapshot.taxYear ?? null,
+  });
   return crypto.createHash('sha256').update(content).digest('hex');
 }
 
@@ -159,6 +185,20 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
   if (!contentChanged) return;
 
   const session = this.$session() || null;
+  if (!this.isNew) {
+    // Refuse a stale copy before writing a snapshot of it. The update itself is
+    // also guarded by optimistic concurrency for the remaining race window.
+    const current = await this.constructor.findOne({ _id: this._id })
+      .select('__v')
+      .session(session)
+      .lean();
+    if (!current) {
+      throw new PayTemplateConflictError('This pay template no longer exists');
+    }
+    if (current.__v !== this.__v) {
+      throw new PayTemplateConflictError('This pay template was changed by someone else; reload it and apply your edit again');
+    }
+  }
   // Number from the latest stored version, so a version left behind by a
   // failed template write leaves a gap instead of blocking later saves. Two
   // concurrent edits pick the same number and the unique index rejects one.
@@ -184,8 +224,22 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
   this.contentHash = contentHash;
 });
 
+PayTemplateSchema.post('save', function mapSaveConflict(error, doc, next) {
+  if (error && (error.code === 11000 || error.name === 'VersionError')) {
+    return next(new PayTemplateConflictError(
+      'This pay template was changed by someone else; reload it and apply your edit again',
+      { cause: error },
+    ));
+  }
+  return next(error);
+});
+
 PayTemplateSchema.statics.computeContentHash = computeContentHash;
+PayTemplateSchema.statics.PayTemplateConflictError = PayTemplateConflictError;
 PayTemplateSchema.statics.buildSnapshot = buildSnapshot;
 PayTemplateSchema.statics.VERSIONED_PATHS = VERSIONED_PATHS;
 
-module.exports = mongoose.model('PayTemplate', PayTemplateSchema);
+const PayTemplate = mongoose.model('PayTemplate', PayTemplateSchema);
+
+module.exports = PayTemplate;
+module.exports.PayTemplateConflictError = PayTemplateConflictError;
