@@ -26,25 +26,8 @@ jest.mock('../services/attendanceEventService', () => ({ publish: jest.fn(), sub
 // correction flow is covered by its own tests; here it is recorded in memory.
 const mockCorrections = [];
 jest.mock('../routes/exceptions', () => ({
-    findOrCreateDayException: jest.fn(async (_req, timesheet, occurrenceDate, { type }) => ({ type, timesheetId: timesheet._id, occurrenceDate })),
-    applyCorrectionRequest: jest.fn(async (req, exception) => {
-        const changes = req.body.requestedChanges;
-        mockCorrections.push({
-            ...exception,
-            status: 'correction_requested',
-            correctionRequest: {
-                explanation: req.body.explanation,
-                decision: 'pending',
-                requestedChanges: {
-                    ...changes,
-                    clockIn: new Date(changes.clockIn),
-                    clockOut: new Date(changes.clockOut),
-                    ...(changes.breakStart ? { breakStart: new Date(changes.breakStart), breakEnd: new Date(changes.breakEnd) } : {}),
-                },
-            },
-        });
-        return { exception, routing: { recipients: [] } };
-    }),
+    resolveCorrectionReviewers: jest.fn(async () => ({ recipients: [], reason: 'Organization correction queue', fallbackLabel: 'HR' })),
+    notifyCorrectionRequested: jest.fn(async () => {}),
 }));
 
 const { TimeEntry, Timesheet, AttendancePolicy, EmployeeRoster, Shift, SchedulePublication, LeaveSnapshot, AttendanceException } = require('../models');
@@ -135,13 +118,28 @@ function installFakes() {
     jest.spyOn(Timesheet, 'findOrCreateCurrentWeek').mockImplementation(async () => null);
     jest.spyOn(EmployeeRoster, 'findOne').mockImplementation(() => query(() => null));
     jest.spyOn(Timesheet, 'findOrCreateCurrentPeriod').mockImplementation(async () => ({ _id: 'timesheet-1' }));
-    jest.spyOn(AttendanceException, 'exists').mockImplementation(async criteria => mockCorrections.some(item => (
-        item.correctionRequest.decision === 'pending'
-        && item.correctionRequest.requestedChanges.clockIn.getTime() === new Date(criteria['correctionRequest.requestedChanges.clockIn']).getTime()
-    )));
-    jest.spyOn(AttendanceException, 'findOne').mockImplementation(criteria => query(() => mockCorrections.find(item => (
-        item.correctionRequest.decision === criteria['correctionRequest.decision']
-    )) || null));
+    // In-memory missed clock-out fixes (the review route has its own database tests).
+    jest.spyOn(AttendanceException.prototype, 'save').mockImplementation(function save() {
+        if (!mockCorrections.includes(this)) mockCorrections.push(this);
+        return Promise.resolve(this);
+    });
+    const decisionMatches = (item, wanted) => (wanted && typeof wanted === 'object' && wanted.$in ? wanted.$in.includes(item.correctionRequest?.decision) : item.correctionRequest?.decision === wanted);
+    jest.spyOn(AttendanceException, 'exists').mockImplementation(async criteria => mockCorrections.some(item => {
+        if (criteria['correctionRequest.requestedChanges.clockIn']) {
+            return decisionMatches(item, criteria['correctionRequest.decision'])
+                && item.correctionRequest.requestedChanges.clockIn.getTime() === new Date(criteria['correctionRequest.requestedChanges.clockIn']).getTime();
+        }
+        // Another correction pending for the same day.
+        return item.status === 'correction_requested'
+            && item.occurrenceDate >= criteria.occurrenceDate.$gte && item.occurrenceDate < criteria.occurrenceDate.$lt
+            && item.calculation?.missedClockOutEntryId !== criteria['calculation.missedClockOutEntryId'].$ne;
+    }));
+    jest.spyOn(AttendanceException, 'findOne').mockImplementation(criteria => query(() => mockCorrections.find(item => {
+        if (criteria['calculation.missedClockOutEntryId']) {
+            return item.calculation?.missedClockOutEntryId === criteria['calculation.missedClockOutEntryId'] && criteria.status.$in.includes(item.status);
+        }
+        return decisionMatches(item, criteria['correctionRequest.decision']);
+    }) || null));
 }
 const pendingCorrection = () => mockCorrections.find(item => item.correctionRequest.decision === 'pending');
 
@@ -856,7 +854,7 @@ describe('SS-2: manager approval of a missed clock-out', () => {
         const before = store.length;
 
         const correction = pendingCorrection();
-        const applied = await clockRouter.applyApprovedMissedClockOut({ ...correction, userId: 'employee-1', organizationId: 'org-1', userEmail: 'employee@example.com', userName: 'Alex Morgan' });
+        const applied = await clockRouter.applyApprovedMissedClockOut({ ...correction.toObject(), userId: 'employee-1', organizationId: 'org-1', userEmail: 'employee@example.com', userName: 'Alex Morgan' });
 
         expect(applied.entryIds).toHaveLength(1);
         expect(store.length).toBe(before + 2); // one clock_out, one break_end
@@ -874,7 +872,10 @@ describe('SS-2: manager approval of a missed clock-out', () => {
         await call('POST', '/out', { endTime: '2026-11-19T16:30:00Z', note: 'Left at 5:30' });
         expect(clockIn.missedClockOut).toBe(true);
 
-        pendingCorrection().correctionRequest.decision = 'rejected';
+        // As the review route does on rejection.
+        const rejected = pendingCorrection();
+        rejected.correctionRequest.decision = 'rejected';
+        rejected.status = 'open';
         const status = await call('GET', '/status');
         expect(status.body.unresolvedMissedClockOuts).toEqual([
             expect.objectContaining({ entryId: String(clockIn._id), localDate: '2026-11-19' }),
@@ -893,7 +894,7 @@ describe('SS-2: manager approval of a missed clock-out', () => {
         await call('POST', '/out', { endTime: '2026-11-19T17:00:00Z', note: 'Forgot to clock out' });
 
         const correction = pendingCorrection();
-        await clockRouter.applyApprovedMissedClockOut({ ...correction, userId: 'employee-1', organizationId: 'org-1', userEmail: 'employee@example.com', userName: 'Alex Morgan' });
+        await clockRouter.applyApprovedMissedClockOut({ ...correction.toObject(), userId: 'employee-1', organizationId: 'org-1', userEmail: 'employee@example.com', userName: 'Alex Morgan' });
         correction.correctionRequest.decision = 'accepted';
         correction.correctionRequest.reviewedByName = 'Ngozi Bello';
         correction.correctionRequest.reviewedAt = new Date('2026-11-20T09:00:00Z');

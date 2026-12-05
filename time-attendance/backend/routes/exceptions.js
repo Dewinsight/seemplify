@@ -519,11 +519,29 @@ router.post('/:id/review', async (req, res) => {
         const accepted = req.body.accepted === true;
         let applied = null;
         const missedClockOutFix = exception.type === 'missed_clock_out' && exception.calculation?.missedClockOutEntryId;
-        if (accepted && missedClockOutFix) {
-            // Lazy require: clock.js also requires this file.
-            const { applyApprovedMissedClockOut } = require('./clock');
-            applied = await applyApprovedMissedClockOut(exception);
-            if (applied.error) return res.status(applied.status).json({ error: applied.error });
+        if (missedClockOutFix) {
+            // One decision only: two reviewers, or a double click, cannot both act (SS-2 review).
+            const claimed = await AttendanceException.findOneAndUpdate(
+                { _id: exception._id, organizationId: req.organizationId, status: 'correction_requested', 'correctionRequest.decision': 'pending' },
+                { $set: { 'correctionRequest.decision': 'applying' } },
+                { new: true },
+            );
+            if (!claimed) return res.status(409).json({ error: 'This fix has already been decided', code: 'CORRECTION_ALREADY_DECIDED' });
+            const release = () => AttendanceException.updateOne({ _id: exception._id, 'correctionRequest.decision': 'applying' }, { $set: { 'correctionRequest.decision': 'pending' } });
+            if (accepted) {
+                // Lazy require: clock.js also requires this file.
+                const { applyApprovedMissedClockOut } = require('./clock');
+                try {
+                    applied = await applyApprovedMissedClockOut(exception);
+                } catch (error) {
+                    await release();
+                    throw error;
+                }
+                if (applied.error) {
+                    await release();
+                    return res.status(applied.status).json({ error: applied.error, code: applied.code });
+                }
+            }
         } else if (accepted) {
             applied = await applyApprovedCorrection({
                 exception,
@@ -588,3 +606,5 @@ module.exports.exceptionView = exceptionView;
 module.exports.recordOpenExceptionResolution = recordOpenExceptionResolution;
 module.exports.findOrCreateDayException = findOrCreateDayException;
 module.exports.applyCorrectionRequest = applyCorrectionRequest;
+module.exports.resolveCorrectionReviewers = resolveCorrectionReviewers;
+module.exports.notifyCorrectionRequested = notifyCorrectionRequested;
