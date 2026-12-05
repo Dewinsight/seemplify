@@ -98,7 +98,8 @@ async function runPostSaveEffect(label, leaveRequest, effect) {
   try {
     await effect();
   } catch (error) {
-    console.error(`Leave request ${leaveRequest._id} saved but ${label} failed:`, error.message);
+    // Request id, message and stack only: no requester name or email in logs.
+    console.error(`Leave request ${leaveRequest._id} saved but ${label} failed:`, error?.stack || error?.message);
   }
 }
 
