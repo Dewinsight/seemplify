@@ -20,6 +20,11 @@ const {
   findApprover,
 } = require('../services/leaveCalculations');
 const {
+  toApprovalRouteRecord,
+  listEmployeesWithoutLineManager,
+} = require('../services/approvalRouting');
+const { isOrganizationHr, subjectsUnderAuthority } = require('../services/leaveDecisionAuthority');
+const {
   logLeaveRequestCreated,
   logLeaveRequestApproved,
   logLeaveRequestRejected,
@@ -28,7 +33,7 @@ const {
 const emailService = require('../services/emailService');
 const { queueLeaveEvent } = require('../services/attendanceIntegrationService');
 const { normalizeLeaveTypeKey } = require('../services/leaveEntitlementService');
-const { fetchOrganizationRoster } = require('../services/rosterService');
+const { fetchOrganizationDirectory, fetchOrganizationRoster } = require('../services/rosterService');
 const { buildCalendarAnalytics, daysInRange } = require('../services/calendarAnalyticsService');
 const {
   persistLeaveRequestAndBalance,
@@ -38,6 +43,24 @@ const {
 // Apply auth and org middleware to all routes
 router.use(requireAuth);
 router.use(requireOrganization);
+
+// Employees the signed-in user manages (teams and teams below them, plus
+// departments they head), from the Identity directory; falls back to the
+// direct reports in their own signed team claims if Identity is unavailable.
+async function decisionScope(req, userinfo) {
+  try {
+    const directory = await fetchOrganizationDirectory(req.organizationId);
+    return subjectsUnderAuthority({ actorId: req.user.id, userinfo, organizationId: req.organizationId, directory });
+  } catch (error) {
+    console.warn('Approval queue: Identity directory unavailable, using signed team claims only:', error.message);
+    const subjects = new Set();
+    for (const team of userinfo?.teams || []) {
+      if (team.organizationId !== req.organizationId || !['line_manager', 'team_lead'].includes(team.role)) continue;
+      (team.directReports || []).forEach((id) => { if (String(id) !== String(req.user.id)) subjects.add(String(id)); });
+    }
+    return subjects;
+  }
+}
 
 function collectLineManagerRecipients(userinfo, organizationId, teamId, requesterId) {
   const teams = (userinfo?.teams || []).filter(team => {
@@ -112,49 +135,23 @@ router.get('/approvals',
   asyncHandler(async (req, res) => {
     const { page = 1, limit = 20 } = req.query;
 
-    // Build query based on user's approval capabilities
     const userinfo = req.user?.userinfo || req.user;
     const query = {
       organizationId: req.organizationId,
       status: 'pending',
     };
 
-    // If user has full org permissions, show all pending
-    if (req.hasFullAccess || (!req.hasCentralAuthorization && (req.organizationRole === 'admin' || req.organizationRole === 'hr_manager'))) {
-      // Show all pending requests for org
-    } else if (req.hasDepartmentHeadAccess) {
-      query.userId = { $in: req.scopedEmployeeIds || [] };
-    } else if (req.hasTeamPermission) {
-      // Show only requests from team members (direct reports + sub-team members)
-      const userTeams = (userinfo.teams || []).filter(
-        t => t.organizationId === req.organizationId && 
-             (t.role === 'line_manager' || t.role === 'team_lead')
-      );
-      
-      // Collect all direct reports from teams where user is manager
-      const directReports = new Set();
-      
-      for (const team of userTeams) {
-        // Add direct reports from this team
-        if (team.directReports && Array.isArray(team.directReports)) {
-          team.directReports.forEach(id => directReports.add(id));
-        }
-        
-        // Also check if user is manager of this team (even if directReports not populated)
-        if (team.isManager && team.managerId === req.user.id) {
-          // Get all members of this team and sub-teams
-          // We'll need to query the IdP API or use team claims
-          // For now, use directReports if available
-        }
-      }
-
-      if (directReports.size > 0) {
-        query.userId = { $in: Array.from(directReports) };
-      } else {
-        // Also check by assigned approver (for cases where directReports might not be in claims)
-        // If user is assigned as approver, show those requests
-        query['assignedApprover.userId'] = req.user.id;
-      }
+    // SS-6: the queue follows the same rule as approve/reject
+    // (services/leaveDecisionAuthority.js), so nobody sees a request they
+    // cannot act on, and never their own.
+    query.userId = { $ne: req.user.id };
+    if (!isOrganizationHr(userinfo, req.organizationId)) {
+      const scope = await decisionScope(req, userinfo);
+      query.$or = [
+        { 'approvalRoute.approverId': req.user.id },
+        { 'assignedApprover.userId': req.user.id },
+      ];
+      if (scope.size > 0) query.$or.push({ userId: { $in: Array.from(scope) } });
     }
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -207,11 +204,13 @@ router.get('/team',
         }
       }
 
+      for (const subject of await decisionScope(req, userinfo)) directReports.add(subject);
+      query.$or = [
+        { 'approvalRoute.approverId': req.user.id },
+        { 'assignedApprover.userId': req.user.id },
+      ];
       if (directReports.size > 0) {
-        query.userId = { $in: Array.from(directReports) };
-      } else {
-        // Fallback: check by assigned approver
-        query['assignedApprover.userId'] = req.user.id;
+        query.$or.push({ userId: { $in: Array.from(directReports) } });
       }
       }
     }
@@ -350,6 +349,50 @@ router.get('/calendar', asyncHandler(async (req, res) => {
   res.json({ requests });
 }));
 
+// SS-6: who will approve the signed-in employee's next request.
+// Uses exactly the same resolver as POST / so the preview cannot disagree
+// with the routing stored on submission.
+router.get('/approval-route', asyncHandler(async (req, res) => {
+  const userinfo = req.user?.userinfo || req.user;
+  const teamId = req.query.teamId ? String(req.query.teamId) : null;
+  const assignment = await findApprover(req.user.id, req.organizationId, userinfo, teamId);
+  res.json({ route: toApprovalRouteRecord(assignment.route) });
+}));
+
+// HR: Seemplify Identity members.manage in this organization (legacy tokens
+// without the central permission matrix: owner/admin/hr_manager). Same
+// definition as approval decisions (services/leaveDecisionAuthority.js).
+function hasOrganizationHrAccess(req) {
+  return isOrganizationHr(req.user?.userinfo || req.user, req.organizationId);
+}
+
+// SS-6: HR-only list of employees whose requests do not reach a line manager.
+router.get('/reporting-lines/no-line-manager',
+  requireLeavePermission('view_all_leaves'),
+  asyncHandler(async (req, res) => {
+    if (!hasOrganizationHrAccess(req)) {
+      return res.status(403).json({
+        error: 'HR or organization administrator access required',
+        code: 'PERMISSION_DENIED',
+      });
+    }
+
+    let directory;
+    try {
+      directory = await fetchOrganizationDirectory(req.organizationId);
+    } catch (error) {
+      throw new AppError('Seemplify Identity is unavailable. Try again shortly.', 503, 'IDP_UNAVAILABLE');
+    }
+
+    const employees = listEmployeesWithoutLineManager(directory);
+    res.json({
+      organizationId: req.organizationId,
+      totalMembers: directory.memberships.length,
+      employees,
+    });
+  })
+);
+
 // Get single leave request
 router.get('/:id', asyncHandler(async (req, res) => {
   const request = await LeaveRequest.findById(req.params.id);
@@ -363,8 +406,21 @@ router.get('/:id', asyncHandler(async (req, res) => {
     throw new AppError('Access denied', 403, 'ACCESS_DENIED');
   }
 
-  // Verify access (own request or has view permission)
-  if (request.userId !== req.user.id) {
+  const userinfo = req.user?.userinfo || req.user;
+  let directory = null;
+  try {
+    directory = await fetchOrganizationDirectory(req.organizationId);
+  } catch (error) {
+    console.warn('Leave request view: Identity directory unavailable, using signed claims only:', error.message);
+  }
+  // SS-6: one rule for approve, reject and the buttons shown here.
+  const decision = await canApproveLeaveForUser(req.user.id, request.userId, request.organizationId, userinfo, {
+    request,
+    directory,
+  });
+
+  // Verify access (own request, view permission, or someone who may decide it)
+  if (request.userId !== req.user.id && !decision.canApprove) {
     // Check if user has permission to view others' requests
     const centrallyScopedIds = new Set((req.teamPermissionRows || [])
       .flatMap((row) => row.directReports || row.directReportAccountIds || [])
@@ -379,8 +435,11 @@ router.get('/:id', asyncHandler(async (req, res) => {
       (!req.hasCentralAuthorization && (
         req.organizationRole === 'admin' ||
         req.organizationRole === 'hr_manager' ||
-        req.hasDepartmentHeadAccess ||
-        req.teamPermissions?.includes('view_team_leaves')
+        // Team/department viewers only see people they manage (previously
+        // any team permission exposed every request in the organization).
+        ((req.hasDepartmentHeadAccess || req.teamPermissions?.includes('view_team_leaves')) &&
+          (centrallyScopedIds.has(String(request.userId)) ||
+            (req.departmentHeadScope?.directReports || []).map(String).includes(String(request.userId))))
       ));
 
     if (!hasPermission) {
@@ -388,16 +447,12 @@ router.get('/:id', asyncHandler(async (req, res) => {
     }
   }
 
-  const userinfo = req.user?.userinfo || req.user;
-  const approvalCheck = request.status === 'pending'
-    ? await canApproveLeaveForUser(req.user.id, request.userId, request.organizationId, userinfo)
-    : { canApprove: false };
-
+  const canDecide = request.status === 'pending' && Boolean(decision.canApprove);
   res.json({
     request,
     permissions: {
-      canApprove: Boolean(approvalCheck.canApprove),
-      canReject: Boolean(approvalCheck.canApprove),
+      canApprove: canDecide,
+      canReject: canDecide,
     },
   });
 }));
@@ -463,7 +518,8 @@ router.post('/',
       );
     }
 
-    // Find approver based on team hierarchy
+    // Find approver: line manager → manager of the team above → HR (SS-6).
+    // The preview endpoint (GET /approval-route) uses the same resolver.
     const userinfo = req.user?.userinfo || req.user;
     const approverAssignment = await findApprover(
       req.user.id,
@@ -471,12 +527,15 @@ router.post('/',
       userinfo,
       teamId
     );
+    const approvalRoute = toApprovalRouteRecord(approverAssignment.route);
 
     // Get user's team info
     const userTeam = (userinfo.teams || []).find(
       t => t.organizationId === req.organizationId &&
            (teamId ? t.id === teamId : true)
-    );
+    ) || (approverAssignment.route.startTeam
+      ? { id: approverAssignment.route.startTeam.id, name: approverAssignment.route.startTeam.name }
+      : null);
 
     // Create leave request
     const leaveRequest = new LeaveRequest({
@@ -504,6 +563,7 @@ router.post('/',
         assignedAt: new Date(),
         assignmentType: approverAssignment.assignmentType,
       } : null,
+      approvalRoute,
     });
 
     // Add audit log
@@ -511,7 +571,7 @@ router.post('/',
       'created',
       req.user.id,
       req.user.name,
-      `Leave request created, assigned to ${approverAssignment.approverName || 'organization approver'}`
+      `Leave request created, assigned to ${approvalRoute.label} (${approvalRoute.rule})`
     );
 
     // Reserve balance for pending request
@@ -645,11 +705,11 @@ router.post('/:id/approve',
         userEmail: req.user.email,
         approvedAt: new Date(),
         comment,
-        approvalType: approvalContext.reason === 'direct_report' || 
-                      approvalContext.reason === 'team_manager' || 
-                      approvalContext.reason === 'parent_team_manager' 
-                      ? (approvalContext.roleType === 'team_lead' ? 'team_lead' : 'line_manager') 
-                      : 'organization_role',
+        approvalType: approvalContext.reason === 'department_head' || approvalContext.roleType === 'department_head'
+          ? 'department_head'
+          : ['direct_report', 'team_manager', 'parent_team_manager', 'assigned_approver'].includes(approvalContext.reason)
+            ? (approvalContext.roleType === 'team_lead' ? 'team_lead' : 'line_manager')
+            : 'organization_role',
       };
 
       if (idempotencyKey) {

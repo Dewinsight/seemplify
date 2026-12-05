@@ -57,6 +57,8 @@ export interface LeaveRequest {
     assignedAt: string;
     assignmentType: string;
   };
+  /** SS-6: how the approver was chosen. Absent on requests created before SS-6. */
+  approvalRoute?: ApprovalRoute;
   approvedBy?: {
     userId: string;
     userName: string;
@@ -81,6 +83,36 @@ export interface LeaveRequest {
   auditLog: AuditLogEntry[];
   createdAt: string;
   updatedAt: string;
+}
+
+export type ApprovalRouteRule = 'line_manager' | 'parent_team_manager' | 'department_head' | 'hr';
+
+export interface ApprovalRoute {
+  rule: ApprovalRouteRule;
+  approverId?: string | null;
+  approverName?: string | null;
+  approverEmail?: string | null;
+  teamId?: string | null;
+  teamName?: string | null;
+  departmentId?: string | null;
+  departmentName?: string | null;
+  startTeamId?: string | null;
+  startTeamName?: string | null;
+  levelsUp?: number;
+  noLineManagerReason?: 'no_team' | 'team_has_no_line_manager' | 'manages_own_team' | null;
+  label?: string | null;
+  resolvedAt?: string;
+}
+
+export interface EmployeeWithoutLineManager {
+  userId: string;
+  accountId?: string | null;
+  name: string;
+  email: string;
+  teams: Array<{ id: string; name: string | null }>;
+  reason: 'no_team' | 'team_has_no_line_manager' | 'manages_own_team';
+  fixInstruction: string;
+  currentRoute: ApprovalRoute;
 }
 
 export interface AuditLogEntry {
