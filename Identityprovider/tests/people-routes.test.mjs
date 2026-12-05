@@ -138,7 +138,8 @@ test('index.js mounts the People router with session and API-token auth', () => 
 test('every People page and API route is rate limited after authentication', () => {
   const source = fs.readFileSync(path.join(here, '../src/routes/people.js'), 'utf8')
   // express-rate-limit, which CodeQL js/missing-rate-limiting recognises.
-  assert.match(source, /^import \{ rateLimit, ipKeyGenerator \} from 'express-rate-limit'$/m)
+  assert.match(source, /^import rateLimit, \{ ipKeyGenerator \} from 'express-rate-limit'$/m)
+  assert.match(source, /const peopleLimiter = rateLimit\(\{/)
   assert.doesNotMatch(source, /middleware\/permissions\.js/)
   const routes = [...source.matchAll(/router\.get\('([^']+)',\s*(\w+),\s*(\w+),/g)].map(([, route, auth, limiter]) => ({ route, auth, limiter }))
   assert.deepEqual(routes.map(entry => entry.route).sort(), [

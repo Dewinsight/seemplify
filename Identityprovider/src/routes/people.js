@@ -1,5 +1,5 @@
 import express from 'express'
-import { rateLimit, ipKeyGenerator } from 'express-rate-limit'
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit'
 import { buildPeopleDirectory, buildPersonProfile } from '../utils/peopleDirectory.js'
 import { buildPeopleRecordLinks } from '../utils/peopleRecordLinks.js'
 
@@ -51,30 +51,30 @@ export function peopleRateLimitKey(req) {
   return accountId ? `account:${accountId}` : `ip:${ipKeyGenerator(req.ip || '')}`
 }
 
-// express-rate-limit (rather than the hand-rolled limiter in permissions.js) so
-// static analysis (CodeQL js/missing-rate-limiting) recognises the guard. Each
-// router gets its own in-memory store. draft-8 headers send RateLimit and
-// RateLimit-Policy on every response, plus Retry-After on a 429.
-export function createPeopleRateLimiter(options = {}) {
-  return rateLimit({
-    ...PEOPLE_RATE_LIMIT,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-    keyGenerator: peopleRateLimitKey,
-    handler: (req, res, _next, limiterOptions) => {
-      const resetTime = req.rateLimit?.resetTime
-      const retryAfter = resetTime
-        ? Math.max(1, Math.ceil((resetTime.getTime() - Date.now()) / 1000))
-        : Math.ceil(limiterOptions.windowMs / 1000)
-      res.status(limiterOptions.statusCode).json({ error: 'Too many requests', retryAfter })
-    },
-    ...options
-  })
+// 429 body for pages and API alike; Retry-After and the draft-8 RateLimit
+// headers are set by express-rate-limit before this runs.
+function sendRateLimited(req, res, _next, limiterOptions) {
+  const resetTime = req.rateLimit?.resetTime
+  const retryAfter = resetTime
+    ? Math.max(1, Math.ceil((resetTime.getTime() - Date.now()) / 1000))
+    : Math.ceil(limiterOptions.windowMs / 1000)
+  res.status(limiterOptions.statusCode).json({ error: 'Too many requests', retryAfter })
 }
 
 export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, appUrl, rateLimitOptions = {} }) {
   const router = express.Router()
-  const peopleLimiter = createPeopleRateLimiter(rateLimitOptions)
+  // express-rate-limit's default export, called directly here, so static
+  // analysis (CodeQL js/missing-rate-limiting) sees the guard on every route.
+  // One limiter and memory store per router; tests shrink it via rateLimitOptions.
+  const peopleLimiter = rateLimit({
+    windowMs: PEOPLE_RATE_LIMIT.windowMs,
+    limit: PEOPLE_RATE_LIMIT.limit,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: peopleRateLimitKey,
+    handler: sendRateLimited,
+    ...rateLimitOptions
+  })
   const directoryFor = async (req) => {
     const context = await loadContext(req.params.orgId, req.user)
     return {
