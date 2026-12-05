@@ -1,0 +1,522 @@
+'use strict';
+
+/**
+ * Pay Template CRUD, delete/archive rules and preview (SS-16 phase 2).
+ *
+ * Every template write goes through `doc.save()` so the model's validation,
+ * content hash and PayTemplateVersion snapshot always apply. The write guard
+ * below makes the query-level bypasses throw.
+ *
+ * Money over the API: the engine works in integer kobo. Results are returned
+ * as `amountMinor` (integer kobo) plus `amount` (exact decimal string, e.g.
+ * "142250.00"). Floats are never sent for money. Inputs are accepted as
+ * decimal strings or numbers and parsed exactly by the engine.
+ */
+
+const mongoose = require('mongoose');
+const PayTemplate = require('../models/PayTemplate');
+const PayTemplateVersion = require('../models/PayTemplateVersion');
+const PayrollProfile = require('../models/PayrollProfile');
+const Payslip = require('../models/Payslip');
+const PayrollRun = require('../models/PayrollRun');
+const { calculate, validateTemplate, _internal } = require('./PayTemplateEngine');
+const { STARTER_TEMPLATES, NIGERIA_STARTER_DISCLAIMER } = require('./payTemplateStarters');
+const { installPayTemplateWriteGuard } = require('./payTemplateWriteGuard');
+
+installPayTemplateWriteGuard(PayTemplate);
+
+const { minorToString } = _internal;
+const { PayTemplateConflictError } = PayTemplate;
+
+/** Template fields a client may set. Everything else (status, version, hash, org) is server-owned. */
+const EDITABLE_FIELDS = Object.freeze(['name', 'countryCode', 'currency', 'payFrequency', 'taxYear', 'employerEntityId', 'inputs', 'components']);
+
+/**
+ * "Locked" for the delete rule (spec section 11). Phase 4 (run) will write
+ * `Payslip.templateRef.templateId` and `PayrollRun.payTemplateRefs[].templateId`
+ * (spec section 4.4). A payslip past approval, or a run in one of these
+ * statuses, pins the template's history, so the template is archived instead
+ * of deleted.
+ */
+const LOCKED_PAYSLIP_STATUSES = Object.freeze(['approved', 'exported', 'processing', 'paid', 'disputed', 'revised']);
+const LOCKED_RUN_STATUSES = Object.freeze(['approved', 'finalizing', 'retracting', 'processing_payment', 'paid', 'exported', 'partially_paid']);
+
+/** Phase 3 adds `PayrollProfile.payTemplate.templateId` (spec section 4.3). */
+const ASSIGNMENT_PATH = 'payTemplate.templateId';
+
+class PayTemplateServiceError extends Error {
+  constructor(statusCode, code, message, details = {}) {
+    super(message);
+    this.name = 'PayTemplateServiceError';
+    this.statusCode = statusCode;
+    this.code = code;
+    Object.assign(this, details);
+  }
+}
+
+function notFound() {
+  return new PayTemplateServiceError(404, 'PAY_TEMPLATE_NOT_FOUND', 'Pay template not found.');
+}
+
+function toObjectId(id) {
+  if (id instanceof mongoose.Types.ObjectId) return id;
+  if (!mongoose.isValidObjectId(id)) return null;
+  return new mongoose.Types.ObjectId(String(id));
+}
+
+// ---------------------------------------------------------------------------
+// Usage lookups (assignment and locked history)
+// ---------------------------------------------------------------------------
+
+function assignmentFieldExists() {
+  return Boolean(PayrollProfile.schema?.path?.(ASSIGNMENT_PATH));
+}
+
+/** Employees assigned per template id. Zero for all until phase 3 adds the field. */
+async function countAssignments(organizationId, templateIds) {
+  const counts = new Map(templateIds.map((id) => [String(id), 0]));
+  if (!assignmentFieldExists() || templateIds.length === 0) return counts;
+  const rows = await PayrollProfile.aggregate([
+    { $match: { organizationId, [ASSIGNMENT_PATH]: { $in: templateIds.map(toObjectId).filter(Boolean) } } },
+    { $group: { _id: `$${ASSIGNMENT_PATH}`, count: { $sum: 1 } } },
+  ]);
+  for (const row of rows) counts.set(String(row._id), row.count);
+  return counts;
+}
+
+async function countAssigned(organizationId, templateId) {
+  return (await countAssignments(organizationId, [templateId])).get(String(templateId)) || 0;
+}
+
+/** True when a locked payslip or run references the template. */
+async function isUsedByLockedPayroll(organizationId, templateId) {
+  const id = toObjectId(templateId);
+  const [payslip, run] = await Promise.all([
+    Payslip.exists({ organizationId, 'templateRef.templateId': id, status: { $in: LOCKED_PAYSLIP_STATUSES } })
+      .setOptions({ strictQuery: false }),
+    PayrollRun.exists({ organizationId, 'payTemplateRefs.templateId': id, status: { $in: LOCKED_RUN_STATUSES } })
+      .setOptions({ strictQuery: false }),
+  ]);
+  return Boolean(payslip || run);
+}
+
+// ---------------------------------------------------------------------------
+// Validation and serialisation
+// ---------------------------------------------------------------------------
+
+function issuePath(issue) {
+  if (issue.component) return `components.${issue.component}`;
+  if (issue.input) return `inputs.${issue.input}`;
+  return issue.field || 'template';
+}
+
+function toFieldError(issue) {
+  return {
+    path: issuePath(issue),
+    message: issue.message,
+    code: issue.code,
+    ...(issue.component ? { component: issue.component } : {}),
+    ...(issue.input ? { input: issue.input } : {}),
+    ...(issue.field ? { field: issue.field } : {}),
+  };
+}
+
+function validationError(fieldErrors, warnings = []) {
+  return new PayTemplateServiceError(400, 'PAY_TEMPLATE_INVALID', 'The pay template has errors. Fix the highlighted fields and save again.', {
+    fieldErrors,
+    warnings: warnings.map(toFieldError),
+  });
+}
+
+/**
+ * Turn a Mongoose ValidationError into field errors. Paths like
+ * `components.3.kind` are rewritten to `components.<code>.kind` so the editor
+ * can match them to a row even after a reorder.
+ */
+function fieldErrorsFromMongoose(error, template) {
+  const plain = template && typeof template.toObject === 'function' ? template.toObject() : (template || {});
+  return Object.entries(error.errors || {}).map(([key, item]) => {
+    const parts = String(key || item.path || 'template').split('.');
+    let component;
+    let input;
+    if ((parts[0] === 'components' || parts[0] === 'inputs') && /^\d+$/.test(parts[1] || '')) {
+      const entry = plain[parts[0]]?.[Number(parts[1])];
+      const name = parts[0] === 'components' ? entry?.code : entry?.key;
+      if (name) {
+        parts[1] = name;
+        if (parts[0] === 'components') component = name; else input = name;
+      }
+    } else if (parts[0] === 'components' && parts[1]) {
+      component = parts[1];
+    } else if (parts[0] === 'inputs' && parts[1]) {
+      input = parts[1];
+    }
+    return {
+      path: parts.join('.'),
+      message: item.message,
+      code: item.kind || 'INVALID',
+      ...(component ? { component } : {}),
+      ...(input ? { input } : {}),
+    };
+  });
+}
+
+function assertValid(content) {
+  const { errors, warnings } = validateTemplate(content);
+  if (errors.length > 0) throw validationError(errors.map(toFieldError), warnings);
+}
+
+function pickEditable(body = {}) {
+  const content = {};
+  for (const field of EDITABLE_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(body, field)) content[field] = body[field];
+  }
+  return content;
+}
+
+/** Display order follows array order; sortOrder is rewritten 10, 20, 30... */
+function normaliseComponentOrder(components) {
+  if (!Array.isArray(components)) return components;
+  return components.map((component, index) => ({ ...component, sortOrder: (index + 1) * 10 }));
+}
+
+function plainTemplate(doc) {
+  return typeof doc.toObject === 'function' ? doc.toObject({ versionKey: true }) : doc;
+}
+
+function serializeTemplate(doc, { employeesAssigned = 0 } = {}) {
+  const plain = plainTemplate(doc);
+  const components = [...(plain.components || [])]
+    .sort((left, right) => (left.sortOrder ?? 0) - (right.sortOrder ?? 0));
+  return {
+    id: String(plain._id),
+    organizationId: plain.organizationId,
+    employerEntityId: plain.employerEntityId ? String(plain.employerEntityId) : null,
+    name: plain.name,
+    countryCode: plain.countryCode || null,
+    currency: plain.currency,
+    payFrequency: plain.payFrequency,
+    taxYear: plain.taxYear || { startMonth: 1 },
+    status: plain.status,
+    version: plain.version,
+    contentHash: plain.contentHash,
+    inputs: plain.inputs || [],
+    components,
+    employeesAssigned,
+    createdBy: plain.createdBy || null,
+    updatedBy: plain.updatedBy || null,
+    createdAt: plain.createdAt || null,
+    updatedAt: plain.updatedAt || null,
+  };
+}
+
+function serializeSummary(doc, employeesAssigned) {
+  const plain = plainTemplate(doc);
+  return {
+    id: String(plain._id),
+    name: plain.name,
+    countryCode: plain.countryCode || null,
+    currency: plain.currency,
+    status: plain.status,
+    version: plain.version,
+    componentCount: (plain.components || []).length,
+    employeesAssigned,
+    updatedAt: plain.updatedAt || null,
+  };
+}
+
+/** Engine numbers that are whole kobo (n / 100) back to an exact decimal string. */
+function moneyString(value) {
+  if (value === null || value === undefined) return null;
+  return minorToString(BigInt(Math.round(Number(value) * 100)));
+}
+
+/** Trace values are diagnostic; send numbers as strings so the client never does float math on them. */
+function stringifyNumbers(value) {
+  if (typeof value === 'number') return String(value);
+  if (typeof value === 'bigint') return value.toString();
+  if (Array.isArray(value)) return value.map(stringifyNumbers);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, stringifyNumbers(item)]));
+  }
+  return value;
+}
+
+function serializeLine(line) {
+  return {
+    code: line.code,
+    name: line.name,
+    kind: line.kind,
+    amountMinor: line.amountMinor,
+    amount: minorToString(BigInt(line.amountMinor)),
+    baseMinor: line.baseMinor,
+    base: line.baseMinor === null || line.baseMinor === undefined ? null : minorToString(BigInt(line.baseMinor)),
+    formula: line.formula,
+    ...(line.taxable !== undefined ? { taxable: line.taxable } : {}),
+    showOnPayslip: line.showOnPayslip,
+    ...(line.refundOf ? { refundOf: line.refundOf } : {}),
+    remittancePayee: line.remittancePayee ?? null,
+    remittanceEmployeeId: line.remittanceEmployeeId ?? null,
+    ...(line.ytd ? { ytd: { taxable: moneyString(line.ytd.taxable), tax: moneyString(line.ytd.tax) } } : {}),
+    trace: stringifyNumbers(line.trace),
+    warnings: line.warnings || [],
+  };
+}
+
+function serializeCalculation(result) {
+  const totals = result.totals ? {
+    currency: result.totals.currency,
+    period: result.totals.period,
+    minor: result.totals.minor,
+    ...Object.fromEntries(Object.entries(result.totals.minor).map(([key, value]) => [key, minorToString(BigInt(value))])),
+  } : null;
+  return {
+    valid: result.errors.length === 0,
+    lines: result.lines.map(serializeLine),
+    totals,
+    warnings: result.warnings.map(toFieldError),
+    errors: result.errors.map(toFieldError),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Persistence
+// ---------------------------------------------------------------------------
+
+async function loadTemplate(organizationId, id) {
+  const objectId = toObjectId(id);
+  if (!objectId) throw notFound();
+  const template = await PayTemplate.findOne({ _id: objectId, organizationId });
+  if (!template) throw notFound();
+  return template;
+}
+
+async function saveTemplate(template) {
+  try {
+    await template.save();
+    return template;
+  } catch (error) {
+    if (error instanceof PayTemplateConflictError || error?.code === 'PAY_TEMPLATE_CONFLICT') {
+      throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_CONFLICT', error.message);
+    }
+    if (error?.name === 'ValidationError') {
+      throw validationError(fieldErrorsFromMongoose(error, template));
+    }
+    throw error;
+  }
+}
+
+async function list(organizationId, { includeArchived = false } = {}) {
+  const filter = { organizationId };
+  if (!includeArchived) filter.status = 'active';
+  const templates = await PayTemplate.find(filter).sort({ updatedAt: -1 }).lean();
+  const counts = await countAssignments(organizationId, templates.map((template) => template._id));
+  return templates.map((template) => serializeSummary(template, counts.get(String(template._id)) || 0));
+}
+
+async function get(organizationId, id) {
+  const template = await loadTemplate(organizationId, id);
+  return serializeTemplate(template, { employeesAssigned: await countAssigned(organizationId, template._id) });
+}
+
+function listStarters() {
+  return Object.values(STARTER_TEMPLATES).map((starter) => ({
+    key: starter.key,
+    name: starter.name,
+    countryCode: starter.countryCode,
+    disclaimer: starter.disclaimer,
+  }));
+}
+
+function blankTemplate() {
+  return {
+    name: 'New pay template',
+    countryCode: null,
+    currency: 'NGN',
+    payFrequency: 'monthly',
+    taxYear: { startMonth: 1 },
+    inputs: [],
+    components: [],
+  };
+}
+
+/**
+ * Create from `{ starter: 'ng-standard', name? }`, from a blank template
+ * (`{ starter: 'blank' }` or no starter), or from a full body.
+ */
+async function create(organizationId, body = {}, actor = {}) {
+  let content;
+  if (body.starter && body.starter !== 'blank') {
+    const starter = STARTER_TEMPLATES[body.starter];
+    if (!starter) {
+      throw validationError([{ path: 'starter', message: `Unknown starter "${body.starter}".`, code: 'UNKNOWN_STARTER', field: 'starter' }]);
+    }
+    const { organizationId: _ignored, status: _status, ...built } = starter.build();
+    content = { ...built, ...pickEditable(body) };
+  } else {
+    content = { ...blankTemplate(), ...pickEditable(body) };
+  }
+  if (content.components) content.components = normaliseComponentOrder(content.components);
+  // A blank template has no components yet, which is valid. Anything else is checked before the write.
+  assertValid(content);
+  const template = new PayTemplate({
+    ...content,
+    organizationId,
+    status: 'active',
+    createdBy: actor.userId || null,
+    updatedBy: actor.userId || null,
+  });
+  await saveTemplate(template);
+  return serializeTemplate(template);
+}
+
+/**
+ * Update with the client's last-seen `expectedVersion`. A mismatch is a 409,
+ * so one editor never silently overwrites another's change.
+ */
+async function update(organizationId, id, body = {}, actor = {}) {
+  const template = await loadTemplate(organizationId, id);
+  if (template.status === 'archived') {
+    throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_ARCHIVED', 'This pay template is archived and can no longer be edited. Clone it to make a new one.');
+  }
+  if (body.expectedVersion === undefined || body.expectedVersion === null) {
+    throw validationError([{ path: 'expectedVersion', message: 'expectedVersion is required.', code: 'REQUIRED', field: 'expectedVersion' }]);
+  }
+  if (Number(body.expectedVersion) !== template.version) {
+    throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_CONFLICT', 'This pay template was changed by someone else. Reload it and apply your edit again.', {
+      currentVersion: template.version,
+    });
+  }
+
+  const changes = pickEditable(body);
+  if (changes.components) changes.components = normaliseComponentOrder(changes.components);
+  const merged = { ...serializeTemplate(template), ...changes };
+  assertValid(merged);
+
+  const before = JSON.stringify(PayTemplate.buildSnapshot(template));
+  template.set(changes);
+  if (JSON.stringify(PayTemplate.buildSnapshot(template)) === before) {
+    return { template: serializeTemplate(template, { employeesAssigned: await countAssigned(organizationId, template._id) }), changed: false };
+  }
+  template.updatedBy = actor.userId || template.updatedBy;
+  await saveTemplate(template);
+  return { template: serializeTemplate(template, { employeesAssigned: await countAssigned(organizationId, template._id) }), changed: true };
+}
+
+async function clone(organizationId, id, body = {}, actor = {}) {
+  const source = await loadTemplate(organizationId, id);
+  const plain = serializeTemplate(source);
+  const content = pickEditable(plain);
+  content.name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : `${plain.name} (copy)`;
+  return create(organizationId, content, actor);
+}
+
+/** What DELETE would do, so the UI can say "delete" or "archive" before the user confirms. */
+async function deletePlan(organizationId, id) {
+  const template = await loadTemplate(organizationId, id);
+  const assignedCount = await countAssigned(organizationId, template._id);
+  if (assignedCount > 0) return { action: 'blocked', assignedCount, template };
+  if (template.status === 'archived') return { action: 'archive', assignedCount, template, alreadyArchived: true };
+  const used = await isUsedByLockedPayroll(organizationId, template._id);
+  return { action: used ? 'archive' : 'delete', assignedCount, template };
+}
+
+/**
+ * Spec section 11. Blocked while employees are assigned; archived when a
+ * locked payslip or run used it (its versions stay, history depends on them);
+ * otherwise the template and all its versions are removed.
+ */
+async function remove(organizationId, id, actor = {}) {
+  const plan = await deletePlan(organizationId, id);
+  const { template } = plan;
+  if (plan.action === 'blocked') {
+    throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_ASSIGNED',
+      `${plan.assignedCount} ${plan.assignedCount === 1 ? 'employee is' : 'employees are'} still on this pay template. Move them to another template first.`,
+      { assignedCount: plan.assignedCount });
+  }
+  if (plan.action === 'archive') {
+    if (!plan.alreadyArchived) {
+      template.status = 'archived';
+      template.updatedBy = actor.userId || template.updatedBy;
+      await saveTemplate(template);
+    }
+    return { action: 'archived', id: String(template._id) };
+  }
+  await template.deleteOne();
+  // PayTemplateVersion blocks deletes through Mongoose (immutable history).
+  // A template that never reached a locked payslip has no history to keep, so
+  // its versions are purged directly. Scoped to this org and template only.
+  await PayTemplateVersion.collection.deleteMany({ organizationId, templateId: template._id });
+  return { action: 'deleted', id: String(template._id) };
+}
+
+async function listVersions(organizationId, id) {
+  const template = await loadTemplate(organizationId, id);
+  const versions = await PayTemplateVersion.find({ organizationId, templateId: template._id })
+    .sort({ version: -1 })
+    .select('version contentHash createdBy createdAt')
+    .lean();
+  return versions.map((version) => ({
+    version: version.version,
+    contentHash: version.contentHash,
+    createdBy: version.createdBy || null,
+    createdAt: version.createdAt || null,
+    current: version.version === template.version,
+  }));
+}
+
+function defaultPeriod() {
+  return { year: new Date().getUTCFullYear(), month: 1 };
+}
+
+/**
+ * Run the engine on sample inputs. Never writes. With `body.template` the
+ * unsaved editor state is used (org-scoped fields are ignored); otherwise the
+ * saved template with `id`.
+ */
+async function preview(organizationId, id, body = {}) {
+  let content;
+  let source = 'saved';
+  if (body.template && typeof body.template === 'object') {
+    content = pickEditable(body.template);
+    if (content.components) content.components = normaliseComponentOrder(content.components);
+    source = 'unsaved';
+    if (id) await loadTemplate(organizationId, id); // org scope still applies
+  } else if (id) {
+    content = pickEditable(serializeTemplate(await loadTemplate(organizationId, id)));
+  } else {
+    throw validationError([{ path: 'template', message: 'Send a template to preview.', code: 'REQUIRED', field: 'template' }]);
+  }
+  const result = calculate({
+    template: content,
+    employeeInputs: body.inputs || body.employeeInputs || {},
+    runInputs: body.runInputs || {},
+    ytd: body.ytd,
+    openingYtd: body.openingYtd,
+    employment: body.employment,
+    period: body.period || defaultPeriod(),
+  });
+  return { source, ...serializeCalculation(result) };
+}
+
+module.exports = {
+  list,
+  get,
+  listStarters,
+  create,
+  update,
+  clone,
+  deletePlan: async (organizationId, id) => {
+    const { template, ...plan } = await deletePlan(organizationId, id);
+    return { ...plan, id: String(template._id) };
+  },
+  remove,
+  listVersions,
+  preview,
+  PayTemplateServiceError,
+  LOCKED_PAYSLIP_STATUSES,
+  LOCKED_RUN_STATUSES,
+  ASSIGNMENT_PATH,
+  NIGERIA_STARTER_DISCLAIMER,
+  _internal: { serializeCalculation, fieldErrorsFromMongoose, countAssigned, isUsedByLockedPayroll },
+};

@@ -134,6 +134,7 @@ let startupError = null;
 // Routes
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/payroll/employer-entities', require('./routes/employer-entities'));
+app.use('/api/payroll/pay-templates', require('./routes/payTemplates'));
 app.use('/api/payroll', require('./routes/payrollCycles'));
 app.use('/api/payroll', require('./routes/payroll'));
 app.use('/api/compensation', require('./routes/compensation'));
