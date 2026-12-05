@@ -1,5 +1,5 @@
 import express from 'express'
-import { rateLimit } from '../middleware/permissions.js'
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit'
 import { buildPeopleDirectory, buildPersonProfile } from '../utils/peopleDirectory.js'
 import { buildPeopleRecordLinks } from '../utils/peopleRecordLinks.js'
 
@@ -39,16 +39,59 @@ function sendPageError(res, error) {
   })
 }
 
-// One per-user budget shared by the People pages and API. Generous enough for
-// an HR user searching all day (one request per search or profile view), low
-// enough to stop scripted enumeration of the directory.
-export const PEOPLE_RATE_LIMIT = Object.freeze({ keyPrefix: 'people', maxRequests: 300, windowMs: 15 * 60 * 1000 })
+// One per-account budget shared by the People pages and API. Generous enough
+// for an HR user searching all day (one request per search or profile view),
+// low enough to stop scripted enumeration of the directory.
+export const PEOPLE_RATE_LIMIT = Object.freeze({ windowMs: 15 * 60 * 1000, limit: 300 })
 
-export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, appUrl, rateLimitOptions = {} }) {
+// Per-IP ceiling that runs before authentication, so the session/token lookup
+// itself is throttled. Generous, because one office can share a single IP.
+export const PEOPLE_PRE_AUTH_RATE_LIMIT = Object.freeze({ windowMs: 15 * 60 * 1000, limit: 1000 })
+
+// Runs after authentication, so the bucket is the signed-in account rather than
+// a shared office IP. Falls back to the library's IPv6-safe IP key otherwise.
+export function peopleRateLimitKey(req) {
+  const accountId = req.user?._id?.toString?.()
+  return accountId ? `account:${accountId}` : `ip:${ipKeyGenerator(req.ip || '')}`
+}
+
+// 429 body for pages and API alike; Retry-After and the draft-8 RateLimit
+// headers are set by express-rate-limit before this runs.
+function sendRateLimited(req, res, _next, limiterOptions) {
+  const resetTime = req.rateLimit?.resetTime
+  const retryAfter = resetTime
+    ? Math.max(1, Math.ceil((resetTime.getTime() - Date.now()) / 1000))
+    : Math.ceil(limiterOptions.windowMs / 1000)
+  res.status(limiterOptions.statusCode).json({ error: 'Too many requests', retryAfter })
+}
+
+export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, appUrl, rateLimitOptions = {}, preAuthRateLimitOptions = {} }) {
   const router = express.Router()
-  // Runs after authentication so the bucket is keyed by account, not by a
-  // shared office IP (the limiter falls back to req.ip when there is no user).
-  const peopleRateLimit = rateLimit({ ...PEOPLE_RATE_LIMIT, ...rateLimitOptions })
+  // express-rate-limit's default export, called directly here, so static
+  // analysis (CodeQL js/missing-rate-limiting) sees the guards on every route.
+  // Order on each route: preAuthLimiter -> auth -> peopleLimiter -> handler.
+  // One limiter and memory store per router; tests shrink them via the options.
+  //
+  // preAuthLimiter: keyed by IP with the library's default IPv6-subnet-safe key,
+  // so unauthenticated floods cannot drive session or token lookups.
+  const preAuthLimiter = rateLimit({
+    windowMs: PEOPLE_PRE_AUTH_RATE_LIMIT.windowMs,
+    limit: PEOPLE_PRE_AUTH_RATE_LIMIT.limit,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: sendRateLimited,
+    ...preAuthRateLimitOptions
+  })
+  // peopleLimiter: the per-account budget, after auth.
+  const peopleLimiter = rateLimit({
+    windowMs: PEOPLE_RATE_LIMIT.windowMs,
+    limit: PEOPLE_RATE_LIMIT.limit,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: peopleRateLimitKey,
+    handler: sendRateLimited,
+    ...rateLimitOptions
+  })
   const directoryFor = async (req) => {
     const context = await loadContext(req.params.orgId, req.user)
     return {
@@ -67,14 +110,14 @@ export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, appUrl, 
     return { context, profile }
   }
 
-  router.get('/people', sessionAuth, peopleRateLimit, (req, res) => {
+  router.get('/people', preAuthLimiter, sessionAuth, peopleLimiter, (req, res) => {
     const orgId = currentOrganizationId(req.user)
     if (!orgId) return res.redirect('/organizations?error=Select an organization to view people')
     const query = req.query.q ? `?q=${encodeURIComponent(String(req.query.q))}` : ''
     return res.redirect(`/organizations/${encodeURIComponent(orgId)}/people${query}`)
   })
 
-  router.get('/organizations/:orgId/people', sessionAuth, peopleRateLimit, async (req, res) => {
+  router.get('/organizations/:orgId/people', preAuthLimiter, sessionAuth, peopleLimiter, async (req, res) => {
     try {
       const { context, directory } = await directoryFor(req)
       return res.render('people', { organization: context.organization, directory, activeSection: 'people' })
@@ -83,7 +126,7 @@ export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, appUrl, 
     }
   })
 
-  router.get('/organizations/:orgId/people/:memberId', sessionAuth, peopleRateLimit, async (req, res) => {
+  router.get('/organizations/:orgId/people/:memberId', preAuthLimiter, sessionAuth, peopleLimiter, async (req, res) => {
     try {
       const { context, profile } = await profileFor(req)
       return res.render('person', { organization: context.organization, profile, activeSection: 'people' })
@@ -92,7 +135,7 @@ export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, appUrl, 
     }
   })
 
-  router.get('/api/organizations/:orgId/people', apiAuth, peopleRateLimit, async (req, res) => {
+  router.get('/api/organizations/:orgId/people', preAuthLimiter, apiAuth, peopleLimiter, async (req, res) => {
     try {
       return res.json((await directoryFor(req)).directory)
     } catch (error) {
@@ -100,7 +143,7 @@ export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, appUrl, 
     }
   })
 
-  router.get('/api/organizations/:orgId/people/:memberId', apiAuth, peopleRateLimit, async (req, res) => {
+  router.get('/api/organizations/:orgId/people/:memberId', preAuthLimiter, apiAuth, peopleLimiter, async (req, res) => {
     try {
       return res.json((await profileFor(req)).profile)
     } catch (error) {
