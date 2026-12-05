@@ -3,23 +3,25 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { CalendarCheck, CalendarDays, ClipboardCheck, GitBranch, History, Settings2, Users } from 'lucide-react';
+import { CalendarCheck, CalendarDays, CalendarHeart, ClipboardCheck, GitBranch, History, Settings2, Users } from 'lucide-react';
 
 import Layout from '@/components/Layout';
 import HolidayCorrectionsPanel from '@/components/admin/HolidayCorrectionsPanel';
 import LeaveAuditPanel from '@/components/admin/LeaveAuditPanel';
 import LeaveTypesPanel from '@/components/admin/LeaveTypesPanel';
 import PeopleEntitlementsPanel from '@/components/admin/PeopleEntitlementsPanel';
+import PublicHolidaysPanel from '@/components/admin/PublicHolidaysPanel';
 import ReportingLinesPanel from '@/components/admin/ReportingLinesPanel';
 import WorkforceCalendarPanel from '@/components/admin/WorkforceCalendarPanel';
 import { useAuth } from '@/context/AuthContext';
 import { cn, hasLeaveHrAccess } from '@/lib/utils';
 
-type AdminTab = 'leave-types' | 'people' | 'calendar' | 'holiday-corrections' | 'audit' | 'reporting-lines';
+type AdminTab = 'leave-types' | 'people' | 'calendar' | 'public-holidays' | 'holiday-corrections' | 'audit' | 'reporting-lines';
 const tabs: Array<{ id: AdminTab; label: string; icon: typeof Settings2; hrOnly?: boolean }> = [
   { id: 'leave-types', label: 'Leave types', icon: Settings2 },
   { id: 'people', label: 'People', icon: Users },
   { id: 'calendar', label: 'Workforce calendar', icon: CalendarDays },
+  { id: 'public-holidays', label: 'Public holidays', icon: CalendarHeart },
   { id: 'holiday-corrections', label: 'Holiday corrections', icon: CalendarCheck },
   { id: 'audit', label: 'Audit history', icon: History },
   { id: 'reporting-lines', label: 'No line manager', icon: GitBranch, hrOnly: true },
@@ -38,7 +40,11 @@ export default function LeaveAdminPage() {
   const allowed = isAdmin || isHr;
   // Holiday corrections needs manage_leaves on the server, so only show it to those who have it.
   const canManageLeaves = currentOrganization?.role === 'owner' || currentOrganization?.role === 'admin' || permissions.includes('*') || permissions.includes('manage_leaves');
-  const visibleTabs = tabs.filter((item) => (isAdmin || item.hrOnly) && (item.id !== 'holiday-corrections' || canManageLeaves));
+  // Public holidays needs manage_policies on the server.
+  const canManagePolicies = currentOrganization?.role === 'owner' || currentOrganization?.role === 'admin' || permissions.includes('*') || permissions.includes('manage_policies');
+  const visibleTabs = tabs.filter((item) => (isAdmin || item.hrOnly)
+    && (item.id !== 'holiday-corrections' || canManageLeaves)
+    && (item.id !== 'public-holidays' || canManagePolicies));
   const initialTab = visibleTabs.some((item) => item.id === requestedTab) ? requestedTab! : visibleTabs[0]?.id || 'leave-types';
   const [tab, setTab] = useState<AdminTab>(initialTab);
   const activeTab = visibleTabs.some((item) => item.id === tab) ? tab : visibleTabs[0]?.id;
@@ -63,6 +69,7 @@ export default function LeaveAdminPage() {
         {activeTab === 'leave-types' && <LeaveTypesPanel />}
         {activeTab === 'people' && <PeopleEntitlementsPanel />}
         {activeTab === 'calendar' && <WorkforceCalendarPanel />}
+        {activeTab === 'public-holidays' && <PublicHolidaysPanel onOpenHolidayCorrections={canManageLeaves ? () => selectTab('holiday-corrections') : undefined} />}
         {activeTab === 'holiday-corrections' && <HolidayCorrectionsPanel />}
         {activeTab === 'audit' && <LeaveAuditPanel />}
         {activeTab === 'reporting-lines' && <ReportingLinesPanel />}
