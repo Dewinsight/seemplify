@@ -183,6 +183,42 @@ describe('PayTemplate versioning', () => {
     expect(storedVersions).toHaveLength(0);
   });
 
+  describe('QA r2: a dropped connection', () => {
+    const conn = PayTemplate.db;
+    let restoreReadyState;
+    beforeEach(() => {
+      PayTemplate.setTransactionSupportForTesting(conn, true);
+      mongoose.set('bufferTimeoutMS', 60);
+      // The connection is down (readyState 0) at save time.
+      Object.defineProperty(conn, 'readyState', { configurable: true, get: () => 0, set: () => {} });
+      restoreReadyState = () => { delete conn.readyState; };
+    });
+    afterEach(() => {
+      restoreReadyState();
+      mongoose.set('bufferTimeoutMS', undefined);
+    });
+
+    test('save() waits no longer than bufferTimeoutMS, then refuses with a 503 and writes nothing', async () => {
+      const startSession = jest.spyOn(conn, 'startSession');
+      const started = Date.now();
+      const error = await newTemplate().save().catch((caught) => caught);
+      expect(error).toBeInstanceOf(PayTemplate.PayTemplateUnavailableError);
+      expect(error).toMatchObject({ code: 'PAY_TEMPLATE_UNAVAILABLE', statusCode: 503 });
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(startSession).not.toHaveBeenCalled();
+      expect(storedVersions).toHaveLength(0);
+      expect(conn.listenerCount('connected')).toBe(0);
+    }, 5000);
+
+    test('a connection that comes back within the limit is used', async () => {
+      const session = { id: 'synthetic-session' };
+      jest.spyOn(conn, 'startSession').mockResolvedValue(session);
+      const waiting = PayTemplate.startSessionWithin(conn);
+      conn.emit('connected');
+      await expect(waiting).resolves.toBe(session);
+    });
+  });
+
   test('finding 3: saving a stale copy is a conflict and writes no version', async () => {
     const { PayTemplateConflictError } = PayTemplate;
     const template = newTemplate();

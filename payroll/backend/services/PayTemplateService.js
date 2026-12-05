@@ -357,18 +357,33 @@ async function loadTemplate(organizationId, id) {
 }
 
 const CONFLICT_MESSAGE = 'This pay template was changed by someone else. Reload it and apply your edit again.';
+const UNAVAILABLE_SAVE_MESSAGE = 'We could not confirm the save. Reload the template to check whether your change was saved, then try again.';
+const DELETED_WHILE_EDITING_MESSAGE = 'This pay template was deleted while you were editing it, so your changes were not saved.';
 
-/** The stored version right now, so every 409 can tell the editor what to reload to. */
+/*
+ * Error shapes the editor relies on:
+ * - Every 409 is { error, code, currentVersion } with currentVersion a number:
+ *   PAY_TEMPLATE_CONFLICT (someone saved first), PAY_TEMPLATE_ARCHIVED and
+ *   PAY_TEMPLATE_ASSIGNED (also { assignedCount }).
+ * - A template that no longer exists is always 404 PAY_TEMPLATE_NOT_FOUND,
+ *   including a save that lost to a delete. Never a 409 with no version.
+ * - 503 PAY_TEMPLATE_UNAVAILABLE: the database could not confirm the write.
+ */
+
+/**
+ * The stored version right now, so a 409 can say what to reload to.
+ * Null when the template is gone. Throws a 503 when it cannot be read.
+ */
 async function storedVersion(template) {
-  if (template.isNew) return null;
+  let current;
   try {
-    const current = await PayTemplate.findOne({ _id: template._id, organizationId: template.organizationId })
+    current = await PayTemplate.findOne({ _id: template._id, organizationId: template.organizationId })
       .select('version')
       .lean();
-    return current ? current.version : null;
-  } catch (_error) {
-    return null;
+  } catch (error) {
+    throw new PayTemplateServiceError(503, 'PAY_TEMPLATE_UNAVAILABLE', UNAVAILABLE_SAVE_MESSAGE, { cause: error });
   }
+  return current ? current.version : null;
 }
 
 /** Errors where the database could not confirm the write: retryable, never a 409. */
@@ -379,6 +394,8 @@ function isUnavailable(error) {
     : (error.errorLabelSet ? [...error.errorLabelSet] : []);
   if (labels.includes('UnknownTransactionCommitResult') || labels.includes('TransientTransactionError')
     || labels.includes('RetryableWriteError')) return true;
+  // Mongoose's own limit on queries buffered while the connection is down.
+  if (error.name === 'MongooseError' && /buffering timed out/.test(error.message || '')) return true;
   return /MongoNetwork|MongoServerSelection|MongoNotConnected|PoolClosed/.test(error.name || '');
 }
 
@@ -387,17 +404,18 @@ async function saveTemplate(template) {
     await template.save();
     return template;
   } catch (error) {
-    if (error instanceof PayTemplateConflictError || error?.code === 'PAY_TEMPLATE_CONFLICT') {
-      throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_CONFLICT', CONFLICT_MESSAGE, {
-        currentVersion: await storedVersion(template),
-      });
+    if ((error instanceof PayTemplateConflictError || error?.code === 'PAY_TEMPLATE_CONFLICT') && !template.isNew) {
+      const currentVersion = await storedVersion(template);
+      if (currentVersion === null) {
+        throw new PayTemplateServiceError(404, 'PAY_TEMPLATE_NOT_FOUND', DELETED_WHILE_EDITING_MESSAGE);
+      }
+      throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_CONFLICT', CONFLICT_MESSAGE, { currentVersion });
     }
     if (error?.name === 'ValidationError') {
       throw validationError(fieldErrorsFromMongoose(error, template));
     }
     if (isUnavailable(error)) {
-      throw new PayTemplateServiceError(503, 'PAY_TEMPLATE_UNAVAILABLE',
-        'We could not confirm the save. Reload the template to check whether your change was saved, then try again.', { cause: error });
+      throw new PayTemplateServiceError(503, 'PAY_TEMPLATE_UNAVAILABLE', UNAVAILABLE_SAVE_MESSAGE, { cause: error });
     }
     throw error;
   }
@@ -474,7 +492,9 @@ async function create(organizationId, body = {}, actor = {}) {
 async function update(organizationId, id, body = {}, actor = {}) {
   const template = await loadTemplate(organizationId, id);
   if (template.status === 'archived') {
-    throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_ARCHIVED', 'This pay template is archived and can no longer be edited. Clone it to make a new one.');
+    throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_ARCHIVED', 'This pay template is archived and can no longer be edited. Clone it to make a new one.', {
+      currentVersion: template.version,
+    });
   }
   if (body.expectedVersion === undefined || body.expectedVersion === null) {
     throw validationError([{ path: 'expectedVersion', message: 'expectedVersion is required.', code: 'REQUIRED', field: 'expectedVersion' }]);
@@ -529,7 +549,7 @@ async function remove(organizationId, id, actor = {}) {
   if (plan.action === 'blocked') {
     throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_ASSIGNED',
       `${plan.assignedCount} ${plan.assignedCount === 1 ? 'employee is' : 'employees are'} still on this pay template. Move them to another template first.`,
-      { assignedCount: plan.assignedCount });
+      { assignedCount: plan.assignedCount, currentVersion: template.version });
   }
   if (plan.action === 'archive') {
     if (!plan.alreadyArchived) {

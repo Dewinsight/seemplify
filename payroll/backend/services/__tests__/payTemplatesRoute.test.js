@@ -535,6 +535,43 @@ describe('Pay Templates API: validation and conflicts', () => {
     expect(fieldErrors.some((error) => /Path `/.test(error.message))).toBe(false);
   });
 
+  test('QA r2: a save that loses to a delete is a 404, never a 409 with currentVersion null', async () => {
+    const template = await createFromStarter();
+    // The template is deleted between our read and our save.
+    const realFindOne = PayTemplate.findOne.getMockImplementation();
+    let reads = 0;
+    PayTemplate.findOne.mockImplementation((filter) => {
+      reads += 1;
+      if (reads === 2) store.templates.delete(template.id);
+      return realFindOne(filter);
+    });
+    const response = await call('PUT', `/${template.id}`, { body: { expectedVersion: 1, name: 'Edit after delete' } });
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({ code: 'PAY_TEMPLATE_NOT_FOUND', error: expect.stringMatching(/deleted while you were editing/) });
+    expect(response.body).not.toHaveProperty('currentVersion');
+  });
+
+  test('QA r2: every 409 from the API carries currentVersion as a number', async () => {
+    const template = await createFromStarter();
+    const stale = await call('PUT', `/${template.id}`, { body: { expectedVersion: 7, name: 'Stale' } });
+    simulateAssignments({ [template.id]: 1 });
+    const blocked = await call('DELETE', `/${template.id}`);
+    for (const response of [stale, blocked]) {
+      expect(response.status).toBe(409);
+      expect(typeof response.body.currentVersion).toBe('number');
+    }
+  });
+
+  test('QA r2: a query that timed out waiting for the database is a 503, not a 500', async () => {
+    const template = await createFromStarter();
+    const timedOut = Object.assign(new Error('Operation `paytemplateversions.insertOne()` buffering timed out after 10000ms'), { name: 'MongooseError' });
+    PayTemplateVersion.collection.insertOne.mockRejectedValueOnce(timedOut);
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const response = await call('PUT', `/${template.id}`, { body: { expectedVersion: 1, name: 'Edit during an outage' } });
+    expect(response.status).toBe(503);
+    expect(response.body.code).toBe('PAY_TEMPLATE_UNAVAILABLE');
+  });
+
   test('a database that cannot confirm the save is a 503 with a reload hint, not a 409', async () => {
     const template = await createFromStarter();
     const unknown = Object.assign(new Error('commit result unknown'), { name: 'MongoNetworkError', errorLabels: ['UnknownTransactionCommitResult'] });
@@ -584,6 +621,8 @@ describe('Pay Templates API: delete, archive, blocked', () => {
     const edit = await call('PUT', `/${template.id}`, { body: { expectedVersion: 1, name: 'x' } });
     expect(edit.status).toBe(409);
     expect(edit.body.code).toBe('PAY_TEMPLATE_ARCHIVED');
+    // QA r2: every 409 carries the stored version as a number.
+    expect(edit.body.currentVersion).toBe(1);
   });
 
   test('used by a locked run: archives', async () => {
@@ -613,7 +652,7 @@ describe('Pay Templates API: delete, archive, blocked', () => {
 
     const response = await call('DELETE', `/${template.id}`);
     expect(response.status).toBe(409);
-    expect(response.body).toMatchObject({ code: 'PAY_TEMPLATE_ASSIGNED', assignedCount: 3 });
+    expect(response.body).toMatchObject({ code: 'PAY_TEMPLATE_ASSIGNED', assignedCount: 3, currentVersion: 1 });
     expect(response.body.error).toMatch(/3 employees/);
     expect(store.templates.has(template.id)).toBe(true);
   });

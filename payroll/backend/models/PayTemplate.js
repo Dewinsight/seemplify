@@ -39,6 +39,9 @@ const Schema = mongoose.Schema;
  *   Until the connection is open that is unknown: save() waits for a
  *   connection that is still connecting and refuses (503) when there is none.
  *   It never assumes a standalone server.
+ * - If the connection drops after that, save() and hardDelete() wait for it
+ *   no longer than Mongoose's bufferTimeoutMS (default 10s), then refuse
+ *   (503), so a request never hangs and then commits late.
  *
  * Concurrent edits: the schema uses optimistic concurrency. A stale or racing
  * save rejects with PayTemplateConflictError (statusCode 409) instead of
@@ -142,6 +145,37 @@ async function supportsTransactions(connection) {
     transactionSupport.set(connection, check);
   }
   return transactionSupport.get(connection);
+}
+
+const CONNECTED = 1;
+const DEFAULT_CONNECTION_WAIT_MS = 10000;
+
+/** How long to wait for a dropped connection: Mongoose's own buffer limit for queries (bufferTimeoutMS, default 10s). */
+function connectionWaitMS(connection) {
+  const configured = connection?.config?.bufferTimeoutMS ?? connection?.base?.get?.('bufferTimeoutMS');
+  return Number.isFinite(configured) && configured >= 0 ? configured : DEFAULT_CONNECTION_WAIT_MS;
+}
+
+/**
+ * Connection#startSession() waits with no time limit while the connection is
+ * down, and the save then commits whenever the link returns, long after the
+ * request gave up. Wait no longer than a buffered query would, then refuse
+ * with PayTemplateUnavailableError (a 503) so nothing is written late.
+ */
+async function startSessionWithin(connection) {
+  if (connection.readyState !== CONNECTED) {
+    const waitMS = connectionWaitMS(connection);
+    await new Promise((resolve, reject) => {
+      let timer = null;
+      const onConnected = () => { clearTimeout(timer); resolve(); };
+      timer = setTimeout(() => {
+        connection.removeListener('connected', onConnected);
+        reject(new PayTemplateUnavailableError('The payroll database is not reachable right now. Try again in a moment.'));
+      }, waitMS);
+      connection.once('connected', onConnected);
+    });
+  }
+  return connection.startSession();
 }
 
 /**
@@ -316,7 +350,7 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
 
   let session = callerSession;
   if (!session && await supportsTransactions(this.constructor.db)) {
-    session = await this.constructor.db.startSession();
+    session = await startSessionWithin(this.constructor.db);
     session.startTransaction();
     state.ownSession = session;
     // Mongoose reads the document's session after the pre hooks, so the
@@ -463,7 +497,7 @@ PayTemplateSchema.methods.hardDelete = async function hardDelete() {
     );
   };
   if (!(await supportsTransactions(Model.db))) return run(null);
-  const session = await Model.db.startSession();
+  const session = await startSessionWithin(Model.db);
   try {
     let purged;
     await session.withTransaction(async () => { purged = await run(session); });
@@ -549,6 +583,7 @@ module.exports.PayTemplateConflictError = PayTemplateConflictError;
 module.exports.PayTemplateUnavailableError = PayTemplateUnavailableError;
 module.exports.setTransactionSupportForTesting = setTransactionSupportForTesting;
 module.exports.supportsTransactions = supportsTransactions;
+module.exports.startSessionWithin = startSessionWithin;
 module.exports.isConcurrencyConflict = isConcurrencyConflict;
 module.exports.writeGuard = Object.freeze({
   installPayTemplateWriteGuard,
