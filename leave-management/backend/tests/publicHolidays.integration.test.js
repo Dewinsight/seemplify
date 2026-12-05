@@ -195,10 +195,20 @@ describe('public holidays administration API', () => {
       expect(oneOffLater.status).toBe(400);
       expect(oneOffLater.body.code).toBe('DUPLICATE_HOLIDAY');
 
+      // A yearly holiday over one-off holidays is not a plain duplicate: HR
+      // is offered to replace them (see the one-off conflict tests below).
       await addHoliday({ date: '2027-03-26', name: 'Good Friday' });
       const yearly = await addHoliday({ date: '2026-03-26', name: 'Yearly', isRecurring: true });
-      expect(yearly.status).toBe(400);
-      expect(yearly.body.code).toBe('DUPLICATE_HOLIDAY');
+      expect(yearly.status).toBe(409);
+      expect(yearly.body.code).toBe('ONE_OFF_CONFLICT');
+    });
+
+    test('two yearly holidays on the same month and day are duplicates', async () => {
+      await addHoliday({ date: '2026-10-01', name: 'Independence Day', isRecurring: true });
+      const again = await addHoliday({ date: '2031-10-01', name: 'National Day', isRecurring: true });
+      expect(again.status).toBe(400);
+      expect(again.body.code).toBe('DUPLICATE_HOLIDAY');
+      expect(again.body.error).toBe('Independence Day is already a holiday on 1 October every year');
     });
 
     test('an edit cannot move a holiday onto another one, but can keep its own date', async () => {
@@ -215,7 +225,88 @@ describe('public holidays administration API', () => {
       // Turning a one-off into a yearly holiday checks other years' one-offs too
       await addHoliday({ date: '2027-12-24', name: 'Christmas Eve 2027' });
       const toYearly = await api('put', `/holidays/${other.id}`).send({ isRecurring: true });
+      expect(toYearly.status).toBe(409);
+      expect(toYearly.body.code).toBe('ONE_OFF_CONFLICT');
+    });
+  });
+
+  describe('a yearly holiday over one-off holidays (QA round 1)', () => {
+    test('is refused with the one-offs it overlaps, then replaces them when asked', async () => {
+      const oneOff2025 = (await addHoliday({ date: '2025-12-25', name: 'Christmas Day' })).body.holiday;
+      const oneOff2024 = (await addHoliday({ date: '2024-12-25', name: 'Xmas' })).body.holiday;
+
+      const refused = await addHoliday({ date: '2026-12-25', name: 'Christmas Day', isRecurring: true });
+      expect(refused.status).toBe(409);
+      expect(refused.body.code).toBe('ONE_OFF_CONFLICT');
+      expect(refused.body.error).toBe('Christmas Day (25 December 2025), Xmas (25 December 2024) are already set for their years only. Replace them with a holiday that repeats every year?');
+      expect(refused.body.conflicts.map((holiday) => holiday.id).sort()).toEqual([oneOff2024.id, oneOff2025.id].sort());
+      expect(await storedHolidays()).toHaveLength(2);
+
+      const replaced = await addHoliday({ date: '2026-12-25', name: 'Christmas Day', isRecurring: true, replaceOneOffs: true });
+      expect(replaced.status).toBe(201);
+      expect(replaced.body.holiday).toMatchObject({ name: 'Christmas Day', date: '2026-12-25', isRecurring: true });
+      expect(replaced.body.replaced).toHaveLength(2);
+
+      const stored = await storedHolidays();
+      expect(stored).toHaveLength(1);
+      expect(stored[0].isRecurring).toBe(true);
+
+      // Time & Attendance hears the one-offs go and the yearly one arrive
+      const events = await IntegrationDelivery.find({ event: /^holiday\./ }).lean();
+      const cancelledIds = events.filter((event) => event.event === 'holiday.cancelled').map((event) => event.payload.data.holidayId).sort();
+      expect(cancelledIds).toEqual([oneOff2024.id, oneOff2025.id].sort());
+
+      // The replaced years are still holidays, through the yearly holiday
+      for (const year of [2024, 2025, 2026]) {
+        const listed = (await api('get', `/holidays?year=${year}`)).body.holidays;
+        expect(listed.map((holiday) => holiday.date)).toEqual([`${year}-12-25T00:00:00.000Z`]);
+      }
+    });
+
+    test('an edit to yearly can replace one-offs the same way', async () => {
+      await addHoliday({ date: '2025-10-01', name: 'Independence Day' });
+      const { id } = (await addHoliday({ date: '2026-10-01', name: 'Independence Day' })).body.holiday;
+
+      expect((await api('put', `/holidays/${id}`).send({ isRecurring: true })).status).toBe(409);
+      const response = await api('put', `/holidays/${id}`).send({ isRecurring: true, replaceOneOffs: true });
+
+      expect(response.status).toBe(200);
+      expect(response.body.replaced.map((holiday) => holiday.date)).toEqual(['2025-10-01']);
+      const stored = await storedHolidays();
+      expect(stored).toHaveLength(1);
+      expect(stored[0]).toMatchObject({ isRecurring: true, name: 'Independence Day' });
+    });
+
+    test('replaceOneOffs never removes a yearly holiday: that stays a plain duplicate', async () => {
+      await addHoliday({ date: '2025-12-25', name: 'Christmas Day', isRecurring: true });
+      const response = await addHoliday({ date: '2026-12-25', name: 'Christmas', isRecurring: true, replaceOneOffs: true });
+      expect(response.status).toBe(400);
+      expect(response.body.code).toBe('DUPLICATE_HOLIDAY');
+      expect(await storedHolidays()).toHaveLength(1);
+    });
+  });
+
+  describe('29 February', () => {
+    test('cannot repeat every year, on add or edit', async () => {
+      const yearly = await addHoliday({ date: '2028-02-29', name: 'Leap Day', isRecurring: true });
+      expect(yearly.status).toBe(400);
+      expect(yearly.body.code).toBe('LEAP_DAY_NOT_YEARLY');
+
+      const oneOff = await addHoliday({ date: '2028-02-29', name: 'Leap Day' });
+      expect(oneOff.status).toBe(201);
+      const toYearly = await api('put', `/holidays/${oneOff.body.holiday.id}`).send({ isRecurring: true });
       expect(toYearly.status).toBe(400);
+      expect(toYearly.body.code).toBe('LEAP_DAY_NOT_YEARLY');
+    });
+
+    test('an older yearly 29 February lists only in leap years, never as 1 March', async () => {
+      await LeavePolicy.updateOne({ organizationId: 'org-a' }, {
+        $set: { holidays: [{ name: 'Leap Day', date: new Date('2024-02-29T00:00:00Z'), isRecurring: true }] },
+      });
+
+      expect((await api('get', '/holidays?year=2027')).body.holidays).toEqual([]);
+      expect((await api('get', '/holidays?year=2028')).body.holidays.map((holiday) => holiday.date))
+        .toEqual(['2028-02-29T00:00:00.000Z']);
     });
   });
 
@@ -345,6 +436,67 @@ describe('public holidays administration API', () => {
         'Boxing Day', 'Christmas Day', 'Democracy Day', 'Independence Day', "New Year's Day", "Workers' Day",
       ]);
       expect(await storedHolidays()).toHaveLength(16);
+    });
+
+    test('QA round 1: a one-off in an earlier year does not stop this year\'s holiday being added', async () => {
+      await LeavePolicy.updateOne({ organizationId: 'org-a' }, { $set: { timezone: 'Africa/Lagos' } });
+      await addHoliday({ date: '2025-12-25', name: 'Christmas Day' });
+      await addHoliday({ date: '2025-10-01', name: 'Independence Day' });
+
+      const response = await loadPreset(2026);
+
+      expect(response.status).toBe(200);
+      const added = byName(response.body.added);
+      expect(Object.keys(added)).toHaveLength(11);
+      expect(added['Christmas Day']).toMatchObject({ date: '2026-12-25', isRecurring: false });
+      expect(added['Independence Day']).toMatchObject({ date: '2026-10-01', isRecurring: false });
+      expect(added['Boxing Day']).toMatchObject({ date: '2026-12-26', isRecurring: true });
+      expect(response.body.skipped).toEqual([]);
+      expect(response.body.addedThisYearOnly.map(({ holiday, conflicts }) => [holiday.name, conflicts.map((c) => c.date)]))
+        .toEqual([['Independence Day', ['2025-10-01']], ['Christmas Day', ['2025-12-25']]]);
+
+      // The 2025 one-offs are untouched
+      const stored = await storedHolidays();
+      expect(stored.filter((holiday) => holiday.date.toISOString().startsWith('2025-'))).toHaveLength(2);
+
+      // Mon 21 - Fri 25 Dec 2026: Christmas Day is excluded
+      const preview = await request(app)
+        .get('/api/leave-requests/preview')
+        .query({ startDate: '2026-12-21', endDate: '2026-12-25' })
+        .set('x-test-organization', 'org-a')
+        .set('x-test-user', 'employee');
+      expect(preview.body).toEqual({ numberOfDays: 4, excludedHolidays: [{ name: 'Christmas Day', date: '2026-12-25' }] });
+
+      // Running it again adds nothing
+      const again = await loadPreset(2026);
+      expect(again.body.added).toEqual([]);
+      expect(again.body.skipped).toHaveLength(11);
+    });
+
+    test('skips a preset date only when that exact date is already a holiday', async () => {
+      await addHoliday({ date: '2026-04-03', name: 'Good Friday (company)' });
+      await addHoliday({ date: '2020-06-12', name: 'June 12', isRecurring: true });
+      await addHoliday({ date: '2025-04-03', name: 'Last year only' });
+
+      const response = await loadPreset(2026);
+
+      expect(response.body.skipped.map((item) => [item.name, item.existingHoliday.name]).sort())
+        .toEqual([['Democracy Day', 'June 12'], ['Good Friday', 'Good Friday (company)']]);
+      expect(response.body.added).toHaveLength(9);
+    });
+
+    test('stops listing an Eid holiday to enter by hand once HR has added it for that year', async () => {
+      const first = await loadPreset(2035);
+      expect(first.body.manualEntryRequired).toEqual(['Eid-el-Fitr', 'Eid-el-Kabir', 'Eid-el-Maulud']);
+
+      await addHoliday({ date: '2035-01-10', name: 'Eid el-Fitr' });
+      const second = await loadPreset(2035);
+
+      expect(second.body.added).toEqual([]);
+      expect(second.body.manualEntryRequired).toEqual(['Eid-el-Kabir', 'Eid-el-Maulud']);
+      // A 2034 entry does not count for 2035
+      await addHoliday({ date: '2034-02-20', name: 'Eid-el-Kabir' });
+      expect((await loadPreset(2035)).body.manualEntryRequired).toEqual(['Eid-el-Kabir', 'Eid-el-Maulud']);
     });
 
     test('skips a holiday HR already has, reporting the existing one', async () => {
