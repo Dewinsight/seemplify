@@ -25,19 +25,65 @@ const Schema = mongoose.Schema;
  *   sha256 `contentHash` of { inputs, components }.
  * Pass a session (`doc.$session(session)`) to write both in one transaction.
  *
- * Concurrent edits: the schema uses optimistic concurrency, and a stale or
- * racing save rejects with PayTemplateConflictError (statusCode 409) instead
- * of overwriting another editor's change or leaving a mismatched snapshot.
+ * Atomicity: the template update and its version snapshot are one unit.
+ * - With a caller session, both writes join it, and the caller's commit or
+ *   abort decides for both.
+ * - Without one, on a replica set or sharded cluster (production), save()
+ *   opens its own transaction and commits it after the template update wins.
+ *   A refused save therefore never leaves a snapshot behind.
+ * - On a standalone server (local development only) transactions don't
+ *   exist; the writes then run without one, as before.
+ *
+ * Concurrent edits: the schema uses optimistic concurrency. A stale or racing
+ * save rejects with PayTemplateConflictError (statusCode 409) instead of
+ * overwriting another editor's change. Inside a caller's transaction, a write
+ * conflict keeps the TransientTransactionError label, so
+ * session.withTransaction() retries the callback as usual. A retry that
+ * reloads the template succeeds; a retry with a stale copy ends in a
+ * non-transient 409.
  */
 
-class PayTemplateConflictError extends Error {
-  constructor(message, { cause } = {}) {
+const TRANSIENT_TRANSACTION_ERROR = 'TransientTransactionError';
+const WRITE_CONFLICT = 112;
+
+// A MongoError (of the driver Mongoose uses) so session.withTransaction()
+// honours the transient label; routes check `code` / `statusCode`.
+class PayTemplateConflictError extends mongoose.mongo.MongoError {
+  constructor(message, { cause, transient = false } = {}) {
     super(message);
-    this.name = 'PayTemplateConflictError';
     this.code = 'PAY_TEMPLATE_CONFLICT';
     this.statusCode = 409;
     if (cause) this.cause = cause;
+    if (transient) this.addErrorLabel(TRANSIENT_TRANSACTION_ERROR);
   }
+
+  get name() {
+    return 'PayTemplateConflictError';
+  }
+}
+
+function isTransientError(error) {
+  if (!error) return false;
+  if (error.code === WRITE_CONFLICT) return true;
+  if (typeof error.hasErrorLabel === 'function' && error.hasErrorLabel(TRANSIENT_TRANSACTION_ERROR)) return true;
+  return Array.isArray(error.errorLabels) && error.errorLabels.includes(TRANSIENT_TRANSACTION_ERROR);
+}
+
+const transactionSupport = new WeakMap();
+
+/** True when the connected deployment is a replica set or mongos, where transactions exist. */
+function supportsTransactions(connection) {
+  if (!connection || connection.readyState !== 1 || !connection.db) return Promise.resolve(false);
+  if (!transactionSupport.has(connection)) {
+    const check = connection.db.admin().command({ hello: 1 })
+      .then((hello) => Boolean(hello.setName) || hello.msg === 'isdbgrid')
+      .catch(() => {
+        transactionSupport.delete(connection);
+        return false;
+      });
+    transactionSupport.set(connection, check);
+  }
+  return transactionSupport.get(connection);
 }
 
 const SelectOptionSchema = new Schema({
@@ -184,7 +230,26 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
   const contentChanged = this.isNew || VERSIONED_PATHS.some((path) => this.isModified(path));
   if (!contentChanged) return;
 
-  const session = this.$session() || null;
+  const callerSession = this.$session() || null;
+  // Remembered so the post hooks can commit or abort our own transaction and
+  // roll back the in-memory version if the save is refused.
+  const state = {
+    callerSession,
+    ownSession: null,
+    previous: { version: this.version, contentHash: this.contentHash },
+  };
+  this.$locals.payTemplateSave = state;
+
+  let session = callerSession;
+  if (!session && await supportsTransactions(this.constructor.db)) {
+    session = await this.constructor.db.startSession();
+    session.startTransaction();
+    state.ownSession = session;
+    // Mongoose reads the document's session after the pre hooks, so the
+    // template update joins this transaction too.
+    this.$session(session);
+  }
+
   if (!this.isNew) {
     // Refuse a stale copy before writing a snapshot of it. The update itself is
     // also guarded by optimistic concurrency for the remaining race window.
@@ -224,14 +289,61 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
   this.contentHash = contentHash;
 });
 
-PayTemplateSchema.post('save', function mapSaveConflict(error, doc, next) {
-  if (error && (error.code === 11000 || error.name === 'VersionError')) {
-    return next(new PayTemplateConflictError(
-      'This pay template was changed by someone else; reload it and apply your edit again',
-      { cause: error },
-    ));
+const CONFLICT_MESSAGE = 'This pay template was changed by someone else; reload it and apply your edit again';
+
+async function endOwnSession(doc, state, outcome) {
+  const session = state.ownSession;
+  doc.$session(null);
+  try {
+    if (outcome === 'commit') {
+      await session.commitTransaction();
+    } else if (session.inTransaction()) {
+      await session.abortTransaction();
+    }
+  } finally {
+    await session.endSession();
   }
-  return next(error);
+}
+
+// Success: the template update won, so commit our own transaction. The
+// snapshot and the template become visible together.
+PayTemplateSchema.post('save', async function commitTemplateVersion() {
+  const state = this.$locals.payTemplateSave;
+  if (!state) return;
+  delete this.$locals.payTemplateSave;
+  if (!state.ownSession) return;
+  try {
+    await endOwnSession(this, state, 'commit');
+  } catch (error) {
+    // Nothing was committed: neither the template change nor its snapshot.
+    this.version = state.previous.version;
+    this.contentHash = state.previous.contentHash;
+    throw new PayTemplateConflictError(CONFLICT_MESSAGE, { cause: error });
+  }
+});
+
+// Failure: abort our own transaction (dropping the snapshot), restore the
+// in-memory version, and map concurrency errors to PayTemplateConflictError.
+PayTemplateSchema.post('save', function mapSaveConflict(error, doc, next) {
+  const state = this.$locals.payTemplateSave;
+  delete this.$locals.payTemplateSave;
+  if (state) {
+    this.version = state.previous.version;
+    this.contentHash = state.previous.contentHash;
+  }
+  const callerOwnsSession = state ? Boolean(state.callerSession) : Boolean(this.$session());
+
+  let mapped = error;
+  if (!(error instanceof PayTemplateConflictError)) {
+    const transient = isTransientError(error);
+    if (transient || error?.code === 11000 || error?.name === 'VersionError') {
+      // Only a caller's withTransaction can retry; our own transaction cannot.
+      mapped = new PayTemplateConflictError(CONFLICT_MESSAGE, { cause: error, transient: transient && callerOwnsSession });
+    }
+  }
+
+  if (!state?.ownSession) return next(mapped);
+  return endOwnSession(this, state, 'abort').then(() => next(mapped), () => next(mapped));
 });
 
 PayTemplateSchema.statics.computeContentHash = computeContentHash;
