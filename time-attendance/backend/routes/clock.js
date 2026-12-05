@@ -10,7 +10,8 @@ const {
     isDepartmentHead,
     getDepartmentHeadScope,
 } = require('../middleware/auth');
-const { TimeEntry, Timesheet, AttendancePolicy, EmployeeRoster, Shift, SchedulePublication } = require('../models');
+const { TimeEntry, Timesheet, AttendancePolicy, EmployeeRoster, Shift, SchedulePublication, AttendanceException } = require('../models');
+const { findOrCreateDayException, applyCorrectionRequest } = require('./exceptions');
 const geofenceService = require('../services/geofenceService');
 const { enrichLocationWithAddress } = require('../services/geocodingService');
 const { startOfWeek, endOfWeek, getISOWeek, getYear } = require('date-fns');
@@ -22,7 +23,9 @@ const {
     classifyCurrentOpenSession,
     classifyOpenSession,
     localDateKey,
+    missedClockOutApprovalSummary,
     policyTimeZone,
+    sessionBreak,
     summarizeMissedSession,
     validateReportedEndTime,
 } = require('../services/missedClockOutService');
@@ -247,6 +250,8 @@ async function completeProtectedPeriodAdjustment({ entry, timesheet, disposition
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+// How long the "attendance complete" confirmation stays on the clock screen (SS-2).
+const COMPLETED_NOTICE_DAYS = 7;
 
 async function findUnresolvedMissedClockOuts(userId, organizationId, timezone, now = new Date()) {
     const flagged = await TimeEntry.find({
@@ -264,16 +269,89 @@ async function findUnresolvedMissedClockOuts(userId, organizationId, timezone, n
             entryType: { $in: ['clock_in', 'clock_out'] },
             timestamp: { $gt: clockIn.timestamp },
         }).sort({ timestamp: 1 }).lean();
-        if (!next || next.entryType === 'clock_out') continue;
+        // A flagged clock-in with nothing after it (for example a rejected fix) still needs an end time.
+        if (next?.entryType === 'clock_out') continue;
+        // A fix already sent to the manager for this clock-in is no longer asked for again (SS-2).
+        if (await pendingCorrectionFor(userId, organizationId, clockIn.timestamp)) continue;
         unresolved.push({
             entryId: String(clockIn._id),
             clockInAt: clockIn.timestamp,
             localDate: localDateKey(clockIn.timestamp, timezone),
             timezone,
-            latestAllowed: next.timestamp,
+            latestAllowed: next?.timestamp || now,
         });
     }
     return unresolved;
+}
+
+function pendingCorrectionFor(userId, organizationId, clockInAt) {
+    return AttendanceException.exists({
+        organizationId,
+        userId,
+        status: 'correction_requested',
+        'correctionRequest.decision': 'pending',
+        'correctionRequest.requestedChanges.clockIn': new Date(clockInAt),
+    });
+}
+
+// SS-2: the clock screen's "awaiting approval" and "attendance complete" lines.
+async function missedClockOutApproval(userId, organizationId, now = new Date()) {
+    const filter = { organizationId, userId, type: 'missed_clock_out', 'correctionRequest.requestedChanges.clockOut': { $exists: true } };
+    const [pendingException, completedException] = await Promise.all([
+        AttendanceException.findOne({ ...filter, status: 'correction_requested', 'correctionRequest.decision': 'pending' })
+            .sort({ 'correctionRequest.requestedAt': -1 }).lean(),
+        AttendanceException.findOne({
+            ...filter,
+            'correctionRequest.decision': 'accepted',
+            'correctionRequest.reviewedAt': { $gte: new Date(now.getTime() - COMPLETED_NOTICE_DAYS * DAY_MS) },
+        }).sort({ 'correctionRequest.reviewedAt': -1 }).lean(),
+    ]);
+    return missedClockOutApprovalSummary({ pendingException, completedException });
+}
+
+// SS-2: the reported end time goes to the employee's manager as a correction.
+// The day stays a missed clock-out, counting no hours, until it is approved.
+async function requestMissedClockOutApproval({ req, clockIn, validation, note, timezone }) {
+    const userId = req.user.id;
+    const organizationId = req.organizationId;
+    const storedPolicy = await AttendancePolicy.getOrCreateDefault(organizationId, req.organizationName, userId);
+    const workDate = localDateKey(clockIn.timestamp, timezone);
+    const timesheet = await Timesheet.findOrCreateCurrentPeriod(userId, organizationId, {
+        email: req.user.email,
+        name: req.user.name,
+        organizationName: req.organizationName,
+    }, storedPolicy, new Date(clockIn.timestamp));
+
+    if (!clockIn.missedClockOut) {
+        clockIn.missedClockOut = true;
+        clockIn.missedClockOutFlaggedAt = new Date();
+        await clockIn.save();
+    }
+
+    const sessionEntries = await TimeEntry.find({
+        userId,
+        organizationId,
+        timestamp: { $gt: clockIn.timestamp, $lt: validation.endTime },
+    }).sort({ timestamp: 1 }).lean();
+    const completedBreak = sessionBreak(sessionEntries, clockIn.timestamp, validation.endTime);
+    const explanation = String(note || '').trim() || 'I did not clock out and entered the time I stopped working.';
+    const correctionReq = Object.create(req);
+    correctionReq.body = {
+        explanation,
+        evidence: [],
+        requestedChanges: {
+            workDate,
+            timezone,
+            clockIn: new Date(clockIn.timestamp).toISOString(),
+            clockOut: validation.endTime.toISOString(),
+            ...(completedBreak ? { breakStart: completedBreak.breakStart.toISOString(), breakEnd: completedBreak.breakEnd.toISOString() } : {}),
+        },
+    };
+    const exception = await findOrCreateDayException(correctionReq, timesheet, new Date(`${workDate}T12:00:00.000Z`), {
+        type: 'missed_clock_out',
+        explanation,
+    });
+    return applyCorrectionRequest(correctionReq, exception, timesheet);
 }
 
 function missedClockOutMessage(summary) {
@@ -283,75 +361,6 @@ function missedClockOutMessage(summary) {
 // Records the end time an employee reports for a missed clock-out. The
 // session is never closed at "now"; the clock-out is stored at the reported
 // time and flagged so managers and HR see it in timesheets and exceptions.
-async function recordReportedClockOut({ req, clockIn, validation, note }) {
-    const userId = req.user.id;
-    const organizationId = req.organizationId;
-    const reportedAt = new Date();
-    const lockedTimesheet = await findLockedTimesheetAt(userId, organizationId, clockIn.timestamp);
-    const lockDisposition = getLockedPeriodDisposition('clock_out', lockedTimesheet);
-    const source = req.user.authSurface === 'hub' ? 'hub' : 'web';
-
-    if (validation.openBreak) {
-        const breakEndEntry = new TimeEntry({
-            userId,
-            userEmail: req.user.email,
-            userName: req.user.name,
-            organizationId,
-            organizationName: req.organizationName,
-            entryType: 'break_end',
-            timestamp: validation.endTime,
-            source: 'auto',
-            note: 'Break ended at the reported clock-out time',
-        });
-        await breakEndEntry.save();
-        attendanceEvents.publish(userId, organizationId, { type: 'break_end', entryId: breakEndEntry._id, at: breakEndEntry.timestamp });
-    }
-
-    const entry = new TimeEntry({
-        userId,
-        userEmail: req.user.email,
-        userName: req.user.name,
-        organizationId,
-        organizationName: req.organizationName,
-        teamId: clockIn.teamId,
-        teamName: clockIn.teamName,
-        entryType: 'clock_out',
-        timestamp: validation.endTime,
-        timezone: req.body.timezone || clockIn.timezone || 'UTC',
-        source,
-        note,
-        workMode: clockIn.workMode,
-        locationId: clockIn.locationId,
-        jobCode: clockIn.jobCode,
-        activityCode: clockIn.activityCode,
-        costCentreCode: clockIn.costCentreCode,
-        missedClockOut: true,
-        endSource: 'employee_reported',
-        endReportedAt: reportedAt,
-        timesheetId: lockedTimesheet?._id,
-        protectedPeriodAdjustment: protectedPeriodMetadata(lockedTimesheet, lockDisposition.reason),
-    });
-    await entry.save();
-    attendanceEvents.publish(userId, organizationId, { type: 'clock_out', entryId: entry._id, at: entry.timestamp });
-
-    if (!clockIn.missedClockOut) {
-        clockIn.missedClockOut = true;
-        clockIn.missedClockOutFlaggedAt = reportedAt;
-        await clockIn.save();
-    }
-
-    const adjustment = await completeProtectedPeriodAdjustment({
-        entry,
-        timesheet: lockedTimesheet,
-        disposition: lockDisposition,
-        req,
-        action: 'clock_out',
-    });
-
-    const hoursWorked = (new Date(entry.timestamp) - new Date(clockIn.timestamp)) / (1000 * 60 * 60);
-    return { entry, adjustment, hoursWorked: parseFloat(hoursWorked.toFixed(2)) };
-}
-
 async function resolveMissedClockOut({ req, res, clockIn, classification }) {
     const userId = req.user.id;
     const organizationId = req.organizationId;
@@ -362,6 +371,13 @@ async function resolveMissedClockOut({ req, res, clockIn, classification }) {
         organizationId,
         timestamp: { $gt: clockIn.timestamp },
     }).sort({ timestamp: 1 }).lean();
+    // One fix per missed clock-out while the manager decides (SS-2).
+    if (await pendingCorrectionFor(userId, organizationId, clockIn.timestamp)) {
+        return res.status(409).json({
+            error: 'Your fix for this day is already waiting for your manager.',
+            code: 'MISSED_CLOCK_OUT_AWAITING_APPROVAL',
+        });
+    }
     const validation = validateReportedEndTime({ value: endTime, clockIn, now, laterEntries, timezone: classification?.timezone });
     const summary = summarizeMissedSession(clockIn, classification, validation.nextClockIn?.timestamp || now);
     if (!validation.ok) {
@@ -372,15 +388,20 @@ async function resolveMissedClockOut({ req, res, clockIn, classification }) {
         });
     }
 
-    const result = await recordReportedClockOut({ req, clockIn, validation, note });
-    return res.json({
+    const result = await requestMissedClockOutApproval({
+        req,
+        clockIn,
+        validation,
+        note,
+        timezone: classification?.timezone || summary.timezone || 'UTC',
+    });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    return res.status(201).json({
         success: true,
-        entry: result.entry,
-        hoursWorked: result.hoursWorked,
-        adjustment: result.adjustment,
-        missedClockOut: { ...summary, resolved: true, endTime: result.entry.timestamp },
-        warnings: [],
-        message: `Recorded your clock-out for ${summary.localDate}. It is marked as a missed clock-out for your manager.`,
+        awaitingApproval: true,
+        missedClockOut: { ...summary, endTime: validation.endTime },
+        routing: result.routing,
+        message: `Your clock-out time for ${summary.localDate} was sent to your manager for approval.`,
     });
 }
 
@@ -466,6 +487,7 @@ router.get('/status', async (req, res) => {
             isOnBreak: currentlyOnBreak,
             pendingMissedClockOut,
             unresolvedMissedClockOuts,
+            missedClockOutApproval: await missedClockOutApproval(userId, organizationId),
             lastClockEntry: clockStatus.lastEntry,
             lastBreakEntry: breakStatus.lastBreakEntry,
             todayEntries,

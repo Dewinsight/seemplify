@@ -22,7 +22,7 @@ function normalizeRequestedChanges(input = {}, timesheet) {
     const breakStart = input.breakStart ? validTimestamp(input.breakStart) : null;
     const breakEnd = input.breakEnd ? validTimestamp(input.breakEnd) : null;
     if (Boolean(breakStart) !== Boolean(breakEnd)) return { error: 'Enter both break start and break end, or leave both blank' };
-    if (breakStart && (breakStart <= clockIn || breakEnd >= clockOut || breakEnd <= breakStart)) {
+    if (breakStart && (breakStart <= clockIn || breakEnd > clockOut || breakEnd <= breakStart)) {
         return { error: 'Break times must be in order and inside the corrected work session' };
     }
     return {

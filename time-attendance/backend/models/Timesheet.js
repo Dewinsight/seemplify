@@ -120,7 +120,7 @@ const AuditLogSchema = new Schema({
             'reminder_sent', 'locked', 'payroll_queued', 'payroll_exported', 'payroll_failed',
             'adjustment_created', 'adjustment_approved', 'auto_submitted', 'auto_approved',
             'integration_retried', 'attendance_event_appended', 'cancelled',
-            'payroll_skipped',
+            'payroll_skipped', 'correction_applied',
         ],
         required: true,
     },
@@ -411,10 +411,12 @@ TimesheetSchema.methods.calculateSummary = function () {
 };
 
 // Static method to find or create current week timesheet
-TimesheetSchema.statics.findOrCreateCurrentPeriod = async function (userId, organizationId, userInfo, policy = {}) {
+// `date` picks the period to find or create; it defaults to today so existing
+// callers keep their behaviour. A missed clock-out can fall in an earlier period.
+TimesheetSchema.statics.findOrCreateCurrentPeriod = async function (userId, organizationId, userInfo, policy = {}, date = new Date()) {
     const { getPeriodBounds, enumerateLocalDates } = require('../services/timeCalculationService');
     const period = getPeriodBounds(
-        new Date(),
+        date,
         policy.timesheetSettings?.periodType || 'weekly',
         policy.timezone || userInfo.timezone || 'UTC'
     );

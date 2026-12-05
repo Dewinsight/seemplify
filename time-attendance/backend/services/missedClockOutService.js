@@ -251,6 +251,50 @@ async function listRecentMissedClockOuts(organizationId, userIds, { timezone = D
 }
 
 /** Clock-in entries flagged as missed clock-outs are no longer the active session. */
+// Worked hours for corrected times: clock-in to clock-out, minus any break (SS-2).
+function correctionHours(changes = {}) {
+    const span = (start, end) => (start && end ? Math.max(0, new Date(end) - new Date(start)) : 0);
+    const milliseconds = span(changes.clockIn, changes.clockOut) - span(changes.breakStart, changes.breakEnd);
+    return Math.round((Math.max(0, milliseconds) / HOUR_MS) * 100) / 100;
+}
+
+function correctionDate(exception) {
+    return exception?.correctionRequest?.requestedChanges?.workDate
+        || new Date(exception.occurrenceDate).toISOString().slice(0, 10);
+}
+
+// SS-2: a missed clock-out fix waiting for the manager, and one approved recently.
+function missedClockOutApprovalSummary({ pendingException, completedException } = {}) {
+    return {
+        pending: pendingException ? { date: correctionDate(pendingException) } : null,
+        completed: completedException
+            ? {
+                date: correctionDate(completedException),
+                hours: correctionHours(completedException.correctionRequest?.requestedChanges),
+                approvedBy: completedException.correctionRequest?.reviewedByName || null,
+            }
+            : null,
+    };
+}
+
+// The first completed break inside the reported session, so the manager approves
+// the same worked time the employee recorded (SS-2).
+function sessionBreak(entries = [], clockInAt, endTime) {
+    const start = new Date(clockInAt);
+    const end = new Date(endTime);
+    let breakStart = null;
+    for (const entry of entries) {
+        const at = new Date(entry.timestamp);
+        if (at <= start || at >= end) continue;
+        if (entry.entryType === 'break_start' && !breakStart) breakStart = at;
+        else if (entry.entryType === 'break_end' && breakStart) return { breakStart, breakEnd: at };
+        else if (entry.entryType === 'clock_in' || entry.entryType === 'clock_out') break;
+    }
+    // A break still open when the employee stopped working ends at that time,
+    // as SS-1 recorded it, so break time is not counted as work.
+    return breakStart ? { breakStart, breakEnd: end } : null;
+}
+
 function isActiveClockIn(entry) {
     return entry?.entryType === 'clock_in' && !entry.missedClockOut;
 }
@@ -267,6 +311,9 @@ function summarizeMissedSession(clockIn, classification, latestAllowed) {
 }
 
 module.exports = {
+    correctionHours,
+    missedClockOutApprovalSummary,
+    sessionBreak,
     DEFAULT_MAX_SHIFT_HOURS,
     DEFAULT_TIMEZONE,
     SCHEDULED_SHIFT_OVERRUN_HOURS,

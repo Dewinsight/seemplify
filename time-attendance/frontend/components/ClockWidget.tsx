@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useState } from 'react';
-import { Coffee, Loader2, Play, Square } from 'lucide-react';
+import { CheckCircle2, Clock3, Coffee, Loader2, Play, Square } from 'lucide-react';
 import { clockApi } from '@/lib/api';
 import { getApiErrorMessage } from '@/lib/apiError';
 
@@ -13,6 +13,10 @@ interface ClockStatus {
     policy?: { requireNote?: boolean; locationEnabled?: boolean; locationRequired?: boolean; maximumLocationAccuracyMeters?: number };
     pendingMissedClockOut?: MissedClockOut | null;
     unresolvedMissedClockOuts?: MissedClockOut[];
+    missedClockOutApproval?: {
+        pending: { date: string } | null;
+        completed: { date: string; hours: number; approvedBy: string | null } | null;
+    };
     _receivedAt?: number;
 }
 
@@ -47,13 +51,10 @@ function toZonedInputValue(value: string | number | Date | undefined, timeZone: 
     }
 }
 
-function describeClockIn(value: string, timeZone: string) {
-    try {
-        return new Date(value).toLocaleString(undefined, { timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-    } catch {
-        return new Date(value).toLocaleString();
-    }
-}
+const formatDay = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const formatHours = (hours: number) => `${Number(hours.toFixed(2))} ${hours === 1 ? 'hour' : 'hours'}`;
+const describeMissedDay = (value: string | number | Date, timeZone: string) =>
+    new Date(value).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone });
 
 interface ClockWidgetProps {
     initialStatus?: ClockStatus;
@@ -76,6 +77,8 @@ export default function ClockWidget({ initialStatus, onStatusChange }: ClockWidg
     const [elapsedTime, setElapsedTime] = useState('00:00:00');
     const [message, setMessage] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [fixingMissed, setFixingMissed] = useState(false);
+    const [missedReason, setMissedReason] = useState('');
     const missedEndId = useId();
     const [missedEnd, setMissedEnd] = useState('');
 
@@ -180,14 +183,21 @@ export default function ClockWidget({ initialStatus, onStatusChange }: ClockWidg
             setError('Enter the date and time you stopped working.');
             return;
         }
+        if (missedReason.trim().length < 5) {
+            setMessage(null);
+            setError('Add a short reason for your manager.');
+            return;
+        }
         try {
             setLoading(true);
             setError(null);
-            setMessage('Saving your clock-out time…');
-            const result = await clockApi.reportMissedClockOut(missedSession.entryId, missedEnd);
+            setMessage('Sending to your manager…');
+            const result = await clockApi.reportMissedClockOut(missedSession.entryId, missedEnd, missedReason.trim());
             setMissedEnd('');
+            setMissedReason('');
+            setFixingMissed(false);
             await refreshStatus();
-            setMessage(result?.message || 'Your clock-out time was saved.');
+            setMessage(result?.message || 'Sent to your manager for approval.');
             onStatusChange?.();
             setTimeout(() => setMessage(null), 4000);
         } catch (actionError: any) {
@@ -275,13 +285,16 @@ export default function ClockWidget({ initialStatus, onStatusChange }: ClockWidg
             {missedSession && (
                 <div className="mb-4 rounded-lg border px-3 py-3 text-sm" style={{ borderColor: 'var(--suite-warning)', background: 'var(--suite-surface-muted)' }}>
                     <p className="font-medium" style={{ color: 'var(--suite-ink)' }}>
-                        You didn&apos;t clock out after clocking in on {describeClockIn(missedSession.clockInAt, missedTimeZone)}.
+                        You didn&apos;t clock out on {describeMissedDay(missedSession.clockInAt, missedTimeZone)}.
                     </p>
                     <p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>
                         {missedSessionIsOpen
                             ? 'Tell us when you actually stopped working. If you clock in for today instead, that day is marked as a missed clock-out.'
                             : 'That day is marked as a missed clock-out and counts no hours until you add the time you stopped working.'}
                     </p>
+                    {!fixingMissed ? (
+                        <button type="button" onClick={() => setFixingMissed(true)} className="suite-button-secondary mt-3 h-9 px-3 text-sm">Fix it</button>
+                    ) : (<>
                     <label htmlFor={missedEndId} className="mt-3 block text-xs font-medium" style={{ color: 'var(--suite-ink)' }}>
                         Time you stopped working <span className="font-normal" style={{ color: 'var(--suite-muted)' }}>(times in {missedTimeZone})</span>
                     </label>
@@ -297,10 +310,38 @@ export default function ClockWidget({ initialStatus, onStatusChange }: ClockWidg
                             className="min-w-0 flex-1 rounded-lg border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--suite-accent)] disabled:opacity-60"
                             style={{ borderColor: 'var(--suite-line-strong)', background: 'var(--suite-surface)', color: 'var(--suite-ink)' }}
                         />
+                    </div>
+                    <label htmlFor={`${missedEndId}-reason`} className="mt-3 block text-xs font-medium" style={{ color: 'var(--suite-ink)' }}>
+                        Reason for your manager
+                    </label>
+                    <textarea
+                        id={`${missedEndId}-reason`}
+                        value={missedReason}
+                        onChange={(event) => setMissedReason(event.target.value)}
+                        rows={2}
+                        maxLength={500}
+                        disabled={loading}
+                        placeholder="For example: I left at 5pm and forgot to clock out."
+                        className="mt-1.5 block w-full resize-none rounded-lg border px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--suite-accent)] disabled:opacity-60"
+                        style={{ borderColor: 'var(--suite-line-strong)', background: 'var(--suite-surface)', color: 'var(--suite-ink)' }}
+                    />
+                    <div className="mt-3 flex justify-end gap-2">
+                        <button type="button" onClick={() => setFixingMissed(false)} disabled={loading} className="suite-button-secondary h-10 px-4 disabled:opacity-50">Cancel</button>
                         <button onClick={reportMissedClockOut} disabled={loading || !missedEnd} className="suite-button h-10 px-4 disabled:opacity-50">
-                            Save
+                            Send to manager
                         </button>
                     </div>
+                    </>)}
+                </div>
+            )}
+            {!missedSession && status.missedClockOutApproval?.pending && (
+                <div role="status" className="mb-4 flex items-center gap-2 rounded-lg border px-3 py-2.5 text-sm" style={{ borderColor: 'var(--suite-line)', background: 'var(--suite-surface-muted)', color: 'var(--suite-muted)' }}>
+                    <Clock3 className="h-4 w-4 shrink-0" />Your fix for {formatDay(status.missedClockOutApproval.pending.date)} is awaiting your manager&apos;s approval
+                </div>
+            )}
+            {!missedSession && !status.missedClockOutApproval?.pending && status.missedClockOutApproval?.completed && (
+                <div role="status" className="mb-4 flex items-center gap-2 rounded-lg border px-3 py-2.5 text-sm" style={{ borderColor: 'var(--suite-positive)', background: 'var(--suite-surface-muted)', color: 'var(--suite-ink)' }}>
+                    <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: 'var(--suite-positive)' }} />Your attendance for {formatDay(status.missedClockOutApproval.completed.date)} is complete: {formatHours(status.missedClockOutApproval.completed.hours)}
                 </div>
             )}
 
