@@ -53,4 +53,35 @@ PayTemplateVersionSchema.pre('updateOne', { document: true, query: false }, func
   next(immutableError());
 });
 
+/**
+ * The one sanctioned way to remove version history: purge every version of a
+ * template that has just been hard-deleted (PayTemplate#hardDelete, spec
+ * section 11). Refuses while the template still exists, so history that a
+ * live or archived template depends on can never be purged. Uses the driver
+ * collection on purpose, because the query hooks above block all deletes.
+ * Pass the same session as the template delete to make both one transaction.
+ */
+PayTemplateVersionSchema.statics.purgeForHardDeletedTemplate = async function purgeForHardDeletedTemplate(
+  { organizationId, templateId },
+  { session = null } = {},
+) {
+  if (!organizationId || !templateId) {
+    throw new Error('purgeForHardDeletedTemplate needs organizationId and templateId');
+  }
+  const templateObjectId = new mongoose.Types.ObjectId(String(templateId));
+  const stillExists = await mongoose.model('PayTemplate')
+    .findOne({ _id: templateObjectId })
+    .select('_id')
+    .session(session)
+    .lean();
+  if (stillExists) {
+    throw new Error('PayTemplateVersion history can only be purged after its template is hard-deleted');
+  }
+  const result = await this.collection.deleteMany(
+    { organizationId, templateId: templateObjectId },
+    session ? { session } : {},
+  );
+  return result?.deletedCount ?? 0;
+};
+
 module.exports = mongoose.model('PayTemplateVersion', PayTemplateVersionSchema);

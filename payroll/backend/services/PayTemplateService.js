@@ -4,8 +4,8 @@
  * Pay Template CRUD, delete/archive rules and preview (SS-16 phase 2).
  *
  * Every template write goes through `doc.save()` so the model's validation,
- * content hash and PayTemplateVersion snapshot always apply. The write guard
- * below makes the query-level bypasses throw.
+ * content hash and PayTemplateVersion snapshot always apply. The model's write
+ * guard makes the query-level bypasses throw.
  *
  * Money over the API: the engine works in integer kobo. Results are returned
  * as `amountMinor` (integer kobo) plus `amount` (exact decimal string, e.g.
@@ -21,10 +21,6 @@ const Payslip = require('../models/Payslip');
 const PayrollRun = require('../models/PayrollRun');
 const { calculate, validateTemplate, _internal } = require('./PayTemplateEngine');
 const { STARTER_TEMPLATES, NIGERIA_STARTER_DISCLAIMER } = require('./payTemplateStarters');
-const { installPayTemplateWriteGuard } = require('./payTemplateWriteGuard');
-
-installPayTemplateWriteGuard(PayTemplate);
-
 const { minorToString } = _internal;
 const { PayTemplateConflictError } = PayTemplate;
 
@@ -442,11 +438,15 @@ async function remove(organizationId, id, actor = {}) {
     }
     return { action: 'archived', id: String(template._id) };
   }
-  await template.deleteOne();
-  // PayTemplateVersion blocks deletes through Mongoose (immutable history).
-  // A template that never reached a locked payslip has no history to keep, so
-  // its versions are purged directly. Scoped to this org and template only.
-  await PayTemplateVersion.collection.deleteMany({ organizationId, templateId: template._id });
+  // Template and versions go together (one transaction on a replica set).
+  try {
+    await template.hardDelete();
+  } catch (error) {
+    if (error instanceof PayTemplateConflictError || error?.code === 'PAY_TEMPLATE_CONFLICT') {
+      throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_CONFLICT', 'This pay template was already deleted.');
+    }
+    throw error;
+  }
   return { action: 'deleted', id: String(template._id) };
 }
 

@@ -346,12 +346,106 @@ PayTemplateSchema.post('save', function mapSaveConflict(error, doc, next) {
   return endOwnSession(this, state, 'abort').then(() => next(mapped), () => next(mapped));
 });
 
+/**
+ * Hard delete (spec section 11): removes this template and every one of its
+ * versions as one unit. Only for a template that no locked payslip or run
+ * used; the caller (PayTemplateService.remove) decides that. On a replica set
+ * both deletes run in one transaction; on a standalone server (local
+ * development only) they run in order, template first, so a failure can only
+ * leave unreachable versions behind, never a template without its history.
+ * Rejects with PayTemplateConflictError if the template was already deleted.
+ */
+PayTemplateSchema.methods.hardDelete = async function hardDelete() {
+  const Model = this.constructor;
+  const filter = { _id: this._id, organizationId: this.organizationId };
+  const PayTemplateVersion = mongoose.model('PayTemplateVersion');
+  const run = async (session) => {
+    const result = await Model.deleteOne(filter).session(session);
+    if (!result || result.deletedCount !== 1) {
+      throw new PayTemplateConflictError('This pay template was already deleted');
+    }
+    return PayTemplateVersion.purgeForHardDeletedTemplate(
+      { organizationId: this.organizationId, templateId: this._id },
+      { session },
+    );
+  };
+  if (!(await supportsTransactions(Model.db))) return run(null);
+  const session = await Model.db.startSession();
+  try {
+    let purged;
+    await session.withTransaction(async () => { purged = await run(session); });
+    return purged;
+  } finally {
+    await session.endSession();
+  }
+};
+
 PayTemplateSchema.statics.computeContentHash = computeContentHash;
 PayTemplateSchema.statics.PayTemplateConflictError = PayTemplateConflictError;
 PayTemplateSchema.statics.buildSnapshot = buildSnapshot;
 PayTemplateSchema.statics.VERSIONED_PATHS = VERSIONED_PATHS;
 
-const PayTemplate = mongoose.model('PayTemplate', PayTemplateSchema);
+// ---------------------------------------------------------------------------
+// Write guard (SS-16 phase 1 review, deferred item)
+//
+// Every content change must go through save(): that is where validation, the
+// content hash and the PayTemplateVersion snapshot (in one transaction) run.
+// Mongoose's query-level writers skip document middleware, so on this model
+// they throw instead. save() is unaffected: it writes through the driver
+// collection (insertOne/updateOne), and its pre-save hook only reads with
+// findOne and writes versions with PayTemplateVersion.create. deleteOne stays
+// available for hardDelete(). The raw driver (`PayTemplate.collection`) cannot
+// be blocked because save() itself uses it; keep it out of routes/services.
+// ---------------------------------------------------------------------------
+
+const BLOCKED_STATICS = Object.freeze([
+  'updateOne', 'updateMany', 'replaceOne', 'findOneAndUpdate', 'findByIdAndUpdate',
+  'findOneAndReplace', 'bulkWrite', 'insertMany', 'bulkSave',
+]);
+const BLOCKED_DOCUMENT_METHODS = Object.freeze(['updateOne', 'replaceOne']);
+const GUARD_MARK = Symbol.for('seemplify.payTemplateWriteGuard');
+
+class PayTemplateWriteBypassError extends Error {
+  constructor(method) {
+    super(`PayTemplate.${method}() is blocked: it would skip validation and versioning. Load the template and call save() instead.`);
+    this.name = 'PayTemplateWriteBypassError';
+    this.code = 'PAY_TEMPLATE_WRITE_BYPASS';
+    this.statusCode = 500;
+    this.method = method;
+  }
+}
+
+function blockedWrite(method) {
+  return function blockedPayTemplateWrite() {
+    throw new PayTemplateWriteBypassError(method);
+  };
+}
+
+/** Idempotent. Installed on PayTemplate below, so every importer gets it. */
+function installPayTemplateWriteGuard(Model) {
+  if (!Model || Model[GUARD_MARK]) return Model;
+  for (const method of BLOCKED_STATICS) {
+    Object.defineProperty(Model, method, { value: blockedWrite(method), configurable: true, writable: false, enumerable: false });
+  }
+  for (const method of BLOCKED_DOCUMENT_METHODS) {
+    Object.defineProperty(Model.prototype, method, { value: blockedWrite(`prototype.${method}`), configurable: true, writable: false, enumerable: false });
+  }
+  Object.defineProperty(Model, GUARD_MARK, { value: true });
+  return Model;
+}
+
+function isPayTemplateWriteGuardInstalled(Model) {
+  return Boolean(Model && Model[GUARD_MARK]);
+}
+
+const PayTemplate = installPayTemplateWriteGuard(mongoose.model('PayTemplate', PayTemplateSchema));
 
 module.exports = PayTemplate;
 module.exports.PayTemplateConflictError = PayTemplateConflictError;
+module.exports.writeGuard = Object.freeze({
+  installPayTemplateWriteGuard,
+  isPayTemplateWriteGuardInstalled,
+  PayTemplateWriteBypassError,
+  BLOCKED_STATICS,
+  BLOCKED_DOCUMENT_METHODS,
+});

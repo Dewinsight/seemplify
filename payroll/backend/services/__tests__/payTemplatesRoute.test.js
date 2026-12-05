@@ -607,6 +607,14 @@ describe('PayTemplate write guard (bypass methods cannot skip versioning)', () =
     expect(() => PayTemplate[method]({ organizationId: ORG_A }, { $set: { name: 'x' } })).toThrow(PayTemplateWriteBypassError);
   });
 
+  test('the guard is installed by the model itself, and the services module is a re-export', () => {
+    jest.isolateModules(() => {
+      const isolated = require('../../models/PayTemplate');
+      expect(isolated.writeGuard.isPayTemplateWriteGuardInstalled(isolated)).toBe(true);
+    });
+    expect(require('../payTemplateWriteGuard')).toBe(PayTemplate.writeGuard);
+  });
+
   test('document.updateOne throws, and nothing reaches the collection', async () => {
     const template = await createFromStarter();
     const writes = store.writes.templates;
