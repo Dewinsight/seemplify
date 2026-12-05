@@ -103,7 +103,7 @@ export default function PreviewPanel({ templateId, payload }: PreviewPanelProps)
         <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           {!loading && result?.totals ? `Net pay ${formatMoneyString(result.totals.net, currency)}. Tax ${formatMoneyString(result.totals.tax)}.${result.errors.length ? ` ${result.errors.length} ${result.errors.length === 1 ? 'problem' : 'problems'} to fix.` : ''}` : ''}
         </p>
-        {requestError ? <p role="alert" className="rounded-md border border-red-500/40 bg-red-950/30 px-3 py-2 text-sm text-red-200">{requestError}</p> : null}
+        {requestError ? <p role="alert" className="rounded-md border border-red-500/40 pt-tone-error bg-red-950/30 px-3 py-2 text-sm text-red-200">{requestError}</p> : null}
         {result?.totals ? (
           <div>
             <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-zinc-800 bg-zinc-800 text-sm">
@@ -129,13 +129,13 @@ export default function PreviewPanel({ templateId, payload }: PreviewPanelProps)
         {result && (result.errors.length || result.warnings.length) ? (
           <div className="mt-4 space-y-2">
             {result.errors.length ? (
-              <div className="rounded-md border border-red-500/40 bg-red-950/30 px-3 py-2 text-sm text-red-200">
+              <div className="rounded-md border border-red-500/40 pt-tone-error bg-red-950/30 px-3 py-2 text-sm text-red-200">
                 <p className="flex items-center gap-1.5 font-medium"><AlertTriangle className="h-4 w-4" aria-hidden="true" /> This pay can’t be run yet</p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">{result.errors.map((error) => <li key={`${error.code}-${error.message}`}>{error.message}</li>)}</ul>
               </div>
             ) : null}
             {result.warnings.length ? (
-              <div className="rounded-md border border-amber-500/40 bg-amber-950/20 px-3 py-2 text-sm text-amber-100">
+              <div className="rounded-md border border-amber-500/40 pt-tone-warning bg-amber-950/20 px-3 py-2 text-sm text-amber-100">
                 <p className="font-medium">Check these</p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">{result.warnings.map((warning) => <li key={`${warning.code}-${warning.message}`}>{warning.message}</li>)}</ul>
               </div>

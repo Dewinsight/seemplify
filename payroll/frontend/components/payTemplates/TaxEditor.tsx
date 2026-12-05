@@ -4,7 +4,7 @@ import { InputHTMLAttributes, useId, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 
 import type { FieldError, TaxBand, TaxConfig, TaxMethod } from '@/lib/payTemplates';
-import { DraftComponent, fieldClass, iconButtonClass, monoFieldClass } from './draft';
+import { BAND_LIMIT_MESSAGE, DraftComponent, fieldClass, iconButtonClass, monoFieldClass, parseBandLimit } from './draft';
 
 type TaxEditorProps = {
   component: DraftComponent;
@@ -12,12 +12,6 @@ type TaxEditorProps = {
   onChange: (tax: TaxConfig) => void;
 };
 
-function parseUpTo(raw: string): number | null {
-  const cleaned = raw.replace(/[,\s]/g, '');
-  if (cleaned === '') return null;
-  const value = Number(cleaned);
-  return Number.isFinite(value) ? value : null;
-}
 
 /**
  * Keeps the text being typed ("17." on the way to "17.5") while the parent
@@ -67,7 +61,7 @@ export default function TaxEditor({ component, errors, onChange }: TaxEditorProp
         <span className="font-mono text-xs text-zinc-400">{component.code}</span>
       </div>
       {errors.length ? (
-        <ul id={errorId} className="mt-2 space-y-0.5 rounded-md border border-red-500/40 bg-red-950/30 px-3 py-2 text-xs text-red-200">
+        <ul id={errorId} className="mt-2 space-y-0.5 rounded-md border border-red-500/40 pt-tone-error bg-red-950/30 px-3 py-2 text-xs text-red-200">
           {errors.map((error) => <li key={`${error.code}-${error.message}`}>{error.message}</li>)}
         </ul>
       ) : null}
@@ -138,18 +132,34 @@ export default function TaxEditor({ component, errors, onChange }: TaxEditorProp
           <tbody className="divide-y divide-zinc-800/80">
             {tax.bands.map((band, index) => {
               const from = index === 0 ? 0 : tax.bands[index - 1].upTo;
+              // While the typed text isn't a number, keep it on screen (with an
+              // error) instead of quietly turning the band into "No limit".
+              const invalid = band.draftText !== undefined && !parseBandLimit(band.draftText).ok;
+              const limitErrorId = `${id}-band-${index}-error`;
               return (
-                <tr key={index}>
-                  <td className="py-2 pr-3 font-mono text-xs tabular-nums text-zinc-400">{index + 1}. from {grouped(from) || '0'}</td>
+                <tr key={index} className="align-top">
+                  <td className="py-2 pr-3 pt-4 font-mono text-xs tabular-nums text-zinc-400">{index + 1}. from {grouped(from) || '0'}</td>
                   <td className="py-2 pr-3">
                     <input
-                      inputMode="numeric"
-                      value={grouped(band.upTo)}
-                      onChange={(event) => setBand(index, { upTo: parseUpTo(event.target.value) })}
+                      inputMode="decimal"
+                      value={band.draftText ?? grouped(band.upTo)}
+                      onChange={(event) => {
+                        const parsed = parseBandLimit(event.target.value);
+                        setBand(index, parsed.ok
+                          ? { upTo: parsed.value, draftText: event.target.value }
+                          : { draftText: event.target.value });
+                      }}
+                      onBlur={() => {
+                        // Tidy a valid limit back to "1,200,000"; leave an invalid one for HR to fix.
+                        if (band.draftText !== undefined && parseBandLimit(band.draftText).ok) setBand(index, { draftText: undefined });
+                      }}
                       placeholder="No limit"
                       aria-label={`Band ${index + 1} upper limit, yearly. Leave blank for no limit.`}
+                      aria-invalid={invalid}
+                      aria-describedby={invalid ? limitErrorId : undefined}
                       className={`${monoFieldClass} text-right tabular-nums`}
                     />
+                    {invalid ? <p id={limitErrorId} className="mt-1 max-w-[16rem] text-xs text-red-300">{BAND_LIMIT_MESSAGE}</p> : null}
                   </td>
                   <td className="py-2 pr-3">
                     <RateInput

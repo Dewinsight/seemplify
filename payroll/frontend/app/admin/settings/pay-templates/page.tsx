@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Copy, FileStack, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Copy, Eye, FileStack, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 
 import ConfirmDialog from '@/components/payTemplates/ConfirmDialog';
 import {
@@ -33,18 +33,19 @@ export default function PayTemplatesPage() {
   const [notice, setNotice] = useState('');
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const load = useCallback(async () => {
     setError('');
     try {
-      setTemplates(await listPayTemplates());
+      setTemplates(await listPayTemplates(showArchived));
     } catch (loadError) {
       setError(toApiError(loadError, 'Pay templates could not be loaded.').message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showArchived]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -142,15 +143,15 @@ export default function PayTemplatesPage() {
           </button> : null}
         </div>
 
-        {error ? <div role="alert" className="mb-5 rounded-lg border border-red-500/40 bg-red-950/30 p-4 text-sm text-red-200">{error}</div> : null}
-        <div role="status" aria-live="polite" className={notice ? 'mb-5 rounded-lg border border-emerald-500/40 bg-emerald-950/30 p-4 text-sm text-emerald-200' : 'sr-only'}>{notice}</div>
+        {error ? <div role="alert" className="mb-5 rounded-lg border border-red-500/40 pt-tone-error bg-red-950/30 p-4 text-sm text-red-200">{error}</div> : null}
+        <div role="status" aria-live="polite" className={notice ? 'mb-5 rounded-lg border border-emerald-500/40 pt-tone-success bg-emerald-950/30 p-4 text-sm text-emerald-200' : 'sr-only'}>{notice}</div>
 
         {loading ? (
           <div className="flex min-h-48 items-center justify-center" role="status">
             <Loader2 className="h-6 w-6 animate-spin text-amber-400" aria-hidden="true" />
             <span className="sr-only">Loading pay templates</span>
           </div>
-        ) : templates.length === 0 ? (
+        ) : templates.length === 0 && !showArchived ? (
           <section className="rounded-xl border border-dashed border-zinc-700 bg-zinc-900/40 px-6 py-12 text-center">
             <FileStack className="mx-auto h-8 w-8 text-zinc-400" aria-hidden="true" />
             <h2 className="mt-3 text-base font-semibold text-zinc-100">No pay templates yet</h2>
@@ -167,7 +168,14 @@ export default function PayTemplatesPage() {
             </button>
           </section>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-zinc-800">
+          <>
+          <div className="mb-3 flex justify-end">
+            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-zinc-300">
+              <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} className="h-6 w-6 accent-amber-500" />
+              Show archived templates
+            </label>
+          </div>
+          <div className="relative overflow-x-auto rounded-xl border border-zinc-800">
             <table className="w-full min-w-[720px] text-left text-sm">
               <caption className="sr-only">Pay templates</caption>
               <thead className="bg-zinc-900 text-zinc-400">
@@ -180,12 +188,18 @@ export default function PayTemplatesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800">
-                {templates.map((template) => (
+                {templates.length === 0 ? (
+                  <tr><td colSpan={5} className="px-4 py-8 text-center text-sm text-zinc-400">No pay templates, active or archived.</td></tr>
+                ) : null}
+                {templates.map((template) => {
+                  const isArchived = template.status === 'archived';
+                  return (
                   <tr key={template.id} className="bg-zinc-950 hover:bg-zinc-900/60">
                     <td className="px-4 py-4">
                       <Link href={`/admin/settings/pay-templates/${template.id}`} className="font-medium text-zinc-100 underline-offset-4 hover:text-amber-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
                         {template.name}
                       </Link>
+                      {isArchived ? <span className="ml-2 rounded-full border border-zinc-600 px-2 py-0.5 text-xs font-medium text-zinc-300">Archived</span> : null}
                       <p className="mt-1 text-xs text-zinc-400">{plural(template.componentCount, 'pay line', 'pay lines')} · {template.currency}</p>
                     </td>
                     <td className="px-4 py-4">{template.countryCode || '—'}</td>
@@ -193,22 +207,24 @@ export default function PayTemplatesPage() {
                     <td className="px-4 py-4 text-right font-mono tabular-nums">v{template.version}</td>
                     <td className="px-4 py-4">
                       <div className="flex flex-wrap justify-end gap-2">
-                        <Link href={`/admin/settings/pay-templates/${template.id}`} aria-label={`Edit ${template.name}`} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-700 px-3 text-xs font-medium text-zinc-200 hover:border-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
-                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit
+                        <Link href={`/admin/settings/pay-templates/${template.id}`} aria-label={`${isArchived ? 'View' : 'Edit'} ${template.name}`} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-700 px-3 text-xs font-medium text-zinc-200 hover:border-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+                          {isArchived ? <Eye className="h-3.5 w-3.5" aria-hidden="true" /> : <Pencil className="h-3.5 w-3.5" aria-hidden="true" />} {isArchived ? 'View' : 'Edit'}
                         </Link>
                         <button type="button" aria-disabled={busyId === template.id} onClick={() => void cloneTemplate(template)} aria-label={`Copy ${template.name}`} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-700 px-3 text-xs font-medium text-zinc-200 hover:border-zinc-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 aria-disabled:opacity-60">
                           <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Copy
                         </button>
-                        <button type="button" aria-disabled={busyId === template.id} onClick={() => void askDelete(template)} aria-label={`Delete ${template.name}`} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-red-500/40 px-3 text-xs font-medium text-red-300 hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 aria-disabled:opacity-60">
+                        {isArchived ? null : <button type="button" aria-disabled={busyId === template.id} onClick={() => void askDelete(template)} aria-label={`Delete ${template.name}`} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-red-500/40 px-3 text-xs font-medium text-red-300 hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 aria-disabled:opacity-60">
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 
@@ -227,7 +243,7 @@ export default function PayTemplatesPage() {
         ) : plan?.action === 'archive' ? (
           <>
             <p>Approved payslips used this template, so Seemplify keeps it to protect those records.</p>
-            <p>It will be hidden from this list and can’t be given to employees. Those payslips won’t change.</p>
+            <p>It will move out of this list (tick “Show archived templates” to see it again) and can’t be given to employees. Those payslips won’t change.</p>
           </>
         ) : (
           <>

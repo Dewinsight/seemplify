@@ -49,7 +49,7 @@ export default function ConfirmDialog({
     >
       {open ? (
         <div className="p-6">
-          <h2 id={titleId} className="text-lg font-semibold text-zinc-50">{title}</h2>
+          <h2 id={titleId} className="text-lg font-semibold text-zinc-100">{title}</h2>
           <div id={bodyId} className="mt-3 space-y-2 text-sm leading-6 text-zinc-300">{children}</div>
           <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <button

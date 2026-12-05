@@ -1,8 +1,9 @@
 'use client';
 
+import { Fragment, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 
-import type { FieldError, InputScope, InputType } from '@/lib/payTemplates';
+import type { FieldError, InputScope, InputType, SelectOption } from '@/lib/payTemplates';
 import { DraftInput, fieldClass, iconButtonClass, monoFieldClass, newKey } from './draft';
 
 type InputsTableProps = {
@@ -15,11 +16,31 @@ const TYPE_LABELS: Record<InputType, string> = {
   money: 'Amount', number: 'Number', text: 'Text', select: 'Choice', date: 'Date',
 };
 
+const SHORT_LIST = 6;
+
 export default function InputsTable({ inputs, errorsByInput, onChange }: InputsTableProps) {
+  // Long lists (the starter's 37 states) start folded; short and new ones open.
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(
+    inputs.filter((input) => input.type === 'select' && (input.options || []).length <= SHORT_LIST).map((input) => input._key),
+  ));
+  const toggle = (key: string, open: boolean) => setExpanded((current) => {
+    const next = new Set(current);
+    if (open) next.add(key); else next.delete(key);
+    return next;
+  });
   const update = (key: string, patch: Partial<DraftInput>) => {
     onChange(inputs.map((input) => (input._key === key ? { ...input, ...patch } : input)));
   };
   const remove = (key: string) => onChange(inputs.filter((input) => input._key !== key));
+  // A Choice input needs its list of choices; other types must not carry one.
+  const changeType = (input: DraftInput, type: InputType) => {
+    if (type === 'select') toggle(input._key, true);
+    update(input._key, {
+      type,
+      options: type === 'select' ? (input.options?.length ? input.options : [{ value: '', label: '' }]) : undefined,
+    });
+  };
+  const setOptions = (input: DraftInput, options: SelectOption[]) => update(input._key, { options });
   const add = () => onChange([...inputs, {
     _key: newKey('in'), key: `new_input_${inputs.length + 1}`, label: 'New input', type: 'money', scope: 'employee', required: false, sensitive: false,
   }]);
@@ -35,7 +56,7 @@ export default function InputsTable({ inputs, errorsByInput, onChange }: InputsT
           <Plus className="h-4 w-4" aria-hidden="true" /> Add input
         </button>
       </div>
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full min-w-[880px] text-left text-sm">
           <caption className="sr-only">Template inputs</caption>
           <thead className="text-xs uppercase tracking-wide text-zinc-400">
@@ -54,8 +75,10 @@ export default function InputsTable({ inputs, errorsByInput, onChange }: InputsT
               const errors = errorsByInput.get(input.key) || [];
               const errorId = `${input._key}-error`;
               const rowLabel = input.label || input.key;
+              const options = input.options || [];
               return (
-                <tr key={input._key} className="align-top">
+                <Fragment key={input._key}>
+                <tr className="align-top">
                   <td className="px-4 py-2.5">
                     <input
                       value={input.key}
@@ -72,10 +95,9 @@ export default function InputsTable({ inputs, errorsByInput, onChange }: InputsT
                     <input value={input.label || ''} onChange={(event) => update(input._key, { label: event.target.value })} aria-label={`Label for ${input.key}`} className={fieldClass} />
                   </td>
                   <td className="px-4 py-2.5">
-                    <select value={input.type} onChange={(event) => update(input._key, { type: event.target.value as InputType })} aria-label={`Type for ${rowLabel}`} className={fieldClass}>
+                    <select value={input.type} onChange={(event) => changeType(input, event.target.value as InputType)} aria-label={`Type for ${rowLabel}`} className={fieldClass}>
                       {(Object.keys(TYPE_LABELS) as InputType[]).map((type) => <option key={type} value={type}>{TYPE_LABELS[type]}</option>)}
                     </select>
-                    {input.type === 'select' ? <p className="mt-1 text-xs text-zinc-400">{(input.options || []).length} choices</p> : null}
                   </td>
                   <td className="px-4 py-2.5">
                     <select value={input.scope} onChange={(event) => update(input._key, { scope: event.target.value as InputScope })} aria-label={`When ${rowLabel} is entered`} className={fieldClass}>
@@ -95,11 +117,83 @@ export default function InputsTable({ inputs, errorsByInput, onChange }: InputsT
                     </button>
                   </td>
                 </tr>
+                {input.type === 'select' ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 pb-4 pt-0">
+                      <ChoicesEditor
+                        id={`${input._key}-choices`}
+                        rowLabel={rowLabel}
+                        options={options}
+                        open={expanded.has(input._key) || errors.length > 0}
+                        onToggle={(open) => toggle(input._key, open)}
+                        onChange={(next) => setOptions(input, next)}
+                      />
+                    </td>
+                  </tr>
+                ) : null}
+                </Fragment>
               );
             })}
           </tbody>
         </table>
       </div>
     </section>
+  );
+}
+
+type ChoicesEditorProps = {
+  id: string;
+  rowLabel: string;
+  options: SelectOption[];
+  open: boolean;
+  onToggle: (open: boolean) => void;
+  onChange: (options: SelectOption[]) => void;
+};
+
+function ChoicesEditor({ id, rowLabel, options, open, onToggle, onChange }: ChoicesEditorProps) {
+  const setAt = (index: number, patch: Partial<SelectOption>) => onChange(options.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  const summary = options.length === 0 ? 'No choices yet'
+    : `${options.length} ${options.length === 1 ? 'choice' : 'choices'}: ${options.slice(0, 4).map((option) => option.label || option.value || '(no value)').join(', ')}${options.length > 4 ? ', …' : ''}`;
+  return (
+    <div className="rounded-lg border border-zinc-800 bg-zinc-950/40 px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-zinc-300"><span className="font-medium">Choices for {rowLabel}.</span> <span className="text-zinc-400">{summary}</span></p>
+        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => onToggle(!open)} className="inline-flex min-h-9 items-center rounded-md px-2 text-xs font-medium text-amber-300 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+          {open ? 'Hide choices' : 'Edit choices'}
+        </button>
+      </div>
+      <div id={id} hidden={!open}>
+        <p className="mt-1 text-xs text-zinc-400">HR picks a label. Formulas use the value.</p>
+        {options.length ? (
+          <ul className="mt-2 space-y-2">
+            {options.map((option, index) => (
+              <li key={index} className="grid grid-cols-[minmax(0,10rem)_minmax(0,16rem)_auto] items-center gap-2">
+                <input
+                  value={option.value}
+                  onChange={(event) => setAt(index, { value: event.target.value })}
+                  aria-label={`Choice ${index + 1} value for ${rowLabel}`}
+                  placeholder="value"
+                  spellCheck={false}
+                  className={monoFieldClass}
+                />
+                <input
+                  value={option.label || ''}
+                  onChange={(event) => setAt(index, { label: event.target.value })}
+                  aria-label={`Choice ${index + 1} label for ${rowLabel}`}
+                  placeholder="Label HR sees"
+                  className={fieldClass}
+                />
+                <button type="button" onClick={() => onChange(options.filter((_, i) => i !== index))} aria-label={`Remove choice ${index + 1} from ${rowLabel}`} className={iconButtonClass}>
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <button type="button" onClick={() => onChange([...options, { value: '', label: '' }])} className="mb-1 mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg border border-zinc-700 px-3 text-sm font-medium text-zinc-200 hover:border-amber-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+          <Plus className="h-4 w-4" aria-hidden="true" /> Add choice
+        </button>
+      </div>
+    </div>
   );
 }

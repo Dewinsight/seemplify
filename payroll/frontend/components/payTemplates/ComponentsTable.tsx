@@ -96,7 +96,7 @@ export default function ComponentsTable({ components, inputKeys, errorsByCompone
         </button>
       </div>
       <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full min-w-[1040px] text-left text-sm">
           <caption className="sr-only">Pay lines, in payslip order</caption>
           <thead className="text-xs uppercase tracking-wide text-zinc-400">
@@ -119,7 +119,7 @@ export default function ComponentsTable({ components, inputKeys, errorsByCompone
               const remittance = component.remittance;
               return (
                 <Fragment key={component._key}>
-                  <tr className={`border-t border-zinc-800/80 align-top ${errors.length ? 'bg-red-950/20' : ''}`}>
+                  <tr className={`border-t border-zinc-800/80 align-top ${errors.length ? 'pt-tone-error bg-red-950/20' : ''}`}>
                     <td className="px-3 py-2.5">
                       <div className="flex items-center gap-1">
                         <span className="w-6 text-right font-mono text-xs tabular-nums text-zinc-400" aria-hidden="true">{index + 1}</span>

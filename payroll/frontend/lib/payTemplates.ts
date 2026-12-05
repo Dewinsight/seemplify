@@ -24,7 +24,12 @@ export type InputDef = {
   sensitive?: boolean;
 };
 
-export type TaxBand = { upTo: number | null; rate: number };
+export type TaxBand = {
+  upTo: number | null;
+  rate: number;
+  /** Editor only: the limit as typed while it is not a number. Never sent to the API. */
+  draftText?: string;
+};
 
 export type TaxConfig = {
   taxableFormula: string;

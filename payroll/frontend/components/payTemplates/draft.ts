@@ -38,8 +38,55 @@ export function draftToPayload(draft: Draft): EditablePayTemplate {
     payFrequency: draft.payFrequency,
     taxYear: draft.taxYear,
     inputs: draft.inputs.map(({ _key, ...input }) => input),
-    components: draft.components.map(({ _key, ...component }, index) => ({ ...component, sortOrder: (index + 1) * 10 })),
+    components: draft.components.map(({ _key, ...component }, index) => ({
+      ...component,
+      ...(component.tax ? { tax: { ...component.tax, bands: component.tax.bands.map(({ draftText: _text, ...band }) => band) } } : {}),
+      sortOrder: (index + 1) * 10,
+    })),
   };
+}
+
+/** A band limit as typed: blank (no limit), or digits with optional commas and decimals. */
+export function parseBandLimit(raw: string): { ok: true; value: number | null } | { ok: false } {
+  const cleaned = raw.replace(/[,\s]/g, '');
+  if (cleaned === '') return { ok: true, value: null };
+  if (!/^\d+\.?\d*$/.test(cleaned)) return { ok: false };
+  return { ok: true, value: Number(cleaned) };
+}
+
+export const BAND_LIMIT_MESSAGE = 'Enter a number, or leave it blank for no limit.';
+export const NAME_REQUIRED_MESSAGE = 'Enter a name for this template.';
+
+/**
+ * Problems the browser can see before saving, phrased like the server's
+ * field errors so the same summary and inline messages show them.
+ */
+export function clientProblems(draft: Draft): FieldError[] {
+  const problems: FieldError[] = [];
+  if (!draft.name.trim()) problems.push({ path: 'name', field: 'name', code: 'REQUIRED', message: NAME_REQUIRED_MESSAGE });
+  for (const component of draft.components) {
+    (component.tax?.bands || []).forEach((band, index) => {
+      if (band.draftText !== undefined && !parseBandLimit(band.draftText).ok) {
+        problems.push({
+          path: `components.${component.code}`, component: component.code, code: 'INVALID_BAND_LIMIT',
+          message: `Tax band ${index + 1}: ${BAND_LIMIT_MESSAGE.charAt(0).toLowerCase()}${BAND_LIMIT_MESSAGE.slice(1)}`,
+        });
+      }
+    });
+  }
+  for (const input of draft.inputs) {
+    if (input.type !== 'select') continue;
+    const options = input.options || [];
+    const values = options.map((option) => option.value.trim());
+    if (options.length === 0) {
+      problems.push({ path: `inputs.${input.key}`, input: input.key, code: 'INVALID_INPUT_OPTIONS', message: 'Add at least one choice.' });
+    } else if (values.some((value) => !value)) {
+      problems.push({ path: `inputs.${input.key}`, input: input.key, code: 'INVALID_INPUT_OPTIONS', message: 'Give every choice a value.' });
+    } else if (new Set(values).size !== values.length) {
+      problems.push({ path: `inputs.${input.key}`, input: input.key, code: 'INVALID_INPUT_OPTIONS', message: 'Each choice needs a different value.' });
+    }
+  }
+  return problems;
 }
 
 /** Errors grouped by component code / input key, plus everything else. */
@@ -63,6 +110,6 @@ export function groupErrors(errors: FieldError[]): GroupedErrors {
   return grouped;
 }
 
-export const fieldClass = 'w-full rounded-md border border-zinc-500 bg-zinc-950 px-2.5 py-2 text-sm text-zinc-100 placeholder:text-zinc-400 focus-visible:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 aria-[invalid=true]:border-red-400';
+export const fieldClass = 'pt-field w-full rounded-md border border-zinc-500 bg-zinc-950 px-2.5 py-2 text-sm text-zinc-100 placeholder:text-zinc-400 focus-visible:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 aria-[invalid=true]:border-red-400';
 export const monoFieldClass = `${fieldClass} font-mono`;
-export const iconButtonClass = 'inline-flex h-9 w-9 items-center justify-center rounded-md border border-zinc-500 text-zinc-300 hover:border-zinc-300 hover:text-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-40';
+export const iconButtonClass = 'inline-flex h-9 w-9 items-center justify-center rounded-md border border-zinc-500 text-zinc-300 hover:border-zinc-300 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-40';
