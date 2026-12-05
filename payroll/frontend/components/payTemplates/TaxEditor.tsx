@@ -1,10 +1,11 @@
 'use client';
 
 import { InputHTMLAttributes, useId, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Plus, Trash2 } from 'lucide-react';
 
 import type { FieldError, TaxBand, TaxConfig, TaxMethod } from '@/lib/payTemplates';
-import { BAND_LIMIT_MESSAGE, DraftComponent, fieldClass, iconButtonClass, monoFieldClass, parseBandLimit } from './draft';
+import { BAND_LIMIT_MESSAGE, DraftComponent, fieldClass, focusFirstOf, iconButtonClass, monoFieldClass, parseBandLimit } from './draft';
 
 type TaxEditorProps = {
   component: DraftComponent;
@@ -44,6 +45,12 @@ export default function TaxEditor({ component, errors, onChange }: TaxEditorProp
   const errorId = `${id}-errors`;
   const set = (patch: Partial<TaxConfig>) => onChange({ ...tax, ...patch });
   const setBand = (index: number, patch: Partial<TaxBand>) => set({ bands: tax.bands.map((band, i) => (i === index ? { ...band, ...patch } : band)) });
+  const removeBandId = (index: number) => `${id}-remove-band-${index}`;
+  const removeBand = (index: number) => {
+    const count = tax.bands.length;
+    flushSync(() => set({ bands: tax.bands.filter((_, i) => i !== index) }));
+    focusFirstOf([index < count - 1 ? removeBandId(index) : null, index > 0 ? removeBandId(index - 1) : null, `${id}-add-band`]);
+  };
   const addBand = () => {
     const bands = [...tax.bands];
     const last = bands[bands.length - 1];
@@ -115,7 +122,7 @@ export default function TaxEditor({ component, errors, onChange }: TaxEditorProp
       <div className="mt-5">
         <div className="flex items-center justify-between">
           <h4 className="text-sm font-medium text-zinc-200">Annual tax bands</h4>
-          <button type="button" onClick={addBand} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-700 px-3 text-xs font-medium text-zinc-200 hover:border-amber-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+          <button id={`${id}-add-band`} type="button" onClick={addBand} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-700 px-3 text-xs font-medium text-zinc-200 hover:border-amber-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
             <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add band
           </button>
         </div>
@@ -170,7 +177,7 @@ export default function TaxEditor({ component, errors, onChange }: TaxEditorProp
                     />
                   </td>
                   <td className="py-2 text-right">
-                    <button type="button" onClick={() => set({ bands: tax.bands.filter((_, i) => i !== index) })} disabled={tax.bands.length <= 1} aria-label={`Remove band ${index + 1}`} className={iconButtonClass}>
+                    <button id={removeBandId(index)} type="button" onClick={() => removeBand(index)} disabled={tax.bands.length <= 1} aria-label={`Remove band ${index + 1}`} className={iconButtonClass}>
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </td>

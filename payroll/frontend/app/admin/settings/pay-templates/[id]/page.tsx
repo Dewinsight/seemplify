@@ -9,42 +9,11 @@ import ComponentsTable from '@/components/payTemplates/ComponentsTable';
 import InputsTable from '@/components/payTemplates/InputsTable';
 import PreviewPanel from '@/components/payTemplates/PreviewPanel';
 import { clientProblems, Draft, draftFromTemplate, draftToPayload, fieldClass, groupErrors } from '@/components/payTemplates/draft';
+import { useLeaveGuard } from '@/lib/leaveGuard';
 import { clonePayTemplate, FieldError, getPayTemplate, PayTemplate, toApiError, updatePayTemplate } from '@/lib/payTemplates';
 
+const TEMPLATE_GONE_MESSAGE = 'This pay template was deleted while you were editing it, so your changes were not saved.';
 const LEAVE_WARNING = 'You have unsaved changes to this pay template. Leave without saving?';
-
-/**
- * Warn before HR leaves with unsaved edits: closing or reloading the tab
- * (beforeunload) and following an in-app link. Next's App Router has no
- * route-change event, so same-origin link clicks are caught in the capture
- * phase, before Next's Link handler runs.
- */
-function useLeaveWarning(active: boolean) {
-  useEffect(() => {
-    if (!active) return undefined;
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    const onClick = (event: MouseEvent) => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const link = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
-      if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
-      const url = new URL(link.href, window.location.href);
-      if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
-      if (!window.confirm(LEAVE_WARNING)) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    document.addEventListener('click', onClick, true);
-    return () => {
-      window.removeEventListener('beforeunload', onBeforeUnload);
-      document.removeEventListener('click', onClick, true);
-    };
-  }, [active]);
-}
 
 const STARTER_DISCLAIMER = 'Starter template based on the Nigeria Tax Act 2025 and common statutory rates. Your organisation is responsible for confirming rates with its tax adviser.';
 
@@ -54,7 +23,8 @@ type SaveState =
   | { kind: 'saved'; message: string }
   | { kind: 'invalid'; message: string }
   | { kind: 'conflict'; message: string }
-  | { kind: 'failed'; message: string };
+  | { kind: 'failed'; message: string }
+  | { kind: 'gone'; message: string };
 
 function TemplateEditor({ template, reloaded, onReload }: { template: PayTemplate; reloaded: boolean; onReload: () => void }) {
   const router = useRouter();
@@ -78,7 +48,9 @@ function TemplateEditor({ template, reloaded, onReload }: { template: PayTemplat
   const nameError = grouped.general.find((error) => error.path === 'name');
   const currencyError = grouped.general.find((error) => error.path === 'currency');
 
-  useLeaveWarning(dirty && !archived);
+  // Tab close, in-app links, Back and the header's Personal View switch all ask first.
+  // Not once the template is gone: there is nothing left to save to.
+  useLeaveGuard(dirty && !archived && saveState.kind !== 'gone', LEAVE_WARNING);
 
   // "Reload template" remounts this editor. Put focus somewhere visible and
   // useful (the name field) instead of letting it fall to the page body.
@@ -136,6 +108,9 @@ function TemplateEditor({ template, reloaded, onReload }: { template: PayTemplat
         setSaveState({ kind: 'conflict', message: apiError.code === 'PAY_TEMPLATE_ARCHIVED'
           ? apiError.message
           : 'Someone else saved this template while you were editing. Reload it to see their changes, then make your edit again.' });
+      } else if (apiError.status === 404) {
+        // Deleted before or during the save: same message either way.
+        setSaveState({ kind: 'gone', message: TEMPLATE_GONE_MESSAGE });
       } else {
         setSaveState({ kind: 'failed', message: apiError.message });
       }
@@ -210,6 +185,12 @@ function TemplateEditor({ template, reloaded, onReload }: { template: PayTemplat
         </div>
       ) : null}
       {saveState.kind === 'failed' ? <div role="alert" className="mb-5 rounded-lg border border-red-500/40 pt-tone-error bg-red-950/30 px-4 py-3 text-sm text-red-200">{saveState.message}</div> : null}
+      {saveState.kind === 'gone' ? (
+        <div role="alert" className="mb-5 flex flex-col gap-2 rounded-lg border border-red-500/40 pt-tone-error bg-red-950/30 px-4 py-3 text-sm text-red-200 sm:flex-row sm:items-center sm:justify-between">
+          <p>{saveState.message}</p>
+          <Link href="/admin/settings/pay-templates" className="inline-flex min-h-10 shrink-0 items-center rounded-md px-2 font-medium text-red-100 underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300">Back to Pay templates</Link>
+        </div>
+      ) : null}
       {saveState.kind === 'invalid' ? (
         <div ref={summaryRef} tabIndex={-1} role="alert" aria-labelledby="error-summary-title" className="mb-5 rounded-lg border border-red-500/50 pt-tone-error bg-red-950/30 px-4 py-3 text-sm text-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300">
           <p id="error-summary-title" className="font-medium">{saveState.message}</p>

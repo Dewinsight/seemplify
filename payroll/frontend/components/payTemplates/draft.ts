@@ -112,4 +112,20 @@ export function groupErrors(errors: FieldError[]): GroupedErrors {
 
 export const fieldClass = 'pt-field w-full rounded-md border border-zinc-500 bg-zinc-950 px-2.5 py-2 text-sm text-zinc-100 placeholder:text-zinc-400 focus-visible:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 aria-[invalid=true]:border-red-400';
 export const monoFieldClass = `${fieldClass} font-mono`;
+/**
+ * After a row is removed, keep keyboard focus nearby instead of letting it fall
+ * to the page body (WCAG 2.4.3): focus the first of these ids that is on the
+ * page and enabled. Callers pass the next row's control, then the previous
+ * row's, then the section's Add button. Call after the removal has rendered.
+ */
+export function focusFirstOf(ids: Array<string | null | undefined>) {
+  for (const id of ids) {
+    const node = id ? document.getElementById(id) : null;
+    if (node && !(node as HTMLButtonElement).disabled) {
+      node.focus();
+      return;
+    }
+  }
+}
+
 export const iconButtonClass = 'inline-flex h-9 w-9 items-center justify-center rounded-md border border-zinc-500 text-zinc-300 hover:border-zinc-300 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-40';

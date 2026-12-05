@@ -5,8 +5,11 @@ import { flushSync } from 'react-dom';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 
 import { ComponentKind, FieldError, KIND_LABELS, Remittance } from '@/lib/payTemplates';
-import { DraftComponent, fieldClass, iconButtonClass, monoFieldClass, newKey } from './draft';
+import { DraftComponent, fieldClass, focusFirstOf, iconButtonClass, monoFieldClass, newKey } from './draft';
 import TaxEditor from './TaxEditor';
+
+const ADD_LINE_ID = 'pay-template-add-line';
+const removeLineId = (key?: string) => (key ? `${key}-remove` : null);
 
 type ComponentsTableProps = {
   components: DraftComponent[];
@@ -63,7 +66,9 @@ export default function ComponentsTable({ components, inputKeys, errorsByCompone
   };
 
   const remove = (component: DraftComponent) => {
-    onChange(components.filter((item) => item._key !== component._key));
+    const index = components.findIndex((item) => item._key === component._key);
+    flushSync(() => onChange(components.filter((item) => item._key !== component._key)));
+    focusFirstOf([removeLineId(components[index + 1]?._key), removeLineId(components[index - 1]?._key), ADD_LINE_ID]);
     setAnnouncement(`${component.name || component.code} removed. Save to keep this change.`);
   };
 
@@ -91,7 +96,7 @@ export default function ComponentsTable({ components, inputKeys, errorsByCompone
           <h2 id="components-heading" className="text-base font-semibold text-zinc-100">Pay lines</h2>
           <p className="mt-1 text-sm text-zinc-400">Shown on payslips in this order. Use a line’s code in other formulas, for example <code className="rounded bg-zinc-800 px-1 font-mono text-zinc-200">basic * 0.08</code>.</p>
         </div>
-        <button type="button" onClick={add} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-zinc-700 px-3 text-sm font-medium text-zinc-200 hover:border-amber-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+        <button id={ADD_LINE_ID} type="button" onClick={add} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-zinc-700 px-3 text-sm font-medium text-zinc-200 hover:border-amber-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
           <Plus className="h-4 w-4" aria-hidden="true" /> Add pay line
         </button>
       </div>
@@ -180,7 +185,7 @@ export default function ComponentsTable({ components, inputKeys, errorsByCompone
                       <input type="checkbox" checked={component.showOnPayslip !== false} onChange={(event) => update(component._key, { showOnPayslip: event.target.checked })} aria-label={`Show ${label} on payslip`} className="mt-2 h-6 w-6 accent-amber-500" />
                     </td>
                     <td className="px-3 py-2.5 text-right">
-                      <button type="button" onClick={() => remove(component)} aria-label={`Remove pay line ${label}`} className={iconButtonClass}>
+                      <button id={removeLineId(component._key) || undefined} type="button" onClick={() => remove(component)} aria-label={`Remove pay line ${label}`} className={iconButtonClass}>
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
                     </td>

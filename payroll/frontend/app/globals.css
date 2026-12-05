@@ -233,6 +233,19 @@ html.light .payroll-app-shell :is(.text-zinc-400, .text-zinc-500) {
   color: #625e57 !important;
 }
 
+/* Placeholders: zinc-400/500/600 are tuned for dark fields and drop to about
+ * 2.5:1 on the light canvas. Use the light muted text colour (5.9:1 on
+ * #fffdfa) so hints like "No limit" stay readable (WCAG 1.4.3). Dark is
+ * unchanged. */
+html.light .payroll-app-shell :is(
+  [class~="placeholder:text-zinc-400"],
+  [class~="placeholder:text-zinc-500"],
+  [class~="placeholder:text-zinc-600"]
+)::placeholder {
+  color: #625e57 !important;
+  opacity: 1;
+}
+
 html.light .payroll-app-shell :is(
   .border-zinc-600,
   [class~="border-zinc-600/50"],

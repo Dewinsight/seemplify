@@ -1,10 +1,11 @@
 'use client';
 
 import { Fragment, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Plus, Trash2 } from 'lucide-react';
 
 import type { FieldError, InputScope, InputType, SelectOption } from '@/lib/payTemplates';
-import { DraftInput, fieldClass, iconButtonClass, monoFieldClass, newKey } from './draft';
+import { DraftInput, fieldClass, focusFirstOf, iconButtonClass, monoFieldClass, newKey } from './draft';
 
 type InputsTableProps = {
   inputs: DraftInput[];
@@ -17,6 +18,8 @@ const TYPE_LABELS: Record<InputType, string> = {
 };
 
 const SHORT_LIST = 6;
+const ADD_INPUT_ID = 'pay-template-add-input';
+const removeId = (key?: string) => (key ? `${key}-remove` : null);
 
 export default function InputsTable({ inputs, errorsByInput, onChange }: InputsTableProps) {
   // Long lists (the starter's 37 states) start folded; short and new ones open.
@@ -31,7 +34,11 @@ export default function InputsTable({ inputs, errorsByInput, onChange }: InputsT
   const update = (key: string, patch: Partial<DraftInput>) => {
     onChange(inputs.map((input) => (input._key === key ? { ...input, ...patch } : input)));
   };
-  const remove = (key: string) => onChange(inputs.filter((input) => input._key !== key));
+  const remove = (key: string) => {
+    const index = inputs.findIndex((input) => input._key === key);
+    flushSync(() => onChange(inputs.filter((input) => input._key !== key)));
+    focusFirstOf([removeId(inputs[index + 1]?._key), removeId(inputs[index - 1]?._key), ADD_INPUT_ID]);
+  };
   // A Choice input needs its list of choices; other types must not carry one.
   const changeType = (input: DraftInput, type: InputType) => {
     if (type === 'select') toggle(input._key, true);
@@ -52,11 +59,12 @@ export default function InputsTable({ inputs, errorsByInput, onChange }: InputsT
           <h2 id="inputs-heading" className="text-base font-semibold text-zinc-100">Inputs</h2>
           <p className="mt-1 text-sm text-zinc-400">Values HR enters. <em className="not-italic text-zinc-300">Per employee</em> are set once on the employee; <em className="not-italic text-zinc-300">per run</em> are entered each month, like a bonus.</p>
         </div>
-        <button type="button" onClick={add} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-zinc-700 px-3 text-sm font-medium text-zinc-200 hover:border-amber-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+        <button id={ADD_INPUT_ID} type="button" onClick={add} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-zinc-700 px-3 text-sm font-medium text-zinc-200 hover:border-amber-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
           <Plus className="h-4 w-4" aria-hidden="true" /> Add input
         </button>
       </div>
-      <div className="relative overflow-x-auto">
+      {/* A size container, so a choices editor can match the visible width. */}
+      <div className="relative overflow-x-auto [container-type:inline-size]">
         <table className="w-full min-w-[880px] text-left text-sm">
           <caption className="sr-only">Template inputs</caption>
           <thead className="text-xs uppercase tracking-wide text-zinc-400">
@@ -112,7 +120,7 @@ export default function InputsTable({ inputs, errorsByInput, onChange }: InputsT
                     <input type="checkbox" checked={Boolean(input.sensitive)} onChange={(event) => update(input._key, { sensitive: event.target.checked })} aria-label={`Hide ${rowLabel} in lists`} className="h-6 w-6 accent-amber-500" />
                   </td>
                   <td className="px-4 py-2.5 text-right">
-                    <button type="button" onClick={() => remove(input._key)} aria-label={`Remove input ${rowLabel}`} className={iconButtonClass}>
+                    <button id={removeId(input._key) || undefined} type="button" onClick={() => remove(input._key)} aria-label={`Remove input ${rowLabel}`} className={iconButtonClass}>
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
                   </td>
@@ -152,10 +160,19 @@ type ChoicesEditorProps = {
 
 function ChoicesEditor({ id, rowLabel, options, open, onToggle, onChange }: ChoicesEditorProps) {
   const setAt = (index: number, patch: Partial<SelectOption>) => onChange(options.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  const addId = `${id}-add`;
+  const removeChoiceId = (index: number) => `${id}-remove-${index}`;
+  // The next choice moves up into this index; else the one before; else Add choice.
+  const removeAt = (index: number) => {
+    flushSync(() => onChange(options.filter((_, i) => i !== index)));
+    focusFirstOf([index < options.length - 1 ? removeChoiceId(index) : null, index > 0 ? removeChoiceId(index - 1) : null, addId]);
+  };
   const summary = options.length === 0 ? 'No choices yet'
     : `${options.length} ${options.length === 1 ? 'choice' : 'choices'}: ${options.slice(0, 4).map((option) => option.label || option.value || '(no value)').join(', ')}${options.length > 4 ? ', …' : ''}`;
   return (
-    <div className="rounded-lg border border-zinc-800 bg-zinc-950/40 px-3 py-2">
+    // Pinned to the visible part of the scrolling table and no wider than it,
+    // so on a phone the choices never scroll sideways with the table.
+    <div className="sticky left-4 w-[calc(100cqw-2rem)] max-w-3xl rounded-lg border border-zinc-800 bg-zinc-950/40 px-3 py-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-zinc-300"><span className="font-medium">Choices for {rowLabel}.</span> <span className="text-zinc-400">{summary}</span></p>
         <button type="button" aria-expanded={open} aria-controls={id} onClick={() => onToggle(!open)} className="inline-flex min-h-9 items-center rounded-md px-2 text-xs font-medium text-amber-300 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
@@ -165,32 +182,32 @@ function ChoicesEditor({ id, rowLabel, options, open, onToggle, onChange }: Choi
       <div id={id} hidden={!open}>
         <p className="mt-1 text-xs text-zinc-400">HR picks a label. Formulas use the value.</p>
         {options.length ? (
-          <ul className="mt-2 space-y-2">
+          <ul className="mt-2 space-y-3 sm:space-y-2">
             {options.map((option, index) => (
-              <li key={index} className="grid grid-cols-[minmax(0,10rem)_minmax(0,16rem)_auto] items-center gap-2">
+              <li key={index} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-zinc-800/80 pb-3 last:border-b-0 last:pb-0 sm:grid-cols-[minmax(0,10rem)_minmax(0,16rem)_auto] sm:border-b-0 sm:pb-0">
                 <input
                   value={option.value}
                   onChange={(event) => setAt(index, { value: event.target.value })}
                   aria-label={`Choice ${index + 1} value for ${rowLabel}`}
                   placeholder="value"
                   spellCheck={false}
-                  className={monoFieldClass}
+                  className={`${monoFieldClass} col-start-1 row-start-1`}
                 />
                 <input
                   value={option.label || ''}
                   onChange={(event) => setAt(index, { label: event.target.value })}
                   aria-label={`Choice ${index + 1} label for ${rowLabel}`}
                   placeholder="Label HR sees"
-                  className={fieldClass}
+                  className={`${fieldClass} col-start-1 row-start-2 sm:col-start-2 sm:row-start-1`}
                 />
-                <button type="button" onClick={() => onChange(options.filter((_, i) => i !== index))} aria-label={`Remove choice ${index + 1} from ${rowLabel}`} className={iconButtonClass}>
+                <button id={removeChoiceId(index)} type="button" onClick={() => removeAt(index)} aria-label={`Remove choice ${index + 1} from ${rowLabel}`} className={`${iconButtonClass} col-start-2 row-span-2 row-start-1 sm:col-start-3 sm:row-span-1`}>
                   <Trash2 className="h-4 w-4" aria-hidden="true" />
                 </button>
               </li>
             ))}
           </ul>
         ) : null}
-        <button type="button" onClick={() => onChange([...options, { value: '', label: '' }])} className="mb-1 mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg border border-zinc-700 px-3 text-sm font-medium text-zinc-200 hover:border-amber-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+        <button id={addId} type="button" onClick={() => onChange([...options, { value: '', label: '' }])} className="mb-1 mt-3 inline-flex min-h-10 items-center gap-2 rounded-lg border border-zinc-700 px-3 text-sm font-medium text-zinc-200 hover:border-amber-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
           <Plus className="h-4 w-4" aria-hidden="true" /> Add choice
         </button>
       </div>

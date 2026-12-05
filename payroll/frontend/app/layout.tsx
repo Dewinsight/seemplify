@@ -8,6 +8,7 @@ import { useUserContext, useOrganizations } from '@/lib/hooks';
 import { authApi, handleAuthCallback } from '@/lib/api';
 import { resolveIdpUrl } from '@/lib/runtimeConfig';
 import { exitPayrollToHub } from '@/lib/productExit';
+import { confirmLeave } from '@/lib/leaveGuard';
 import { PayrollViewModeProvider, PayrollViewMode } from '@/context/PayrollViewModeContext';
 import PageGuide from '@/components/PageGuide';
 import ThemePreferenceMenu from '@/components/ThemePreferenceMenu';
@@ -120,6 +121,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   const setViewMode = (mode: PayrollViewMode) => {
     if (!isHRAdmin) return;
+    // Leaving an admin page: ask first if it has unsaved changes.
+    if (mode === 'personal' && pathname.startsWith('/admin') && !confirmLeave()) return;
 
     setOpenDropdown(null);
     setOrgMenuOpen(false);
