@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CalendarPlus, Pencil, Plus, Trash2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -12,6 +13,12 @@ import { HolidayPresetResult, PublicHoliday } from '@/types';
 // in UTC so a viewer's own timezone never shifts a holiday to another day.
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_NAME_LENGTH = 100;
+
+// The shared primary and destructive colours fall just under 4.5:1 with
+// white text (destructive in light mode, primary in dark mode). These
+// overrides darken them for this panel only, without touching the tokens.
+const PRIMARY_CONTRAST = 'dark:bg-[hsl(239_84%_60%)] dark:hover:bg-[hsl(239_84%_55%)]';
+const DESTRUCTIVE_CONTRAST = 'bg-red-700 text-white hover:bg-red-800 dark:bg-destructive dark:hover:bg-destructive/90';
 
 function utcDate(date: string) {
   return new Date(`${date}T00:00:00.000Z`);
@@ -26,10 +33,12 @@ function isRealDate(date: string) {
 }
 
 function apiError(error: unknown, fallback: string) {
-  const response = (error as { response?: { status?: number; data?: { error?: string; code?: string } } })?.response;
-  if (response?.status === 403) return { message: 'You need permission to manage leave policies to change public holidays.', code: 'PERMISSION_DENIED' };
-  return { message: response?.data?.error || fallback, code: response?.data?.code };
+  const response = (error as { response?: { status?: number; data?: { error?: string; code?: string; conflicts?: PublicHoliday[] } } })?.response;
+  if (response?.status === 403) return { message: 'You need permission to manage leave policies to change public holidays.', code: 'PERMISSION_DENIED', conflicts: undefined };
+  return { message: response?.data?.error || fallback, code: response?.data?.code, conflicts: response?.data?.conflicts };
 }
+
+const longDate = (date: string) => formatHolidayDate(date, { day: 'numeric', month: 'long', year: 'numeric' });
 
 function joinNames(names: string[]) {
   if (names.length <= 1) return names.join('');
@@ -102,9 +111,12 @@ function HolidayFormDialog({
   const [isRecurring, setIsRecurring] = useState(holiday?.isRecurring || false);
   const [errors, setErrors] = useState<FormErrors>({});
   const [saving, setSaving] = useState(false);
+  // One-off holidays a yearly holiday would replace, once the server asks.
+  const [conflicts, setConflicts] = useState<PublicHoliday[] | null>(null);
   const { dialogRef, initialFocusRef } = useModalFocus(() => { if (!saving) onClose(); });
   const nameRef = useRef<HTMLInputElement | null>(null);
   const dateRef = useRef<HTMLInputElement | null>(null);
+  const conflictRef = useRef<HTMLDivElement | null>(null);
   const ids = useId();
   const titleId = `${ids}-title`;
   const nameErrorId = `${ids}-name-error`;
@@ -118,7 +130,12 @@ function HolidayFormDialog({
     else if (name.trim().length > MAX_NAME_LENGTH) next.name = `Keep the name to ${MAX_NAME_LENGTH} characters or fewer.`;
     if (!date) next.date = 'Enter a date.';
     else if (!isRealDate(date)) next.date = 'Enter a real date, for example 2027-03-26.';
+    else if (isRecurring && date.slice(5) === '02-29') next.date = '29 February can’t repeat every year, because most years don’t have one. Turn off Repeat every year and add it for each leap year.';
     return next;
+  }
+
+  function clearConflicts() {
+    if (conflicts) setConflicts(null);
   }
 
   async function save(event: React.FormEvent) {
@@ -126,17 +143,30 @@ function HolidayFormDialog({
     const found = validate();
     setErrors(found);
     if (found.name) { nameRef.current?.focus(); return; }
-    if (found.date) { dateRef.current?.focus(); return; }
+    if (found.date) { dateRef.current?.focus(); setConflicts(null); return; }
 
+    // Confirming the replacement is the only way to submit while it shows.
+    const replaceOneOffs = Boolean(conflicts);
     setSaving(true);
     try {
       const payload = { name: name.trim(), date, isRecurring };
-      if (holiday) await leavePoliciesApi.updateHoliday(holiday.id, payload);
-      else await leavePoliciesApi.addHoliday(payload.date, payload.name, payload.isRecurring);
-      onSaved(holiday ? `${payload.name} saved.` : `${payload.name} added.`);
+      const result = holiday
+        ? await leavePoliciesApi.updateHoliday(holiday.id, { ...payload, ...(replaceOneOffs ? { replaceOneOffs } : {}) })
+        : await leavePoliciesApi.addHoliday(payload.date, payload.name, payload.isRecurring, { replaceOneOffs });
+      const replacedCount = result.replaced?.length || 0;
+      const replacedNote = replacedCount ? ` It replaces ${replacedCount} ${replacedCount === 1 ? 'holiday' : 'holidays'} that were set for one year only.` : '';
+      onSaved(`${payload.name} ${holiday ? 'saved' : 'added'}.${replacedNote}`);
     } catch (requestError) {
-      const { message, code } = apiError(requestError, holiday ? 'We couldn’t save this holiday. Try again.' : 'We couldn’t add this holiday. Try again.');
-      if (code === 'DUPLICATE_HOLIDAY') {
+      const { message, code, conflicts: found } = apiError(requestError, holiday ? 'We couldn’t save this holiday. Try again.' : 'We couldn’t add this holiday. Try again.');
+      if (code === 'ONE_OFF_CONFLICT' && found?.length) {
+        setErrors({});
+        setConflicts(found);
+        setSaving(false);
+        requestAnimationFrame(() => conflictRef.current?.focus());
+        return;
+      }
+      setConflicts(null);
+      if (code === 'DUPLICATE_HOLIDAY' || code === 'LEAP_DAY_NOT_YEARLY') {
         setErrors({ date: `${message}. Choose another date, or edit that holiday instead.` });
         dateRef.current?.focus();
       } else {
@@ -148,7 +178,8 @@ function HolidayFormDialog({
 
   const dateInYear = date && date.slice(0, 4) !== String(year) && !isRecurring;
 
-  return (
+  // Rendered on <body> so no parent spacing or overflow can shift the overlay.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className="w-full max-w-md rounded-lg border border-border bg-background shadow-xl outline-none">
         <form onSubmit={save} noValidate className="p-6">
@@ -181,7 +212,7 @@ function HolidayFormDialog({
                 ref={dateRef}
                 type="date"
                 value={date}
-                onChange={(event) => { setDate(event.target.value); if (errors.date) setErrors({ ...errors, date: undefined }); }}
+                onChange={(event) => { setDate(event.target.value); clearConflicts(); if (errors.date) setErrors({ ...errors, date: undefined }); }}
                 aria-invalid={Boolean(errors.date)}
                 aria-describedby={[errors.date ? dateErrorId : '', dateInYear ? dateHintId : ''].filter(Boolean).join(' ') || undefined}
                 className={cn('mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2', errors.date ? 'border-red-600 dark:border-red-400' : 'border-input')}
@@ -194,7 +225,7 @@ function HolidayFormDialog({
                 id={`${ids}-repeat`}
                 type="checkbox"
                 checked={isRecurring}
-                onChange={(event) => setIsRecurring(event.target.checked)}
+                onChange={(event) => { setIsRecurring(event.target.checked); clearConflicts(); if (errors.date) setErrors({ ...errors, date: undefined }); }}
                 aria-describedby={repeatHintId}
                 className="mt-0.5 h-4 w-4 rounded border-input focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               />
@@ -204,13 +235,31 @@ function HolidayFormDialog({
               </div>
             </div>
           </div>
-          <div className="mt-6 flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
-            <Button type="submit" disabled={saving}>{saving ? 'Saving…' : holiday ? 'Save changes' : 'Add holiday'}</Button>
+          {conflicts && (
+            <div ref={conflictRef} tabIndex={-1} role="group" aria-labelledby={`${ids}-conflict-title`} aria-describedby={`${ids}-conflict-list ${ids}-conflict-body`} className="mt-5 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+              <p id={`${ids}-conflict-title`} className="font-medium">
+                {conflicts.length === 1 ? 'This day already has a holiday for one year only' : `This day already has ${conflicts.length} holidays for single years`}
+              </p>
+              <ul id={`${ids}-conflict-list`} className="mt-2 list-disc space-y-0.5 pl-5">
+                {conflicts.map((conflict) => <li key={conflict.id}>{conflict.name || 'Holiday'}, {longDate(conflict.date)}</li>)}
+              </ul>
+              <p id={`${ids}-conflict-body`} className="mt-2">
+                A holiday that repeats every year replaces {conflicts.length === 1 ? 'it, so that year stays a holiday' : 'them, so those years stay holidays'}.
+              </p>
+            </div>
+          )}
+          <div className="mt-6 flex flex-wrap justify-end gap-2">
+            {conflicts
+              ? <Button type="button" variant="outline" onClick={() => { setConflicts(null); dateRef.current?.focus(); }} disabled={saving}>Go back</Button>
+              : <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>}
+            <Button type="submit" disabled={saving} className={PRIMARY_CONTRAST}>
+              {saving ? 'Saving…' : conflicts ? 'Replace with yearly holiday' : holiday ? 'Save changes' : 'Add holiday'}
+            </Button>
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -245,7 +294,7 @@ function DeleteHolidayDialog({
     }
   }
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div ref={dialogRef} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby={`${ids}-title`} aria-describedby={`${ids}-body`} className="w-full max-w-md rounded-lg border border-border bg-background p-6 shadow-xl outline-none">
         <h3 id={`${ids}-title`} className="text-lg font-semibold">Delete {holiday.name}?</h3>
@@ -253,36 +302,50 @@ function DeleteHolidayDialog({
         {error && <p role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
         <div className="mt-6 flex justify-end gap-2">
           <Button ref={(node) => { initialFocusRef.current = node; }} type="button" variant="outline" onClick={onClose} disabled={deleting}>Keep holiday</Button>
-          <Button type="button" variant="destructive" onClick={confirmDelete} disabled={deleting}>{deleting ? 'Deleting…' : 'Delete holiday'}</Button>
+          <Button type="button" variant="destructive" onClick={confirmDelete} disabled={deleting} className={DESTRUCTIVE_CONTRAST}>{deleting ? 'Deleting…' : 'Delete holiday'}</Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
+// One summary per run. The headline answers "did anything change?"; each
+// line after it covers one thing HR may need to act on.
 function PresetSummary({ result, onDismiss }: { result: HolidayPresetResult; onDismiss: () => void }) {
   const { year, added, skipped, manualEntryRequired } = result;
+  const thisYearOnly = result.addedThisYearOnly || [];
+  const eidMissing = manualEntryRequired.length > 0;
+  const headline = added.length > 0
+    ? `Added ${added.length} Nigeria public ${added.length === 1 ? 'holiday' : 'holidays'} for ${year}.`
+    : eidMissing
+      ? `Nothing new to add for ${year}. Only the Eid dates are missing.`
+      : `Nothing new to add. Nigeria’s public holidays for ${year} are already here.`;
+
   return (
     <div className="rounded-md border border-border bg-muted/30 px-4 py-3 text-sm">
       <div className="flex items-start justify-between gap-4">
-        <p className="font-medium">
-          {added.length > 0
-            ? `Added ${added.length} Nigeria public ${added.length === 1 ? 'holiday' : 'holidays'} for ${year}.`
-            : `Nothing new to add. Nigeria’s public holidays for ${year} are already here.`}
-        </p>
+        <p className="font-medium">{headline}</p>
         <Button type="button" size="sm" variant="ghost" onClick={onDismiss} className="-my-1 h-8">Dismiss</Button>
       </div>
       {added.length > 0 && <p className="mt-1 text-muted-foreground">{joinNames(added.map((holiday) => holiday.name))}.</p>}
+      {thisYearOnly.length > 0 && (
+        <p className="mt-2">
+          {joinNames(thisYearOnly.map(({ holiday }) => holiday.name))} {thisYearOnly.length === 1 ? 'was' : 'were'} added for {year} only, because {thisYearOnly.length === 1 ? 'that day has' : 'those days have'} holidays set for single years ({joinNames(thisYearOnly.flatMap(({ conflicts }) => conflicts.map((conflict) => `${conflict.name || 'Holiday'}, ${longDate(conflict.date)}`)))}). To make one repeat every year, edit it and turn on <span className="font-medium">Repeat every year</span>.
+        </p>
+      )}
       {added.some((holiday) => holiday.needsConfirmation) && (
         <p className="mt-2">Eid dates are estimates until the Federal Government announces them. Check each one marked <span className="font-medium">Confirm date</span> and edit it if it changes.</p>
       )}
-      {skipped.length > 0 && (
-        <p className="mt-2 text-muted-foreground">
-          Skipped {skipped.length} already on the list: {joinNames(skipped.map((item) => item.existingHoliday.name && item.existingHoliday.name !== item.name ? `${item.name} (kept as ${item.existingHoliday.name})` : item.name))}.
+      {eidMissing && (
+        <p className="mt-2">
+          {added.length > 0 ? 'Still to add by hand: ' : 'Add by hand: '}{joinNames(manualEntryRequired)}. We don’t have their {year} dates, so add them with <span className="font-medium">Add holiday</span> once the Federal Government announces them.
         </p>
       )}
-      {manualEntryRequired.length > 0 && (
-        <p className="mt-2">We don’t have the {year} dates for {joinNames(manualEntryRequired)} yet. Add them with <span className="font-medium">Add holiday</span> once the Federal Government announces them.</p>
+      {skipped.length > 0 && (
+        <p className="mt-2 text-muted-foreground">
+          Already on the list, so not added again: {joinNames(skipped.map((item) => item.existingHoliday.name && item.existingHoliday.name !== item.name ? `${item.name} (as ${item.existingHoliday.name})` : item.name))}.
+        </p>
       )}
     </div>
   );
@@ -338,7 +401,11 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
     setReloadKey((key) => key + 1);
   }
 
+  const presetBusy = applyingPreset || loading;
+
   async function applyNigeriaPreset() {
+    // aria-disabled, not disabled: a disabled button loses keyboard focus.
+    if (presetBusy) return;
     setApplyingPreset(true);
     setError('');
     setMessage('');
@@ -364,11 +431,11 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
           <p className="mt-1 text-sm text-muted-foreground">Leave requests don’t use up days on these dates. Yearly holidays apply every year; other dates apply only to their own year.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" onClick={applyNigeriaPreset} disabled={applyingPreset || loading}>
+          <Button type="button" variant="outline" onClick={applyNigeriaPreset} aria-disabled={presetBusy} className={cn(presetBusy && 'cursor-not-allowed opacity-50')}>
             <CalendarPlus className="h-4 w-4" aria-hidden="true" />
             {applyingPreset ? 'Adding holidays…' : `Add Nigeria public holidays for ${year}`}
           </Button>
-          <Button type="button" onClick={() => setDialog({ kind: 'add' })}><Plus className="h-4 w-4" aria-hidden="true" /> Add holiday</Button>
+          <Button type="button" onClick={() => setDialog({ kind: 'add' })} className={PRIMARY_CONTRAST}><Plus className="h-4 w-4" aria-hidden="true" /> Add holiday</Button>
         </div>
       </div>
 
@@ -400,7 +467,8 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
       </div>
       {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 
-      <div className="overflow-x-auto rounded-lg border border-border bg-card">
+      {/* relative: keeps the sr-only header inside this scroll box on narrow screens */}
+      <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Public holidays in {year}</caption>
           <thead className="border-b border-border bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">

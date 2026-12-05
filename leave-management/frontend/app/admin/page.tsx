@@ -45,9 +45,12 @@ export default function LeaveAdminPage() {
   const visibleTabs = tabs.filter((item) => (isAdmin || item.hrOnly)
     && (item.id !== 'holiday-corrections' || canManageLeaves)
     && (item.id !== 'public-holidays' || canManagePolicies));
-  const initialTab = visibleTabs.some((item) => item.id === requestedTab) ? requestedTab! : visibleTabs[0]?.id || 'leave-types';
-  const [tab, setTab] = useState<AdminTab>(initialTab);
-  const activeTab = visibleTabs.some((item) => item.id === tab) ? tab : visibleTabs[0]?.id;
+  // Worked out on every render: on the first render the organization (and so
+  // most tabs) may not be loaded yet, so a tab picked then would stick to the
+  // wrong one and ignore ?tab= on reload or deep links.
+  const [chosenTab, setChosenTab] = useState<AdminTab | null>(null);
+  const preferredTab = chosenTab ?? requestedTab;
+  const activeTab = visibleTabs.some((item) => item.id === preferredTab) ? preferredTab! : visibleTabs[0]?.id;
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) router.push('/login');
@@ -55,7 +58,7 @@ export default function LeaveAdminPage() {
   }, [allowed, currentOrganization, isAuthenticated, isLoading, router]);
 
   function selectTab(next: AdminTab) {
-    setTab(next);
+    setChosenTab(next);
     router.replace(`/admin?tab=${next}`, { scroll: false });
   }
 

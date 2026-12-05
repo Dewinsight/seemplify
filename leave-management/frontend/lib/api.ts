@@ -325,16 +325,18 @@ export const leavePoliciesApi = {
     return response.data;
   },
 
-  addHoliday: async (date: string, name: string, isRecurring?: boolean): Promise<{ success: boolean; holiday: PublicHoliday }> => {
+  /** replaceOneOffs: a yearly holiday replaces one-off holidays on the same day (after a 409 ONE_OFF_CONFLICT). */
+  addHoliday: async (date: string, name: string, isRecurring?: boolean, options: { replaceOneOffs?: boolean } = {}): Promise<{ success: boolean; holiday: PublicHoliday; replaced: PublicHoliday[] }> => {
     const response = await api.post('/leave-policies/holidays', {
       date,
       name,
       isRecurring,
+      ...(options.replaceOneOffs ? { replaceOneOffs: true } : {}),
     });
     return response.data;
   },
 
-  updateHoliday: async (holidayId: string, updates: Partial<PublicHolidayInput>): Promise<{ success: boolean; holiday: PublicHoliday }> => {
+  updateHoliday: async (holidayId: string, updates: Partial<PublicHolidayInput> & { replaceOneOffs?: boolean }): Promise<{ success: boolean; holiday: PublicHoliday; replaced: PublicHoliday[] }> => {
     const response = await api.put(`/leave-policies/holidays/${encodeURIComponent(holidayId)}`, updates);
     return response.data;
   },

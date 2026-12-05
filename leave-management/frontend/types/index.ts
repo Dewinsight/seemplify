@@ -311,6 +311,8 @@ export interface HolidayPresetResult {
   year: number;
   calendar: string;
   added: PublicHoliday[];
+  /** Fixed holidays added for this year only, because one-off holidays on the same day exist in other years. */
+  addedThisYearOnly: Array<{ holiday: PublicHoliday; conflicts: PublicHoliday[] }>;
   skipped: Array<{ name: string; date: string; isRecurring: boolean; existingHoliday: PublicHoliday }>;
   /** Holidays the preset has no date for; HR enters them by hand. */
   manualEntryRequired: string[];
