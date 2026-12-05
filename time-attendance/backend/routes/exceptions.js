@@ -518,7 +518,13 @@ router.post('/:id/review', async (req, res) => {
         if (note.length < 3) return res.status(400).json({ error: 'A decision reason of at least 3 characters is required' });
         const accepted = req.body.accepted === true;
         let applied = null;
-        if (accepted) {
+        const missedClockOutFix = exception.type === 'missed_clock_out' && exception.calculation?.missedClockOutEntryId;
+        if (accepted && missedClockOutFix) {
+            // Lazy require: clock.js also requires this file.
+            const { applyApprovedMissedClockOut } = require('./clock');
+            applied = await applyApprovedMissedClockOut(exception);
+            if (applied.error) return res.status(applied.status).json({ error: applied.error });
+        } else if (accepted) {
             applied = await applyApprovedCorrection({
                 exception,
                 timesheet,
@@ -533,7 +539,10 @@ router.post('/:id/review', async (req, res) => {
         exception.correctionRequest.reviewedByName = req.user.name;
         exception.correctionRequest.reviewedAt = new Date();
         exception.correctionRequest.reviewNote = note.slice(0, 2000);
-        if (applied) {
+        if (applied && !applied.target) {
+            exception.correctionRequest.appliedAt = new Date();
+            exception.correctionRequest.replacementEntryIds = applied.entryIds;
+        } else if (applied) {
             exception.correctionRequest.appliedAt = new Date();
             exception.correctionRequest.appliedTimesheetId = applied.target._id;
             exception.correctionRequest.createdAdjustmentVersion = applied.createdAdjustment;
@@ -560,7 +569,7 @@ router.post('/:id/review', async (req, res) => {
         });
         res.json({
             exception: exceptionView(exception, timesheet),
-            applied: applied ? {
+            applied: applied?.target ? {
                 timesheetId: String(applied.target._id),
                 version: applied.target.version,
                 createdAdjustment: applied.createdAdjustment,

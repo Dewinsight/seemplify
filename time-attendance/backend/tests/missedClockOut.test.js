@@ -265,10 +265,9 @@ describe('clock-out the next morning', () => {
         const response = await call('POST', '/out', { endTime: '2026-11-19T16:00:00Z' });
 
         expect(response.status).toBe(201);
-        const changes = pendingCorrection().correctionRequest.requestedChanges;
-        expect(changes.breakStart.toISOString()).toBe('2026-11-19T15:00:00.000Z');
-        expect(changes.breakEnd.toISOString()).toBe('2026-11-19T16:00:00.000Z');
-        expect(changes.clockOut.toISOString()).toBe('2026-11-19T16:00:00.000Z');
+        // Nothing is written until the manager approves; the break is closed then.
+        expect(clockEntries('break_end')).toHaveLength(0);
+        expect(pendingCorrection().correctionRequest.requestedChanges.clockOut.toISOString()).toBe('2026-11-19T16:00:00.000Z');
     });
 });
 
@@ -847,6 +846,28 @@ describe('legacy entries without the new fields', () => {
 });
 
 describe('SS-2: manager approval of a missed clock-out', () => {
+    test('approval adds only the reported clock-out, closing an open break; other days are untouched', async () => {
+        const thursday = seed('clock_in', '2026-11-19T08:00:00Z', { missedClockOut: true }); // flagged by SS-1 when Friday's clock-in happened
+        seed('break_start', '2026-11-19T15:00:00Z');
+        const friday = seed('clock_in', '2026-11-20T07:00:00Z');
+        at('2026-11-20T09:00:00Z');
+        const sent = await call('POST', `/missed-clock-out/${thursday._id}`, { endTime: '2026-11-19T16:00:00Z', note: 'Left after my break' });
+        expect(sent.status).toBe(201);
+        const before = store.length;
+
+        const correction = pendingCorrection();
+        const applied = await clockRouter.applyApprovedMissedClockOut({ ...correction, userId: 'employee-1', organizationId: 'org-1', userEmail: 'employee@example.com', userName: 'Alex Morgan' });
+
+        expect(applied.entryIds).toHaveLength(1);
+        expect(store.length).toBe(before + 2); // one clock_out, one break_end
+        const [clockOut] = clockEntries('clock_out');
+        expect(clockOut.timestamp.toISOString()).toBe('2026-11-19T16:00:00.000Z');
+        expect(clockOut).toMatchObject({ endSource: 'employee_reported', missedClockOut: true, note: 'Left after my break' });
+        expect(clockEntries('break_end')[0].timestamp.toISOString()).toBe('2026-11-19T16:00:00.000Z');
+        expect(store.includes(friday)).toBe(true);
+        expect(friday.timestamp.toISOString()).toBe('2026-11-20T07:00:00.000Z');
+    });
+
     test('a rejected fix brings the Fix it prompt back for that day', async () => {
         const clockIn = seed('clock_in', '2026-11-19T08:00:00Z');
         at('2026-11-20T07:30:00Z');
@@ -872,7 +893,7 @@ describe('SS-2: manager approval of a missed clock-out', () => {
         await call('POST', '/out', { endTime: '2026-11-19T17:00:00Z', note: 'Forgot to clock out' });
 
         const correction = pendingCorrection();
-        expect(correction.correctionRequest.requestedChanges.breakStart.toISOString()).toBe('2026-11-19T12:00:00.000Z');
+        await clockRouter.applyApprovedMissedClockOut({ ...correction, userId: 'employee-1', organizationId: 'org-1', userEmail: 'employee@example.com', userName: 'Alex Morgan' });
         correction.correctionRequest.decision = 'accepted';
         correction.correctionRequest.reviewedByName = 'Ngozi Bello';
         correction.correctionRequest.reviewedAt = new Date('2026-11-20T09:00:00Z');
