@@ -4,10 +4,61 @@ const { resolveApprovalRoute } = require('./approvalRouting');
 const { fetchOrganizationDirectory } = require('./rosterService');
 
 /**
+ * Holiday dates are stored as calendar dates (UTC midnight), so read them in
+ * UTC. Reading them in the server's local timezone can shift them by a day.
+ */
+function toHolidayDateKey(holiday) {
+  const raw = holiday && holiday.date !== undefined ? holiday.date : holiday;
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
+}
+
+/**
+ * Returns a function that finds the holiday on a 'yyyy-MM-dd' date.
+ * Holidays marked isRecurring match the same month and day in every year;
+ * other holidays match only their exact date.
+ */
+function createHolidayMatcher(holidays = []) {
+  const exact = new Map();
+  const yearly = new Map();
+  for (const holiday of holidays || []) {
+    const key = toHolidayDateKey(holiday);
+    if (!key) continue;
+    if (holiday && holiday.isRecurring) {
+      if (!yearly.has(key.slice(5))) yearly.set(key.slice(5), holiday);
+    } else if (!exact.has(key)) {
+      exact.set(key, holiday);
+    }
+  }
+  return (dateStr) => exact.get(dateStr) || yearly.get(dateStr.slice(5)) || null;
+}
+
+/**
  * Calculate the number of working days between two dates
  * Excludes weekends and holidays
  */
+// Longest date range counted day by day. Leave requests and previews are
+// capped here so a huge range cannot block the server (SS-3 review).
+const MAX_RANGE_DAYS = 366;
+
+function isRangeTooLong(startDate, endDate) {
+  const start = typeof startDate === 'string' ? parseISO(startDate) : new Date(startDate);
+  const end = typeof endDate === 'string' ? parseISO(endDate) : new Date(endDate);
+  return (end - start) / (24 * 60 * 60 * 1000) > MAX_RANGE_DAYS;
+}
+
 function calculateLeaveDays(startDate, endDate, policy = {}) {
+  return calculateLeaveDayBreakdown(startDate, endDate, policy).numberOfDays;
+}
+
+/**
+ * Same count as calculateLeaveDays, plus the holidays that were left out
+ * because they fall on a working day: { numberOfDays, excludedHolidays }.
+ */
+function calculateLeaveDayBreakdown(startDate, endDate, policy = {}) {
+  if (isRangeTooLong(startDate, endDate)) {
+    throw new RangeError(`Leave ranges are limited to ${MAX_RANGE_DAYS} days`);
+  }
   const {
     timezone = 'UTC',
     holidays = [],
@@ -28,12 +79,9 @@ function calculateLeaveDays(startDate, endDate, policy = {}) {
 
   let days = 0;
   let current = new Date(start);
+  const excludedHolidays = [];
 
-  // Convert holidays to date strings for comparison
-  const holidayStrings = holidays.map(h => {
-    const holidayDate = h.date ? new Date(h.date) : new Date(h);
-    return format(holidayDate, 'yyyy-MM-dd');
-  });
+  const findHoliday = createHolidayMatcher(holidays);
 
   while (current <= end) {
     const dayOfWeek = current.getDay();
@@ -41,10 +89,10 @@ function calculateLeaveDays(startDate, endDate, policy = {}) {
 
     // Check if working day
     if (workingDays.includes(dayOfWeek)) {
-      // Check if holiday
-      const isHoliday = holidayStrings.includes(dateStr);
-
-      if (!isHoliday) {
+      const holiday = findHoliday(dateStr);
+      if (holiday) {
+        excludedHolidays.push({ name: holiday.name || '', date: dateStr });
+      } else {
         days++;
       }
     }
@@ -52,7 +100,7 @@ function calculateLeaveDays(startDate, endDate, policy = {}) {
     current = addDays(current, 1);
   }
 
-  return days;
+  return { numberOfDays: days, excludedHolidays };
 }
 
 /**
@@ -169,14 +217,24 @@ async function findApprover(userId, organizationId, userinfo, specificTeamId = n
 /**
  * Get holidays for a date range
  */
+/**
+ * Returns one entry per holiday date inside the range, including yearly
+ * repeats: { name, date: 'yyyy-MM-dd', isRecurring }.
+ */
 function getHolidaysInRange(startDate, endDate, holidays = []) {
-  let start = typeof startDate === 'string' ? parseISO(startDate) : new Date(startDate);
-  let end = typeof endDate === 'string' ? parseISO(endDate) : new Date(endDate);
+  const start = typeof startDate === 'string' ? parseISO(startDate) : new Date(startDate);
+  const end = typeof endDate === 'string' ? parseISO(endDate) : new Date(endDate);
+  const findHoliday = createHolidayMatcher(holidays);
+  const found = [];
 
-  return holidays.filter(h => {
-    const holidayDate = h.date ? new Date(h.date) : new Date(h);
-    return holidayDate >= start && holidayDate <= end;
-  });
+  for (let current = new Date(start); current <= end; current = addDays(current, 1)) {
+    const dateStr = format(current, 'yyyy-MM-dd');
+    const holiday = findHoliday(dateStr);
+    if (holiday) {
+      found.push({ name: holiday.name || '', date: dateStr, isRecurring: Boolean(holiday.isRecurring) });
+    }
+  }
+  return found;
 }
 
 /**
@@ -203,9 +261,13 @@ function formatDateRangeForDisplay(startDate, endDate, timezone = 'UTC') {
 
 module.exports = {
   calculateLeaveDays,
+  calculateLeaveDayBreakdown,
+  isRangeTooLong,
+  MAX_RANGE_DAYS,
   validateLeaveDates,
   findApprover,
   getHolidaysInRange,
+  createHolidayMatcher,
   formatDateForDisplay,
   formatDateRangeForDisplay,
 };

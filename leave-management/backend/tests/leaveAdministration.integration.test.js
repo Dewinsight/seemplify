@@ -422,4 +422,229 @@ describe('leave administration API', () => {
     expect(await LeaveEntitlementAdjustment.countDocuments()).toBe(0);
     consoleError.mockRestore();
   });
+
+  test('previews the days a request would deduct, leaving out this tenant\'s yearly holidays', async () => {
+    await LeavePolicy.updateOne({ organizationId: 'org-a' }, {
+      $set: {
+        timezone: 'Africa/Lagos',
+        holidays: [
+          { name: 'Christmas Day', date: new Date('2025-12-25T00:00:00Z'), isRecurring: true },
+          { name: 'Boxing Day', date: new Date('2025-12-26T00:00:00Z'), isRecurring: true },
+        ],
+      },
+    });
+
+    // Mon 21 - Fri 25 Dec 2026: Christmas falls on Friday, Boxing Day on Saturday
+    const preview = await request(app)
+      .get('/api/leave-requests/preview')
+      .query({ startDate: '2026-12-21', endDate: '2026-12-25' })
+      .set('x-test-organization', 'org-a')
+      .set('x-test-user', 'employee');
+
+    expect(preview.status).toBe(200);
+    expect(preview.body).toEqual({
+      numberOfDays: 4,
+      excludedHolidays: [{ name: 'Christmas Day', date: '2026-12-25' }],
+    });
+
+    // Another organization's holidays are not applied
+    const otherTenant = await request(app)
+      .get('/api/leave-requests/preview')
+      .query({ startDate: '2026-12-21', endDate: '2026-12-25' })
+      .set('x-test-organization', 'org-b');
+
+    expect(otherTenant.status).toBe(200);
+    expect(otherTenant.body).toEqual({ numberOfDays: 5, excludedHolidays: [] });
+  });
+
+  test('lists requests charged for a holiday for this tenant only, and only for leave managers', async () => {
+    const holidays = [{ name: 'Christmas Day', date: new Date('2025-12-25T00:00:00Z'), isRecurring: true }];
+    await LeavePolicy.updateMany({}, { $set: { timezone: 'Africa/Lagos', holidays } });
+    const base = {
+      userId: 'employee-a', userName: 'Employee A', userEmail: 'a@example.com',
+      leaveType: 'annual', leaveTypeName: 'Annual Leave',
+      startDate: new Date('2026-12-21T00:00:00Z'), endDate: new Date('2026-12-25T00:00:00Z'),
+      reason: 'Holiday', timezone: 'Africa/Lagos',
+    };
+    await LeaveRequest.collection.insertMany([
+      { ...base, organizationId: 'org-a', numberOfDays: 5, status: 'approved' },
+      { ...base, organizationId: 'org-a', numberOfDays: 4, status: 'approved' },
+      { ...base, organizationId: 'org-a', numberOfDays: 5, status: 'rejected' },
+      { ...base, organizationId: 'org-b', numberOfDays: 5, status: 'approved' },
+    ]);
+
+    const response = await request(app)
+      .get('/api/leave-requests/holiday-overcharges')
+      .set('x-test-organization', 'org-a');
+
+    expect(response.status).toBe(200);
+    expect(response.body.totalOverchargedDays).toBe(1);
+    expect(response.body.overcharges).toHaveLength(1);
+    expect(response.body.overcharges[0]).toMatchObject({
+      userName: 'Employee A',
+      status: 'approved',
+      chargedDays: 5,
+      correctDays: 4,
+      overchargedDays: 1,
+      excludedHolidays: [{ name: 'Christmas Day', date: '2026-12-25' }],
+    });
+
+    const employee = await request(app)
+      .get('/api/leave-requests/holiday-overcharges')
+      .set('x-test-organization', 'org-a')
+      .set('x-test-user', 'employee');
+    expect(employee.status).toBe(403);
+  });
+
+  test('rejects a preview with missing or reversed dates', async () => {
+    const missing = await request(app)
+      .get('/api/leave-requests/preview')
+      .query({ startDate: '2026-12-21' })
+      .set('x-test-organization', 'org-a');
+    expect(missing.status).toBe(400);
+
+    const reversed = await request(app)
+      .get('/api/leave-requests/preview')
+      .query({ startDate: '2026-12-25', endDate: '2026-12-21' })
+      .set('x-test-organization', 'org-a');
+    expect(reversed.status).toBe(400);
+  });
+  describe('SS-3 review: range limit, recount at approval, holiday corrections', () => {
+    const christmas = [{ name: 'Christmas Day', date: new Date('2025-12-25T00:00:00Z'), isRecurring: true }];
+
+    // A request saved before the fix: Mon 21 - Fri 25 Dec 2026 charged 5 days instead of 4.
+    async function seedOverchargedRequest(status) {
+      await LeavePolicy.updateOne({ organizationId: 'org-a' }, { $set: { timezone: 'Africa/Lagos', holidays: christmas } });
+      const balance = await LeaveBalance.findOrCreate('employee-a', 'a@example.com', 'Employee A', 'org-a', 2026);
+      const annual = balance.getEntitlement('annual');
+      if (status === 'pending') annual.pending += 5; else annual.used += 5;
+      await balance.save();
+      const inserted = await LeaveRequest.collection.insertOne({
+        organizationId: 'org-a', userId: 'employee-a', userName: 'Employee A', userEmail: 'a@example.com',
+        leaveType: 'annual', leaveTypeName: 'Annual Leave', reason: 'Family visit', timezone: 'Africa/Lagos',
+        startDate: new Date('2026-12-21T00:00:00Z'), endDate: new Date('2026-12-25T00:00:00Z'),
+        numberOfDays: 5, status, auditLog: [], createdAt: new Date(), updatedAt: new Date(),
+      });
+      return String(inserted.insertedId);
+    }
+    const annualBalance = async () => (await LeaveBalance.findOne({ organizationId: 'org-a', userId: 'employee-a', year: 2026 }))
+      .getEntitlement('annual');
+
+    test('rejects a preview or a request spanning more than 366 days, before counting', async () => {
+      const preview = await request(app).get('/api/leave-requests/preview')
+        .query({ startDate: '1000-01-01', endDate: '9999-12-31' })
+        .set('x-test-organization', 'org-a').set('x-test-user', 'employee');
+      expect(preview.status).toBe(400);
+      expect(preview.body.code).toBe('RANGE_TOO_LONG');
+
+      const create = await request(app).post('/api/leave-requests')
+        .set('x-test-organization', 'org-a').set('x-test-user', 'employee')
+        .send({ leaveType: 'annual', startDate: '2099-01-01', endDate: '2101-01-01' });
+      expect(create.status).toBe(400);
+      expect(create.body.code).toBe('RANGE_TOO_LONG');
+    });
+
+    test('approving a pending request recounts its days and fixes the balance', async () => {
+      const id = await seedOverchargedRequest('pending');
+      const approve = await request(app).post(`/api/leave-requests/${id}/approve`)
+        .set('x-test-organization', 'org-a').send({ comment: 'Approved' });
+      expect(approve.status).toBe(200);
+
+      const saved = await LeaveRequest.findById(id);
+      expect(saved.numberOfDays).toBe(4);
+      const annual = await annualBalance();
+      expect(annual.used).toBe(4);
+      expect(annual.pending).toBe(0);
+    });
+
+    test('correcting an approved request gives the days back once and clears it from the list', async () => {
+      const id = await seedOverchargedRequest('approved');
+      const listed = await request(app).get('/api/leave-requests/holiday-overcharges').query({ year: 2026 }).set('x-test-organization', 'org-a');
+      expect(listed.body.overcharges.map((item) => item.requestId)).toEqual([id]);
+
+      const correct = await request(app).post(`/api/leave-requests/${id}/holiday-correction`).set('x-test-organization', 'org-a');
+      expect(correct.status).toBe(200);
+      expect(correct.body).toMatchObject({ previousDays: 5, numberOfDays: 4, daysReturned: 1 });
+      expect((await annualBalance()).used).toBe(4);
+
+      const again = await request(app).post(`/api/leave-requests/${id}/holiday-correction`).set('x-test-organization', 'org-a');
+      expect(again.status).toBe(409);
+      expect((await annualBalance()).used).toBe(4);
+
+      const after = await request(app).get('/api/leave-requests/holiday-overcharges').query({ year: 2026 }).set('x-test-organization', 'org-a');
+      expect(after.body.overcharges).toEqual([]);
+      const audit = await AuditLog.findOne({ organizationId: 'org-a', action: 'leave_request_updated', resourceId: id });
+      expect(audit?.details).toMatch(/5 to 4/);
+    });
+
+    test('correcting is for leave managers only', async () => {
+      const id = await seedOverchargedRequest('approved');
+      const employee = await request(app).post(`/api/leave-requests/${id}/holiday-correction`)
+        .set('x-test-organization', 'org-a').set('x-test-user', 'employee');
+      expect(employee.status).toBe(403);
+    });
+
+    test('lists holiday overcharges for one year at a time', async () => {
+      await seedOverchargedRequest('approved');
+      const other = await request(app).get('/api/leave-requests/holiday-overcharges').query({ year: 2025 }).set('x-test-organization', 'org-a');
+      expect(other.status).toBe(200);
+      expect(other.body.overcharges).toEqual([]);
+    });
+  });
+  describe('SS-3 review 2: approval rule, long stored ranges, concurrent corrections', () => {
+    async function seedRequest({ status = 'pending', days = 5, start = '2026-12-21', end = '2026-12-25', holidays = [] } = {}) {
+      await LeavePolicy.updateOne({ organizationId: 'org-a' }, { $set: { timezone: 'Africa/Lagos', holidays } });
+      const balance = await LeaveBalance.findOrCreate('employee-a', 'a@example.com', 'Employee A', 'org-a', new Date(start).getUTCFullYear());
+      const annual = balance.getEntitlement('annual');
+      if (status === 'pending') annual.pending += days; else annual.used += days;
+      await balance.save();
+      const inserted = await LeaveRequest.collection.insertOne({
+        organizationId: 'org-a', userId: 'employee-a', userName: 'Employee A', userEmail: 'a@example.com',
+        leaveType: 'annual', leaveTypeName: 'Annual Leave', reason: 'Trip', timezone: 'Africa/Lagos',
+        startDate: new Date(`${start}T00:00:00Z`), endDate: new Date(`${end}T00:00:00Z`),
+        numberOfDays: days, status, auditLog: [], createdAt: new Date(), updatedAt: new Date(),
+      });
+      return String(inserted.insertedId);
+    }
+    const christmas = [{ name: 'Christmas Day', date: new Date('2025-12-25T00:00:00Z'), isRecurring: true }];
+
+    test('approval does not lower a charge for a non-holiday reason (working days changed)', async () => {
+      const id = await seedRequest({ days: 5, start: '2026-12-14', end: '2026-12-18' }); // Mon-Fri, no holiday
+      await LeavePolicy.updateOne({ organizationId: 'org-a' }, { $set: { workingDays: [1, 2, 3, 4] } });
+      const approve = await request(app).post(`/api/leave-requests/${id}/approve`).set('x-test-organization', 'org-a').send({ comment: 'ok' });
+      expect(approve.status).toBe(200);
+      expect((await LeaveRequest.findById(id)).numberOfDays).toBe(5);
+    });
+
+    test('a stored request longer than 366 days does not break the list or its approval', async () => {
+      const id = await seedRequest({ days: 300, start: '2026-01-05', end: '2027-03-01', holidays: christmas });
+      const list = await request(app).get('/api/leave-requests/holiday-overcharges').query({ year: 2026 }).set('x-test-organization', 'org-a');
+      expect(list.status).toBe(200);
+      const approve = await request(app).post(`/api/leave-requests/${id}/approve`).set('x-test-organization', 'org-a').send({ comment: 'ok' });
+      expect(approve.status).not.toBe(500);
+    });
+
+    test('a write conflict on Correct returns 409, not 500', async () => {
+      const id = await seedRequest({ status: 'approved', holidays: christmas });
+      const conflict = Object.assign(new Error('WriteConflict'), { code: 112, codeName: 'WriteConflict', errorLabels: ['TransientTransactionError'] });
+      jest.spyOn(LeaveBalance.prototype, 'save').mockRejectedValueOnce(conflict);
+      const correct = await request(app).post(`/api/leave-requests/${id}/holiday-correction`).set('x-test-organization', 'org-a');
+      expect(correct.status).toBe(409);
+      expect((await LeaveRequest.findById(id)).numberOfDays).toBe(5);
+    });
+
+    test('without transactions, a failed balance save leaves the request unchanged', async () => {
+      const id = await seedRequest({ status: 'approved', holidays: christmas });
+      jest.spyOn(mongoose, 'startSession').mockResolvedValueOnce({
+        startTransaction() { throw Object.assign(new Error('Transaction numbers are only allowed on a replica set member or mongos'), { code: 20 }); },
+        inTransaction: () => false, abortTransaction: async () => {}, endSession: async () => {},
+      });
+      jest.spyOn(LeaveBalance.prototype, 'save').mockRejectedValueOnce(new Error('disk full'));
+      const correct = await request(app).post(`/api/leave-requests/${id}/holiday-correction`).set('x-test-organization', 'org-a');
+      expect(correct.status).toBe(500);
+      const saved = await LeaveRequest.findById(id);
+      expect(saved.numberOfDays).toBe(5);
+      expect(saved.auditLog.some((entry) => /Holiday correction/.test(entry.details || ''))).toBe(false);
+    });
+  });
 });

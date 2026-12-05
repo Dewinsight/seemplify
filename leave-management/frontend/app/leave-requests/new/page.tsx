@@ -29,6 +29,7 @@ export default function NewLeaveRequestPage() {
   const [approvalRoute, setApprovalRoute] = useState<ApprovalRoute | null>(null);
   const [routeLoading, setRouteLoading] = useState(true);
   const [routeError, setRouteError] = useState('');
+  const [dayPreview, setDayPreview] = useState<{ numberOfDays: number; excludedHolidays: { name: string; date: string }[] } | null>(null);
 
   const teams = useMemo(() => (user?.teams || []).filter(
     (team) => team.organizationId === user?.currentOrganization?.id
@@ -75,6 +76,16 @@ export default function NewLeaveRequestPage() {
   }, [isAuthenticated, teamId]);
 
   const routeDescription = describeApprovalRoute(approvalRoute);
+  // Show how many days will be deducted, with the organization's holidays left out.
+  useEffect(() => {
+    setDayPreview(null);
+    if (!isAuthenticated || !startDate || !endDate || startDate > endDate) return;
+    let cancelled = false;
+    leaveRequestsApi.preview({ startDate, endDate })
+      .then((preview) => { if (!cancelled) setDayPreview(preview); })
+      .catch(() => { if (!cancelled) setDayPreview(null); });
+    return () => { cancelled = true; };
+  }, [isAuthenticated, startDate, endDate]);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -168,6 +179,14 @@ export default function NewLeaveRequestPage() {
             </label>
           </div>
 
+          {dayPreview && (
+            <div className="mt-5 rounded-md border border-border bg-muted/30 px-4 py-3 text-sm" aria-live="polite">
+              <span className="font-medium">{dayPreview.numberOfDays} working {dayPreview.numberOfDays === 1 ? 'day' : 'days'}</span>
+              {dayPreview.excludedHolidays.length > 0 && (
+                <span className="text-muted-foreground"> (excludes: {dayPreview.excludedHolidays.map((holiday) => holiday.name || holiday.date).join(', ')})</span>
+              )}
+            </div>
+          )}
           {selectedEntitlement && (
             <div className="mt-5 rounded-md border border-border bg-muted/30 px-4 py-3 text-sm">
               <span className="font-medium">{getLeaveTypeLabel(leaveType, selectedEntitlement.leaveTypeName)}</span>

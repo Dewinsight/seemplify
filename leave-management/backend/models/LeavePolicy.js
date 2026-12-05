@@ -123,21 +123,10 @@ leavePolicySchema.methods.isWorkingDay = function(date) {
   return this.workingDays.includes(dayOfWeek);
 };
 
+// Same rule as leave day counts: yearly holidays match by month and day in UTC.
 leavePolicySchema.methods.isHoliday = function(date) {
-  const dateStr = date.toISOString().split('T')[0];
-
-  return this.holidays.some(holiday => {
-    const holidayDate = new Date(holiday.date);
-    const holidayStr = holidayDate.toISOString().split('T')[0];
-
-    if (holiday.isRecurring) {
-      // Compare month and day only
-      return holidayDate.getMonth() === date.getMonth() &&
-             holidayDate.getDate() === date.getDate();
-    }
-
-    return holidayStr === dateStr;
-  });
+  const { createHolidayMatcher } = require('../services/leaveCalculations');
+  return Boolean(createHolidayMatcher(this.holidays)(new Date(date).toISOString().slice(0, 10)));
 };
 
 leavePolicySchema.methods.getLeaveEntitlement = function(leaveType) {
