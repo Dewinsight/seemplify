@@ -94,6 +94,15 @@ function collectLineManagerRecipients(userinfo, organizationId, teamId, requeste
   return Array.from(recipientsByEmail.values());
 }
 
+async function runPostSaveEffect(label, leaveRequest, effect) {
+  try {
+    await effect();
+  } catch (error) {
+    // Request id, message and stack only: no requester name or email in logs.
+    console.error(`Leave request ${leaveRequest._id} saved but ${label} failed:`, error?.stack || error?.message);
+  }
+}
+
 // Get all leave requests for current user
 router.get('/', asyncHandler(async (req, res) => {
   const { status, leaveType, startDate, endDate, page = 1, limit = 20 } = req.query;
@@ -582,9 +591,11 @@ router.post('/',
     // standalone MongoDB topology used by the production core stack.
     await persistLeaveRequestAndBalance(leaveRequest, balance);
 
-    // Log audit
-    await logLeaveRequestCreated(leaveRequest, req.user, req);
-    if (leaveRequest.status === 'approved') await queueLeaveEvent(leaveRequest, 'leave.approved');
+    // The request is stored from here on: side effects are logged, never surfaced as a failure.
+    await runPostSaveEffect('audit log', leaveRequest, () => logLeaveRequestCreated(leaveRequest, req.user, req));
+    if (leaveRequest.status === 'approved') {
+      await runPostSaveEffect('attendance event', leaveRequest, () => queueLeaveEvent(leaveRequest, 'leave.approved'));
+    }
 
     // Email notifications
     if (policy.notifyApproversOnRequest && leaveRequest.status === 'pending') {
@@ -625,7 +636,7 @@ router.post('/',
         );
       }
     }
-    await emailService.sendLeaveRequestCreatedConfirmation(leaveRequest);
+    await runPostSaveEffect('confirmation email', leaveRequest, () => emailService.sendLeaveRequestCreatedConfirmation(leaveRequest));
 
     res.status(201).json({
       success: true,

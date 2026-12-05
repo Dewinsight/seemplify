@@ -7,8 +7,10 @@ const leaveBalanceRoutes = require('../routes/leaveBalances');
 const leaveRequestRoutes = require('../routes/leaveRequests');
 const leaveTypeRoutes = require('../routes/leaveTypes');
 const { errorHandler } = require('../middleware/errorHandler');
+const emailService = require('../services/emailService');
 const {
   AuditLog,
+  IntegrationDelivery,
   LeaveBalance,
   LeaveEntitlementAdjustment,
   LeavePolicy,
@@ -66,7 +68,11 @@ describe('leave administration API', () => {
         name: employeeRequest ? 'Employee A' : `Admin ${organizationId}`,
         email: employeeRequest ? 'a@example.com' : `admin-${organizationId}@example.com`,
         organizations: [{ id: organizationId, name: organizationId, role: employeeRequest ? 'staff' : 'admin', appPermissions: { 'leave-management': employeeRequest ? ['request_leave'] : ['*'] } }],
-        teams: [],
+        // Mirrors the IdP team claim: `role` is the requester's own team role.
+        teams: req.get('x-test-team-role') ? [{
+          id: 'team-a', name: 'Operations', organizationId, role: req.get('x-test-team-role'),
+          isManager: false, managerId: 'manager-a', managerName: 'Manager A', hierarchyPath: [],
+        }] : [],
         currentOrganization: { id: organizationId, name: organizationId },
       };
       req.session = { currentOrganizationId: organizationId, user: testUser };
@@ -287,6 +293,115 @@ describe('leave administration API', () => {
       peakAwayCount: 1,
       peakAwayPercent: 50,
     });
+  });
+
+  // A Monday-to-Friday week at least 30 days ahead, so the create route never
+  // rejects it as a past date whenever the suite runs.
+  function futureWorkWeek() {
+    const start = new Date();
+    start.setUTCHours(0, 0, 0, 0);
+    start.setUTCDate(start.getUTCDate() + 30);
+    while (start.getUTCDay() !== 1) start.setUTCDate(start.getUTCDate() + 1);
+    const end = new Date(start);
+    end.setUTCDate(end.getUTCDate() + 4);
+    const day = (date) => date.toISOString().slice(0, 10);
+    return { startDate: day(start), endDate: day(end), year: start.getUTCFullYear() };
+  }
+
+  test('SS-15: a team lead can submit annual leave routed to their line manager', async () => {
+    const week = futureWorkWeek();
+    // The team's manager must be an active member in the Identity directory.
+    const rosterFetch = global.fetch;
+    global.fetch = jest.fn(async (url, options) => {
+      const response = await rosterFetch(url, options);
+      const snapshot = await response.json();
+      snapshot.memberships.push({ userId: 'account-m', idpSubject: 'manager-a', name: 'Manager A', email: 'manager@example.com', role: 'staff', status: 'active', teamIds: ['team-a'] });
+      return { ok: true, json: async () => snapshot };
+    });
+    let response;
+    try {
+      response = await request(app)
+        .post('/api/leave-requests')
+        .set('x-test-organization', 'org-a')
+        .set('x-test-user', 'employee')
+        .set('x-test-team-role', 'team_lead')
+        .send({ leaveType: 'annual', startDate: week.startDate, endDate: week.endDate, reason: '' });
+    } finally {
+      global.fetch = rosterFetch;
+    }
+
+    expect(response.status).toBe(201);
+    expect(response.body.request.assignedApprover).toMatchObject({
+      userId: 'manager-a',
+      assignmentType: 'line_manager',
+    });
+    const balance = await LeaveBalance.findOne({ organizationId: 'org-a', userId: 'employee-a', year: week.year });
+    expect(balance.getEntitlement('annual').pending).toBe(response.body.request.numberOfDays);
+  });
+
+  test('SS-15: a failing attendance outbox write does not fail a stored auto-approved request', async () => {
+    const week = futureWorkWeek();
+    const typeResponse = await request(app)
+      .post('/api/leave-types')
+      .set('x-test-organization', 'org-a')
+      .send({ name: 'Wellness Day', defaultDays: 10, paid: true, requiresApproval: false });
+    expect(typeResponse.status).toBe(201);
+
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const outboxWrite = jest.spyOn(IntegrationDelivery, 'findOneAndUpdate')
+      .mockRejectedValue(new Error('outbox unavailable'));
+    let response;
+    try {
+      response = await request(app)
+        .post('/api/leave-requests')
+        .set('x-test-organization', 'org-a')
+        .set('x-test-user', 'employee')
+        .send({ leaveType: 'wellness-day', startDate: week.startDate, endDate: week.endDate });
+      expect(outboxWrite).toHaveBeenCalled();
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.stringContaining('attendance event failed'),
+        expect.anything(),
+      );
+    } finally {
+      outboxWrite.mockRestore();
+      consoleError.mockRestore();
+    }
+
+    expect(response.status).toBe(201);
+    expect(response.body.request.status).toBe('approved');
+    const stored = await LeaveRequest.find({ organizationId: 'org-a', userId: 'employee-a' });
+    expect(stored).toHaveLength(1);
+    expect(stored[0].status).toBe('approved');
+    const balance = await LeaveBalance.findOne({ organizationId: 'org-a', userId: 'employee-a', year: week.year });
+    expect(balance.getEntitlement('wellness-day')).toMatchObject({
+      pending: 0,
+      used: stored[0].numberOfDays,
+    });
+  });
+
+  test('SS-15: a failing post-save notification does not turn a stored request into an error', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const confirmation = jest.spyOn(emailService, 'sendLeaveRequestCreatedConfirmation')
+      .mockRejectedValue(new Error('mail transport down'));
+    try {
+      const week = futureWorkWeek();
+      const response = await request(app)
+        .post('/api/leave-requests')
+        .set('x-test-organization', 'org-a')
+        .set('x-test-user', 'employee')
+        .send({ leaveType: 'annual', startDate: week.startDate, endDate: week.endDate });
+
+      expect(response.status).toBe(201);
+      expect(await LeaveRequest.countDocuments({ organizationId: 'org-a', userId: 'employee-a' })).toBe(1);
+      expect(confirmation).toHaveBeenCalledTimes(1);
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.stringContaining('confirmation email failed'),
+        expect.anything(),
+      );
+    } finally {
+      confirmation.mockRestore();
+      consoleError.mockRestore();
+    }
   });
 
   test('rejects cross-organization targets and changes without a reason', async () => {
