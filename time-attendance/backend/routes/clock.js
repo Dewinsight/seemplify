@@ -1,4 +1,5 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const mongoose = require('mongoose');
 const router = express.Router();
 const {
@@ -29,6 +30,46 @@ const {
     getLockedPeriodDisposition,
     ensureVersionedAdjustment,
 } = require('../services/lockedPeriodAdjustmentService');
+
+const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+
+function rateLimitExceeded(_req, res, _next, options) {
+    res.status(options.statusCode).json({
+        error: 'Too many missed clock-out requests. Please wait a few minutes and try again.',
+        code: 'RATE_LIMITED',
+    });
+}
+
+// Reporting a missed clock-out end time is a rare, manual action. Limit it per
+// user (falling back to the client IP, the library's default key, before a
+// user is known) so the route cannot be used to hammer the database.
+function createMissedClockOutLimiter(options = {}) {
+    return rateLimit({
+        windowMs: RATE_LIMIT_WINDOW_MS,
+        limit: 30,
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        keyGenerator: (req) => (req.user?.id ? `user:${req.user.id}` : `ip:${req.ip}`),
+        handler: rateLimitExceeded,
+        ...options,
+    });
+}
+
+// Generous per-IP limit that runs before authentication (which may call the
+// Identity Provider) for the same route.
+function createMissedClockOutPreAuthLimiter(options = {}) {
+    return rateLimit({
+        windowMs: RATE_LIMIT_WINDOW_MS,
+        limit: 300,
+        standardHeaders: 'draft-8',
+        legacyHeaders: false,
+        handler: rateLimitExceeded,
+        ...options,
+    });
+}
+
+const missedClockOutLimiter = createMissedClockOutLimiter();
+router.use('/missed-clock-out', createMissedClockOutPreAuthLimiter());
 
 // Apply auth middleware to all clock routes
 router.use(requireAuth);
@@ -709,7 +750,7 @@ router.post('/out', async (req, res) => {
 // Record the real end time of a missed clock-out: either the still-open
 // session from an earlier day, or a session that was flagged when the
 // employee clocked in on a later day.
-router.post('/missed-clock-out/:entryId', async (req, res) => {
+router.post('/missed-clock-out/:entryId', missedClockOutLimiter, async (req, res) => {
     try {
         const userId = req.user.id;
         const organizationId = req.organizationId;
@@ -1114,4 +1155,4 @@ function formatDuration(minutes) {
 }
 
 module.exports = router;
-module.exports._test = { findUnresolvedMissedClockOuts };
+module.exports._test = { missedClockOutLimiter, createMissedClockOutLimiter, createMissedClockOutPreAuthLimiter, findUnresolvedMissedClockOuts };

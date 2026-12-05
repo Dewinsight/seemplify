@@ -132,12 +132,13 @@ function at(iso) {
 
 function call(method, url, body = {}, router = clockRouter) {
     return new Promise((resolve, reject) => {
-        const req = { method, url, body, headers: {}, query: {}, on: () => {} };
+        const req = { method, url, body, headers: {}, query: {}, ip: '127.0.0.1', app: { get: () => false }, on: () => {} };
         const res = {
             statusCode: 200,
             headers: {},
             status(code) { this.statusCode = code; return this; },
             setHeader(name, value) { this.headers[name] = value; },
+            append(name, value) { this.headers[name] = value; return this; },
             json(payload) { resolve({ status: this.statusCode, body: payload }); return this; },
         };
         router.handle(req, res, error => (error ? reject(error) : reject(new Error(`No route for ${method} ${url}`))));
