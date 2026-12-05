@@ -129,6 +129,38 @@ function validationError(fieldErrors, warnings = []) {
  * `components.3.kind` are rewritten to `components.<code>.kind` so the editor
  * can match them to a row even after a reorder.
  */
+const FIELD_LABELS = Object.freeze({
+  name: 'template name',
+  currency: 'currency',
+  countryCode: 'country',
+  payFrequency: 'pay frequency',
+  'taxYear.startMonth': 'tax year start month',
+  code: 'code',
+  kind: 'type',
+  formula: 'formula',
+  key: 'key',
+  type: 'type',
+  scope: 'scope',
+  value: 'value',
+  rate: 'rate',
+});
+
+/** Plain-language message for a Mongoose validator error, never "Path `x` is required.". */
+function friendlyMessage(item, leafPath) {
+  const label = FIELD_LABELS[leafPath] || FIELD_LABELS[leafPath.split('.').pop()] || 'value';
+  switch (item.kind) {
+    case 'required': return leafPath === 'name' ? 'Enter a name for this template.' : `Enter the ${label}.`;
+    case 'enum': return `Choose a valid ${label}.`;
+    case 'regexp': return leafPath === 'currency' ? 'Enter a 3-letter currency code, for example NGN.' : `Check the ${label}.`;
+    case 'min':
+    case 'max': return `The ${label} is out of range.`;
+    case 'Number':
+    case 'Boolean':
+    case 'String': return `Check the ${label}.`;
+    default: return item.kind && item.message && !/^Path `/.test(item.message) ? item.message : `Check the ${label}.`;
+  }
+}
+
 function fieldErrorsFromMongoose(error, template) {
   const plain = template && typeof template.toObject === 'function' ? template.toObject() : (template || {});
   return Object.entries(error.errors || {}).map(([key, item]) => {
@@ -147,10 +179,16 @@ function fieldErrorsFromMongoose(error, template) {
     } else if (parts[0] === 'inputs' && parts[1]) {
       input = parts[1];
     }
+    const leaf = (component || input) ? parts.slice(2).join('.') : parts.join('.');
     return {
       path: parts.join('.'),
-      message: item.message,
+      // Engine messages (set with invalidate) are already written for HR;
+      // Mongoose's built-in validator messages are not.
+      message: item.kind && ['required', 'enum', 'regexp', 'min', 'max', 'Number', 'Boolean', 'String', 'ObjectId'].includes(item.kind)
+        ? friendlyMessage(item, leaf || parts.join('.'))
+        : item.message,
       code: item.kind || 'INVALID',
+      ...(parts.length === 1 ? { field: parts[0] } : {}),
       ...(component ? { component } : {}),
       ...(input ? { input } : {}),
     };
@@ -158,16 +196,47 @@ function fieldErrorsFromMongoose(error, template) {
 }
 
 function assertValid(content) {
+  const header = headerFieldErrors(content);
   const { errors, warnings } = validateTemplate(content);
-  if (errors.length > 0) throw validationError(errors.map(toFieldError), warnings);
+  if (header.length > 0 || errors.length > 0) throw validationError([...header, ...errors.map(toFieldError)], warnings);
 }
 
+const LIST_FIELDS = Object.freeze({ inputs: 'inputs', components: 'pay lines' });
+
+/**
+ * The editable fields present in the body. `inputs` and `components` must be
+ * arrays when given: null or any other type would empty the template or be
+ * silently dropped, so both are a 400.
+ */
 function pickEditable(body = {}) {
   const content = {};
+  const fieldErrors = [];
   for (const field of EDITABLE_FIELDS) {
-    if (Object.prototype.hasOwnProperty.call(body, field)) content[field] = body[field];
+    if (!Object.prototype.hasOwnProperty.call(body, field)) continue;
+    const value = body[field];
+    if (LIST_FIELDS[field] && !Array.isArray(value)) {
+      fieldErrors.push({ path: field, field, code: 'NOT_A_LIST', message: `Send ${LIST_FIELDS[field]} as a list. To remove them all, send an empty list.` });
+      continue;
+    }
+    content[field] = value;
   }
+  if (fieldErrors.length > 0) throw validationError(fieldErrors);
   return content;
+}
+
+/** Template-level fields the engine does not check, with messages HR can act on. */
+function headerFieldErrors(content) {
+  const errors = [];
+  if (Object.prototype.hasOwnProperty.call(content, 'name')) {
+    const name = typeof content.name === 'string' ? content.name.trim() : '';
+    if (!name) errors.push({ path: 'name', field: 'name', code: 'REQUIRED', message: 'Enter a name for this template.' });
+    else if (name.length > 120) errors.push({ path: 'name', field: 'name', code: 'TOO_LONG', message: 'Use 120 characters or fewer for the name.' });
+  }
+  if (Object.prototype.hasOwnProperty.call(content, 'currency')
+    && !(typeof content.currency === 'string' && /^[A-Za-z]{3}$/.test(content.currency.trim()))) {
+    errors.push({ path: 'currency', field: 'currency', code: 'INVALID', message: 'Enter a 3-letter currency code, for example NGN.' });
+  }
+  return errors;
 }
 
 /** Display order follows array order; sortOrder is rewritten 10, 20, 30... */
@@ -287,16 +356,48 @@ async function loadTemplate(organizationId, id) {
   return template;
 }
 
+const CONFLICT_MESSAGE = 'This pay template was changed by someone else. Reload it and apply your edit again.';
+
+/** The stored version right now, so every 409 can tell the editor what to reload to. */
+async function storedVersion(template) {
+  if (template.isNew) return null;
+  try {
+    const current = await PayTemplate.findOne({ _id: template._id, organizationId: template.organizationId })
+      .select('version')
+      .lean();
+    return current ? current.version : null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+/** Errors where the database could not confirm the write: retryable, never a 409. */
+function isUnavailable(error) {
+  if (!error) return false;
+  if (error.code === 'PAY_TEMPLATE_UNAVAILABLE') return true;
+  const labels = Array.isArray(error.errorLabels) ? error.errorLabels
+    : (error.errorLabelSet ? [...error.errorLabelSet] : []);
+  if (labels.includes('UnknownTransactionCommitResult') || labels.includes('TransientTransactionError')
+    || labels.includes('RetryableWriteError')) return true;
+  return /MongoNetwork|MongoServerSelection|MongoNotConnected|PoolClosed/.test(error.name || '');
+}
+
 async function saveTemplate(template) {
   try {
     await template.save();
     return template;
   } catch (error) {
     if (error instanceof PayTemplateConflictError || error?.code === 'PAY_TEMPLATE_CONFLICT') {
-      throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_CONFLICT', error.message);
+      throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_CONFLICT', CONFLICT_MESSAGE, {
+        currentVersion: await storedVersion(template),
+      });
     }
     if (error?.name === 'ValidationError') {
       throw validationError(fieldErrorsFromMongoose(error, template));
+    }
+    if (isUnavailable(error)) {
+      throw new PayTemplateServiceError(503, 'PAY_TEMPLATE_UNAVAILABLE',
+        'We could not confirm the save. Reload the template to check whether your change was saved, then try again.', { cause: error });
     }
     throw error;
   }
@@ -379,7 +480,7 @@ async function update(organizationId, id, body = {}, actor = {}) {
     throw validationError([{ path: 'expectedVersion', message: 'expectedVersion is required.', code: 'REQUIRED', field: 'expectedVersion' }]);
   }
   if (Number(body.expectedVersion) !== template.version) {
-    throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_CONFLICT', 'This pay template was changed by someone else. Reload it and apply your edit again.', {
+    throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_CONFLICT', CONFLICT_MESSAGE, {
       currentVersion: template.version,
     });
   }
@@ -443,7 +544,10 @@ async function remove(organizationId, id, actor = {}) {
     await template.hardDelete();
   } catch (error) {
     if (error instanceof PayTemplateConflictError || error?.code === 'PAY_TEMPLATE_CONFLICT') {
-      throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_CONFLICT', 'This pay template was already deleted.');
+      throw new PayTemplateServiceError(404, 'PAY_TEMPLATE_NOT_FOUND', 'This pay template was already deleted.');
+    }
+    if (isUnavailable(error)) {
+      throw new PayTemplateServiceError(503, 'PAY_TEMPLATE_UNAVAILABLE', 'We could not confirm the delete. Reload the list to check, then try again.', { cause: error });
     }
     throw error;
   }

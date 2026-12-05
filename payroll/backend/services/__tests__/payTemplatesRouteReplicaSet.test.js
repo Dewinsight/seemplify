@@ -102,7 +102,7 @@ describe('Pay Templates API on a replica set: conflicts', () => {
     expect(editB.status).toBe(200);
     expect(editB.body.template.version).toBe(2);
     expect(resultA.status).toBe(409);
-    expect(resultA.body.code).toBe('PAY_TEMPLATE_CONFLICT');
+    expect(resultA.body).toMatchObject({ code: 'PAY_TEMPLATE_CONFLICT', currentVersion: 2 });
 
     const stored = await PayTemplate.findById(template.id).lean();
     const versions = await versionsOf(template.id);
@@ -116,6 +116,10 @@ describe('Pay Templates API on a replica set: conflicts', () => {
     const results = await Promise.all(['A', 'B', 'C'].map((who) => call('PUT', `/${template.id}`, { expectedVersion: 1, name: `Editor ${who}` })));
     const statuses = results.map((result) => result.status).sort();
     expect(statuses).toEqual([200, 409, 409]);
+    // QA r1 #3: the losers also say which version to reload to.
+    for (const loser of results.filter((result) => result.status === 409)) {
+      expect(loser.body).toMatchObject({ code: 'PAY_TEMPLATE_CONFLICT', currentVersion: 2 });
+    }
     const stored = await PayTemplate.findById(template.id).lean();
     const versions = await versionsOf(template.id);
     expect(versions).toHaveLength(2);

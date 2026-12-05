@@ -10,6 +10,9 @@ describe('PayTemplate versioning', () => {
   let storedTemplates;
 
   beforeEach(() => {
+    // No database: tell the model what the fake deployment supports, since it
+    // refuses to guess while the connection is closed.
+    PayTemplate.setTransactionSupportForTesting(PayTemplate.db, false);
     storedVersions = [];
     jest.spyOn(PayTemplateVersion.collection, 'insertOne').mockImplementation(async (doc) => {
       storedVersions.push(JSON.parse(JSON.stringify(doc)));
@@ -47,6 +50,7 @@ describe('PayTemplate versioning', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+    PayTemplate.setTransactionSupportForTesting(PayTemplate.db, undefined);
   });
 
   const newTemplate = () => new PayTemplate(buildNigeriaStarterTemplate({ organizationId: 'org-test', createdBy: 'user-hr-1' }));
@@ -144,11 +148,39 @@ describe('PayTemplate versioning', () => {
     const { PayTemplateConflictError } = PayTemplate;
     expect(typeof PayTemplateConflictError).toBe('function');
     PayTemplateVersion.collection.insertOne.mockImplementation(async () => {
-      throw Object.assign(new Error('E11000 duplicate key error collection: paytemplateversions'), { code: 11000 });
+      throw Object.assign(new Error('E11000 duplicate key error collection: paytemplateversions'), { code: 11000, keyPattern: { templateId: 1, version: 1 } });
     });
     const error = await newTemplate().save().catch((caught) => caught);
     expect(error).toBeInstanceOf(PayTemplateConflictError);
     expect(error).toMatchObject({ code: 'PAY_TEMPLATE_CONFLICT', statusCode: 409 });
+  });
+
+  test('review nit: an E11000 on any other index is not a version conflict', async () => {
+    const { PayTemplateConflictError } = PayTemplate;
+    const duplicate = Object.assign(new Error('E11000 duplicate key error index: organizationId_1_name_1'), { code: 11000, keyPattern: { organizationId: 1, name: 1 } });
+    PayTemplateVersion.collection.insertOne.mockRejectedValueOnce(duplicate);
+    const error = await newTemplate().save().catch((caught) => caught);
+    expect(error).not.toBeInstanceOf(PayTemplateConflictError);
+    expect(error).toBe(duplicate);
+  });
+
+  test('review #2: a transient error that is not a write conflict is rethrown unchanged, label kept', async () => {
+    const { PayTemplateConflictError } = PayTemplate;
+    const transient = Object.assign(new Error('NoSuchTransaction'), { code: 251, errorLabels: ['TransientTransactionError'] });
+    PayTemplateVersion.collection.insertOne.mockRejectedValueOnce(transient);
+    const error = await newTemplate().save().catch((caught) => caught);
+    expect(error).not.toBeInstanceOf(PayTemplateConflictError);
+    expect(error).toBe(transient);
+    expect(error.errorLabels).toEqual(['TransientTransactionError']);
+  });
+
+  test('review #4: with the deployment unknown and no connection, save() refuses (503) instead of assuming standalone', async () => {
+    PayTemplate.setTransactionSupportForTesting(PayTemplate.db, undefined);
+    expect(PayTemplate.db.readyState).not.toBe(1);
+    const error = await newTemplate().save().catch((caught) => caught);
+    expect(error).toBeInstanceOf(PayTemplate.PayTemplateUnavailableError);
+    expect(error).toMatchObject({ code: 'PAY_TEMPLATE_UNAVAILABLE', statusCode: 503 });
+    expect(storedVersions).toHaveLength(0);
   });
 
   test('finding 3: saving a stale copy is a conflict and writes no version', async () => {

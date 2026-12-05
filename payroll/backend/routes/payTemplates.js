@@ -35,8 +35,10 @@ function withOrg(handler) {
 function respondError(res, error) {
   const status = error?.statusCode && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500;
   if (status >= 500) console.error('[pay-templates]', error);
+  // 503 messages are written for HR (reload and retry); other 5xx stay generic.
+  const safe = status < 500 || (status === 503 && (error?.code === 'PAY_TEMPLATE_UNAVAILABLE'));
   return res.status(status).json({
-    error: status >= 500 ? 'Pay template request failed.' : error.message,
+    error: safe ? error.message : 'Pay template request failed.',
     code: error?.code || 'PAY_TEMPLATE_ERROR',
     ...(error?.fieldErrors ? { fieldErrors: error.fieldErrors } : {}),
     ...(error?.warnings ? { warnings: error.warnings } : {}),

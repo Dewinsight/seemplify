@@ -134,6 +134,7 @@ function installStore() {
     if (store.versions.some((v) => v.templateId === plain.templateId && v.version === plain.version)) {
       const error = new Error('E11000 duplicate key');
       error.code = 11000;
+      error.keyPattern = { templateId: 1, version: 1 };
       throw error;
     }
     store.versions.push(plain);
@@ -231,11 +232,15 @@ async function createFromStarter(user = 'hrA', name) {
 let store;
 let consoleError;
 beforeEach(() => {
+  // No database here: say what the (fake) deployment supports, since the model
+  // refuses to guess while the connection is closed.
+  PayTemplate.setTransactionSupportForTesting(PayTemplate.db, false);
   store = installStore();
   consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => {
   jest.restoreAllMocks();
+  PayTemplate.setTransactionSupportForTesting(PayTemplate.db, undefined);
 });
 
 // ---------------------------------------------------------------------------
@@ -489,7 +494,54 @@ describe('Pay Templates API: validation and conflicts', () => {
     const response = await call('PUT', `/${template.id}`, { body: { expectedVersion: 1, name: 'Racing edit' } });
     expect(response.status).toBe(409);
     expect(response.body.code).toBe('PAY_TEMPLATE_CONFLICT');
+    // QA r1 #3: every conflict tells the editor which version to reload to.
+    expect(response.body.currentVersion).toBe(store.templates.get(template.id).version);
     expect(store.versions).toHaveLength(1);
+  });
+
+  test.each([
+    ['components', null], ['components', 'basic'], ['components', { basic: 1 }],
+    ['inputs', null], ['inputs', 42],
+  ])('PUT with %s = %p is a 400 and makes no version (QA r1 minor)', async (field, value) => {
+    const template = await createFromStarter();
+    const response = await call('PUT', `/${template.id}`, { body: { expectedVersion: 1, [field]: value } });
+    expect(response.status).toBe(400);
+    expect(response.body.fieldErrors).toEqual([expect.objectContaining({ path: field, code: 'NOT_A_LIST' })]);
+    expect(store.versions).toHaveLength(1);
+    expect(store.templates.get(template.id)[field].length).toBeGreaterThan(0);
+  });
+
+  test('an empty list is still allowed: it removes them all', async () => {
+    const blank = await call('POST', '/', { body: { starter: 'blank' } });
+    const response = await call('PUT', `/${blank.body.template.id}`, { body: { expectedVersion: 1, inputs: [], components: [] } });
+    expect(response.status).toBe(200);
+  });
+
+  test.each([['', 'empty'], ['   ', 'blank']])('a %s name is a friendly field error on name (QA r1 #8: %s)', async (name) => {
+    const template = await createFromStarter();
+    const response = await call('PUT', `/${template.id}`, { body: { expectedVersion: 1, name } });
+    expect(response.status).toBe(400);
+    expect(response.body.fieldErrors).toEqual([expect.objectContaining({ path: 'name', field: 'name', message: 'Enter a name for this template.' })]);
+    expect(JSON.stringify(response.body)).not.toMatch(/Path `/);
+  });
+
+  test('Mongoose validator messages are rewritten for HR', () => {
+    const doc = new PayTemplate({ organizationId: ORG_A, currency: 'naira', components: [] });
+    const fieldErrors = payTemplateService._internal.fieldErrorsFromMongoose(doc.validateSync(), doc);
+    expect(fieldErrors).toEqual(expect.arrayContaining([
+      expect.objectContaining({ path: 'name', field: 'name', message: 'Enter a name for this template.' }),
+      expect.objectContaining({ path: 'currency', message: 'Enter a 3-letter currency code, for example NGN.' }),
+    ]));
+    expect(fieldErrors.some((error) => /Path `/.test(error.message))).toBe(false);
+  });
+
+  test('a database that cannot confirm the save is a 503 with a reload hint, not a 409', async () => {
+    const template = await createFromStarter();
+    const unknown = Object.assign(new Error('commit result unknown'), { name: 'MongoNetworkError', errorLabels: ['UnknownTransactionCommitResult'] });
+    PayTemplate.collection.updateOne.mockRejectedValueOnce(unknown);
+    const response = await call('PUT', `/${template.id}`, { body: { expectedVersion: 1, name: 'Edit during an outage' } });
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({ code: 'PAY_TEMPLATE_UNAVAILABLE', error: expect.stringMatching(/Reload the template/) });
   });
 });
 
@@ -622,6 +674,14 @@ describe('PayTemplate write guard (bypass methods cannot skip versioning)', () =
     expect(() => doc.updateOne({ $set: { name: 'x' } })).toThrow(/blocked/);
     expect(store.writes.templates).toBe(writes);
   });
+
+  test.each(['updateOne', 'updateMany', 'replaceOne', 'findOneAndUpdate', 'findOneAndReplace'])(
+    'a query-level %s started from PayTemplate.where() is blocked too (QA r1 minor)',
+    async (op) => {
+      const query = PayTemplate.where({ organizationId: ORG_A })[op]({}, op.includes('Replace') || op === 'replaceOne' ? { name: 'x' } : { $set: { name: 'x' } });
+      await expect(query.exec()).rejects.toMatchObject({ code: 'PAY_TEMPLATE_WRITE_BYPASS' });
+    },
+  );
 
   test('save() still works with the guard on', async () => {
     const template = await createFromStarter();

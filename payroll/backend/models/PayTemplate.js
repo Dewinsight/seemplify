@@ -26,21 +26,36 @@ const Schema = mongoose.Schema;
  * Pass a session (`doc.$session(session)`) to write both in one transaction.
  *
  * Atomicity: the template update and its version snapshot are one unit.
- * - With a caller session, both writes join it, and the caller's commit or
- *   abort decides for both.
- * - Without one, on a replica set or sharded cluster (production), save()
- *   opens its own transaction and commits it after the template update wins.
- *   A refused save therefore never leaves a snapshot behind.
+ * - With a caller session that is in a transaction, both writes join it, and
+ *   the caller's commit or abort decides for both.
+ * - Otherwise (no session, or a session with no transaction running), on a
+ *   replica set or sharded cluster (production) save() opens its own session
+ *   and transaction and commits it after the template update wins. A refused
+ *   save therefore never leaves a snapshot behind. A caller session without a
+ *   transaction is put back on the document afterwards.
  * - On a standalone server (local development only) transactions don't
  *   exist; the writes then run without one, as before.
+ * - Whether transactions exist is read from the server once per connection.
+ *   Until the connection is open that is unknown: save() waits for a
+ *   connection that is still connecting and refuses (503) when there is none.
+ *   It never assumes a standalone server.
  *
  * Concurrent edits: the schema uses optimistic concurrency. A stale or racing
  * save rejects with PayTemplateConflictError (statusCode 409) instead of
- * overwriting another editor's change. Inside a caller's transaction, a write
+ * overwriting another editor's change. Only real concurrency failures map to
+ * 409: a write conflict (code 112), a VersionError, or a duplicate
+ * { templateId, version } snapshot. Inside a caller's transaction, a write
  * conflict keeps the TransientTransactionError label, so
  * session.withTransaction() retries the callback as usual. A retry that
  * reloads the template succeeds; a retry with a stale copy ends in a
- * non-transient 409.
+ * non-transient 409. Every other error (network, stepdown, a commit whose
+ * result is unknown, other transient errors) is rethrown unchanged, labels
+ * and all, so retries and callers see what really happened.
+ *
+ * A refused save, including one whose own commit failed, puts the document
+ * back as it was before save(): version, contentHash, __v, isNew and the
+ * modified paths, so the same document can be saved again. After an error
+ * whose outcome is unknown (UnknownTransactionCommitResult), reload instead.
  */
 
 const TRANSIENT_TRANSACTION_ERROR = 'TransientTransactionError';
@@ -62,28 +77,80 @@ class PayTemplateConflictError extends mongoose.mongo.MongoError {
   }
 }
 
-function isTransientError(error) {
+/** The database could not be reached, so whether a save is safe is unknown (HTTP 503). */
+class PayTemplateUnavailableError extends Error {
+  constructor(message, { cause } = {}) {
+    super(message);
+    this.name = 'PayTemplateUnavailableError';
+    this.code = 'PAY_TEMPLATE_UNAVAILABLE';
+    this.statusCode = 503;
+    this.expose = true;
+    if (cause) this.cause = cause;
+  }
+}
+
+function hasTransientLabel(error) {
   if (!error) return false;
-  if (error.code === WRITE_CONFLICT) return true;
   if (typeof error.hasErrorLabel === 'function' && error.hasErrorLabel(TRANSIENT_TRANSACTION_ERROR)) return true;
   return Array.isArray(error.errorLabels) && error.errorLabels.includes(TRANSIENT_TRANSACTION_ERROR);
 }
 
-const transactionSupport = new WeakMap();
+const VERSION_INDEX_KEYS = Object.freeze(['templateId', 'version']);
 
-/** True when the connected deployment is a replica set or mongos, where transactions exist. */
-function supportsTransactions(connection) {
-  if (!connection || connection.readyState !== 1 || !connection.db) return Promise.resolve(false);
+/** E11000 on PayTemplateVersion's unique { templateId, version } index: two saves picked the same number. */
+function isVersionNumberDuplicate(error) {
+  if (!error || error.code !== 11000) return false;
+  const pattern = error.keyPattern || error.errorResponse?.keyPattern;
+  if (!pattern) return false;
+  const keys = Object.keys(pattern).sort();
+  return keys.length === VERSION_INDEX_KEYS.length && keys.every((key, index) => key === VERSION_INDEX_KEYS[index]);
+}
+
+/** Only these mean "someone else saved first". Anything else is not a 409. */
+function isConcurrencyConflict(error) {
+  if (!error) return false;
+  return error.code === WRITE_CONFLICT || error.name === 'VersionError' || isVersionNumberDuplicate(error);
+}
+
+const transactionSupport = new WeakMap();
+const CONNECTING = 2;
+
+/**
+ * True when the connected deployment is a replica set or mongos, where
+ * transactions exist. The answer is cached per connection. When it is not
+ * known yet, this waits for a connection that is still connecting, and
+ * otherwise throws PayTemplateUnavailableError: it never guesses "standalone",
+ * which would silently drop the transaction on a replica set.
+ */
+async function supportsTransactions(connection) {
+  if (!connection) throw new PayTemplateUnavailableError('Pay templates are not connected to a database.');
+  if (transactionSupport.has(connection)) return transactionSupport.get(connection);
+  if ((connection.readyState !== 1 || !connection.db) && connection.readyState === CONNECTING
+    && typeof connection.asPromise === 'function') {
+    await connection.asPromise().catch(() => {});
+  }
+  if (connection.readyState !== 1 || !connection.db) {
+    throw new PayTemplateUnavailableError('The payroll database is not reachable right now. Try again in a moment.');
+  }
   if (!transactionSupport.has(connection)) {
     const check = connection.db.admin().command({ hello: 1 })
       .then((hello) => Boolean(hello.setName) || hello.msg === 'isdbgrid')
-      .catch(() => {
+      .catch((error) => {
         transactionSupport.delete(connection);
-        return false;
+        throw new PayTemplateUnavailableError('The payroll database is not reachable right now. Try again in a moment.', { cause: error });
       });
     transactionSupport.set(connection, check);
   }
   return transactionSupport.get(connection);
+}
+
+/**
+ * Tests without a database only: record what the deployment supports, since
+ * an unconnected connection is otherwise refused. Pass undefined to forget.
+ */
+function setTransactionSupportForTesting(connection, supported) {
+  if (supported === undefined) transactionSupport.delete(connection);
+  else transactionSupport.set(connection, Promise.resolve(Boolean(supported)));
 }
 
 const SelectOptionSchema = new Schema({
@@ -230,13 +297,20 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
   const contentChanged = this.isNew || VERSIONED_PATHS.some((path) => this.isModified(path));
   if (!contentChanged) return;
 
-  const callerSession = this.$session() || null;
+  const attached = this.$session() || null;
+  // A session only joins the caller's unit of work when a transaction is
+  // running on it. Without one, writing through it would not be atomic, so
+  // treat it as no session and put it back afterwards.
+  const callerSession = attached && attached.inTransaction() ? attached : null;
   // Remembered so the post hooks can commit or abort our own transaction and
-  // roll back the in-memory version if the save is refused.
+  // put the document back as it was if the save is refused.
   const state = {
     callerSession,
+    restoreSession: callerSession ? null : attached,
     ownSession: null,
-    previous: { version: this.version, contentHash: this.contentHash },
+    previous: {
+      version: this.version, contentHash: this.contentHash, versionKey: this.__v, isNew: this.isNew,
+    },
   };
   this.$locals.payTemplateSave = state;
 
@@ -291,9 +365,27 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
 
 const CONFLICT_MESSAGE = 'This pay template was changed by someone else; reload it and apply your edit again';
 
+/**
+ * Put the document back as it was before save(): Mongoose had already marked
+ * the save done (modified paths cleared, __v bumped, isNew false) before our
+ * own commit ran. Uses Mongoose's own undo for a failed write ($__undoReset).
+ */
+function restoreUnsaved(doc, previous, { written = false } = {}) {
+  doc.version = previous.version;
+  doc.contentHash = previous.contentHash;
+  // On a failed write Mongoose already undid its own bookkeeping, and its
+  // undo backup may belong to an earlier save, so only undo after a write
+  // that Mongoose counted as done.
+  if (!written) return;
+  if (typeof doc.$__undoReset === 'function') doc.$__undoReset();
+  if (previous.versionKey === undefined) doc.$__setValue('__v', undefined);
+  else doc.$__setValue('__v', previous.versionKey);
+  doc.$isNew = previous.isNew;
+}
+
 async function endOwnSession(doc, state, outcome) {
   const session = state.ownSession;
-  doc.$session(null);
+  doc.$session(state.restoreSession || null);
   try {
     if (outcome === 'commit') {
       await session.commitTransaction();
@@ -315,10 +407,13 @@ PayTemplateSchema.post('save', async function commitTemplateVersion() {
   try {
     await endOwnSession(this, state, 'commit');
   } catch (error) {
-    // Nothing was committed: neither the template change nor its snapshot.
-    this.version = state.previous.version;
-    this.contentHash = state.previous.contentHash;
-    throw new PayTemplateConflictError(CONFLICT_MESSAGE, { cause: error });
+    // The commit failed, so the template change and its snapshot were not
+    // made together. Put the document back so it can be saved again. Only a
+    // concurrency failure is a 409; anything else (network, stepdown, an
+    // unknown commit result) is rethrown unchanged, labels included.
+    restoreUnsaved(this, state.previous, { written: true });
+    if (isConcurrencyConflict(error)) throw new PayTemplateConflictError(CONFLICT_MESSAGE, { cause: error });
+    throw error;
   }
 });
 
@@ -327,19 +422,17 @@ PayTemplateSchema.post('save', async function commitTemplateVersion() {
 PayTemplateSchema.post('save', function mapSaveConflict(error, doc, next) {
   const state = this.$locals.payTemplateSave;
   delete this.$locals.payTemplateSave;
-  if (state) {
-    this.version = state.previous.version;
-    this.contentHash = state.previous.contentHash;
-  }
-  const callerOwnsSession = state ? Boolean(state.callerSession) : Boolean(this.$session());
+  if (state) restoreUnsaved(this, state.previous);
+  const callerSession = state ? state.callerSession : this.$session();
+  const callerOwnsTransaction = Boolean(callerSession && callerSession.inTransaction());
 
   let mapped = error;
-  if (!(error instanceof PayTemplateConflictError)) {
-    const transient = isTransientError(error);
-    if (transient || error?.code === 11000 || error?.name === 'VersionError') {
-      // Only a caller's withTransaction can retry; our own transaction cannot.
-      mapped = new PayTemplateConflictError(CONFLICT_MESSAGE, { cause: error, transient: transient && callerOwnsSession });
-    }
+  if (!(error instanceof PayTemplateConflictError) && isConcurrencyConflict(error)) {
+    // Only a caller's withTransaction can retry; our own transaction cannot.
+    mapped = new PayTemplateConflictError(CONFLICT_MESSAGE, {
+      cause: error,
+      transient: callerOwnsTransaction && hasTransientLabel(error),
+    });
   }
 
   if (!state?.ownSession) return next(mapped);
@@ -387,6 +480,10 @@ PayTemplateSchema.statics.VERSIONED_PATHS = VERSIONED_PATHS;
 
 // ---------------------------------------------------------------------------
 // Write guard (SS-16 phase 1 review, deferred item)
+//
+// Three layers: the Model statics below, the document methods, and query
+// middleware for a write started from a query (PayTemplate.find().updateOne(),
+// PayTemplate.where().findOneAndUpdate()). save() never goes through a Query.
 //
 // Every content change must go through save(): that is where validation, the
 // content hash and the PayTemplateVersion snapshot (in one transaction) run.
@@ -438,14 +535,26 @@ function isPayTemplateWriteGuardInstalled(Model) {
   return Boolean(Model && Model[GUARD_MARK]);
 }
 
+const BLOCKED_QUERY_OPS = Object.freeze([
+  'updateOne', 'updateMany', 'replaceOne', 'findOneAndUpdate', 'findOneAndReplace',
+]);
+PayTemplateSchema.pre(BLOCKED_QUERY_OPS, { query: true, document: false }, function blockQueryWrite() {
+  throw new PayTemplateWriteBypassError(`find().${this.op}`);
+});
+
 const PayTemplate = installPayTemplateWriteGuard(mongoose.model('PayTemplate', PayTemplateSchema));
 
 module.exports = PayTemplate;
 module.exports.PayTemplateConflictError = PayTemplateConflictError;
+module.exports.PayTemplateUnavailableError = PayTemplateUnavailableError;
+module.exports.setTransactionSupportForTesting = setTransactionSupportForTesting;
+module.exports.supportsTransactions = supportsTransactions;
+module.exports.isConcurrencyConflict = isConcurrencyConflict;
 module.exports.writeGuard = Object.freeze({
   installPayTemplateWriteGuard,
   isPayTemplateWriteGuardInstalled,
   PayTemplateWriteBypassError,
   BLOCKED_STATICS,
   BLOCKED_DOCUMENT_METHODS,
+  BLOCKED_QUERY_OPS,
 });
