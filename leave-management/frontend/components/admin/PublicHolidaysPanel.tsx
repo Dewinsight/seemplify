@@ -59,6 +59,8 @@ function joinNames(names: string[]) {
 // Modal focus handling: focus the first field on open, keep Tab inside the
 // dialog, close on Escape, and return focus to whatever opened it.
 // returnFocusRef can name another target when the opener is going away.
+// If focus ever ends up outside the dialog (the focused element was removed,
+// or something outside was clicked), it is pulled back in.
 function useModalFocus(onClose: () => void) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const initialFocusRef = useRef<HTMLElement | null>(null);
@@ -84,7 +86,10 @@ function useModalFocus(onClose: () => void) {
       if (focusable.length === 0) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      if (!dialog.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
@@ -93,9 +98,28 @@ function useModalFocus(onClose: () => void) {
       }
     }
 
+    function onFocusIn(event: FocusEvent) {
+      if (dialog && !dialog.contains(event.target as Node)) dialog.focus();
+    }
+
+    // Removing or hiding the focused element moves focus to <body> without
+    // a focusin event, so check again shortly after anything inside blurs.
+    let refocusFrame = 0;
+    function onFocusOut() {
+      cancelAnimationFrame(refocusFrame);
+      refocusFrame = requestAnimationFrame(() => {
+        if (dialog && dialog.isConnected && !dialog.contains(document.activeElement)) dialog.focus();
+      });
+    }
+
     document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('focusin', onFocusIn);
+    dialog?.addEventListener('focusout', onFocusOut);
     return () => {
+      cancelAnimationFrame(refocusFrame);
       document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('focusin', onFocusIn);
+      dialog?.removeEventListener('focusout', onFocusOut);
       const target = returnFocusRef.current || opener;
       if (target && document.contains(target)) target.focus();
     };
@@ -122,6 +146,8 @@ function HolidayFormDialog({
   const [isRecurring, setIsRecurring] = useState(holiday?.isRecurring || false);
   const [errors, setErrors] = useState<FormErrors>({});
   const [saving, setSaving] = useState(false);
+  // A ref as well as state, so a quick second click can't send twice.
+  const savingRef = useRef(false);
   // One-off holidays a yearly holiday would replace, once the server asks.
   const [conflicts, setConflicts] = useState<PublicHoliday[] | null>(null);
   const { dialogRef, initialFocusRef } = useModalFocus(() => { if (!saving) onClose(); });
@@ -149,15 +175,38 @@ function HolidayFormDialog({
     if (conflicts) setConflicts(null);
   }
 
-  async function save(event: React.FormEvent) {
+  function showConflicts() {
+    const callout = conflictRef.current;
+    if (!callout) return;
+    // Start at the heading: on a short screen the callout can be taller than
+    // the scroll area, and plain focus would show its end.
+    callout.focus({ preventScroll: true });
+    callout.scrollIntoView({ block: 'start' });
+  }
+
+  // Runs after React has put the callout on the page, every time it appears.
+  useEffect(() => {
+    if (conflicts) showConflicts();
+  }, [conflicts]);
+
+  // Enter in a field submits the form. While the replace warning shows there
+  // is no submit button, and if a submit still arrives it only brings the
+  // warning back into view: replacing takes the button.
+  function onFormSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (savingRef.current) return;
+    if (conflicts) { showConflicts(); return; }
+    void save(false);
+  }
+
+  async function save(replaceOneOffs: boolean) {
+    if (savingRef.current) return;
     const found = validate();
     setErrors(found);
     if (found.name) { nameRef.current?.focus(); return; }
     if (found.date) { dateRef.current?.focus(); setConflicts(null); return; }
 
-    // Confirming the replacement is the only way to submit while it shows.
-    const replaceOneOffs = Boolean(conflicts);
+    savingRef.current = true;
     setSaving(true);
     try {
       const payload = { name: name.trim(), date, isRecurring };
@@ -166,19 +215,15 @@ function HolidayFormDialog({
         : await leavePoliciesApi.addHoliday(payload.date, payload.name, payload.isRecurring, { replaceOneOffs });
       const replacedCount = result.replaced?.length || 0;
       const replacedNote = replacedCount ? ` It replaces ${replacedCount} ${replacedCount === 1 ? 'holiday' : 'holidays'} that were set for one year only.` : '';
+      savingRef.current = false;
       onSaved(`${payload.name} ${holiday ? 'saved' : 'added'}.${replacedNote}`);
     } catch (requestError) {
+      savingRef.current = false;
       const { message, code, conflicts: found } = apiError(requestError, holiday ? 'We couldn’t save this holiday. Try again.' : 'We couldn’t add this holiday. Try again.');
       if (code === 'ONE_OFF_CONFLICT' && found?.length) {
         setErrors({});
         setConflicts(found);
         setSaving(false);
-        // Start the callout at its heading: on a short screen it can be
-        // taller than the scroll area, and plain focus would show its end.
-        requestAnimationFrame(() => {
-          conflictRef.current?.focus({ preventScroll: true });
-          conflictRef.current?.scrollIntoView({ block: 'start' });
-        });
         return;
       }
       setConflicts(null);
@@ -201,7 +246,11 @@ function HolidayFormDialog({
         <div className={DIALOG_HEADER}>
           <h3 id={titleId} className="text-lg font-semibold">{holiday ? 'Edit public holiday' : 'Add public holiday'}</h3>
         </div>
-        <form onSubmit={save} noValidate className="flex min-h-0 flex-1 flex-col">
+        {/* Always on the page, so screen readers notice when text arrives. */}
+        <p className="sr-only" aria-live="assertive">
+          {conflicts ? 'Not saved yet. This would replace holidays set for single years. Check the list, then choose Replace with yearly holiday or Go back.' : ''}
+        </p>
+        <form onSubmit={onFormSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
           <div className={DIALOG_BODY}>
             {holiday?.needsConfirmation && (
               <p className="mt-2 text-sm text-muted-foreground">This date is an estimate. Check it against the Federal Government’s announcement. Saving confirms it.</p>
@@ -269,10 +318,27 @@ function HolidayFormDialog({
             )}
           </div>
           <div className={cn(DIALOG_FOOTER, 'mt-4')}>
-            {conflicts
-              ? <Button type="button" variant="outline" onClick={() => { setConflicts(null); dateRef.current?.focus(); }} disabled={saving}>Go back</Button>
-              : <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>}
-            <Button type="submit" disabled={saving} className={PRIMARY_CONTRAST}>
+            {/* The same two buttons in every state, and aria-disabled rather
+                than disabled while saving, so the focused button never
+                disappears from under the keyboard. */}
+            <Button
+              type="button"
+              variant="outline"
+              aria-disabled={saving}
+              className={cn(saving && 'cursor-not-allowed opacity-50')}
+              onClick={() => {
+                if (savingRef.current) return;
+                if (conflicts) { setConflicts(null); dateRef.current?.focus(); } else onClose();
+              }}
+            >
+              {conflicts ? 'Go back' : 'Cancel'}
+            </Button>
+            <Button
+              type={conflicts ? 'button' : 'submit'}
+              aria-disabled={saving}
+              onClick={conflicts ? () => { void save(true); } : undefined}
+              className={cn(PRIMARY_CONTRAST, saving && 'cursor-not-allowed opacity-50')}
+            >
               {saving ? 'Saving…' : conflicts ? 'Replace with yearly holiday' : holiday ? 'Save changes' : 'Add holiday'}
             </Button>
           </div>
@@ -293,6 +359,7 @@ function DeleteHolidayDialog({
   onDeleted: (message: string) => void;
 }) {
   const [deleting, setDeleting] = useState(false);
+  const deletingRef = useRef(false);
   const [error, setError] = useState('');
   const { dialogRef, initialFocusRef, returnFocusRef } = useModalFocus(() => { if (!deleting) onClose(); });
   const ids = useId();
@@ -301,6 +368,8 @@ function DeleteHolidayDialog({
     : formatHolidayDate(holiday.date, { day: 'numeric', month: 'long', year: 'numeric' });
 
   async function confirmDelete() {
+    if (deletingRef.current) return;
+    deletingRef.current = true;
     setDeleting(true);
     setError('');
     try {
@@ -310,6 +379,7 @@ function DeleteHolidayDialog({
       onDeleted(`${holiday.name} deleted.`);
     } catch (requestError) {
       setError(apiError(requestError, 'We couldn’t delete this holiday. Try again.').message);
+      deletingRef.current = false;
       setDeleting(false);
     }
   }
@@ -318,15 +388,15 @@ function DeleteHolidayDialog({
     <div className={DIALOG_OVERLAY}>
       <div ref={dialogRef} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby={`${ids}-title`} aria-describedby={`${ids}-body`} className={DIALOG_PANEL}>
         <div className={DIALOG_HEADER}>
-          <h3 id={`${ids}-title`} className="text-lg font-semibold">Delete {holiday.name}?</h3>
+          <h3 id={`${ids}-title`} className="text-lg font-semibold [overflow-wrap:anywhere]">Delete {holiday.name}?</h3>
         </div>
         <div className={DIALOG_BODY}>
           <p id={`${ids}-body`} className="mt-2 text-sm text-muted-foreground">Leave requests will count {when} as a working day again.</p>
           {error && <p role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
         </div>
         <div className={cn(DIALOG_FOOTER, 'mt-4')}>
-          <Button ref={(node) => { initialFocusRef.current = node; }} type="button" variant="outline" onClick={onClose} disabled={deleting}>Keep holiday</Button>
-          <Button type="button" variant="destructive" onClick={confirmDelete} disabled={deleting} className={DESTRUCTIVE_CONTRAST}>{deleting ? 'Deleting…' : 'Delete holiday'}</Button>
+          <Button ref={(node) => { initialFocusRef.current = node; }} type="button" variant="outline" onClick={() => { if (!deletingRef.current) onClose(); }} aria-disabled={deleting} className={cn(deleting && 'cursor-not-allowed opacity-50')}>Keep holiday</Button>
+          <Button type="button" variant="destructive" onClick={confirmDelete} aria-disabled={deleting} className={cn(DESTRUCTIVE_CONTRAST, deleting && 'cursor-not-allowed opacity-50')}>{deleting ? 'Deleting…' : 'Delete holiday'}</Button>
         </div>
       </div>
     </div>,
