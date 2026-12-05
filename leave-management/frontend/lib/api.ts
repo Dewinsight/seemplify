@@ -125,15 +125,12 @@ export const leaveRequestsApi = {
     return response.data;
   },
 
-  getRelievers: async (): Promise<{ requirement: 'off' | 'optional' | 'required'; colleagues: { userId: string; name: string }[] }> => {
+  getRelievers: async (): Promise<{ requirement: 'off' | 'optional' | 'required'; colleagues: { userId: string; name: string }[]; unavailable?: boolean }> => {
     const response = await api.get('/leave-requests/relievers');
     return response.data;
   },
 
-  getRelieverLeave: async (userId: string, params: { startDate: string; endDate: string }): Promise<{
-    onLeave: boolean;
-    periods: { startDate: string; endDate: string; status: string }[];
-  }> => {
+  getRelieverLeave: async (userId: string, params: { startDate: string; endDate: string }): Promise<{ onLeave: boolean }> => {
     const response = await api.get(`/leave-requests/relievers/${encodeURIComponent(userId)}/leave`, { params });
     return response.data;
   },

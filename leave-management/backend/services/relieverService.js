@@ -25,7 +25,10 @@ function resolveReliever({ policy, roster = [], relieverUserId, requesterId }) {
   const chosen = String(relieverUserId || '').trim();
 
   if (requirement === 'off' || !chosen) {
-    if (requirement === 'required') return { error: 'Choose a colleague to cover for you while you are away', code: 'RELIEVER_REQUIRED' };
+    // Required only when there is someone to choose (not for a one-person team or org).
+    if (requirement === 'required' && listColleagues(roster, requesterId).length > 0) {
+      return { error: 'Choose a colleague to cover for you while you are away', code: 'RELIEVER_REQUIRED' };
+    }
     return { reliever: null };
   }
   if (chosen === String(requesterId)) {

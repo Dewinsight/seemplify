@@ -725,13 +725,52 @@ describe('leave administration API', () => {
         .query({ startDate: '2099-03-02', endDate: '2099-03-04' })
         .set('x-test-organization', 'org-a').set('x-test-user', 'employee');
       expect(busy.status).toBe(200);
-      expect(busy.body.onLeave).toBe(true);
-      expect(JSON.stringify(busy.body)).not.toMatch(/sick|Private/);
+      expect(busy.body).toEqual({ onLeave: true });
 
       const free = await request(app).get('/api/leave-requests/relievers/employee-x/leave')
         .query({ startDate: '2099-03-09', endDate: '2099-03-10' })
         .set('x-test-organization', 'org-a').set('x-test-user', 'employee');
-      expect(free.body).toEqual({ onLeave: false, periods: [] });
+      expect(free.body).toEqual({ onLeave: false });
+    });
+  });
+  describe('SS-5 self-review: privacy, Identity unavailable, no colleagues', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    test('the reliever check says only yes or no, never the colleague\'s leave dates', async () => {
+      await LeaveRequest.collection.insertOne({
+        organizationId: 'org-a', userId: 'employee-x', userName: 'Employee X', userEmail: 'x@example.com',
+        leaveType: 'sick', reason: 'Private', startDate: new Date('2099-03-03T00:00:00Z'), endDate: new Date('2099-03-05T00:00:00Z'),
+        numberOfDays: 3, status: 'approved',
+      });
+      const response = await request(app).get('/api/leave-requests/relievers/employee-x/leave')
+        .query({ startDate: '2099-03-02', endDate: '2099-03-04' })
+        .set('x-test-organization', 'org-a').set('x-test-user', 'employee');
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ onLeave: true });
+    });
+
+    test('when Identity is unavailable the reliever list says so instead of failing', async () => {
+      jest.spyOn(global, 'fetch').mockRejectedValue(new Error('connect ECONNREFUSED'));
+      const response = await request(app).get('/api/leave-requests/relievers')
+        .set('x-test-organization', 'org-a').set('x-test-user', 'employee');
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({ requirement: 'optional', colleagues: [], unavailable: true });
+    });
+
+    test('a required reliever is not enforced when the employee has no colleagues to choose', async () => {
+      await LeavePolicy.updateOne({ organizationId: 'org-a' }, { $set: { relieverRequirement: 'required' } });
+      jest.spyOn(global, 'fetch').mockImplementation(async (_url, options) => ({
+        ok: true,
+        json: async () => ({
+          schemaVersion: '1.0',
+          organizationId: JSON.parse(options.body).organizationId,
+          memberships: [{ userId: 'account-a', idpSubject: 'employee-a', name: 'Employee A', email: 'a@example.com', role: 'staff', status: 'active', teamIds: ['team-a'] }],
+        }),
+      }));
+      const create = await request(app).post('/api/leave-requests')
+        .set('x-test-organization', 'org-a').set('x-test-user', 'employee')
+        .send({ leaveType: 'annual', startDate: '2099-03-02', endDate: '2099-03-04' });
+      expect(create.status).toBe(201);
     });
   });
 });

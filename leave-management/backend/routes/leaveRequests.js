@@ -540,8 +540,13 @@ router.get('/relievers', asyncHandler(async (req, res) => {
   const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
   const requirement = relieverRequirement(policy);
   if (requirement === 'off') return res.json({ requirement, colleagues: [] });
-  const roster = await fetchOrganizationRoster(req.organizationId);
-  res.json({ requirement, colleagues: listColleagues(roster, req.user.id) });
+  try {
+    const roster = await fetchOrganizationRoster(req.organizationId);
+    res.json({ requirement, colleagues: listColleagues(roster, req.user.id) });
+  } catch (error) {
+    // Identity unavailable: say so, so the form can explain instead of hiding the picker.
+    res.json({ requirement, colleagues: [], unavailable: true });
+  }
 }));
 
 // Whether a chosen reliever is already on leave during the dates (SS-5).
@@ -551,7 +556,8 @@ router.get('/relievers/:userId/leave', asyncHandler(async (req, res) => {
     throw new AppError('startDate and endDate must be valid dates', 400, 'INVALID_PARAMS');
   }
   const periods = await findRelieverLeave(LeaveRequest, req.organizationId, req.params.userId, startDate, endDate);
-  res.json({ onLeave: periods.length > 0, periods });
+  // Only yes or no: a colleague's leave dates are not shared.
+  res.json({ onLeave: periods.length > 0 });
 }));
 
 // Get single leave request
@@ -684,11 +690,19 @@ router.post('/',
     }
 
     // Reliever (SS-5): checked against the policy and the organization roster
+    const needsRoster = relieverRequirement(policy) !== 'off'
+      && (req.body.relieverUserId || relieverRequirement(policy) === 'required');
+    let relieverRoster = [];
+    if (needsRoster) {
+      try {
+        relieverRoster = await fetchOrganizationRoster(req.organizationId);
+      } catch (error) {
+        throw new AppError('We could not check your colleagues right now. Try again shortly.', 503, 'IDP_UNAVAILABLE');
+      }
+    }
     const relieverCheck = resolveReliever({
       policy,
-      roster: relieverRequirement(policy) !== 'off' && req.body.relieverUserId
-        ? await fetchOrganizationRoster(req.organizationId)
-        : [],
+      roster: relieverRoster,
       relieverUserId: req.body.relieverUserId,
       requesterId: req.user.id,
     });

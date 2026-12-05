@@ -35,6 +35,9 @@ export default function NewLeaveRequestPage() {
   const [relieverUserId, setRelieverUserId] = useState('');
   const [handoverNote, setHandoverNote] = useState('');
   const [relieverOnLeave, setRelieverOnLeave] = useState(false);
+  const [relieversUnavailable, setRelieversUnavailable] = useState(false);
+  // Required only when there is a colleague to choose (matches the server rule).
+  const relieverRequired = relieverRequirement === 'required' && colleagues.length > 0;
 
   const teams = useMemo(() => (user?.teams || []).filter(
     (team) => team.organizationId === user?.currentOrganization?.id
@@ -69,6 +72,7 @@ export default function NewLeaveRequestPage() {
         if (cancelled) return;
         setRelieverRequirement(response.requirement);
         setColleagues(response.colleagues || []);
+        setRelieversUnavailable(Boolean(response.unavailable));
       })
       .catch(() => { if (!cancelled) setRelieverRequirement('off'); });
     return () => { cancelled = true; };
@@ -117,7 +121,7 @@ export default function NewLeaveRequestPage() {
       setError('Choose a leave type and both dates.');
       return;
     }
-    if (relieverRequirement === 'required' && !relieverUserId) {
+    if (relieverRequired && !relieverUserId) {
       setError('Choose a colleague to cover for you while you are away.');
       return;
     }
@@ -207,11 +211,12 @@ export default function NewLeaveRequestPage() {
             {relieverRequirement !== 'off' && (
               <>
                 <label className="md:col-span-2">
-                  <span className="text-sm font-medium">Reliever {relieverRequirement === 'optional' && <span className="font-normal text-muted-foreground">(optional)</span>}</span>
-                  <select value={relieverUserId} onChange={(event) => setRelieverUserId(event.target.value)} required={relieverRequirement === 'required'} className="mt-2 h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
-                    <option value="">{relieverRequirement === 'required' ? 'Choose who will cover for you' : 'No reliever'}</option>
+                  <span className="text-sm font-medium">Reliever {!relieverRequired && <span className="font-normal text-muted-foreground">(optional)</span>}</span>
+                  <select value={relieverUserId} onChange={(event) => setRelieverUserId(event.target.value)} required={relieverRequired} className="mt-2 h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
+                    <option value="">{relieverRequired ? 'Choose who will cover for you' : 'No reliever'}</option>
                     {colleagues.map((colleague) => <option key={colleague.userId} value={colleague.userId}>{colleague.name}</option>)}
                   </select>
+                  {relieversUnavailable && <p role="alert" className="mt-2 text-sm text-amber-700">We could not load your colleagues right now. Try again shortly.</p>}
                   {relieverOnLeave && <p role="alert" className="mt-2 text-sm text-amber-700">This colleague is also on leave during some of these dates.</p>}
                 </label>
                 {relieverUserId && (
