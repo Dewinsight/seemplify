@@ -32,6 +32,7 @@ import {
   FolderKanban,
   Gauge,
   GitBranch,
+  Contact,
 } from 'lucide-react';
 import { useUserContext, useCurrentTeam } from '@/lib/hooks';
 import { authApi } from '@/lib/api';
@@ -76,6 +77,8 @@ const WORKSPACE_ICONS: Record<PerformanceWorkspace, React.ComponentType<{ classN
   manager: BriefcaseBusiness,
   admin: ShieldCheck,
 };
+
+const IDP_PEOPLE_URL = `${process.env.NEXT_PUBLIC_IDP_URL || 'http://localhost:4000'}/people`;
 
 const NAV_GROUPS: NavGroup[] = [
   { section: 'team', label: 'Team', icon: Users },
@@ -205,6 +208,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   const navigation: NavItem[] = useMemo(() => {
     const dashboard: NavItem = { name: 'Dashboard', href: '/dashboard', icon: TrendingUp, section: 'main' };
+    // SS-9: Identity owns the People directory; one click away in every workspace.
+    const people: NavItem = { name: 'People', href: IDP_PEOPLE_URL, icon: Contact, section: 'main' };
     const appraisalsEnabled = rolloutVisibilityReady && features.canonicalAppraisals !== false;
     const continuousEnabled = rolloutVisibilityReady && features.continuousPerformance !== false;
     const supportPlansEnabled = continuousEnabled && features.performanceSupportPlans !== false;
@@ -216,6 +221,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     if (workspace === 'admin' && isHRAdmin) {
       return [
         dashboard,
+        people,
         { name: 'Overview', href: '/admin', icon: ShieldCheck, section: 'administration' },
         { name: 'People & teams', href: '/team', icon: Users, section: 'administration' },
         { name: 'Organization OKRs', href: '/okrs?view=organization', icon: Target, section: 'administration' },
@@ -245,6 +251,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     if (workspace === 'manager' && isManager) {
       return [
         dashboard,
+        people,
         { name: 'Team Members', href: '/team', icon: Users, section: 'team' },
         { name: 'Team OKRs', href: '/okrs?view=team', icon: Target, section: 'team' },
         ...(appraisalsEnabled ? [{ name: 'Team Appraisals', href: '/appraisals?view=team', icon: FileText, section: 'team' as const }] : []),
@@ -258,6 +265,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
     return [
       dashboard,
+      people,
       { name: 'My OKRs', href: '/okrs?view=my', icon: Target, section: 'main' },
       ...(appraisalsEnabled ? [{ name: 'My Appraisals', href: '/appraisals?view=personal', icon: FileText, section: 'main' as const }] : []),
       ...(rolloutVisibilityReady && features.competencyAssessments === true ? [{ name: 'Competency assessments', href: '/competency', icon: ListChecks, section: 'growth' as const }] : []),

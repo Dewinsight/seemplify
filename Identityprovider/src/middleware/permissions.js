@@ -356,8 +356,10 @@ export const rateLimit = (options = {}) => {
   }
 }
 
-// Cleanup old rate limit entries periodically (every 5 minutes)
-setInterval(() => {
+// Cleanup old rate limit entries periodically (every 5 minutes). unref() so the
+// timer alone never keeps a process alive (tests that import a rate-limited
+// router); the HTTP server keeps production running.
+const rateLimitCleanupTimer = setInterval(() => {
   const now = Date.now()
   const hourAgo = now - 60 * 60 * 1000
 
@@ -367,3 +369,4 @@ setInterval(() => {
     }
   }
 }, 5 * 60 * 1000)
+rateLimitCleanupTimer.unref?.()

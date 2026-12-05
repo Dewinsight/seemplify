@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>People - <%= organization.name %></title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    <%- include('../public/css/idp-theme.css') %>
+    .people-search { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+    .people-search input { flex: 1 1 280px; min-width: 0; }
+    .people-hint { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+    .people-table { width: 100%; border-collapse: collapse; }
+    .people-table th, .people-table td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border, rgba(127,127,127,.2)); vertical-align: top; }
+    .people-table th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    .people-name a { font-weight: 600; }
+    .people-sub { color: var(--muted); font-size: 13px; }
+    .people-empty { color: var(--muted); font-style: italic; }
+    .people-scope { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: rgba(124,58,237,.12); }
+    @media (max-width: 720px) { .people-col-optional { display: none; } }
+  </style>
+  <link rel="stylesheet" href="/css/main.css?v=3">
+  <script src="/js/theme.js?v=3"></script>
+</head>
+<body class="idp-workspace-page">
+  <%- include('partials/nav', { activePage: 'organizations' }) %>
+  <% const scopeLabel = { organization: 'Everyone in the organization', managed_teams: 'You and the teams you manage', self: 'Only your own profile' }[directory.scope]; %>
+
+  <div class="container">
+    <div class="header">
+      <div>
+        <h1>People</h1>
+        <div class="header-subtitle"><%= organization.name %> · <span class="people-scope" data-people-scope="<%= directory.scope %>"><%= scopeLabel %></span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <form class="people-search" method="get" action="/organizations/<%= directory.organizationId %>/people" role="search">
+        <input type="search" name="q" value="<%= directory.query %>" placeholder="Search by name, email, employee ID, department or team" aria-label="Search people" autocomplete="off">
+        <button class="btn btn-primary" type="submit">Search</button>
+        <% if (directory.query) { %><a class="btn btn-secondary" href="/organizations/<%= directory.organizationId %>/people">Clear</a><% } %>
+      </form>
+      <div class="people-hint">
+        <% if (directory.query) { %>
+          <%= directory.total %> of <%= directory.visibleCount %> people match “<%= directory.query %>”.
+        <% } else { %>
+          <%= directory.visibleCount %> <%= directory.visibleCount === 1 ? 'person' : 'people' %>.
+        <% } %>
+      </div>
+
+      <% if (directory.people.length === 0) { %>
+        <p class="people-empty">No people match your search.</p>
+      <% } else { %>
+        <table class="people-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Job title</th>
+              <th class="people-col-optional">Employee ID</th>
+              <th class="people-col-optional">Department</th>
+              <th class="people-col-optional">Team</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% directory.people.forEach(person => { %>
+              <tr>
+                <td class="people-name">
+                  <a href="/organizations/<%= directory.organizationId %>/people/<%= person.accountId %>"><%= person.name %></a><% if (person.isSelf) { %> <span class="people-sub">(you)</span><% } %>
+                  <div class="people-sub"><%= person.email %></div>
+                </td>
+                <td><% if (person.jobTitle) { %><%= person.jobTitle %><% } else { %><span class="people-empty">No job title</span><% } %></td>
+                <td class="people-col-optional"><% if (person.employeeId) { %><%= person.employeeId %><% } else { %><span class="people-empty">—</span><% } %></td>
+                <td class="people-col-optional"><% if (person.departmentName) { %><%= person.departmentName %><% } else { %><span class="people-empty">No department</span><% } %></td>
+                <td class="people-col-optional"><% if (person.teamNames.length) { %><%= person.teamNames.join(', ') %><% } else { %><span class="people-empty">No team</span><% } %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      <% } %>
+    </div>
+  </div>
+</body>
+</html>

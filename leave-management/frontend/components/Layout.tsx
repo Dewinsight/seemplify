@@ -52,12 +52,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       { name: 'My Requests', href: '/leave-requests', icon: FileText, section: 'main' },
       { name: 'Approvals', href: '/approvals', icon: CheckSquare, section: 'main' },
       { name: 'My Calendar', href: '/calendar', icon: Calendar, section: 'main' },
+      // SS-9: Identity owns the People directory and profiles.
+      { name: 'People', href: `${hubUrl}/people`, icon: Users, section: 'main' },
     ];
     const admin: NavItem[] = hasAdminAccess
       ? [{ name: 'Admin', href: '/admin', icon: Users, section: 'admin' }]
       : [];
     return [...main, ...admin];
-  }, [hasAdminAccess]);
+  }, [hasAdminAccess, hubUrl]);
 
   const handleOrgSwitch = async (orgId: string) => {
     await switchOrganization(orgId);
