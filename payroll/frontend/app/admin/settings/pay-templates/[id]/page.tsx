@@ -1,0 +1,196 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { AlertTriangle, ArrowLeft, Loader2, RefreshCw, Save } from 'lucide-react';
+
+import ComponentsTable from '@/components/payTemplates/ComponentsTable';
+import InputsTable from '@/components/payTemplates/InputsTable';
+import PreviewPanel from '@/components/payTemplates/PreviewPanel';
+import { Draft, draftFromTemplate, draftToPayload, fieldClass, groupErrors } from '@/components/payTemplates/draft';
+import { FieldError, getPayTemplate, PayTemplate, toApiError, updatePayTemplate } from '@/lib/payTemplates';
+
+const STARTER_DISCLAIMER = 'Starter template based on the Nigeria Tax Act 2025 and common statutory rates. Your organisation is responsible for confirming rates with its tax adviser.';
+
+type SaveState =
+  | { kind: 'idle' }
+  | { kind: 'saving' }
+  | { kind: 'saved'; message: string }
+  | { kind: 'invalid'; message: string }
+  | { kind: 'conflict'; message: string }
+  | { kind: 'failed'; message: string };
+
+function TemplateEditor({ template, onReload }: { template: PayTemplate; onReload: () => void }) {
+  const [draft, setDraft] = useState<Draft>(() => draftFromTemplate(template));
+  const [baseline, setBaseline] = useState(() => JSON.stringify(draftToPayload(draftFromTemplate(template))));
+  const [version, setVersion] = useState(template.version);
+  const [fieldErrors, setFieldErrors] = useState<FieldError[]>([]);
+  const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' });
+  const summaryRef = useRef<HTMLDivElement>(null);
+
+  const payload = useMemo(() => draftToPayload(draft), [draft]);
+  const dirty = JSON.stringify(payload) !== baseline;
+  const grouped = useMemo(() => groupErrors(fieldErrors), [fieldErrors]);
+  const inputKeys = useMemo(() => draft.inputs.map((input) => input.key), [draft.inputs]);
+  const archived = template.status === 'archived';
+  // Name the pay line or input HR sees, not the API path.
+  const errorLabel = (error: FieldError) => {
+    if (error.component) return `Pay line “${draft.components.find((item) => item.code === error.component)?.name || error.component}”`;
+    if (error.input) return `Input “${draft.inputs.find((item) => item.key === error.input)?.label || error.input}”`;
+    return 'Template';
+  };
+
+  const save = async () => {
+    setSaveState({ kind: 'saving' });
+    try {
+      const result = await updatePayTemplate(template.id, version, payload);
+      setVersion(result.template.version);
+      setBaseline(JSON.stringify(payload));
+      setFieldErrors([]);
+      setSaveState({ kind: 'saved', message: result.changed ? `Saved as version ${result.template.version}.` : 'No changes to save.' });
+    } catch (error) {
+      const apiError = toApiError(error, 'The template could not be saved.');
+      if (apiError.code === 'PAY_TEMPLATE_INVALID') {
+        setFieldErrors(apiError.fieldErrors);
+        setSaveState({ kind: 'invalid', message: `Not saved. Fix ${apiError.fieldErrors.length === 1 ? 'the problem' : `the ${apiError.fieldErrors.length} problems`} below, then save again.` });
+        window.requestAnimationFrame(() => summaryRef.current?.focus());
+      } else if (apiError.status === 409) {
+        setSaveState({ kind: 'conflict', message: apiError.code === 'PAY_TEMPLATE_ARCHIVED'
+          ? apiError.message
+          : 'Someone else saved this template while you were editing. Reload it to see their changes, then make your edit again.' });
+      } else {
+        setSaveState({ kind: 'failed', message: apiError.message });
+      }
+    }
+  };
+
+  return (
+    <>
+      <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0 flex-1">
+          <Link href="/admin/settings/pay-templates" className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-zinc-400 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Pay templates
+          </Link>
+          <label htmlFor="template-name" className="block text-xs font-medium uppercase tracking-wide text-zinc-400">Template name</label>
+          <input
+            id="template-name"
+            value={draft.name}
+            onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+            disabled={archived}
+            className="mt-1 w-full max-w-xl rounded-none border-0 border-b border-zinc-500 bg-transparent px-0 text-2xl font-semibold text-zinc-50 hover:border-zinc-300 focus-visible:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+          />
+          <p className="mt-1 text-sm text-zinc-400">
+            <span className="font-mono tabular-nums">v{version}</span> · {draft.countryCode || 'No country'} · paid monthly in {draft.currency} · {template.employeesAssigned} {template.employeesAssigned === 1 ? 'employee' : 'employees'}
+            {dirty ? <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300">Unsaved changes</span> : null}
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <label className="text-xs text-zinc-400">
+            Currency
+            <input value={draft.currency} onChange={(event) => setDraft({ ...draft, currency: event.target.value.toUpperCase().slice(0, 3) })} disabled={archived} className={`${fieldClass} mt-1 w-20 font-mono uppercase`} aria-describedby="currency-hint" />
+            <span id="currency-hint" className="sr-only">Three-letter currency code, for example NGN</span>
+          </label>
+          <button
+            type="button"
+            onClick={() => void save()}
+            disabled={archived || saveState.kind === 'saving'}
+            className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-amber-500 px-5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-60"
+          >
+            {saveState.kind === 'saving' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
+            Save template
+          </button>
+        </div>
+      </div>
+
+      {draft.countryCode === 'NG' ? (
+        <p className="mb-5 rounded-lg border border-zinc-800 bg-zinc-900/60 px-4 py-3 text-sm text-zinc-300">{STARTER_DISCLAIMER}</p>
+      ) : null}
+      {archived ? (
+        <p className="mb-5 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm text-zinc-300">This template is archived because approved payslips used it. It can’t be edited. Copy it from the list to make a new one.</p>
+      ) : null}
+
+      <div role="status" aria-live="polite" className={saveState.kind === 'saved' ? 'mb-5 rounded-lg border border-emerald-500/40 bg-emerald-950/30 px-4 py-3 text-sm text-emerald-200' : 'sr-only'}>
+        {saveState.kind === 'saved' ? saveState.message : ''}
+      </div>
+      {saveState.kind === 'conflict' ? (
+        <div role="alert" className="mb-5 flex flex-col gap-3 rounded-lg border border-amber-500/50 bg-amber-950/30 px-4 py-3 text-sm text-amber-100 sm:flex-row sm:items-center sm:justify-between">
+          <p className="flex items-start gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{saveState.message}</p>
+          <button type="button" onClick={onReload} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-amber-400/60 px-3 font-medium text-amber-100 hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300">
+            <RefreshCw className="h-4 w-4" aria-hidden="true" /> Reload template
+          </button>
+        </div>
+      ) : null}
+      {saveState.kind === 'failed' ? <div role="alert" className="mb-5 rounded-lg border border-red-500/40 bg-red-950/30 px-4 py-3 text-sm text-red-200">{saveState.message}</div> : null}
+      {saveState.kind === 'invalid' ? (
+        <div ref={summaryRef} tabIndex={-1} role="alert" aria-labelledby="error-summary-title" className="mb-5 rounded-lg border border-red-500/50 bg-red-950/30 px-4 py-3 text-sm text-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300">
+          <p id="error-summary-title" className="font-medium">{saveState.message}</p>
+          <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs">
+            {fieldErrors.map((error) => <li key={`${error.path}-${error.message}`}><span className="font-medium">{errorLabel(error)}</span>: {error.message}</li>)}
+          </ul>
+        </div>
+      ) : null}
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <fieldset disabled={archived} className="min-w-0 space-y-6">
+          <legend className="sr-only">Template details</legend>
+          <ComponentsTable
+            components={draft.components}
+            inputKeys={inputKeys}
+            errorsByComponent={grouped.byComponent}
+            onChange={(components) => setDraft((current) => ({ ...current, components }))}
+          />
+          <InputsTable
+            inputs={draft.inputs}
+            errorsByInput={grouped.byInput}
+            onChange={(inputs) => setDraft((current) => ({ ...current, inputs }))}
+          />
+        </fieldset>
+        <PreviewPanel templateId={template.id} payload={payload} />
+      </div>
+    </>
+  );
+}
+
+export default function PayTemplateEditorPage() {
+  const params = useParams<{ id: string }>();
+  const id = params?.id;
+  const [template, setTemplate] = useState<PayTemplate | null>(null);
+  const [loadCount, setLoadCount] = useState(0);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    if (!id) return;
+    setError('');
+    try {
+      setTemplate(await getPayTemplate(id));
+      setLoadCount((count) => count + 1);
+    } catch (loadError) {
+      const apiError = toApiError(loadError, 'This pay template could not be loaded.');
+      setError(apiError.status === 404 ? 'This pay template doesn’t exist, or it was deleted.' : apiError.message);
+    }
+  }, [id]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  return (
+    <main className="min-h-screen bg-zinc-950 px-6 py-8 text-zinc-200">
+      <div className="mx-auto max-w-[1440px]">
+        {error ? (
+          <div>
+            <Link href="/admin/settings/pay-templates" className="mb-4 inline-flex min-h-11 items-center gap-2 text-sm text-zinc-400 hover:text-amber-300"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> Pay templates</Link>
+            <div role="alert" className="rounded-lg border border-red-500/40 bg-red-950/30 p-4 text-sm text-red-200">{error}</div>
+          </div>
+        ) : !template ? (
+          <div className="flex min-h-64 items-center justify-center" role="status">
+            <Loader2 className="h-6 w-6 animate-spin text-amber-400" aria-hidden="true" />
+            <span className="sr-only">Loading pay template</span>
+          </div>
+        ) : (
+          // A reload remounts the editor, so local edits reset to the server copy.
+          <TemplateEditor key={`${template.id}:${loadCount}`} template={template} onReload={() => void load()} />
+        )}
+      </div>
+    </main>
+  );
+}

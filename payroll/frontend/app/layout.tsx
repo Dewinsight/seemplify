@@ -35,6 +35,7 @@ import {
   Coins,
   ChevronRight,
   Contact,
+  FileStack,
 } from 'lucide-react';
 
 function cn(...classes: (string | boolean | undefined)[]) {
@@ -251,6 +252,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       name: 'Settings',
       icon: Settings,
       items: [
+        { name: 'Pay Templates', href: '/admin/settings/pay-templates', icon: FileStack },
         { name: 'Legal Employers', href: '/admin/settings/employer-entities', icon: Building2 },
         { name: 'Tax Rules', href: '/admin/settings/tax', icon: Calculator },
         { name: 'Currencies', href: '/admin/currencies', icon: Coins },

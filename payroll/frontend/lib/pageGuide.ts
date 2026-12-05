@@ -342,6 +342,58 @@ const guides: RouteGuideMatcher[] = [
     },
   },
   {
+    pattern: /^\/admin\/settings\/pay-templates$/,
+    guide: {
+      id: 'admin-pay-templates',
+      title: 'Pay Templates Guide',
+      audience: 'HR admins',
+      summary: 'Seemplify calculates payroll and prepares bank and remittance files. Payments are made from your bank. A pay template says what employees earn, what is deducted and how tax is worked out.',
+      steps: [
+        'Choose New from Nigeria starter. It comes with PAYE, pension, NHF, NSITF and ITF already set up.',
+        'Open the template, check every rate with your tax adviser, and change anything your company does differently.',
+        'Use Copy to make a variant, for example for contract staff.',
+        'Delete removes a template that was never used. If approved payslips used it, it is archived instead so those records stay the same.',
+      ],
+      checks: [
+        'Rates match what your tax adviser confirmed for this year.',
+        'Each template you keep is one you will give to employees.',
+      ],
+      tips: [
+        'A template with employees on it cannot be deleted. Move the employees first.',
+      ],
+      related: [
+        { href: '/admin/employees', label: 'Employees' },
+      ],
+    },
+  },
+  {
+    pattern: /^\/admin\/settings\/pay-templates\/[^/]+$/,
+    guide: {
+      id: 'admin-pay-template-editor',
+      title: 'Pay Template Editor Guide',
+      audience: 'HR admins',
+      summary: 'Seemplify calculates payroll and prepares bank and remittance files. Payments are made from your bank. Edit the pay lines, tax bands and inputs here, and check the result in Preview pay before you save.',
+      steps: [
+        'Pay lines are shown on payslips in the order listed. Use the up and down buttons to move a line.',
+        'Write each formula with input keys and other line codes, for example (basic + housing + transport) * 0.08.',
+        'Set up tax in the tax section: taxable pay, yearly bands, method and who is exempt.',
+        'Watch Preview pay on the right. It uses a sample employee earning NGN 1,000,000 a month and includes unsaved edits.',
+        'Save the template. Each save makes a new version, and payslips keep the version they were paid with.',
+      ],
+      checks: [
+        'Preview shows no errors, and net pay looks right for the sample employee.',
+        'For the sample employee in January: PAYE 142,250.00, net pay 765,250.00, employer cost 1,120,000.00 with the starter rates.',
+      ],
+      tips: [
+        'If a formula has a problem, the line turns red and the message says what to fix.',
+        'If someone else saved first, reload the template and make your edit again.',
+      ],
+      related: [
+        { href: '/admin/settings/pay-templates', label: 'All pay templates' },
+      ],
+    },
+  },
+  {
     pattern: /^\/admin\/settings\/tax$/,
     guide: {
       id: 'admin-tax-settings',
