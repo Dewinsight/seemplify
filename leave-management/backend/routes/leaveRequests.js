@@ -479,11 +479,29 @@ router.post('/:id/holiday-correction', requireLeavePermission('manage_leaves'), 
 
     const details = `Holiday correction: ${correction.chargedDays} to ${correction.correctDays} days `
       + `(${correction.excludedHolidays.map((holiday) => holiday.name || holiday.date).join(', ')})`;
+    const previousDays = leaveRequest.numberOfDays;
     leaveRequest.numberOfDays = correction.correctDays;
     leaveRequest.addAuditLog('updated', req.user.id, req.user.name, details);
     await leaveRequest.save({ session });
-    await balance.save({ session });
+    try {
+      await balance.save({ session });
+    } catch (error) {
+      // Without a transaction, undo the request change so it is never corrected
+      // without its balance. A transaction rolls both back on its own.
+      if (!session) {
+        leaveRequest.numberOfDays = previousDays;
+        leaveRequest.auditLog.pop();
+        await leaveRequest.save();
+      }
+      throw error;
+    }
     return { leaveRequest, correction, details };
+  }).catch((error) => {
+    // Two people correcting the same request at once: the second one loses.
+    if (error?.code === 112 || error?.codeName === 'WriteConflict' || error?.errorLabels?.includes?.('TransientTransactionError')) {
+      throw new AppError('This request was just corrected by someone else', 409, 'NOTHING_TO_CORRECT');
+    }
+    throw error;
   });
 
   await logAudit({
@@ -812,16 +830,16 @@ router.post('/:id/approve',
         throw new AppError('Leave balance not found', 404, 'BALANCE_NOT_FOUND');
       }
 
-      // Recount with the current holidays so a request saved with the old count
-      // is charged correctly (SS-3 review). Only lowers the charge; the reservation
-      // releases the difference.
-      const recounted = calculateLeaveDays(requestToApprove.startDate, requestToApprove.endDate, approvalPolicy);
-      if (recounted < requestToApprove.numberOfDays) {
-        const difference = requestToApprove.numberOfDays - recounted;
-        balance.releaseReservation(requestToApprove.leaveType, difference);
+      // Same rule as the Correct action: lower the charge only when a holiday
+      // caused the difference (SS-3 review). Other differences, such as a change of
+      // working days, are left for HR to decide.
+      const [holidayCorrection] = findHolidayOvercharges([requestToApprove], approvalPolicy);
+      if (holidayCorrection) {
+        balance.releaseReservation(requestToApprove.leaveType, holidayCorrection.overchargedDays);
         requestToApprove.addAuditLog('updated', req.user.id, req.user.name,
-          `Recounted at approval with current holidays: ${requestToApprove.numberOfDays} to ${recounted} days`);
-        requestToApprove.numberOfDays = recounted;
+          `Holiday correction at approval: ${holidayCorrection.chargedDays} to ${holidayCorrection.correctDays} days `
+          + `(${holidayCorrection.excludedHolidays.map((holiday) => holiday.name || holiday.date).join(', ')})`);
+        requestToApprove.numberOfDays = holidayCorrection.correctDays;
       }
 
       // Move from pending to used

@@ -1,4 +1,4 @@
-const { calculateLeaveDayBreakdown } = require('./leaveCalculations');
+const { calculateLeaveDayBreakdown, isRangeTooLong } = require('./leaveCalculations');
 
 // Statuses that are still charged against an employee's balance.
 const CHARGED_STATUSES = ['pending', 'approved'];
@@ -18,6 +18,8 @@ function findHolidayOvercharges(requests = [], policy = {}) {
 
   return requests
     .filter((request) => CHARGED_STATUSES.includes(request.status))
+    // Requests stored before the 366-day cap are skipped, never counted day by day.
+    .filter((request) => !isRangeTooLong(request.startDate, request.endDate))
     .map((request) => {
       const { numberOfDays, excludedHolidays } = calculateLeaveDayBreakdown(request.startDate, request.endDate, rules);
       const charged = Number(request.numberOfDays) || 0;
