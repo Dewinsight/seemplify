@@ -430,7 +430,16 @@ AttendancePolicySchema.statics.getOrCreateDefault = async function (organization
             schedulingSettings: defaultSchedulingSettings(),
         });
 
-        await policy.save();
+        try {
+            await policy.save();
+        } catch (error) {
+            // Two first-ever requests for an organisation can race to create
+            // its policy. The unique organizationId index lets only one win;
+            // the loser reads the winner's document instead of failing.
+            if (error?.code !== 11000) throw error;
+            policy = await this.findOne({ organizationId });
+            if (!policy) throw error;
+        }
     }
 
     // Mongoose can hydrate defaults for a legacy document without persisting

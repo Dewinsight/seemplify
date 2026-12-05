@@ -8,6 +8,7 @@ const EXPLANATIONS = {
     missed_break: 'The recorded work duration met the break threshold but no completed break was found.',
     long_break: 'Completed breaks exceeded the configured break duration.',
     no_clock_out: 'A clock-in did not have a later clock-out in the attendance session.',
+    missed_clock_out: 'The employee missed a clock-out and later reported the time they stopped working.',
     overtime: 'Calculated time exceeded an effective daily or weekly overtime threshold.',
     insufficient_rest: 'The time between one completed work session and the next was below the configured minimum rest.',
     geofence_failure: 'A location-bearing attendance event was not verified against a permitted geofence.',

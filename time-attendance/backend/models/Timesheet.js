@@ -78,7 +78,7 @@ const DailyEntrySchema = new Schema({
                 'late_arrival', 'early_departure', 'long_break', 'no_clock_out', 'manual_entry',
                 'missed_break', 'missed_break_end', 'orphan_break_end', 'orphan_event',
                 'duplicate_session', 'overtime', 'insufficient_rest', 'geofence_failure',
-                'absence', 'leave_conflict',
+                'absence', 'leave_conflict', 'missed_clock_out',
             ],
         },
         description: String,
