@@ -97,7 +97,8 @@ export const leaveRequestsApi = {
     return response.data;
   },
 
-  getHolidayOvercharges: async (): Promise<{
+  getHolidayOvercharges: async (year?: number): Promise<{
+    year: number;
     overcharges: Array<{
       requestId: string;
       userId: string;
@@ -115,7 +116,12 @@ export const leaveRequestsApi = {
     }>;
     totalOverchargedDays: number;
   }> => {
-    const response = await api.get('/leave-requests/holiday-overcharges');
+    const response = await api.get('/leave-requests/holiday-overcharges', { params: year ? { year } : undefined });
+    return response.data;
+  },
+
+  correctHolidayCharge: async (id: string): Promise<{ requestId: string; previousDays: number; numberOfDays: number; daysReturned: number }> => {
+    const response = await api.post(`/leave-requests/${encodeURIComponent(id)}/holiday-correction`);
     return response.data;
   },
 

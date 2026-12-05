@@ -36,7 +36,9 @@ export default function LeaveAdminPage() {
   // HR-only access server-side; this just decides what to show.
   const isHr = isAdmin || hasLeaveHrAccess(currentOrganization);
   const allowed = isAdmin || isHr;
-  const visibleTabs = tabs.filter((item) => isAdmin || item.hrOnly);
+  // Holiday corrections needs manage_leaves on the server, so only show it to those who have it.
+  const canManageLeaves = currentOrganization?.role === 'owner' || currentOrganization?.role === 'admin' || permissions.includes('*') || permissions.includes('manage_leaves');
+  const visibleTabs = tabs.filter((item) => (isAdmin || item.hrOnly) && (item.id !== 'holiday-corrections' || canManageLeaves));
   const initialTab = visibleTabs.some((item) => item.id === requestedTab) ? requestedTab! : visibleTabs[0]?.id || 'leave-types';
   const [tab, setTab] = useState<AdminTab>(initialTab);
   const activeTab = visibleTabs.some((item) => item.id === tab) ? tab : visibleTabs[0]?.id;

@@ -16,6 +16,8 @@ const {
 } = require('../middleware');
 const {
   calculateLeaveDays,
+  isRangeTooLong,
+  MAX_RANGE_DAYS,
   calculateLeaveDayBreakdown,
   validateLeaveDates,
   findApprover,
@@ -26,6 +28,7 @@ const {
 } = require('../services/approvalRouting');
 const { isOrganizationHr, subjectsUnderAuthority } = require('../services/leaveDecisionAuthority');
 const {
+  logAudit,
   logLeaveRequestCreated,
   logLeaveRequestApproved,
   logLeaveRequestRejected,
@@ -408,6 +411,9 @@ router.get('/preview', asyncHandler(async (req, res) => {
   if (new Date(startDate) > new Date(endDate)) {
     throw new AppError('Start date must be before or equal to end date', 400, 'INVALID_PARAMS');
   }
+  if (isRangeTooLong(startDate, endDate)) {
+    throw new AppError(`Leave dates can span at most ${MAX_RANGE_DAYS} days`, 400, 'RANGE_TOO_LONG');
+  }
 
   const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
   const { numberOfDays, excludedHolidays } = calculateLeaveDayBreakdown(startDate, endDate, policy);
@@ -418,10 +424,15 @@ router.get('/preview', asyncHandler(async (req, res) => {
 // List charged requests that included a holiday and were deducted too many
 // days, so HR can correct balances (SS-3).
 router.get('/holiday-overcharges', requireLeavePermission('manage_leaves'), asyncHandler(async (req, res) => {
+  const year = req.query.year ? Number(req.query.year) : new Date().getUTCFullYear();
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+    throw new AppError('year must be between 2000 and 2100', 400, 'INVALID_PARAMS');
+  }
   const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
   const requests = await LeaveRequest.find({
     organizationId: req.organizationId,
     status: { $in: CHARGED_STATUSES },
+    startDate: { $gte: new Date(Date.UTC(year, 0, 1)), $lt: new Date(Date.UTC(year + 1, 0, 1)) },
   })
     .select('userId userName userEmail leaveType leaveTypeName startDate endDate numberOfDays status')
     .sort({ startDate: -1 })
@@ -429,8 +440,69 @@ router.get('/holiday-overcharges', requireLeavePermission('manage_leaves'), asyn
 
   const overcharges = findHolidayOvercharges(requests, policy);
   res.json({
+    year,
     overcharges,
     totalOverchargedDays: overcharges.reduce((sum, item) => sum + item.overchargedDays, 0),
+  });
+}));
+
+// HR corrects one request charged for a holiday: the request's day count and the
+// balance change together, once, with an audit entry, and the request drops off
+// the Holiday corrections list (SS-3 review).
+router.post('/:id/holiday-correction', requireLeavePermission('manage_leaves'), asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new AppError('Leave request not found', 404, 'REQUEST_NOT_FOUND');
+  const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
+
+  const { result } = await runWithTransactionFallback(async (session) => {
+    let requestQuery = LeaveRequest.findOne({ _id: req.params.id, organizationId: req.organizationId });
+    if (session) requestQuery = requestQuery.session(session);
+    const leaveRequest = await requestQuery;
+    if (!leaveRequest) throw new AppError('Leave request not found', 404, 'REQUEST_NOT_FOUND');
+    if (!CHARGED_STATUSES.includes(leaveRequest.status)) {
+      throw new AppError('Only pending or approved requests can be corrected', 409, 'NOTHING_TO_CORRECT');
+    }
+
+    const [correction] = findHolidayOvercharges([leaveRequest], policy);
+    if (!correction) throw new AppError('This request is already charged correctly', 409, 'NOTHING_TO_CORRECT');
+
+    let balanceQuery = LeaveBalance.findOne({
+      userId: leaveRequest.userId,
+      organizationId: leaveRequest.organizationId,
+      year: new Date(leaveRequest.startDate).getFullYear(),
+    });
+    if (session) balanceQuery = balanceQuery.session(session);
+    const balance = await balanceQuery;
+    if (!balance) throw new AppError('Leave balance not found', 404, 'BALANCE_NOT_FOUND');
+
+    if (leaveRequest.status === 'approved') balance.restoreBalance(leaveRequest.leaveType, correction.overchargedDays);
+    else balance.releaseReservation(leaveRequest.leaveType, correction.overchargedDays);
+
+    const details = `Holiday correction: ${correction.chargedDays} to ${correction.correctDays} days `
+      + `(${correction.excludedHolidays.map((holiday) => holiday.name || holiday.date).join(', ')})`;
+    leaveRequest.numberOfDays = correction.correctDays;
+    leaveRequest.addAuditLog('updated', req.user.id, req.user.name, details);
+    await leaveRequest.save({ session });
+    await balance.save({ session });
+    return { leaveRequest, correction, details };
+  });
+
+  await logAudit({
+    action: 'leave_request_updated',
+    resourceType: 'LeaveRequest',
+    resourceId: String(result.leaveRequest._id),
+    organizationId: req.organizationId,
+    performedBy: req.user.id,
+    performedByName: req.user.name,
+    performedByEmail: req.user.email,
+    details: `${result.details} for ${result.leaveRequest.userName || result.leaveRequest.userEmail}`,
+    req,
+  });
+
+  res.json({
+    requestId: String(result.leaveRequest._id),
+    previousDays: result.correction.chargedDays,
+    numberOfDays: result.correction.correctDays,
+    daysReturned: result.correction.overchargedDays,
   });
 }));
 
@@ -515,6 +587,10 @@ router.post('/',
     const leaveTypeDefinition = policy.getLeaveType(leaveType);
     if (!leaveTypeDefinition) {
       throw new AppError('This leave type is not available for requests', 400, 'LEAVE_TYPE_NOT_AVAILABLE');
+    }
+
+    if (isRangeTooLong(startDate, endDate)) {
+      throw new AppError(`Leave dates can span at most ${MAX_RANGE_DAYS} days`, 400, 'RANGE_TOO_LONG');
     }
 
     // Validate dates
@@ -704,6 +780,7 @@ router.post('/:id/approve',
       }
     }
 
+    const approvalPolicy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
     const { result: approvedRequest } = await runWithTransactionFallback(async (session) => {
       // A failed transaction can leave the in-memory document dirty. Reload it
       // before the standalone retry so the operation starts from persisted state.
@@ -735,8 +812,20 @@ router.post('/:id/approve',
         throw new AppError('Leave balance not found', 404, 'BALANCE_NOT_FOUND');
       }
 
+      // Recount with the current holidays so a request saved with the old count
+      // is charged correctly (SS-3 review). Only lowers the charge; the reservation
+      // releases the difference.
+      const recounted = calculateLeaveDays(requestToApprove.startDate, requestToApprove.endDate, approvalPolicy);
+      if (recounted < requestToApprove.numberOfDays) {
+        const difference = requestToApprove.numberOfDays - recounted;
+        balance.releaseReservation(requestToApprove.leaveType, difference);
+        requestToApprove.addAuditLog('updated', req.user.id, req.user.name,
+          `Recounted at approval with current holidays: ${requestToApprove.numberOfDays} to ${recounted} days`);
+        requestToApprove.numberOfDays = recounted;
+      }
+
       // Move from pending to used
-      balance.useBalance(leaveRequest.leaveType, leaveRequest.numberOfDays);
+      balance.useBalance(requestToApprove.leaveType, requestToApprove.numberOfDays);
 
       // Update request
       requestToApprove.status = 'approved';

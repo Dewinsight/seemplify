@@ -37,6 +37,16 @@ function createHolidayMatcher(holidays = []) {
  * Calculate the number of working days between two dates
  * Excludes weekends and holidays
  */
+// Longest date range counted day by day. Leave requests and previews are
+// capped here so a huge range cannot block the server (SS-3 review).
+const MAX_RANGE_DAYS = 366;
+
+function isRangeTooLong(startDate, endDate) {
+  const start = typeof startDate === 'string' ? parseISO(startDate) : new Date(startDate);
+  const end = typeof endDate === 'string' ? parseISO(endDate) : new Date(endDate);
+  return (end - start) / (24 * 60 * 60 * 1000) > MAX_RANGE_DAYS;
+}
+
 function calculateLeaveDays(startDate, endDate, policy = {}) {
   return calculateLeaveDayBreakdown(startDate, endDate, policy).numberOfDays;
 }
@@ -46,6 +56,9 @@ function calculateLeaveDays(startDate, endDate, policy = {}) {
  * because they fall on a working day: { numberOfDays, excludedHolidays }.
  */
 function calculateLeaveDayBreakdown(startDate, endDate, policy = {}) {
+  if (isRangeTooLong(startDate, endDate)) {
+    throw new RangeError(`Leave ranges are limited to ${MAX_RANGE_DAYS} days`);
+  }
   const {
     timezone = 'UTC',
     holidays = [],
@@ -249,6 +262,8 @@ function formatDateRangeForDisplay(startDate, endDate, timezone = 'UTC') {
 module.exports = {
   calculateLeaveDays,
   calculateLeaveDayBreakdown,
+  isRangeTooLong,
+  MAX_RANGE_DAYS,
   validateLeaveDates,
   findApprover,
   getHolidaysInRange,
