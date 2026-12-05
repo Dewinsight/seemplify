@@ -7,6 +7,7 @@ const { buildNigeriaStarterTemplate } = require('../payTemplateStarters');
 // save path, validators and middleware run.
 describe('PayTemplate versioning', () => {
   let storedVersions;
+  let storedTemplates;
 
   beforeEach(() => {
     storedVersions = [];
@@ -22,8 +23,26 @@ describe('PayTemplate versioning', () => {
       };
       return chain;
     });
-    jest.spyOn(PayTemplate.collection, 'insertOne').mockImplementation(async (doc) => ({ acknowledged: true, insertedId: doc._id }));
-    jest.spyOn(PayTemplate.collection, 'updateOne').mockResolvedValue({ acknowledged: true, matchedCount: 1, modifiedCount: 1 });
+    storedTemplates = new Map();
+    jest.spyOn(PayTemplate.collection, 'insertOne').mockImplementation(async (doc) => {
+      storedTemplates.set(String(doc._id), { __v: doc.__v ?? 0 });
+      return { acknowledged: true, insertedId: doc._id };
+    });
+    jest.spyOn(PayTemplate.collection, 'updateOne').mockImplementation(async (where, update) => {
+      const stored = storedTemplates.get(String(where._id));
+      if (!stored || (where.__v !== undefined && where.__v !== stored.__v)) {
+        return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
+      }
+      stored.__v += update.$inc?.__v || 0;
+      return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
+    });
+    jest.spyOn(PayTemplate, 'findOne').mockImplementation((filter) => {
+      const stored = storedTemplates.get(String(filter._id));
+      const chain = {
+        select: () => chain, session: () => chain, lean: () => Promise.resolve(stored ? { ...stored } : null),
+      };
+      return chain;
+    });
   });
 
   afterEach(() => {
@@ -115,6 +134,57 @@ describe('PayTemplate versioning', () => {
     await expect(PayTemplateVersion.updateOne({ _id: version._id }, { version: 3 })).rejects.toThrow(/immutable/);
     await expect(PayTemplateVersion.findOneAndUpdate({ _id: version._id }, { version: 3 })).rejects.toThrow(/immutable/);
     await expect(PayTemplateVersion.deleteMany({})).rejects.toThrow(/immutable/);
+  });
+
+  test('finding 3: the template uses optimistic concurrency', () => {
+    expect(PayTemplate.schema.options.optimisticConcurrency).toBe(true);
+  });
+
+  test('finding 3: a duplicate version number becomes a typed conflict error', async () => {
+    const { PayTemplateConflictError } = PayTemplate;
+    expect(typeof PayTemplateConflictError).toBe('function');
+    PayTemplateVersion.collection.insertOne.mockImplementation(async () => {
+      throw Object.assign(new Error('E11000 duplicate key error collection: paytemplateversions'), { code: 11000 });
+    });
+    const error = await newTemplate().save().catch((caught) => caught);
+    expect(error).toBeInstanceOf(PayTemplateConflictError);
+    expect(error).toMatchObject({ code: 'PAY_TEMPLATE_CONFLICT', statusCode: 409 });
+  });
+
+  test('finding 3: saving a stale copy is a conflict and writes no version', async () => {
+    const { PayTemplateConflictError } = PayTemplate;
+    const template = newTemplate();
+    await template.save();
+    const editorA = PayTemplate.hydrate(template.toObject());
+    const editorB = PayTemplate.hydrate(template.toObject());
+
+    editorA.components.find((component) => component.code === 'nhf').formula = 'basic * 0.03';
+    await editorA.save();
+    expect(editorA.version).toBe(2);
+
+    editorB.components.find((component) => component.code === 'nsitf').formula = 'gross * 0.02';
+    const error = await editorB.save().catch((caught) => caught);
+    expect(error).toBeInstanceOf(PayTemplateConflictError);
+    expect(storedVersions.map((version) => version.version)).toEqual([1, 2]);
+  });
+
+  test('finding 3: a version-guarded update that matches nothing becomes a conflict', async () => {
+    const { PayTemplateConflictError } = PayTemplate;
+    const template = newTemplate();
+    await template.save();
+    PayTemplate.collection.updateOne.mockResolvedValue({ acknowledged: true, matchedCount: 0, modifiedCount: 0 });
+    template.status = 'archived';
+    const error = await template.save().catch((caught) => caught);
+    expect(error).toBeInstanceOf(PayTemplateConflictError);
+  });
+
+  test('finding 5: the content hash covers taxYear, payFrequency and currency', () => {
+    const base = buildNigeriaStarterTemplate({ organizationId: 'org-test' });
+    const hash = PayTemplate.computeContentHash(base);
+    expect(PayTemplate.computeContentHash({ ...base, taxYear: { startMonth: 4 } })).not.toBe(hash);
+    expect(PayTemplate.computeContentHash({ ...base, currency: 'GHS' })).not.toBe(hash);
+    expect(PayTemplate.computeContentHash({ ...base, payFrequency: 'weekly' })).not.toBe(hash);
+    expect(PayTemplate.computeContentHash({ ...base, name: 'Renamed' })).toBe(hash);
   });
 
   test('versions are unique per template and version number', () => {

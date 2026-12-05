@@ -469,3 +469,70 @@ describe('Exemption threshold', () => {
     expectAmount(run({ template, employeeInputs: inputs, period: { year: 2026, month: 1 } }), 'paye', 0);
   });
 });
+
+describe('Review fixes (PR #180)', () => {
+  test('finding 1: an all-zero opening YTD is treated as absent (fixture E stays 142,250.00)', () => {
+    const result = run({
+      period: { year: 2026, month: 7 },
+      employment: { startDate: '2026-07-01' },
+      openingYtd: { taxYear: 2026, periods: 0, taxable: 0, tax: 0 },
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+    expect(line(result, 'paye').trace).toMatchObject({ n: 1, openingTaxable: null });
+    expectAmount(result, 'paye', 142250);
+  });
+
+  test('finding 1: a non-zero opening YTD whose periods do not match the start date still warns', () => {
+    const result = run({
+      period: { year: 2026, month: 7 },
+      employment: { startDate: '2026-07-01' },
+      openingYtd: { taxYear: 2026, periods: 4, taxable: 3550000, tax: 569000 },
+    });
+    expect(result.warnings).toEqual([expect.objectContaining({ code: 'OPENING_YTD_PERIODS_MISMATCH' })]);
+  });
+
+  test('finding 2: an inactive component counts as 0 even when an input shares its name', () => {
+    const template = starter((draft) => {
+      draft.components.find((component) => component.code === 'housing').active = false;
+    });
+    const result = run({ template, period: { year: 2026, month: 1 } });
+    expect(result.errors).toEqual([]);
+    expect(result.lines.some((item) => item.code === 'housing')).toBe(false);
+    expect(result.totals.minor.gross).toBe(kobo(700000));
+    expectAmount(result, 'pension_ee', 56000);
+    expectAmount(result, 'pension_er', 70000);
+    expect(line(result, 'pension_ee').trace.values.housing).toBe(0);
+    expect(result.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'INACTIVE_REFERENCE', component: 'pension_ee' }),
+    ]));
+  });
+
+  test('finding 6: division by zero warns on the affected line', () => {
+    const template = starter((draft) => {
+      draft.inputs.push({ key: 'days', label: 'Days worked', type: 'number', scope: 'run', required: false });
+      draft.components.push({ code: 'prorated', name: 'Prorated', kind: 'info', formula: 'basic * days / days' });
+    });
+    const result = run({ template, period: { year: 2026, month: 1 } });
+    expect(result.errors).toEqual([]);
+    expectAmount(result, 'prorated', 0);
+    expect(line(result, 'prorated').warnings).toEqual([expect.objectContaining({ code: 'DIVISION_BY_ZERO' })]);
+    expect(result.warnings).toEqual([expect.objectContaining({ code: 'DIVISION_BY_ZERO', component: 'prorated' })]);
+    expect(line(result, 'basic').warnings).toBeUndefined();
+  });
+
+  test('finding 6: FormulaEngine keeps returning 0 for x / 0 for existing callers', () => {
+    const formulaEngine = require('../FormulaEngine');
+    expect(formulaEngine.evaluate('a / b', { a: 5, b: 0 })).toBe(0);
+    expect(formulaEngine.evaluate('a % b', { a: 5, b: 0 })).toBe(0);
+  });
+
+  test('finding 7: prototype names such as constructor are reserved', () => {
+    const template = starter((draft) => {
+      draft.components.push({ code: 'constructor', name: 'Odd', kind: 'earning', formula: '1', active: false });
+    });
+    expect(validateTemplate(template).errors).toEqual([
+      expect.objectContaining({ code: 'RESERVED_NAME', component: 'constructor' }),
+    ]);
+  });
+});

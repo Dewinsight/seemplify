@@ -44,6 +44,8 @@ const PERIOD_FIELDS = Object.freeze(['month', 'index', 'year']);
 const FORMULA_FUNCTIONS = Object.freeze(Object.keys(formulaEngine.functions));
 const RESERVED_NAMES = new Set([
   'gross', 'gross_taxable', 'period', 'ytd', 'true', 'false', 'null',
+  // Object.prototype names that the a-z code pattern can spell.
+  'constructor', 'prototype',
   ...FORMULA_FUNCTIONS,
 ]);
 const GROSS_NODE = '$gross';
@@ -645,11 +647,15 @@ function resolveOpening(openingYtd, periodInfo, errors, warnings) {
       return 0n;
     }
   };
-  return {
+  const opening = {
     periods: isBlank(openingYtd.periods) ? null : Number(openingYtd.periods),
     taxable: amount('taxable'),
     tax: amount('tax'),
   };
+  // A profile's default opening YTD is all zeros: that means "no prior
+  // employer", so periods count from employment start, not tax-year start.
+  if (!opening.periods && opening.taxable === 0n && opening.tax === 0n) return null;
+  return opening;
 }
 
 /** First period index (1..P) in this tax year for which the employee is paid. */
@@ -693,8 +699,8 @@ function bandTaxNumerator(amount, config, multiplier) {
   return { numerator, breakdown };
 }
 
-function evaluateNumber(expression, context) {
-  const value = formulaEngine.evaluate(expression, context);
+function evaluateNumber(expression, context, options) {
+  const value = formulaEngine.evaluate(expression, context, options);
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     const shown = typeof value === 'number' ? String(value) : (value === undefined ? 'nothing' : JSON.stringify(value));
     throw new Error(`result is ${shown}, not a finite number`);
@@ -834,13 +840,15 @@ function calculate({ template, employeeInputs, runInputs, ytd, period, employmen
 
   const ytdContext = {};
   for (const [code, minor] of Object.entries(ytdState.components)) ytdContext[code] = minorToNumber(minor);
-  const context = {
-    ...inputValues,
+  // Null prototype: a name can only resolve to something this engine put here.
+  const context = Object.assign(Object.create(null), inputValues, {
     period: { month: periodInfo.month, index: periodInfo.index, year: periodInfo.year },
     ytd: ytdContext,
-  };
+  });
+  // A turned-off component counts as 0 everywhere, even where an input has the
+  // same name (e.g. an inactive `housing` must not feed pension).
   for (const component of plan.componentsByCode.values()) {
-    if (!component.active && !(component.code in context)) context[component.code] = 0;
+    if (!component.active) context[component.code] = 0;
   }
 
   const amounts = new Map();
@@ -881,16 +889,20 @@ function calculate({ template, employeeInputs, runInputs, ytd, period, employmen
       trace: null,
     };
 
+    const divisionsByZero = [];
+    const evaluationOptions = {
+      onDivisionByZero: ({ operator }) => divisionsByZero.push(operator),
+    };
     try {
       if (component.kind === 'tax') {
         const config = plan.taxConfigs.get(component.code);
         const taxableExpression = component.tax.taxableFormula;
-        const rawTaxable = evaluateNumber(taxableExpression, context);
+        const rawTaxable = evaluateNumber(taxableExpression, context, evaluationOptions);
         const taxableMinor = floatToMinor(rawTaxable, 1n);
         let exempt = false;
         let exemptValues = null;
         if (!isBlank(component.tax.exemptWhenFormula)) {
-          exempt = !!formulaEngine.evaluate(component.tax.exemptWhenFormula, context);
+          exempt = !!formulaEngine.evaluate(component.tax.exemptWhenFormula, context, evaluationOptions);
           exemptValues = referencedValues(component.tax.exemptWhenFormula, context);
         }
         const tax = calculateTax({ component, config, taxableMinor, exempt, periodInfo, startIndex, opening, ytdState, unitMinor });
@@ -934,7 +946,7 @@ function calculate({ template, employeeInputs, runInputs, ytd, period, employmen
           });
         }
       } else {
-        const raw = evaluateNumber(component.formula, context);
+        const raw = evaluateNumber(component.formula, context, evaluationOptions);
         const minor = floatToMinor(raw, unitMinor);
         line.amountMinor = Number(minor);
         line.amount = minorToNumber(minor);
@@ -952,6 +964,11 @@ function calculate({ template, employeeInputs, runInputs, ytd, period, employmen
       result.errors.push(issue('FORMULA_ERROR', `Component "${component.code}" could not be calculated: ${error.message}`, { component: component.code }));
       amounts.set(component.code, 0n);
       context[component.code] = 0;
+    }
+    if (divisionsByZero.length > 0) {
+      const warning = issue('DIVISION_BY_ZERO', `Component "${component.code}" divided by zero ${divisionsByZero.length === 1 ? 'once' : `${divisionsByZero.length} times`}; each such division counted as 0`, { component: component.code });
+      line.warnings = [warning];
+      result.warnings.push(warning);
     }
     lineByCode.set(component.code, line);
   }

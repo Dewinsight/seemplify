@@ -269,27 +269,35 @@ function truthy(value) {
   return !!value;
 }
 
-function evaluateNode(node, context, functions) {
+function evaluateNode(node, context, functions, options = {}) {
   switch (node.type) {
     case 'literal':
       return node.value;
     case 'identifier':
       return resolvePath(context, node.path);
     case 'unary': {
-      const value = evaluateNode(node.argument, context, functions);
+      const value = evaluateNode(node.argument, context, functions, options);
       if (node.operator === '!') return !truthy(value);
       if (node.operator === '-') return -Number(value || 0);
       throw new Error(`Unsupported unary operator ${node.operator}`);
     }
     case 'binary': {
-      const left = evaluateNode(node.left, context, functions);
-      const right = evaluateNode(node.right, context, functions);
+      const left = evaluateNode(node.left, context, functions, options);
+      const right = evaluateNode(node.right, context, functions, options);
       switch (node.operator) {
         case '+': return Number(left || 0) + Number(right || 0);
         case '-': return Number(left || 0) - Number(right || 0);
         case '*': return Number(left || 0) * Number(right || 0);
-        case '/': return Number(right || 0) === 0 ? 0 : Number(left || 0) / Number(right || 0);
-        case '%': return Number(right || 0) === 0 ? 0 : Number(left || 0) % Number(right || 0);
+        case '/':
+        case '%':
+          if (Number(right || 0) === 0) {
+            // x / 0 and x % 0 stay 0 for existing callers; opt-in callers are told.
+            if (typeof options.onDivisionByZero === 'function') options.onDivisionByZero({ operator: node.operator });
+            return 0;
+          }
+          return node.operator === '/'
+            ? Number(left || 0) / Number(right || 0)
+            : Number(left || 0) % Number(right || 0);
         case '>': return left > right;
         case '>=': return left >= right;
         case '<': return left < right;
@@ -307,7 +315,7 @@ function evaluateNode(node, context, functions) {
       if (typeof fn !== 'function') {
         throw new Error(`Unsupported formula function "${node.callee}"`);
       }
-      return fn(...node.arguments.map((argument) => evaluateNode(argument, context, functions)));
+      return fn(...node.arguments.map((argument) => evaluateNode(argument, context, functions, options)));
     }
     default:
       throw new Error(`Unsupported AST node "${node.type}"`);
@@ -344,10 +352,14 @@ class FormulaEngine {
     return ast;
   }
 
-  evaluate(expression = '', context = {}) {
+  /**
+   * options.onDivisionByZero (optional): called when a `/` or `%` has a zero
+   * divisor. The result is still 0, as before.
+   */
+  evaluate(expression = '', context = {}, options = {}) {
     const ast = this.compile(expression);
     if (!ast) return undefined;
-    return evaluateNode(ast, context, this.functions);
+    return evaluateNode(ast, context, this.functions, options || {});
   }
 }
 
