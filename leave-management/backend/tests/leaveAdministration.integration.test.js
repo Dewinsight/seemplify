@@ -7,6 +7,7 @@ const leaveBalanceRoutes = require('../routes/leaveBalances');
 const leaveRequestRoutes = require('../routes/leaveRequests');
 const leaveTypeRoutes = require('../routes/leaveTypes');
 const { errorHandler } = require('../middleware/errorHandler');
+const { createLeaveRequestLimiter } = require('../middleware/rateLimiter');
 const emailService = require('../services/emailService');
 const {
   AuditLog,
@@ -95,6 +96,8 @@ describe('leave administration API', () => {
 
   beforeEach(async () => {
     await Promise.all(Object.values(mongoose.connection.collections).map((collection) => collection.deleteMany({})));
+    // Each test starts with a fresh hourly create limit, like it starts with an empty database.
+    createLeaveRequestLimiter.resetKey('employee-a-create-leave');
     await Promise.all([
       LeavePolicy.findOrCreate('org-a', 'Organization A'),
       LeavePolicy.findOrCreate('org-b', 'Organization B'),
