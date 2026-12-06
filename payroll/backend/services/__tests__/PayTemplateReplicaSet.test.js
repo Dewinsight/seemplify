@@ -171,8 +171,32 @@ describe('PayTemplate versioning on a replica set', () => {
       expect(reason).toBeInstanceOf(PayTemplateConflictError);
       expect(reason).toMatchObject({ code: 'PAY_TEMPLATE_CONFLICT', statusCode: 409 });
     }
-    // A write conflict is labelled transient so session.withTransaction retries it.
-    expect(outcome.losers.some((reason) => reason.hasErrorLabel?.('TransientTransactionError'))).toBe(true);
+  });
+
+  test('a write conflict inside a caller transaction is a 409 labelled transient, every time', async () => {
+    // Deterministic: A's transaction holds uncommitted writes to the template
+    // and version 2 when B writes, so B always hits a write conflict (112).
+    const template = await create();
+    const [a, b] = await editors(template);
+    const sessionA = await mongoose.startSession();
+    const sessionB = await mongoose.startSession();
+    try {
+      sessionA.startTransaction();
+      a.$session(sessionA);
+      await a.save();
+      sessionB.startTransaction();
+      b.$session(sessionB);
+      const error = await b.save().catch((caught) => caught);
+      expect(error).toBeInstanceOf(PayTemplateConflictError);
+      expect(error.cause.code).toBe(112);
+      expect(error.hasErrorLabel('TransientTransactionError')).toBe(true);
+      await sessionB.abortTransaction().catch(() => {});
+      await sessionA.commitTransaction();
+    } finally {
+      await sessionA.endSession();
+      await sessionB.endSession();
+    }
+    expect((await versionsOf(template._id)).map((version) => version.createdBy)).toEqual(['hr-setup', 'editor-A']);
   });
 
   test('withTransaction retries a conflicting edit that reloads, so both edits land with no orphan', async () => {
@@ -221,6 +245,104 @@ describe('PayTemplate versioning on a replica set', () => {
     }).catch((caught) => caught).finally(() => session.endSession());
     expect(error).toBeInstanceOf(PayTemplateConflictError);
     expect((await versionsOf(template._id)).map((version) => version.version)).toEqual([1, 2]);
+  });
+
+  test('review #1/#5: our own commit failing with a write conflict is a 409, and the same document saves again', async () => {
+    const template = await create();
+    const doc = await PayTemplate.findById(template._id);
+    doc.name = 'Renamed after a failed commit';
+    const conflict = Object.assign(new Error('WriteConflict during commit'), { code: 112 });
+    const commit = jest.spyOn(mongoose.mongo.ClientSession.prototype, 'commitTransaction').mockRejectedValueOnce(conflict);
+    const error = await doc.save().catch((caught) => caught);
+    commit.mockRestore();
+    expect(error).toBeInstanceOf(PayTemplateConflictError);
+    expect(error.cause).toBe(conflict);
+    // Back to exactly what it was before save(): nothing was committed.
+    expect({ version: doc.version, v: doc.__v, isNew: doc.isNew, nameModified: doc.isModified('name') })
+      .toEqual({ version: 1, v: 0, isNew: false, nameModified: true });
+    expect((await PayTemplate.findById(template._id).lean()).name).not.toBe('Renamed after a failed commit');
+    await doc.save();
+    const state = await inspect(template._id, 1);
+    expect(state.template).toMatchObject({ name: 'Renamed after a failed commit', version: 2 });
+    expect(state.headMatches).toBe(true);
+    expect(state.orphans).toBe(0);
+  });
+
+  test('review #1: a commit with an unknown result is rethrown unchanged (label kept), not turned into a 409', async () => {
+    const template = await create();
+    const doc = await PayTemplate.findById(template._id);
+    doc.name = 'Commit result unknown';
+    const unknown = Object.assign(new Error('connection reset during commit'), {
+      name: 'MongoNetworkError', errorLabels: ['UnknownTransactionCommitResult'],
+    });
+    const commit = jest.spyOn(mongoose.mongo.ClientSession.prototype, 'commitTransaction').mockRejectedValueOnce(unknown);
+    const error = await doc.save().catch((caught) => caught);
+    commit.mockRestore();
+    expect(error).toBe(unknown);
+    expect(error).not.toBeInstanceOf(PayTemplateConflictError);
+  });
+
+  test('review #5: a new template whose commit failed is still new, so saving again creates it', async () => {
+    const doc = new PayTemplate(buildNigeriaStarterTemplate({ organizationId: 'org-rs-test', createdBy: 'hr-setup' }));
+    const commit = jest.spyOn(mongoose.mongo.ClientSession.prototype, 'commitTransaction')
+      .mockRejectedValueOnce(Object.assign(new Error('WriteConflict'), { code: 112 }));
+    await expect(doc.save()).rejects.toBeInstanceOf(PayTemplateConflictError);
+    commit.mockRestore();
+    expect(doc.isNew).toBe(true);
+    expect(await PayTemplate.findById(doc._id).lean()).toBeNull();
+    await doc.save();
+    expect(doc.version).toBe(1);
+    expect((await versionsOf(doc._id)).map((version) => version.version)).toEqual([1]);
+  });
+
+  test('review #3: a caller session with no transaction gets our own transaction, then the caller session back', async () => {
+    const template = await create();
+    const doc = await PayTemplate.findById(template._id);
+    doc.name = 'Saved with a plain session';
+    const plain = await mongoose.startSession();
+    const realCreate = PayTemplateVersion.create.bind(PayTemplateVersion);
+    let snapshotInTransaction = null;
+    const spy = jest.spyOn(PayTemplateVersion, 'create').mockImplementation(async (docs, options) => {
+      snapshotInTransaction = Boolean(options?.session?.inTransaction());
+      return realCreate(docs, options);
+    });
+    let sessionAfterSave;
+    try {
+      doc.$session(plain);
+      await doc.save();
+      sessionAfterSave = doc.$session();
+    } finally {
+      spy.mockRestore();
+      await plain.endSession();
+    }
+    expect(snapshotInTransaction).toBe(true);
+    expect(sessionAfterSave).toBe(plain);
+    const state = await inspect(template._id, 1);
+    expect(state.headMatches).toBe(true);
+  });
+
+  test('review #4: transaction support is waited for while connecting, and refused (503) with no connection', async () => {
+    const { supportsTransactions, PayTemplateUnavailableError } = PayTemplate;
+    const connecting = mongoose.createConnection(replSet.getUri('payroll_paytemplate_rs_probe'));
+    try {
+      expect(connecting.readyState).toBe(2);
+      await expect(supportsTransactions(connecting)).resolves.toBe(true);
+    } finally {
+      await connecting.close();
+    }
+    const never = mongoose.createConnection();
+    await expect(supportsTransactions(never)).rejects.toBeInstanceOf(PayTemplateUnavailableError);
+  });
+
+  test('QA r1 minor: query-level writes are blocked on a live connection and change nothing', async () => {
+    const template = await create();
+    await expect(PayTemplate.find({ _id: template._id }).updateOne({}, { $set: { name: 'bypass' } }))
+      .rejects.toMatchObject({ code: 'PAY_TEMPLATE_WRITE_BYPASS' });
+    await expect(PayTemplate.where({ _id: template._id }).findOneAndUpdate({}, { $set: { name: 'bypass' } }))
+      .rejects.toMatchObject({ code: 'PAY_TEMPLATE_WRITE_BYPASS' });
+    await expect(PayTemplate.find({ _id: template._id }).updateMany({}, { $set: { name: 'bypass' } }))
+      .rejects.toMatchObject({ code: 'PAY_TEMPLATE_WRITE_BYPASS' });
+    expect((await PayTemplate.findById(template._id).lean()).name).not.toBe('bypass');
   });
 
   test('an ordinary save still writes the template and its snapshot together', async () => {

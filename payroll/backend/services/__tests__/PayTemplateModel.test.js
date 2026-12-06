@@ -10,6 +10,9 @@ describe('PayTemplate versioning', () => {
   let storedTemplates;
 
   beforeEach(() => {
+    // No database: tell the model what the fake deployment supports, since it
+    // refuses to guess while the connection is closed.
+    PayTemplate.setTransactionSupportForTesting(PayTemplate.db, false);
     storedVersions = [];
     jest.spyOn(PayTemplateVersion.collection, 'insertOne').mockImplementation(async (doc) => {
       storedVersions.push(JSON.parse(JSON.stringify(doc)));
@@ -47,6 +50,7 @@ describe('PayTemplate versioning', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+    PayTemplate.setTransactionSupportForTesting(PayTemplate.db, undefined);
   });
 
   const newTemplate = () => new PayTemplate(buildNigeriaStarterTemplate({ organizationId: 'org-test', createdBy: 'user-hr-1' }));
@@ -144,11 +148,75 @@ describe('PayTemplate versioning', () => {
     const { PayTemplateConflictError } = PayTemplate;
     expect(typeof PayTemplateConflictError).toBe('function');
     PayTemplateVersion.collection.insertOne.mockImplementation(async () => {
-      throw Object.assign(new Error('E11000 duplicate key error collection: paytemplateversions'), { code: 11000 });
+      throw Object.assign(new Error('E11000 duplicate key error collection: paytemplateversions'), { code: 11000, keyPattern: { templateId: 1, version: 1 } });
     });
     const error = await newTemplate().save().catch((caught) => caught);
     expect(error).toBeInstanceOf(PayTemplateConflictError);
     expect(error).toMatchObject({ code: 'PAY_TEMPLATE_CONFLICT', statusCode: 409 });
+  });
+
+  test('review nit: an E11000 on any other index is not a version conflict', async () => {
+    const { PayTemplateConflictError } = PayTemplate;
+    const duplicate = Object.assign(new Error('E11000 duplicate key error index: organizationId_1_name_1'), { code: 11000, keyPattern: { organizationId: 1, name: 1 } });
+    PayTemplateVersion.collection.insertOne.mockRejectedValueOnce(duplicate);
+    const error = await newTemplate().save().catch((caught) => caught);
+    expect(error).not.toBeInstanceOf(PayTemplateConflictError);
+    expect(error).toBe(duplicate);
+  });
+
+  test('review #2: a transient error that is not a write conflict is rethrown unchanged, label kept', async () => {
+    const { PayTemplateConflictError } = PayTemplate;
+    const transient = Object.assign(new Error('NoSuchTransaction'), { code: 251, errorLabels: ['TransientTransactionError'] });
+    PayTemplateVersion.collection.insertOne.mockRejectedValueOnce(transient);
+    const error = await newTemplate().save().catch((caught) => caught);
+    expect(error).not.toBeInstanceOf(PayTemplateConflictError);
+    expect(error).toBe(transient);
+    expect(error.errorLabels).toEqual(['TransientTransactionError']);
+  });
+
+  test('review #4: with the deployment unknown and no connection, save() refuses (503) instead of assuming standalone', async () => {
+    PayTemplate.setTransactionSupportForTesting(PayTemplate.db, undefined);
+    expect(PayTemplate.db.readyState).not.toBe(1);
+    const error = await newTemplate().save().catch((caught) => caught);
+    expect(error).toBeInstanceOf(PayTemplate.PayTemplateUnavailableError);
+    expect(error).toMatchObject({ code: 'PAY_TEMPLATE_UNAVAILABLE', statusCode: 503 });
+    expect(storedVersions).toHaveLength(0);
+  });
+
+  describe('QA r2: a dropped connection', () => {
+    const conn = PayTemplate.db;
+    let restoreReadyState;
+    beforeEach(() => {
+      PayTemplate.setTransactionSupportForTesting(conn, true);
+      mongoose.set('bufferTimeoutMS', 60);
+      // The connection is down (readyState 0) at save time.
+      Object.defineProperty(conn, 'readyState', { configurable: true, get: () => 0, set: () => {} });
+      restoreReadyState = () => { delete conn.readyState; };
+    });
+    afterEach(() => {
+      restoreReadyState();
+      mongoose.set('bufferTimeoutMS', undefined);
+    });
+
+    test('save() waits no longer than bufferTimeoutMS, then refuses with a 503 and writes nothing', async () => {
+      const startSession = jest.spyOn(conn, 'startSession');
+      const started = Date.now();
+      const error = await newTemplate().save().catch((caught) => caught);
+      expect(error).toBeInstanceOf(PayTemplate.PayTemplateUnavailableError);
+      expect(error).toMatchObject({ code: 'PAY_TEMPLATE_UNAVAILABLE', statusCode: 503 });
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(startSession).not.toHaveBeenCalled();
+      expect(storedVersions).toHaveLength(0);
+      expect(conn.listenerCount('connected')).toBe(0);
+    }, 5000);
+
+    test('a connection that comes back within the limit is used', async () => {
+      const session = { id: 'synthetic-session' };
+      jest.spyOn(conn, 'startSession').mockResolvedValue(session);
+      const waiting = PayTemplate.startSessionWithin(conn);
+      conn.emit('connected');
+      await expect(waiting).resolves.toBe(session);
+    });
   });
 
   test('finding 3: saving a stale copy is a conflict and writes no version', async () => {
@@ -190,5 +258,41 @@ describe('PayTemplate versioning', () => {
   test('versions are unique per template and version number', () => {
     const entry = PayTemplateVersion.schema.indexes().find(([keys]) => keys.templateId === 1 && keys.version === 1);
     expect(entry[1]).toMatchObject({ unique: true });
+  });
+});
+
+// QA r3 #2: the write deadline. The end-to-end proof (a frozen server, no late
+// commit) is in payTemplatesRouteReplicaSet.test.js; this covers the rules.
+describe('PayTemplate write deadline (QA r3)', () => {
+  test('a timeout before any commit says nothing was saved; after the commit was sent, it says unconfirmed', () => {
+    const deadline = PayTemplate.createWriteDeadline(PayTemplate.db, 1000);
+    for (const phase of ['before-write', 'in-transaction']) {
+      deadline.phase = phase;
+      expect(deadline.timeoutError()).toMatchObject({ code: 'PAY_TEMPLATE_UNAVAILABLE', statusCode: 503, outcome: 'not_saved' });
+    }
+    for (const phase of ['committing', 'unconfirmed']) {
+      deadline.phase = phase;
+      expect(deadline.timeoutError()).toMatchObject({ statusCode: 503, outcome: 'unknown' });
+    }
+  });
+
+  test('raceDeadline answers 503 at the limit while the work is still pending, and passes results through in time', async () => {
+    const pending = new Promise(() => {});
+    const started = Date.now();
+    await expect(PayTemplate.raceDeadline(pending, PayTemplate.createWriteDeadline(PayTemplate.db, 80)))
+      .rejects.toMatchObject({ code: 'PAY_TEMPLATE_UNAVAILABLE', outcome: 'not_saved' });
+    expect(Date.now() - started).toBeLessThan(1000);
+    await expect(PayTemplate.raceDeadline(Promise.resolve('done'), PayTemplate.createWriteDeadline(PayTemplate.db, 1000))).resolves.toBe('done');
+  });
+
+  test('the default limit is Mongoose\'s bufferTimeoutMS', () => {
+    const previous = mongoose.get('bufferTimeoutMS');
+    mongoose.set('bufferTimeoutMS', 2500);
+    try {
+      expect(PayTemplate.createWriteDeadline(PayTemplate.db).remaining()).toBeGreaterThan(2000);
+      expect(PayTemplate.createWriteDeadline(PayTemplate.db).remaining()).toBeLessThanOrEqual(2500);
+    } finally {
+      mongoose.set('bufferTimeoutMS', previous);
+    }
   });
 });

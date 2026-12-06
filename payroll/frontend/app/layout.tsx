@@ -8,6 +8,7 @@ import { useUserContext, useOrganizations } from '@/lib/hooks';
 import { authApi, handleAuthCallback } from '@/lib/api';
 import { resolveIdpUrl } from '@/lib/runtimeConfig';
 import { exitPayrollToHub } from '@/lib/productExit';
+import { confirmLeave } from '@/lib/leaveGuard';
 import { PayrollViewModeProvider, PayrollViewMode } from '@/context/PayrollViewModeContext';
 import PageGuide from '@/components/PageGuide';
 import ThemePreferenceMenu from '@/components/ThemePreferenceMenu';
@@ -35,6 +36,7 @@ import {
   Coins,
   ChevronRight,
   Contact,
+  FileStack,
 } from 'lucide-react';
 
 function cn(...classes: (string | boolean | undefined)[]) {
@@ -119,6 +121,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   const setViewMode = (mode: PayrollViewMode) => {
     if (!isHRAdmin) return;
+    // Leaving an admin page: ask first if it has unsaved changes.
+    if (mode === 'personal' && pathname.startsWith('/admin') && !confirmLeave()) return;
 
     setOpenDropdown(null);
     setOrgMenuOpen(false);
@@ -251,6 +255,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       name: 'Settings',
       icon: Settings,
       items: [
+        { name: 'Pay Templates', href: '/admin/settings/pay-templates', icon: FileStack },
         { name: 'Legal Employers', href: '/admin/settings/employer-entities', icon: Building2 },
         { name: 'Tax Rules', href: '/admin/settings/tax', icon: Calculator },
         { name: 'Currencies', href: '/admin/currencies', icon: Coins },
@@ -284,12 +289,12 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <nav className="fixed top-0 left-0 right-0 z-50 border-b border-zinc-800/60 bg-zinc-950">
               <div className="mx-auto px-4 lg:px-8">
                 <div className="flex h-16 items-center justify-between">
-                  <Link href="https://seemplifyai.com" className="flex items-center gap-3 group">
+                  <Link href="https://seemplifyai.com" aria-label="Payroll Management by Seemplify" className="flex items-center gap-3 group">
                     <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-amber-500/25 bg-amber-500/10 text-amber-500">
                       <DollarSign className="h-5 w-5" />
                     </div>
                     <div className="hidden sm:block">
-                      <div className="text-sm font-semibold text-white">Payroll Management</div>
+                      <div className="text-sm font-semibold text-white">Payroll Management</div>{' '}
                       <div className="text-xs text-zinc-400">by Seemplify</div>
                     </div>
                   </Link>
@@ -482,7 +487,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                         </div>
                         <div className="hidden lg:block text-left">
                           <div className="text-sm font-medium text-white truncate max-w-[120px]">{userName}</div>
-                          <div className="text-xs text-zinc-500 truncate max-w-[120px]">{userEmail}</div>
+                          <div className="text-xs text-zinc-400 truncate max-w-[120px]">{userEmail}</div>
                         </div>
                         <ChevronDown className="hidden lg:block h-4 w-4 text-zinc-500" />
                       </button>
