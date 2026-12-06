@@ -209,7 +209,11 @@ test.describe('public holiday dialogs', () => {
   test('delete buttons stay on screen at 320x256 with long names', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 256 });
     await openPanel(page, []);
-    await expect(page.getByText('Holiday changes apply to new leave requests. Requests already made keep the days they were charged.', { exact: false })).toBeVisible();
+    const banner = page.getByText('Holiday changes apply to new leave requests. If you add a holiday, pending requests are corrected when approved. For approved requests, give the days back in', { exact: false });
+    await expect(banner).toBeVisible();
+    await expect(banner.getByRole('link', { name: 'Holiday corrections' })).toBeVisible();
+    // The banner must fit the narrow screen: no sideways scroll.
+    expect(await banner.evaluate((el) => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= 320)).toBe(true);
     await expect(page.getByText('including requests already made')).toHaveCount(0);
     for (const name of [LONG_NAME, LONG_SPACED_NAME]) {
       await page.getByRole('button', { name: `Delete ${name}` }).click();

@@ -6,7 +6,9 @@ const { MongoMemoryReplSet } = require('mongodb-memory-server');
 const leavePolicyRoutes = require('../routes/leavePolicies');
 const leaveRequestRoutes = require('../routes/leaveRequests');
 const { errorHandler } = require('../middleware/errorHandler');
-const { easterSunday, buildNigeriaHolidays } = require('../services/holidayPresets');
+const {
+  easterSunday, buildNigeriaHolidays, NG_EID_DATES, NG_EID_EXTRA_DAYS, NG_EID_NAMES,
+} = require('../services/holidayPresets');
 const {
   AuditLog,
   IntegrationDelivery,
@@ -608,6 +610,33 @@ describe('public holidays administration API', () => {
       expect(eidDays(2028)).toHaveLength(3);
       expect(buildNigeriaHolidays(2026).holidays.filter((holiday) => holiday.name.startsWith('Eid'))
         .every((holiday) => holiday.needsConfirmation && !holiday.isRecurring)).toBe(true);
+    });
+
+    test('moving Eid-el-Fitr onto its second declared day is refused', async () => {
+      const added = byName((await loadPreset(2026)).body.added);
+
+      const response = await api('put', `/holidays/${added['Eid-el-Fitr'].id}`).send({ date: '2026-03-19' });
+
+      expect(response.status).toBe(400);
+      expect(response.body.code).toBe('DUPLICATE_HOLIDAY');
+      const stored = byName((await storedHolidays()).map((holiday) => ({ ...holiday, date: holiday.date.toISOString().slice(0, 10) })));
+      expect(stored['Eid-el-Fitr'].date).toBe('2026-03-20');
+      expect(stored['Eid-el-Fitr holiday'].date).toBe('2026-03-19');
+    });
+
+    // The preset skips a date that is already taken and lists it as already there, the
+    // same as on a rerun. An Eid on Workers' Day or Democracy Day would vanish quietly, so the
+    // table must keep every preset date apart. When a new Eid date fails this, add it
+    // as a second day of the fixed holiday or report it in the preset summary.
+    test.each(Object.keys(NG_EID_DATES).map(Number))('no %i preset date falls on another preset holiday', (year) => {
+      const { holidays } = buildNigeriaHolidays(year);
+      const byDate = new Map();
+      for (const holiday of holidays) byDate.set(holiday.date, [...(byDate.get(holiday.date) || []), holiday.name]);
+      const clashes = [...byDate].filter(([, names]) => names.length > 1);
+
+      expect(clashes).toEqual([]);
+      const eidCount = Object.keys(NG_EID_NAMES).length + (NG_EID_EXTRA_DAYS[year] || []).length;
+      expect(holidays.filter((holiday) => holiday.name.startsWith('Eid'))).toHaveLength(eidCount);
     });
 
     test('only touches the calling organization', async () => {

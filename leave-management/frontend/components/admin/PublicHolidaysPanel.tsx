@@ -627,10 +627,12 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
       </div>
 
       <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-        Holiday changes apply to new leave requests. Requests already made keep the days they were charged.{' '}
+        {/* Approval recounts a pending request and lowers the charge if a holiday was added
+            (findHolidayOvercharges in leaveRequests.js). Approved requests need a manual correction. */}
+        Holiday changes apply to new leave requests. If you add a holiday, pending requests are corrected when approved.{' '}
         {onOpenHolidayCorrections
-          ? <>If a new holiday falls on a day someone was already charged for, give it back in{' '}<a href="/admin?tab=holiday-corrections" onClick={(event) => { event.preventDefault(); onOpenHolidayCorrections(); }} className="font-medium underline underline-offset-2">Holiday corrections</a>.</>
-          : 'If a new holiday falls on a day someone was already charged for, someone who can manage leave can give it back in Holiday corrections.'}
+          ? <>For approved requests, give the days back in{' '}<a href="/admin?tab=holiday-corrections" onClick={(event) => { event.preventDefault(); onOpenHolidayCorrections(); }} className="font-medium underline underline-offset-2">Holiday corrections</a>.</>
+          : 'For approved requests, someone who can manage leave can give the days back in Holiday corrections.'}
       </p>
 
       <div className="flex flex-wrap items-center justify-between gap-3">

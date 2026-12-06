@@ -59,6 +59,12 @@ const NG_FIXED_HOLIDAYS = [
 //         published by public holiday calendars (timeanddate.com,
 //         officeholidays.com). Nothing has been declared yet, so there are no
 //         extra days; HR adds any second day once it is announced.
+//
+// Every Eid date must differ from the fixed holidays, Easter days and other Eid
+// days. The preset skips a date that is already taken and reports it as already
+// there, so an Eid on Workers' Day or Democracy Day would be dropped quietly. The table test
+// "no <year> preset date falls on another preset holiday" fails if that happens;
+// then add the Eid as an extra day or report the clash in the preset summary.
 const NG_EID_DATES = {
   2026: { fitr: '2026-03-20', kabir: '2026-05-27', maulud: '2026-08-26' },
   2027: { fitr: '2027-03-10', kabir: '2027-05-17', maulud: '2027-08-15' },
@@ -128,6 +134,7 @@ module.exports = {
   MAX_PRESET_YEAR,
   NG_EID_DATES,
   NG_EID_EXTRA_DAYS,
+  NG_EID_NAMES,
   easterSunday,
   buildNigeriaHolidays,
   isSupportedPresetYear,
