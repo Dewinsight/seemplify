@@ -217,7 +217,7 @@ test.describe('public holiday dialogs', () => {
       await expect(dialog.getByRole('button', { name: 'Delete holiday' }), name).toBeInViewport({ ratio: 1 });
       const layout = await dialog.evaluate((panel) => {
         const title = panel.querySelector('h3') as HTMLElement;
-        const body = title.parentElement as HTMLElement;
+        const body = panel.firstElementChild as HTMLElement;
         return { bodyHeight: body.clientHeight, titleOverflow: title.scrollWidth - title.clientWidth, scrolls: getComputedStyle(body).overflowY };
       });
       expect(layout.bodyHeight, name).toBeGreaterThanOrEqual(100);
@@ -227,6 +227,97 @@ test.describe('public holiday dialogs', () => {
       await expect(dialog).toBeHidden();
     }
   });
+});
+
+// axe-core ships with the frontend's lint tooling; it is injected straight
+// into the page so no extra test dependency is needed.
+async function axeViolations(page: Page, selector: string) {
+  await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+  return page.evaluate(async (sel) => {
+    const result = await (window as unknown as { axe: { run: (context: string) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> } })
+      .axe.run(sel);
+    return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`);
+  }, selector);
+}
+
+test.describe('QA round 6: scrolling dialog bodies work by keyboard', () => {
+  for (const viewport of [{ width: 683, height: 330 }, { width: 320, height: 256 }]) {
+    test(`delete dialog with a 100-character name at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await openPanel(page, []);
+      await page.getByRole('button', { name: `Delete ${LONG_NAME}` }).click();
+      const dialog = page.getByRole('alertdialog');
+      const keep = dialog.getByRole('button', { name: 'Keep holiday' });
+      const remove = dialog.getByRole('button', { name: 'Delete holiday' });
+      // Initial focus is unchanged.
+      await expect(keep).toBeFocused();
+
+      expect(await axeViolations(page, '[role="alertdialog"]')).toEqual([]);
+
+      if (viewport.height > 256) {
+        // QA saw 29 px of scrolling here. The smaller short-screen title now
+        // fits, so the body needs no scrolling and adds no tab stop.
+        expect(await dialog.evaluate((panel) => {
+          const body = panel.firstElementChild as HTMLElement;
+          return body.scrollHeight - body.clientHeight;
+        })).toBeLessThanOrEqual(1);
+        await expect(dialog.getByRole('region')).toHaveCount(0);
+        return;
+      }
+
+      // The body scrolls here, so it is a named region in the Tab cycle:
+      // body, Keep holiday, Delete holiday, then back to the body.
+      const region = dialog.getByRole('region', { name: `Delete ${LONG_NAME}?` });
+      await expect(region).toHaveAttribute('tabindex', '0');
+      await page.keyboard.press('Shift+Tab');
+      await expect(region).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(keep).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(remove).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(region).toBeFocused();
+      expect(await region.evaluate((node) => getComputedStyle(node).boxShadow), 'focus ring').not.toBe('none');
+
+      const scrollTop = () => region.evaluate((node) => node.scrollTop);
+      const maxScroll = await region.evaluate((node) => node.scrollHeight - node.clientHeight);
+      expect(maxScroll).toBeGreaterThan(0);
+      expect(await scrollTop()).toBe(0);
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(scrollTop).toBeGreaterThan(0);
+      await page.keyboard.press('PageDown');
+      await page.keyboard.press('PageDown');
+      await expect.poll(scrollTop).toBeGreaterThanOrEqual(maxScroll - 1);
+      await expect(dialog.getByText('Requests already made keep the days they were charged.')).toBeInViewport({ ratio: 1 });
+      await expect(dialog).toBeVisible();
+
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+    });
+  }
+
+  test('a delete dialog that fits adds no extra tab stop', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openPanel(page, []);
+    await page.getByRole('button', { name: `Delete ${LONG_SPACED_NAME}` }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByRole('button', { name: 'Keep holiday' })).toBeFocused();
+    await expect(dialog.getByRole('region')).toHaveCount(0);
+    await page.keyboard.press('Shift+Tab');
+    await expect(dialog.getByRole('button', { name: 'Delete holiday' })).toBeFocused();
+    expect(await axeViolations(page, '[role="alertdialog"]')).toEqual([]);
+  });
+
+  for (const viewport of [{ width: 683, height: 330 }, { width: 320, height: 256 }]) {
+    test(`add dialog with the replace warning has no axe violations at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await openPanel(page, [], { ...oneOffChristmas, name: LONG_NAME });
+      const dialog = await fillYearlyChristmas(page);
+      await dialog.getByRole('button', { name: 'Add holiday' }).click();
+      await expect(dialog.getByRole('group', { name: /already has a holiday for one year only/ })).toBeFocused();
+      expect(await axeViolations(page, '[role="dialog"]')).toEqual([]);
+    });
+  }
 });
 
 test.describe('double click on Add holiday', () => {

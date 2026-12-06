@@ -131,6 +131,27 @@ function useModalFocus(onClose: () => void) {
   return { dialogRef, initialFocusRef, returnFocusRef };
 }
 
+// Whether an element's content is taller than the element, kept up to date as
+// the window or the content changes size. A scrolling area with no focusable
+// content inside must itself be focusable, or keyboard users can't scroll it.
+// The element's content should sit in one wrapper child, which is watched so
+// that content appearing later (an error message) is noticed too.
+function useOverflowsVertically<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () => setOverflows(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, overflows] as const;
+}
+
 type FormErrors = { name?: string; date?: string; form?: string };
 
 function HolidayFormDialog({
@@ -393,6 +414,7 @@ function DeleteHolidayDialog({
   const [error, setError] = useState('');
   const { dialogRef, initialFocusRef, returnFocusRef } = useModalFocus(() => { if (!deleting) onClose(); });
   const ids = useId();
+  const [bodyRef, bodyScrolls] = useOverflowsVertically<HTMLDivElement>();
   const when = holiday.isRecurring
     ? `${formatHolidayDate(holiday.date, { day: 'numeric', month: 'long' })} every year`
     : formatHolidayDate(holiday.date, { day: 'numeric', month: 'long', year: 'numeric' });
@@ -418,11 +440,20 @@ function DeleteHolidayDialog({
     <div className={DIALOG_OVERLAY}>
       <div ref={dialogRef} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby={`${ids}-title`} aria-describedby={`${ids}-body`} className={DIALOG_PANEL}>
         {/* The title holds the holiday name, which can be long, so it scrolls
-            with the body and the buttons below always stay on screen. */}
-        <div className={cn(DIALOG_BODY, 'pt-5 sm:pt-6')}>
-          <h3 id={`${ids}-title`} className="text-lg font-semibold [overflow-wrap:anywhere]">Delete {holiday.name}?</h3>
-          <p id={`${ids}-body`} className="mt-2 text-sm text-muted-foreground">New leave requests will count {when} as a working day. Requests already made keep the days they were charged.</p>
-          {error && <p role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+            with the body and the buttons below always stay on screen. When
+            the body has to scroll it joins the Tab order (before Keep
+            holiday) so the arrow and Page keys can scroll it. On short
+            screens the title is smaller so there is less to scroll. */}
+        <div
+          ref={bodyRef}
+          {...(bodyScrolls ? { tabIndex: 0, role: 'region', 'aria-labelledby': `${ids}-title` } : {})}
+          className={cn(DIALOG_BODY, 'pt-5 sm:pt-6 [@media(max-height:480px)]:pt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring')}
+        >
+          <div>
+            <h3 id={`${ids}-title`} className="text-lg font-semibold [overflow-wrap:anywhere] [@media(max-height:480px)]:text-base">Delete {holiday.name}?</h3>
+            <p id={`${ids}-body`} className="mt-2 text-sm text-muted-foreground">New leave requests will count {when} as a working day. Requests already made keep the days they were charged.</p>
+            {error && <p role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+          </div>
         </div>
         <div className={cn(DIALOG_FOOTER, 'mt-4')}>
           <Button ref={(node) => { initialFocusRef.current = node; }} type="button" variant="outline" onClick={() => { if (!deletingRef.current) onClose(); }} aria-disabled={deleting} className={cn(deleting && 'cursor-not-allowed opacity-50')}>Keep holiday</Button>
