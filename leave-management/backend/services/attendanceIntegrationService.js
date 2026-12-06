@@ -63,7 +63,7 @@ function buildPerformanceLeaveData(data) {
 function attendanceEnvelope(event, data, eventId) {
   return {
     schemaVersion: '1.0', eventId, event, organizationId: data.organizationId,
-    subjectId: data.userId, occurredAt: new Date().toISOString(), correlationId: eventId, idempotencyKey: eventId, data,
+    subjectId: data.userId || null, occurredAt: new Date().toISOString(), correlationId: eventId, idempotencyKey: eventId, data,
   };
 }
 
@@ -117,10 +117,14 @@ function performanceRequestHeaders(serializedBody, now = new Date(), environment
   return headers;
 }
 
-async function persistAttendanceEvent(event, data, eventId) {
-  const payload = attendanceEnvelope(event, data, eventId);
+function attendanceSignature(serializedBody) {
   const secret = process.env.LEAVE_WEBHOOK_SECRET || 'your-leave-webhook-secret-key';
-  const signature = crypto.createHmac('sha256', secret).update(JSON.stringify(payload)).digest('hex');
+  return crypto.createHmac('sha256', secret).update(serializedBody).digest('hex');
+}
+
+async function persistAttendanceEvent(event, data, eventId, session) {
+  const payload = attendanceEnvelope(event, data, eventId);
+  const signature = attendanceSignature(JSON.stringify(payload));
   return IntegrationDelivery.findOneAndUpdate(
     { eventId },
     {
@@ -133,7 +137,7 @@ async function persistAttendanceEvent(event, data, eventId) {
         signature,
       },
     },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
+    { upsert: true, new: true, setDefaultsOnInsert: true, session }
   );
 }
 
@@ -162,10 +166,10 @@ function kickDeliveryWorker() {
   deliverPendingAttendanceEvents().catch(error => console.error('Leave event delivery error:', error));
 }
 
-async function queueAttendanceEvent(event, data, eventKey) {
+async function queueAttendanceEvent(event, data, eventKey, { session } = {}) {
   const eventId = eventKey || `${event}:${data.organizationId}:${data.leaveId || data.holidayId}:${new Date(data.updatedAt || Date.now()).toISOString()}`;
-  const delivery = await persistAttendanceEvent(event, data, eventId);
-  kickDeliveryWorker();
+  const delivery = await persistAttendanceEvent(event, data, eventId, session);
+  if (!session) kickDeliveryWorker();
   return delivery;
 }
 
@@ -212,7 +216,7 @@ async function deliverPendingAttendanceEvents(limit = 25) {
           ? performanceRequestHeaders(serializedBody)
           : {
             'content-type': 'application/json',
-            'x-leave-signature': delivery.signature,
+            'x-leave-signature': attendanceSignature(serializedBody),
             'x-leave-event': delivery.event,
           };
         const response = await fetch(delivery.endpoint, {

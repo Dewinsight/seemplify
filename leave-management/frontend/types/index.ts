@@ -310,6 +310,13 @@ export interface PublicHolidayInput {
   isRecurring: boolean;
 }
 
+export interface HolidayImportRow {
+  line: number;
+  date: string;
+  name: string;
+  errors: string[];
+}
+
 export interface HolidayPresetResult {
   year: number;
   calendar: string;

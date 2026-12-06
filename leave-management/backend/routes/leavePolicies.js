@@ -1,5 +1,6 @@
 const express = require('express');
 const mongoose = require('mongoose');
+const { parse } = require('csv-parse/sync');
 const router = express.Router();
 
 const { LeavePolicy } = require('../models');
@@ -11,7 +12,7 @@ const {
   AppError,
 } = require('../middleware');
 const { logLeavePolicyUpdated, logPublicHolidayChanged } = require('../services/auditService');
-const { queueAttendanceEvent } = require('../services/attendanceIntegrationService');
+const { deliverPendingAttendanceEvents, queueAttendanceEvent } = require('../services/attendanceIntegrationService');
 const { getPolicyLeaveTypes, LEGACY_POLICY_FIELDS } = require('../services/leaveEntitlementService');
 const {
   MIN_PRESET_YEAR,
@@ -283,8 +284,8 @@ function attendanceHolidayPayload(organizationId, holiday, status, updatedAt) {
   };
 }
 
-async function loadPolicyForHolidays(req) {
-  const policy = await LeavePolicy.findOne({ organizationId: req.organizationId });
+async function loadPolicyForHolidays(req, session) {
+  const policy = await LeavePolicy.findOne({ organizationId: req.organizationId }).session(session || null);
   if (!policy) throw new AppError('Leave policy not found', 404, 'NOT_FOUND');
   return policy;
 }
@@ -487,6 +488,123 @@ router.delete('/holidays',
 );
 
 const normalizeName = (name) => String(name || '').toLowerCase().replace(/[^a-z]/g, '');
+
+function previewHolidayImport({ year, csv }, existingHolidays) {
+  if (!isSupportedPresetYear(year)) {
+    throw new AppError(`Choose a year between ${MIN_PRESET_YEAR} and ${MAX_PRESET_YEAR}`, 400, 'VALIDATION_ERROR');
+  }
+  if (typeof csv !== 'string' || Buffer.byteLength(csv) > 64 * 1024) {
+    throw new AppError('Choose a CSV file up to 64 KB', 400, 'VALIDATION_ERROR');
+  }
+
+  let records;
+  try {
+    records = parse(csv, {
+      bom: true,
+      info: true,
+      record_delimiter: ['\r\n', '\n', '\r'],
+      relax_column_count: true,
+      skip_empty_lines: true,
+      trim: true,
+    });
+  } catch (error) {
+    const location = Number.isInteger(error.lines) ? ` near line ${error.lines}` : '';
+    throw new AppError(`Check the CSV formatting${location} and try again`, 400, 'INVALID_HOLIDAY_CSV');
+  }
+
+  const [header, ...data] = records;
+  if (header?.record.length !== 2 || header.record.join(',').toLowerCase() !== 'date,name') {
+    throw new AppError('Use the CSV column headers date,name in that order', 400, 'INVALID_HOLIDAY_CSV');
+  }
+  if (!data.length || data.length > 366) {
+    throw new AppError('Include between 1 and 366 holiday rows', 400, 'INVALID_HOLIDAY_CSV');
+  }
+
+  const seenDates = new Set();
+  return data.map(({ record, info }) => {
+    const [date = '', name = ''] = record;
+    const row = { line: info.lines, date, name, errors: [] };
+    if (record.length !== 2) {
+      row.errors.push('Enter two columns: date and name');
+      return row;
+    }
+
+    let dateKey;
+    try {
+      if (!DATE_ONLY.test(date)) throw new AppError('Enter the date as YYYY-MM-DD', 400, 'VALIDATION_ERROR');
+      dateKey = holidayDateKey(parseHolidayDate(date));
+      if (!dateKey.startsWith(`${year}-`)) row.errors.push(`Enter a date in ${year}`);
+    } catch (error) {
+      row.errors.push(error.message);
+    }
+    try {
+      row.name = parseHolidayName(name, { required: true });
+    } catch (error) {
+      row.errors.push(error.message);
+    }
+
+    if (row.errors.length === 0) {
+      const existing = findCoveringHoliday(existingHolidays, dateKey);
+      if (existing) row.errors.push(duplicateMessage(existing));
+      if (seenDates.has(dateKey)) row.errors.push('This date already appears in the CSV');
+      seenDates.add(dateKey);
+    }
+    return row;
+  });
+}
+
+router.post('/holidays/import/preview',
+  requireLeavePermission('manage_policies'),
+  asyncHandler(async (req, res) => {
+    const policy = await loadPolicyForHolidays(req);
+    res.json({ rows: previewHolidayImport(req.body, policy.holidays) });
+  })
+);
+
+router.post('/holidays/import',
+  requireLeavePermission('manage_policies'),
+  asyncHandler(async (req, res) => {
+    let result;
+    await mongoose.connection.transaction(async (session) => {
+      const policy = await loadPolicyForHolidays(req, session);
+      const rows = previewHolidayImport(req.body, policy.holidays);
+      if (rows.some((row) => row.errors.length)) {
+        result = { rows };
+        return;
+      }
+
+      const added = rows.map(({ date, name }) => {
+        policy.holidays.push({ date: parseHolidayDate(date), name, isRecurring: false, needsConfirmation: false });
+        return policy.holidays[policy.holidays.length - 1];
+      });
+      policy.updatedBy = req.user.id;
+      await policy.save({ session });
+
+      for (const holiday of added) {
+        await queueAttendanceEvent('holiday.updated',
+          attendanceHolidayPayload(req.organizationId, holiday, 'active', policy.updatedAt), undefined, { session });
+      }
+      result = { policy, added };
+    });
+
+    if (result.rows) {
+      return res.status(422).json({ error: 'Correct the highlighted rows before saving', rows: result.rows });
+    }
+    const { policy, added } = result;
+    deliverPendingAttendanceEvents().catch(error => console.error('Holiday import delivery error:', error));
+    await logPublicHolidayChanged({
+      action: 'public_holidays_imported',
+      policy,
+      holiday: null,
+      user: req.user,
+      req,
+      details: `Imported ${added.length} public holiday(s) for ${req.body.year}`,
+      metadata: { year: req.body.year, added: added.map(serializeHoliday) },
+    });
+
+    res.status(201).json({ added: added.map(serializeHoliday) });
+  })
+);
 
 // Load the Nigeria federal public holidays for a year. Safe to run again.
 // A preset date is skipped only when that exact date is already a holiday
