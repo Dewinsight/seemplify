@@ -674,7 +674,15 @@ async function remove(organizationId, id, actor = {}, { deadline = writeDeadline
       target.status = 'archived';
       target.updatedBy = actor.userId || target.updatedBy;
       target.$locals.payTemplateInTransaction = async (session) => {
-        await PayTemplateAssignmentGuard.touch({ organizationId, templateId: target._id, kind: 'archive' }, session);
+        try {
+          await PayTemplateAssignmentGuard.touch({ organizationId, templateId: target._id, kind: 'archive' }, session);
+        } catch (error) {
+          // The first-ever assignment inserted the guard at the same moment
+          // (E11000 on its _id): that is a lost race, so retry like any
+          // other conflict instead of a 503 (delta review N-a).
+          if (error?.code === 11000) throw new PayTemplateConflictError('The assignment guard was created concurrently', { cause: error });
+          throw error;
+        }
         const assignedCount = await countAssigned(organizationId, target._id, session);
         if (assignedCount > 0) throw assignedError(assignedCount, target);
       };

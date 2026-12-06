@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Loader2, Wallet, X } from 'lucide-react';
 
@@ -11,6 +12,8 @@ import { BulkAssignEmployee, bulkAssignPaySetup, toPaySetupError } from '@/lib/p
 type BulkAssignBarProps = {
   /** userId -> display name, for the employees currently selected. */
   selected: Map<string, string>;
+  /** Selected employees the list's filters hide right now: not moved (delta review N-b). */
+  hiddenCount?: number;
   onClear: () => void;
   /** After a successful move: refresh the list's template column. */
   onAssigned: () => void;
@@ -22,13 +25,16 @@ type Outcome =
   | { kind: 'failed'; message: string }
   | null;
 
+/** The API's limit per request (PaySetupService MAX_BULK_EMPLOYEES). */
+export const MAX_BULK_ASSIGN = 1000;
+
 /**
  * Bulk assign (spec 10.2): move the selected employees to one pay template,
  * all or nothing. Their stored inputs are kept, so an employee whose inputs
  * don't fit the template (a required input missing) stops the whole move and
  * is listed by name; fix them on their pay setup page or by CSV import.
  */
-export default function BulkAssignBar({ selected, onClear, onAssigned }: BulkAssignBarProps) {
+export default function BulkAssignBar({ selected, hiddenCount = 0, onClear, onAssigned }: BulkAssignBarProps) {
   const [templates, setTemplates] = useState<PayTemplateSummary[] | null>(null);
   const [loadError, setLoadError] = useState('');
   const [templateId, setTemplateId] = useState('');
@@ -53,9 +59,11 @@ export default function BulkAssignBar({ selected, onClear, onAssigned }: BulkAss
   }, []);
 
   const template = templates?.find((item) => item.id === templateId);
+  const tooMany = count > MAX_BULK_ASSIGN;
+  const canAssign = Boolean(templateId) && count > 0 && !tooMany;
 
   const assign = async () => {
-    if (inFlight.current || !templateId) return;
+    if (inFlight.current || !canAssign) return;
     inFlight.current = true;
     setBusy(true);
     try {
@@ -85,7 +93,7 @@ export default function BulkAssignBar({ selected, onClear, onAssigned }: BulkAss
     }
   };
 
-  if (count === 0 && !outcome) return null;
+  if (count === 0 && hiddenCount === 0 && !outcome) return null;
 
   return (
     <section aria-labelledby="bulk-assign-title" className="sticky bottom-4 z-20 mx-auto mb-6 max-w-6xl rounded-xl border border-amber-500/30 bg-zinc-900 p-4 shadow-xl shadow-black/30">
@@ -102,14 +110,24 @@ export default function BulkAssignBar({ selected, onClear, onAssigned }: BulkAss
             <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs">
               {outcome.employees.map((employee) => (
                 <li key={employee.userId}>
-                  <a href={`/admin/employees/${encodeURIComponent(employee.userId)}/pay-setup`} className="font-medium underline underline-offset-2">{employee.label}</a>: {employee.errors.map((item) => item.message).join(' ')}
+                  <Link href={`/admin/employees/${encodeURIComponent(employee.userId)}/pay-setup`} className="font-medium underline underline-offset-2">{employee.label}</Link>: {employee.errors.map((item) => item.message).join(' ')}
                 </li>
               ))}
             </ul>
           ) : null}
         </div>
       ) : null}
-      {count > 0 ? (
+      {hiddenCount > 0 ? (
+        <p className="mb-2 text-xs text-zinc-400">
+          {hiddenCount} selected {hiddenCount === 1 ? 'employee is' : 'employees are'} hidden by the filters and won’t be moved.
+        </p>
+      ) : null}
+      {tooMany ? (
+        <p role="alert" className="mb-2 text-xs text-red-300">
+          Move at most {MAX_BULK_ASSIGN.toLocaleString()} employees at a time. Narrow the filters or unselect {count - MAX_BULK_ASSIGN}.
+        </p>
+      ) : null}
+      {count > 0 || hiddenCount > 0 ? (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <p className="flex min-h-11 items-center gap-2 text-sm font-medium text-zinc-100" aria-live="polite">
             <Wallet className="h-4 w-4 text-amber-300" aria-hidden="true" /> {count} selected
@@ -125,8 +143,8 @@ export default function BulkAssignBar({ selected, onClear, onAssigned }: BulkAss
             <button
               type="button"
               onClick={() => setConfirming(true)}
-              aria-disabled={!templateId}
-              disabled={!templateId}
+              aria-disabled={!canAssign}
+              disabled={!canAssign}
               className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-amber-500 px-4 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-60"
             >
               Assign template

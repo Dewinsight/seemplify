@@ -423,8 +423,9 @@ function parseRevision(value) {
 /**
  * PUT /employees/:userId { templateId, payInputs?, openingYtd?, expectedRevision }
  * Assigns (or keeps) the template and saves inputs and opening YTD.
- * payInputs, when sent, replace the stored set; when left out the stored ones
- * are kept (those the template does not have are dropped). openingYtd null clears it.
+ * payInputs, when sent, replace this template's inputs; when left out the
+ * stored ones are kept. Stored inputs of other templates are always kept, so
+ * moving A -> B -> A restores them (review S4). openingYtd null clears it.
  */
 async function saveEmployee(organizationId, userId, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
   deadline.kind = deadline.kind || 'paySetup';
@@ -640,17 +641,39 @@ function rowError(column, code, message) {
   return { column, code, message };
 }
 
+/** The templates a template cell names exactly: by id, else by name (case-insensitive). */
+function templatesNamedBy(cell, templates) {
+  const text = String(cell || '').trim();
+  if (!text) return [];
+  const byId = toObjectId(text) ? templates.find((template) => String(template._id) === text.toLowerCase()) : null;
+  if (byId) return [byId];
+  const wanted = text.toLowerCase();
+  return templates.filter((template) => template.name.trim().toLowerCase() === wanted);
+}
+
 /**
  * Resolve a row's template: by the template_id column when it is filled in
  * (the downloaded file has it, and an id survives any spreadsheet encoding,
  * review S2), else by the template cell (an id or a name).
+ *
+ * When both are filled and the template cell names a different template, the
+ * row is an error rather than silently following the id (delta review D1):
+ * HR who edits the name to move someone must see that the id disagrees. A
+ * name that matches nothing (an en dash mangled by Excel) still follows the id.
+ * An archived template is resolved either way; planProfileChange decides
+ * (N-7: only someone already on it keeps it, delta review N-h).
  */
 function resolveTemplateOfRow(values, templates) {
   const idCell = (values[csv.TEMPLATE_ID_COLUMN] || '').trim();
   if (idCell) {
     const found = toObjectId(idCell) ? templates.find((template) => String(template._id) === idCell.toLowerCase()) : null;
     if (!found) return { error: rowError(csv.TEMPLATE_ID_COLUMN, 'UNKNOWN_TEMPLATE', `No pay template has the id “${idCell.slice(0, 40)}”.`) };
-    if (found.status !== 'active') return { template: found, archived: true };
+    const named = templatesNamedBy(values[csv.TEMPLATE_COLUMN], templates);
+    if (named.length > 0 && !named.includes(found)) {
+      return {
+        error: rowError(csv.TEMPLATE_COLUMN, 'TEMPLATE_MISMATCH', `The template column says “${String(values[csv.TEMPLATE_COLUMN]).trim().slice(0, 80)}” but template_id is “${found.name.slice(0, 80)}”. To move this employee, clear template_id or put the new template’s id in it; to keep them, put back “${found.name.slice(0, 80)}”.`),
+      };
+    }
     return { template: found };
   }
   return resolveTemplate(values[csv.TEMPLATE_COLUMN], templates);
@@ -668,7 +691,12 @@ function resolveTemplate(cell, templates) {
   if (active.length > 1) {
     return { error: rowError(csv.TEMPLATE_COLUMN, 'AMBIGUOUS_TEMPLATE', `More than one active template is called “${cell.slice(0, 80)}”. Use the template id instead.`) };
   }
-  if (named.length > 0) return { error: rowError(csv.TEMPLATE_COLUMN, 'PAY_TEMPLATE_ARCHIVED', `“${cell.slice(0, 80)}” is archived and can’t be given to employees.`) };
+  // Only archived templates have this name: resolved like an id (N-h), and
+  // planProfileChange lets only someone already on it keep it (N-7).
+  if (named.length === 1) return { template: named[0] };
+  if (named.length > 1) {
+    return { error: rowError(csv.TEMPLATE_COLUMN, 'AMBIGUOUS_TEMPLATE', `More than one archived template is called “${cell.slice(0, 80)}”. Use the template id instead.`) };
+  }
   // Excel's "CSV (Comma delimited)" can change characters such as an en dash
   // in the name (QA F5): the template_id column still matches.
   return { error: rowError(csv.TEMPLATE_COLUMN, 'UNKNOWN_TEMPLATE', `No pay template is called “${cell.slice(0, 80)}”. Check the name, or fill the template_id column with the template’s id (the downloaded file has it): a row with a template_id is matched by the id.`) };

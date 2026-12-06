@@ -183,21 +183,27 @@ export default function PayImportPage() {
 
   // One request at a time, decided synchronously: a fast double click must
   // never send a second check or import (review S8; state updates too late).
+  // Returns false when it refused because something else was running.
   const inFlight = useRef(false);
-  const runOnce = async (kind: '' | 'checking' | 'importing' | 'report', work: () => Promise<void>) => {
-    if (inFlight.current) return;
+  const runOnce = async (kind: 'checking' | 'importing' | 'report', work: () => Promise<void>) => {
+    if (inFlight.current) return false;
     inFlight.current = true;
-    if (kind) setBusy(kind);
+    setBusy(kind);
     try {
       await work();
     } finally {
       inFlight.current = false;
-      if (kind) setBusy('');
+      setBusy('');
     }
+    return true;
   };
 
-  const download = () => runOnce('', async () => {
-    if (!templateId) return;
+  // The template download has its own guard: checking a file while it runs
+  // is fine and must not be dropped (delta review N-e).
+  const downloadInFlight = useRef(false);
+  const download = async () => {
+    if (downloadInFlight.current || !templateId) return;
+    downloadInFlight.current = true;
     setDownloading(true);
     setNotice(null);
     try {
@@ -209,9 +215,10 @@ export default function PayImportPage() {
     } catch (error) {
       setNotice({ tone: 'error', message: toPaySetupError(error, 'The CSV file could not be downloaded.').message });
     } finally {
+      downloadInFlight.current = false;
       setDownloading(false);
     }
-  });
+  };
 
   const check = (fileName: string, csv: string) => runOnce('checking', async () => {
     setNotice(null);
@@ -238,7 +245,11 @@ export default function PayImportPage() {
     }
     // Excel on Windows saves Windows-1252, not UTF-8 (review S2).
     const { text } = await readCsvFile(file);
-    await check(file.name, text);
+    if (!(await check(file.name, text))) {
+      // Another check or import is still running: say so, and let the same file be chosen again.
+      if (fileRef.current) fileRef.current.value = '';
+      setNotice({ tone: 'warning', message: 'Wait for the current step to finish, then choose the file again.' });
+    }
   };
 
   const importAll = () => runOnce('importing', async () => {

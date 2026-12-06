@@ -152,7 +152,7 @@ function readImportFile(text, limits = LIMITS) {
     throw new CsvFileError('CSV_NO_EMPLOYEE_COLUMN', 'Add an employee_id or email column so each row can be matched to an employee.');
   }
   if (!header.includes(TEMPLATE_COLUMN) && !header.includes(TEMPLATE_ID_COLUMN)) {
-    throw new CsvFileError('CSV_NO_TEMPLATE_COLUMN', 'Add a template column with the pay template name for each row.');
+    throw new CsvFileError('CSV_NO_TEMPLATE_COLUMN', 'Add a template column with the pay template name for each row, or a template_id column with its id (the downloaded file has both).');
   }
   const openingPresent = Object.keys(OPENING_COLUMNS).filter((column) => header.includes(column));
   if (openingPresent.length > 0 && openingPresent.length < Object.keys(OPENING_COLUMNS).length) {
@@ -189,10 +189,14 @@ function readImportFile(text, limits = LIMITS) {
 // Writing CSV
 // ---------------------------------------------------------------------------
 
-const FORMULA_TRIGGERS = /^[=+\-@\t\r]/;
-const GUARDED = /^'[=+\-@\t\r]/;
+// One or more apostrophes, then a trigger: what csvCell's guard produces.
+const GUARDED = /^'+[=+\-@\t\r]/;
+// Zero or more apostrophes, then a trigger: what csvCell guards. Adding one
+// apostrophe on export and taking one off on import is then exact for every
+// value, including one stored as '+x (written ''+x; delta review D2).
+const NEEDS_GUARD = /^'*[=+\-@\t\r]/;
 
-/** Undo csvCell's formula guard: one leading apostrophe before = + - @ tab or CR. */
+/** Undo csvCell's formula guard: one leading apostrophe before (more apostrophes and) = + - @ tab or CR. */
 function unguard(value) {
   return GUARDED.test(value) ? value.slice(1) : value;
 }
@@ -200,7 +204,9 @@ function unguard(value) {
 /** One cell, quoted when needed. With `safe`, a formula-looking value is made text. */
 function csvCell(value, { safe = true } = {}) {
   let text = value === null || value === undefined ? '' : String(value);
-  if (safe && FORMULA_TRIGGERS.test(text)) text = `'${text}`;
+  // A value that already looks guarded ('+x) gets a second apostrophe, so the
+  // import's single strip gives it back exactly (delta review D2).
+  if (safe && NEEDS_GUARD.test(text)) text = `'${text}`;
   if (/[",\r\n]/.test(text) || /^\s|\s$/.test(text)) return `"${text.replace(/"/g, '""')}"`;
   return text;
 }

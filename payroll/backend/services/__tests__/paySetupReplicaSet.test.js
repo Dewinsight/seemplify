@@ -1196,3 +1196,113 @@ describe('QA round 1: CSV round trip, one parser for preview and save, messages'
     expect(unavailable(new Error('stalled'), 'paySetup', { phase: 'before-write' }).message).toMatch(/not saved/);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Phase 3 delta review (c6146d14): D1, D2, N-a, N-d, N-h
+// ---------------------------------------------------------------------------
+
+describe('delta review: template column vs template_id, guards, archived names, reserved keys', () => {
+  /** The downloaded file's header and first data row, as cell arrays (the synthetic values have no commas). */
+  async function downloadedRow(templateId) {
+    const file = await call('GET', `/pay-setup/import/template.csv?templateId=${templateId}&employees=assigned`);
+    expect(file.status).toBe(200);
+    const [header, row] = file.text.replace(/^﻿/, '').trim().split('\r\n').map((line) => line.split(','));
+    return { header, row };
+  }
+  const toCsv = (header, row) => `${header.join(',')}\r\n${row.join(',')}\r\n`;
+
+  test('D1: a template name edited to another template, with the old template_id, is a TEMPLATE_MISMATCH row error', async () => {
+    await seedEmployees();
+    const standard = await createTemplate();
+    await createBasicOnlyTemplate('Contractors');
+    expect((await assignFixtureA(standard.id)).status).toBe(200);
+    const { header, row } = await downloadedRow(standard.id);
+    const templateColumn = header.indexOf('template');
+    const idColumn = header.indexOf('template_id');
+    expect(row[idColumn]).toBe(standard.id);
+
+    // HR renames the template cell to move the employee, and leaves the id.
+    const moved = [...row];
+    moved[templateColumn] = 'Contractors';
+    const mismatch = await preview(toCsv(header, moved));
+    expect(mismatch.body.summary).toMatchObject({ invalid: 1 });
+    expect(mismatch.body.rows[0].errors).toEqual([expect.objectContaining({ column: 'template', code: 'TEMPLATE_MISMATCH' })]);
+    expect(mismatch.body.rows[0].errors[0].message).toMatch(/clear template_id/);
+
+    // Clearing template_id moves them by name.
+    const cleared = await preview('employee_id,template,template_id,basic\r\nSYN-001,Contractors,,500000.00\r\n');
+    expect(cleared.body.summary).toMatchObject({ assign: 1, invalid: 0 });
+    expect(cleared.body.rows[0].template.name).toBe('Contractors');
+
+    // A name that matches nothing (Excel mangled the dash) still follows the id; the same name in other case is fine.
+    for (const name of ['Nigeria � Standard staff', 'NIGERIA – STANDARD STAFF']) {
+      const kept = [...row];
+      kept[templateColumn] = name;
+      const previewed = await preview(toCsv(header, kept));
+      expect(previewed.body.summary).toMatchObject({ unchanged: 1, invalid: 0 });
+    }
+  });
+
+  test('D2: a stored value that already starts with \'+ survives download -> re-import', async () => {
+    await seedEmployees();
+    const template = await createTemplateWithTextAndNumber();
+    expect((await assignFixtureA(template.id, { payInputs: { ...FIXTURE_A_INPUTS, phone_ref: "'+44 ext 3" } })).status).toBe(200);
+    const file = await call('GET', `/pay-setup/import/template.csv?templateId=${template.id}&employees=assigned`);
+    expect(file.text).toContain("''+44 ext 3");
+    const previewed = await preview(file.text);
+    expect(previewed.body.summary).toMatchObject({ total: 1, unchanged: 1, invalid: 0 });
+    expect((await profileOf('syn-user-01')).payInputs.phone_ref).toBe("'+44 ext 3");
+  });
+
+  test('N-h: an archived template named in the template column follows N-7, like its id', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    expect((await assignFixtureA(template.id)).status).toBe(200);
+    await PayrollProfile.updateOne({ userId: 'syn-user-01', organizationId: ORG_A }, { $unset: { payTemplate: '' } });
+    await Payslip.collection.insertOne({ organizationId: ORG_A, templateRef: { templateId: new mongoose.Types.ObjectId(template.id) }, status: 'approved' });
+    expect((await call('DELETE', `/pay-templates/${template.id}`)).body.action).toBe('archived');
+    await PayrollProfile.updateOne({ userId: 'syn-user-01', organizationId: ORG_A }, { $set: { 'payTemplate.templateId': new mongoose.Types.ObjectId(template.id), 'payTemplate.version': 1 } });
+    const csvText = [
+      'employee_id,template,basic,housing,transport,annual_rent,state_of_residence',
+      'SYN-001,Nigeria – Standard staff,510000.00,300000.00,200000.00,1200000.00,LA',
+      'SYN-002,Nigeria – Standard staff,100000.00,0.00,0.00,,OY',
+    ].join('\r\n');
+    const previewed = await preview(`${csvText}\r\n`);
+    const [already, someoneNew] = previewed.body.rows;
+    expect(already.errors.map((error) => error.code)).not.toContain('PAY_TEMPLATE_ARCHIVED');
+    expect(someoneNew.errors).toEqual(expect.arrayContaining([expect.objectContaining({ column: 'template', code: 'PAY_TEMPLATE_ARCHIVED' })]));
+  });
+
+  test('N-a: an archive whose first guard insert loses a duplicate-key race retries instead of a 503', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    await Payslip.collection.insertOne({ organizationId: ORG_A, templateRef: { templateId: new mongoose.Types.ObjectId(template.id) }, status: 'approved' });
+    const originalTouch = PayTemplateAssignmentGuard.touch.bind(PayTemplateAssignmentGuard);
+    let archiveTouches = 0;
+    jest.spyOn(PayTemplateAssignmentGuard, 'touch').mockImplementation(async (args, session) => {
+      if (args.kind === 'archive') {
+        archiveTouches += 1;
+        if (archiveTouches === 1) {
+          const duplicate = Object.assign(new Error('E11000 duplicate key error collection: paytemplateassignmentguards'), { code: 11000 });
+          throw duplicate;
+        }
+      }
+      return originalTouch(args, session);
+    });
+    const response = await call('DELETE', `/pay-templates/${template.id}`);
+    expect(response.status).toBe(200);
+    expect(response.body.action).toBe('archived');
+    expect(archiveTouches).toBeGreaterThanOrEqual(2);
+  });
+
+  test('N-d: the pre-deploy check finds stored templates whose input keys are now reserved', async () => {
+    const { findReservedInputKeys } = require('../../scripts/checkReservedPayTemplateInputKeys');
+    const template = await createTemplate();
+    expect(await findReservedInputKeys(PayTemplate)).toEqual([]);
+    // A template saved before phase 3 could have an input called "email" (raw write: validation would refuse it now).
+    await PayTemplate.collection.updateOne({ _id: new mongoose.Types.ObjectId(template.id) }, { $push: { inputs: { key: 'email', label: 'Email', type: 'text', scope: 'employee' } } });
+    expect(await findReservedInputKeys(PayTemplate)).toEqual([
+      expect.objectContaining({ templateId: template.id, organizationId: ORG_A, keys: ['email'] }),
+    ]);
+  });
+});

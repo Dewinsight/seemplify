@@ -211,10 +211,12 @@ describe('phase 3 review fixes (pure)', () => {
     expect(csv.unguard("'=SUM(A1)")).toBe('=SUM(A1)');
     expect(csv.unguard("'@x")).toBe('@x');
     expect(csv.unguard("'plain")).toBe("'plain");
-    expect(csv.unguard("''+1")).toBe("''+1");
+    expect(csv.unguard("''+1")).toBe("'+1"); // D2: the export of '+1
     expect(csv.unguard('+1')).toBe('+1');
     // What the download writes, the import reads back unchanged.
-    for (const value of ['+2348012345678', '-5', '=1+1', '@ref', 'plain', "'quoted"]) {
+    // D2 (delta review): values that already start with ' and a trigger are written ''+x.
+    expect(csv.csvCell("'+x")).toBe("''+x");
+    for (const value of ['+2348012345678', '-5', '=1+1', '@ref', 'plain', "'quoted", "'+x", "'-5", "'=1", "''+1"]) {
       const cell = csv.csvCell(value);
       const [record] = csv.parseCsv(`${cell}\n`);
       expect(csv.unguard(record.cells[0])).toBe(value);

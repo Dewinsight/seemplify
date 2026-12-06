@@ -189,6 +189,7 @@ const guides: RouteGuideMatcher[] = [
       ],
       tips: [
         'Keep the template_id column from the downloaded file: it still matches if your spreadsheet changes how the template name is written.',
+        'To move employees to another template, change the template_id column too, or clear it. A row whose template and template_id name different templates is not imported.',
         'Tax IDs and other sensitive inputs are left blank in downloads. Blank cells keep what is saved.',
         'Importing the same file twice changes nothing.',
       ],

@@ -171,3 +171,28 @@ test('the employees list link names start with their visible text (WCAG 2.5.3)',
   const card = page.getByTestId('pay-setup-syn-user-01');
   await expect(card.getByRole('link')).toHaveAccessibleName('Assign pay template for Ada Fixture');
 });
+
+test('a windows-1252 file without template_id matches by name: the decoder turns 0x96 into an en dash', async ({ page }) => {
+  const fs = await import('fs');
+  // No template_id column: the row only matches if byte 0x96 is read as "–" (delta review D3).
+  const csv = fs.readFileSync(FIXTURE_CSV, 'utf8').trim().split(/\r?\n/).join('\r\n');
+  const parts = csv.split('–');
+  expect(parts.length).toBeGreaterThan(1);
+  const buffer = Buffer.concat(parts.flatMap((part, index) => (index === 0 ? [Buffer.from(part, 'latin1')] : [Buffer.from([0x96]), Buffer.from(part, 'latin1')])));
+  expect(buffer.includes(Buffer.from('template_id'))).toBeFalsy();
+  await page.goto('/admin/employees/pay-import');
+  await page.locator('#import-file').setInputFiles({ name: 'excel-1252-by-name.csv', mimeType: 'text/csv', buffer });
+  await expect(page.getByTestId('import-count-invalid')).toHaveText('0');
+  await expect(page.getByTestId('import-count-assign')).toHaveText('10');
+});
+
+test('an assigned row link names the template and state apart, then the employee', async ({ page, request }) => {
+  const templates = await (await request.get(`${API}/payroll/pay-templates`, { headers: AUTH })).json();
+  const saved = await request.put(`${API}/payroll/pay-setup/employees/syn-user-01`, {
+    headers: AUTH,
+    data: { templateId: String(templates.templates[0].id), payInputs: { ...FIXTURE_A, state_of_residence: 'LA' }, expectedRevision: 0 },
+  });
+  expect(saved.status()).toBe(200);
+  await page.goto('/admin/employees');
+  await expect(page.getByTestId('pay-setup-syn-user-01').getByRole('link')).toHaveAccessibleName(`${TEMPLATE_NAME}, Ready: pay setup for Ada Fixture`);
+});

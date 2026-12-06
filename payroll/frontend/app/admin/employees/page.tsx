@@ -1355,12 +1355,18 @@ export default function EmployeesPage() {
                                             href={`/admin/employees/${encodeURIComponent(row.userId)}/pay-setup`}
                                             className="flex min-h-9 min-w-0 items-center justify-end gap-2 rounded-md text-right hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                                         >
-                                            {/* The accessible name starts with the visible text (WCAG 2.5.3, QA F4): "Assign pay template for Ada …". */}
-                                            <span className="truncate text-zinc-300">{paySetup?.template?.name || 'Assign'}</span>
+                                            {/* One hidden name that starts with the visible text (WCAG 2.5.3, QA F4, delta N-c):
+                                                "Assign pay template for Ada …" or "Nigeria – Standard staff, Ready: pay setup for Ada …".
+                                                The visible pieces are hidden from assistive tech so browsers don't run them together. */}
+                                            <span className="truncate text-zinc-300" aria-hidden="true">{paySetup?.template?.name || 'Assign'}</span>
                                             {paySetup && paySetup.state !== 'unassigned' ? (
-                                                <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${STATE_TONES[paySetup.state]}`}>{STATE_LABELS[paySetup.state]}</span>
+                                                <span aria-hidden="true" className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${STATE_TONES[paySetup.state]}`}>{STATE_LABELS[paySetup.state]}</span>
                                             ) : null}
-                                            <span className="sr-only">{paySetup?.template?.name ? `: pay setup for ${getEmployeeName(row)}` : ` pay template for ${getEmployeeName(row)}`}</span>
+                                            <span className="sr-only">
+                                                {paySetup?.template?.name
+                                                    ? `${paySetup.template.name}${paySetup.state !== 'unassigned' ? `, ${STATE_LABELS[paySetup.state]}` : ''}: pay setup for ${getEmployeeName(row)}`
+                                                    : `Assign pay template for ${getEmployeeName(row)}`}
+                                            </span>
                                             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
                                         </Link>
                                     </div>
@@ -1461,8 +1467,10 @@ export default function EmployeesPage() {
                 )}
             </div>
 
+            {/* Only the selected employees the filters show are moved (delta review N-b). */}
             <BulkAssignBar
-                selected={new Map(employees.filter((row) => selectedForPay.has(row.userId)).map((row) => [row.userId, getEmployeeName(row)]))}
+                selected={new Map(filteredEmployees.filter((row) => selectedForPay.has(row.userId)).map((row) => [row.userId, getEmployeeName(row)]))}
+                hiddenCount={employees.filter((row) => selectedForPay.has(row.userId)).length - filteredEmployees.filter((row) => selectedForPay.has(row.userId)).length}
                 onClear={() => setSelectedForPay(new Set())}
                 onAssigned={() => { setSelectedForPay(new Set()); refreshPaySetup(); }}
             />
