@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import api, { authApi, handleAuthCallback } from '@/lib/api';
 import { formatPayrollMoney } from '@/lib/payrollMoney';
 import { resolveIdpUrl } from '@/lib/runtimeConfig';
+import { PaySetupSummary, STATE_LABELS, STATE_TONES } from '@/lib/paySetup';
 import Link from 'next/link';
 import {
     Search,
@@ -17,7 +18,9 @@ import {
     UserPlus,
     AlertCircle,
     FolderOpen,
-    X
+    X,
+    FileUp,
+    Wallet
 } from 'lucide-react';
 
 type IdpTeam = {
@@ -262,6 +265,8 @@ export default function EmployeesPage() {
     const [resolutionUserId, setResolutionUserId] = useState('');
     const [syncNotice, setSyncNotice] = useState('');
     const [pageError, setPageError] = useState('');
+    // SS-16 phase 3: which pay template each employee is on (no input values).
+    const [paySetupByUserId, setPaySetupByUserId] = useState<Map<string, PaySetupSummary>>(() => new Map());
 
     useEffect(() => {
         if (searchParams.get('setup') === 'pending') {
@@ -285,11 +290,16 @@ export default function EmployeesPage() {
                     return;
                 }
 
-                const [idpResult, profilesResult, teamsResult] = await Promise.allSettled([
+                const [idpResult, profilesResult, teamsResult, paySetupResult] = await Promise.allSettled([
                     api.get('/payroll/idp/members'),
                     api.get('/payroll/profiles', { params: { limit: 1000 } }),
                     api.get('/payroll/idp/teams'),
+                    api.get('/payroll/pay-setup/employees'),
                 ]);
+                const paySetups: PaySetupSummary[] = paySetupResult.status === 'fulfilled' && Array.isArray(paySetupResult.value.data?.employees)
+                    ? paySetupResult.value.data.employees
+                    : [];
+                setPaySetupByUserId(new Map(paySetups.map((setup) => [String(setup.userId), setup])));
                 const notices: string[] = [];
 
                 if (idpResult.status !== 'fulfilled' && profilesResult.status !== 'fulfilled') {
@@ -950,6 +960,14 @@ export default function EmployeesPage() {
                             Manage payroll profiles, team readiness, and onboarding blockers
                         </p>
                     </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                        href="/admin/employees/pay-import"
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-zinc-700 px-4 text-sm font-medium text-zinc-200 hover:border-amber-500/50 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                    >
+                        <FileUp className="h-4 w-4" aria-hidden="true" />
+                        Import pay setup
+                    </Link>
                     <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-1.5 flex items-center gap-2">
                         <div className="px-3 py-1.5 bg-zinc-800 rounded text-xs font-medium text-zinc-300">
                             Total: {employees.length}
@@ -957,6 +975,7 @@ export default function EmployeesPage() {
                         <div className="px-3 py-1.5 rounded text-xs font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/20">
                             Active: {employees.filter((employee) => employee.profile?.isActive !== false).length}
                         </div>
+                    </div>
                     </div>
                 </div>
             </div>
@@ -1172,6 +1191,7 @@ export default function EmployeesPage() {
                     const forceExcluded = shouldForceExcludeFromPayroll(row) || !!automaticExclusionReason;
                     const manuallyExcluded = isManuallyExcludedFromPayroll(row);
                     const excludedForRun = forceExcluded || manuallyExcluded;
+                    const paySetup = paySetupByUserId.get(row.userId);
                     const excludeToggleDisabled = !hasProfile || forceExcluded || excludeBusyUserId === row.userId || autoExcludingUsers.includes(row.userId);
 
                     return (
@@ -1277,6 +1297,25 @@ export default function EmployeesPage() {
                                         <span className="font-mono font-medium text-zinc-200 text-right">
                                             {formatPayrollMoney(grossMonthlySalary, currency)}
                                         </span>
+                                    </div>
+                                )}
+
+                                {hasProfile && (
+                                    <div className="flex items-center justify-between gap-3 text-sm" data-testid={`pay-setup-${row.userId}`}>
+                                        <span className="text-zinc-500 flex items-center gap-1.5 shrink-0">
+                                            <Wallet className="w-3.5 h-3.5" aria-hidden="true" /> Pay template
+                                        </span>
+                                        <Link
+                                            href={`/admin/employees/${encodeURIComponent(row.userId)}/pay-setup`}
+                                            className="flex min-h-9 min-w-0 items-center justify-end gap-2 rounded-md text-right hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                                            aria-label={`Pay setup for ${getEmployeeName(row)}: ${paySetup?.template?.name || 'no pay template'}${paySetup ? `, ${STATE_LABELS[paySetup.state]}` : ''}`}
+                                        >
+                                            <span className="truncate text-zinc-300">{paySetup?.template?.name || 'Assign'}</span>
+                                            {paySetup && paySetup.state !== 'unassigned' ? (
+                                                <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${STATE_TONES[paySetup.state]}`}>{STATE_LABELS[paySetup.state]}</span>
+                                            ) : null}
+                                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
+                                        </Link>
                                     </div>
                                 )}
 
