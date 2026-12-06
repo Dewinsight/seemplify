@@ -131,7 +131,11 @@ router.post('/import/preview', withCsv(async (req, res, current) => {
   res.json(await paySetupService.importPreview(current.organizationId, req.body));
 }));
 
-router.post('/import/commit', withCsv(async (req, res, current) => {
+router.post('/import/commit', (req, _res, next) => {
+  // A timeout answered by the shared deadline timer says "nothing was imported".
+  if (req.payTemplateWriteDeadline) req.payTemplateWriteDeadline.kind = 'import';
+  next();
+}, withCsv(async (req, res, current) => {
   res.json(await paySetupService.importCommit(current.organizationId, req.body, { planHash: req.query.planHash }, current, writeOptions(req)));
 }));
 

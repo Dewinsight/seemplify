@@ -413,6 +413,11 @@ const UNAVAILABLE_MESSAGES = {
     notSaved: 'The payroll database did not answer in time, so nothing was deleted. Try again in a moment.',
     unknown: 'We could not confirm the delete. Reload the list to check, then try again.',
   },
+  // Phase 3: pay setup CSV import (routes/paySetup.js sets deadline.kind).
+  import: {
+    notSaved: 'The payroll database did not answer in time, so nothing was imported. Try again in a moment.',
+    unknown: 'We could not confirm the import. Preview the file again: rows that were saved show as unchanged.',
+  },
 };
 
 /**
