@@ -1296,13 +1296,26 @@ describe('delta review: template column vs template_id, guards, archived names, 
   });
 
   test('N-d: the pre-deploy check finds stored templates whose input keys are now reserved', async () => {
-    const { findReservedInputKeys } = require('../../scripts/checkReservedPayTemplateInputKeys');
+    const { checkDatabase, COLLECTION } = require('../../scripts/checkReservedPayTemplateInputKeys');
+    expect(COLLECTION).toBe(PayTemplate.collection.collectionName);
+    const uri = replSet.getUri('payroll_pay_setup_rs_test');
     const template = await createTemplate();
-    expect(await findReservedInputKeys(PayTemplate)).toEqual([]);
+    expect(await checkDatabase(uri)).toEqual([]);
     // A template saved before phase 3 could have an input called "email" (raw write: validation would refuse it now).
     await PayTemplate.collection.updateOne({ _id: new mongoose.Types.ObjectId(template.id) }, { $push: { inputs: { key: 'email', label: 'Email', type: 'text', scope: 'employee' } } });
-    expect(await findReservedInputKeys(PayTemplate)).toEqual([
+    expect(await checkDatabase(uri)).toEqual([
       expect.objectContaining({ templateId: template.id, organizationId: ORG_A, keys: ['email'] }),
     ]);
+  });
+
+  test('S1 (delta 2): the pre-deploy check is read-only: an empty database gets no collection and no index', async () => {
+    const { checkDatabase } = require('../../scripts/checkReservedPayTemplateInputKeys');
+    const name = 'payroll_reserved_key_check_empty';
+    const empty = mongoose.connection.getClient().db(name);
+    await empty.dropDatabase();
+    expect(await checkDatabase(replSet.getUri(name))).toEqual([]);
+    expect(await empty.listCollections().toArray()).toEqual([]);
+    const databases = (await mongoose.connection.db.admin().listDatabases()).databases.map((database) => database.name);
+    expect(databases).not.toContain(name);
   });
 });

@@ -26,8 +26,12 @@ const Schema = mongoose.Schema;
  * The guard document is created by the first touch() (an upsert inside the
  * transaction), so nothing is ever written outside a transaction (phase 3
  * review S1). Two first touches can race: the loser gets a write conflict
- * or a duplicate key error, and both are labelled TransientTransactionError,
- * so the transaction is retried and its second touch finds the document.
+ * or a duplicate key error. touch() labels the duplicate key error
+ * TransientTransactionError, so assignment transactions and the hard delete
+ * retry and their second touch finds the document. The archive runs inside
+ * the template's own save, which does not retry transient errors: its hook
+ * turns the duplicate key error into a PayTemplateConflictError instead, and
+ * the archive loop retries on that (delta review N-a).
  *
  * Writers: single and bulk assignment, CSV import, the hard delete, and the
  * archive (phase 3 review N-8), so an archive and an assignment cannot both

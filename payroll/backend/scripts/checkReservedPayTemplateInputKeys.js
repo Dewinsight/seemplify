@@ -8,17 +8,24 @@
  *
  *   node scripts/checkReservedPayTemplateInputKeys.js    (reads MONGODB_URI)
  *
- * Read-only. Prints template ids, organization ids and the clashing keys,
- * never input values. Exit code 1 when any template needs a key renamed.
+ * Strictly read-only (delta review S1): it uses the MongoDB driver directly,
+ * with no Mongoose models, so nothing can create a collection or an index
+ * (Mongoose's autoCreate/autoIndex would, on model load). It runs one find on
+ * the paytemplates collection. Prints template ids, organization ids and the
+ * clashing keys, never input values. Exit code 1 when any template needs a
+ * key renamed, 2 when the check could not run.
  */
+// The driver Mongoose ships (no Mongoose connection, no models are used).
+const { MongoClient } = require('mongoose').mongo;
 const { PAY_SETUP_COLUMN_NAMES } = require('../services/PayTemplateEngine');
 
-/** Templates (any status, every organization) with an input key that is now reserved. */
-async function findReservedInputKeys(PayTemplate) {
-  const reserved = [...PAY_SETUP_COLUMN_NAMES];
-  const templates = await PayTemplate.find({ 'inputs.key': { $in: reserved } })
-    .select('_id organizationId status inputs.key')
-    .lean();
+const COLLECTION = 'paytemplates';
+
+/** Templates (any status, every organization) with an input key that is now reserved. `collection` is a driver collection. */
+async function findReservedInputKeys(collection) {
+  const templates = await collection
+    .find({ 'inputs.key': { $in: [...PAY_SETUP_COLUMN_NAMES] } }, { projection: { _id: 1, organizationId: 1, status: 1, 'inputs.key': 1 } })
+    .toArray();
   return templates.map((template) => ({
     templateId: String(template._id),
     organizationId: String(template.organizationId),
@@ -27,22 +34,26 @@ async function findReservedInputKeys(PayTemplate) {
   }));
 }
 
+/** Connect, check, disconnect. `uri` names the database (as MONGODB_URI does). */
+async function checkDatabase(uri) {
+  const client = new MongoClient(uri);
+  await client.connect();
+  try {
+    return await findReservedInputKeys(client.db().collection(COLLECTION));
+  } finally {
+    await client.close();
+  }
+}
+
 async function main() {
   require('dotenv').config();
-  const mongoose = require('mongoose');
-  const PayTemplate = require('../models/PayTemplate');
   if (!process.env.MONGODB_URI) {
     console.error('Set MONGODB_URI to the database to check.');
     process.exit(2);
   }
-  await mongoose.connect(process.env.MONGODB_URI);
-  try {
-    const found = await findReservedInputKeys(PayTemplate);
-    console.log(JSON.stringify({ check: 'reserved-pay-template-input-keys', count: found.length, templates: found }, null, 2));
-    process.exitCode = found.length > 0 ? 1 : 0;
-  } finally {
-    await mongoose.disconnect();
-  }
+  const found = await checkDatabase(process.env.MONGODB_URI);
+  console.log(JSON.stringify({ check: 'reserved-pay-template-input-keys', count: found.length, templates: found }, null, 2));
+  process.exitCode = found.length > 0 ? 1 : 0;
 }
 
 if (require.main === module) {
@@ -52,4 +63,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { findReservedInputKeys };
+module.exports = { findReservedInputKeys, checkDatabase, COLLECTION };

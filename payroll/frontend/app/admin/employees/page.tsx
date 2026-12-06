@@ -471,6 +471,21 @@ export default function EmployeesPage() {
         });
     }, [departmentFilter, employees, searchQuery, statusFilter, teamFilter]);
 
+    // Selected employees for a bulk move, in one pass: those the filters show
+    // (moved) and how many are hidden (not moved). Delta review N-b, nit 4.
+    const bulkSelection = useMemo(() => {
+        const shown = new Map<string, string>();
+        if (selectedForPay.size === 0) return { shown, hidden: 0 };
+        const visible = new Set(filteredEmployees.map((row) => row.userId));
+        let hidden = 0;
+        for (const row of employees) {
+            if (!selectedForPay.has(row.userId)) continue;
+            if (visible.has(row.userId)) shown.set(row.userId, getEmployeeName(row));
+            else hidden += 1;
+        }
+        return { shown, hidden };
+    }, [employees, filteredEmployees, selectedForPay]);
+
     const onboardingQueue = useMemo(() => {
         return employees.filter((row) => {
             if (!row.member) return false;
@@ -1469,10 +1484,15 @@ export default function EmployeesPage() {
 
             {/* Only the selected employees the filters show are moved (delta review N-b). */}
             <BulkAssignBar
-                selected={new Map(filteredEmployees.filter((row) => selectedForPay.has(row.userId)).map((row) => [row.userId, getEmployeeName(row)]))}
-                hiddenCount={employees.filter((row) => selectedForPay.has(row.userId)).length - filteredEmployees.filter((row) => selectedForPay.has(row.userId)).length}
+                selected={bulkSelection.shown}
+                hiddenCount={bulkSelection.hidden}
                 onClear={() => setSelectedForPay(new Set())}
-                onAssigned={() => { setSelectedForPay(new Set()); refreshPaySetup(); }}
+                onAssigned={() => {
+                    // The moved employees are unselected; hidden ones stay selected, as the note says.
+                    const moved = new Set(bulkSelection.shown.keys());
+                    setSelectedForPay((current) => new Set(Array.from(current).filter((userId) => !moved.has(userId))));
+                    refreshPaySetup();
+                }}
             />
         </div>
     );

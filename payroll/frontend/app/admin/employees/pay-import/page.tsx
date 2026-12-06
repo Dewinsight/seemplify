@@ -142,6 +142,8 @@ function RowsTable({ rows, caption }: { rows: ImportRow[]; caption: string }) {
  * The import is bound to the checked plan, so if anything changed in
  * between the server refuses it and HR checks the file again.
  */
+const WAIT_MESSAGE = 'Wait for the current step to finish, then choose the file again.';
+
 export default function PayImportPage() {
   const [step, setStep] = useState<Step>({ kind: 'choose' });
   const [templates, setTemplates] = useState<PayTemplateSummary[] | null>(null);
@@ -226,6 +228,8 @@ export default function PayImportPage() {
       const preview = await previewImport(csv);
       setProblemsOnly(preview.summary.invalid > 0);
       setStep({ kind: 'review', fileName, csv, preview });
+      // A "wait" shown while this check ran is out of date now (delta review nit 3).
+      setNotice((current) => (current?.message === WAIT_MESSAGE ? null : current));
     } catch (error) {
       setNotice({ tone: 'error', message: toPaySetupError(error, 'The file could not be checked.').message });
     } finally {
@@ -248,7 +252,7 @@ export default function PayImportPage() {
     if (!(await check(file.name, text))) {
       // Another check or import is still running: say so, and let the same file be chosen again.
       if (fileRef.current) fileRef.current.value = '';
-      setNotice({ tone: 'warning', message: 'Wait for the current step to finish, then choose the file again.' });
+      setNotice({ tone: 'warning', message: WAIT_MESSAGE });
     }
   };
 
