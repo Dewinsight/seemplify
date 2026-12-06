@@ -339,6 +339,9 @@ describe('Pay Templates API on a replica set: a database that stops answering', 
   // reaches the deadline. Hold the clock 1 ms short of the next request's
   // deadline, so only the timer can say the time is up: the write held by
   // the freeze must still abort, never commit after the 503.
+  // The Date.now() clamp is process-wide (driver, Express, Jest) until
+  // restoreClock(), so never assert elapsed time in these tests: with the
+  // clock held it would pass trivially.
   const realNow = Date.now.bind(Date);
   let restoreClock = () => {};
   const clockStopsJustShortOfNextDeadline = () => {
@@ -400,6 +403,7 @@ describe('Pay Templates API on a replica set: a database that stops answering', 
     const response = await timed(() => call('DELETE', `/${template.id}`));
     expect(response.status).toBe(503);
     expect(response.body.error).toMatch(/nothing was deleted/);
+    expect(clock.clockAtCeiling()).toBe(true);
     expect(clock.deadline().timedOut).toBe(true);
 
     await settle();
@@ -415,9 +419,14 @@ describe('Pay Templates API on a replica set: a database that stops answering', 
     expect(response.status).toBe(503);
     expect(response.body.error).toMatch(/could not confirm/);
     expect(response.body.error).not.toMatch(/not saved/);
+    expect(clock.clockAtCeiling()).toBe(true);
     expect(clock.deadline().phase).toBe('committing');
     await settle();
     restoreClock();
+    // The commit had really gone out (and the clamp did not stop it): "could
+    // not confirm" was the honest answer, and the change landed.
+    expect(await PayTemplate.findById(template.id).lean()).toMatchObject({ name: 'Commit in flight N1', version: 2 });
+    expect((await versionsOf(template.id)).map((version) => version.version)).toEqual([1, 2]);
   });
 });
 

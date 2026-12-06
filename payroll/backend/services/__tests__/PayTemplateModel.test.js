@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const PayTemplate = require('../../models/PayTemplate');
 const PayTemplateVersion = require('../../models/PayTemplateVersion');
 const { buildNigeriaStarterTemplate } = require('../payTemplateStarters');
+const payTemplateService = require('../PayTemplateService');
 
 // No database: the Mongo collection calls are stubbed so the real Mongoose
 // save path, validators and middleware run.
@@ -112,6 +113,88 @@ describe('PayTemplate versioning', () => {
     await template.save();
     expect(template.version).toBe(1);
     expect(storedVersions).toHaveLength(1);
+  });
+
+  // N1 review should-fix: on a standalone server there is no commit step, so
+  // each write must re-check the deadline. supportsTransactions() can still be
+  // waiting (first write after start-up, or after a failed hello) when the
+  // deadline timer fires and the request answers 503. The clock is held 1 ms
+  // short of the deadline, so only the timer says the time is up.
+  describe('N1 review: standalone writes after a slow supportsTransactions()', () => {
+    const LIMIT_MS = 40;
+    const SLOW_MS = 120;
+    const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+    const slowStandaloneAnswer = () => {
+      PayTemplate.setTransactionSupportForTesting(PayTemplate.db, wait(SLOW_MS).then(() => false));
+    };
+    const clockShortOf = (deadline) => {
+      const realNow = Date.now.bind(Date);
+      jest.spyOn(Date, 'now').mockImplementation(() => Math.min(realNow(), deadline.at - 1));
+    };
+    const sendsSoFar = () => PayTemplateVersion.collection.insertOne.mock.calls.length
+      + PayTemplate.collection.insertOne.mock.calls.length
+      + PayTemplate.collection.updateOne.mock.calls.length;
+
+    test('save: the timer fires during the wait, so nothing is sent and the 503 says "not saved"', async () => {
+      const template = newTemplate();
+      await template.save(); // stored as v1 (fast answer from beforeEach)
+      const sentBefore = sendsSoFar();
+      template.name = 'Edited while the hello is slow';
+      slowStandaloneAnswer();
+      const deadline = PayTemplate.createWriteDeadline(null, LIMIT_MS);
+      clockShortOf(deadline);
+      const saving = template.saveWithin(deadline);
+      const error = await saving.catch((caught) => caught);
+      expect(error).toMatchObject({ code: 'PAY_TEMPLATE_UNAVAILABLE', outcome: 'not_saved' });
+      expect(Date.now()).toBeLessThan(deadline.at);
+      expect(payTemplateService.unavailableError(error, 'save').message).toMatch(/not saved/);
+      await wait(SLOW_MS + 80); // the answer arrives (standalone) and the save carries on
+      expect(sendsSoFar()).toBe(sentBefore);
+      expect(deadline.phase).toBe('before-write');
+      expect(storedVersions).toHaveLength(1);
+    });
+
+    test('archive (status only): the same wait sends no update, and the 503 says "nothing was deleted"', async () => {
+      const template = newTemplate();
+      await template.save();
+      const sentBefore = sendsSoFar();
+      template.status = 'archived';
+      slowStandaloneAnswer();
+      const deadline = PayTemplate.createWriteDeadline(null, LIMIT_MS);
+      clockShortOf(deadline);
+      const error = await template.saveWithin(deadline).catch((caught) => caught);
+      expect(error).toMatchObject({ outcome: 'not_saved' });
+      expect(payTemplateService.unavailableError(error, 'delete').message).toMatch(/nothing was deleted/);
+      await wait(SLOW_MS + 80);
+      expect(sendsSoFar()).toBe(sentBefore);
+    });
+
+    test('hard delete: the same wait sends no delete, and the 503 says "nothing was deleted"', async () => {
+      const template = newTemplate();
+      await template.save();
+      const deleteOne = jest.spyOn(PayTemplate, 'deleteOne');
+      const purge = jest.spyOn(PayTemplateVersion, 'purgeForHardDeletedTemplate');
+      slowStandaloneAnswer();
+      const deadline = PayTemplate.createWriteDeadline(null, LIMIT_MS);
+      clockShortOf(deadline);
+      const error = await template.hardDelete(deadline).catch((caught) => caught);
+      expect(error).toMatchObject({ outcome: 'not_saved' });
+      expect(payTemplateService.unavailableError(error, 'delete').message).toMatch(/nothing was deleted/);
+      await wait(SLOW_MS + 80);
+      expect(deleteOne).not.toHaveBeenCalled();
+      expect(purge).not.toHaveBeenCalled();
+    });
+
+    test('in time, a standalone save still writes, and only then is the outcome unconfirmed', async () => {
+      const template = newTemplate();
+      await template.save();
+      template.name = 'Edited in time';
+      slowStandaloneAnswer();
+      const deadline = PayTemplate.createWriteDeadline(null, SLOW_MS * 4);
+      await template.saveWithin(deadline);
+      expect(deadline.phase).toBe('unconfirmed');
+      expect(storedVersions).toHaveLength(2);
+    });
   });
 
   test('an invalid template is rejected before any version is written', async () => {

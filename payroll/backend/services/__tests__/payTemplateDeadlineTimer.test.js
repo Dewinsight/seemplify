@@ -36,16 +36,19 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-describe('createWriteDeadline: timedOut is authoritative', () => {
-  test('expired() is true once timedOut is set, even with the clock short of the deadline', () => {
+describe('createWriteDeadline: expiry latches', () => {
+  test('once past the deadline it stays past, even if the wall clock steps back', () => {
     const deadline = PayTemplate.createWriteDeadline(null, LIMIT_MS);
-    holdClockShortOf(deadline);
-    jest.advanceTimersByTime(LIMIT_MS * 2);
-    expect(Date.now()).toBe(deadline.at - 1);
+    const now = jest.spyOn(Date, 'now');
+    now.mockReturnValue(deadline.at - 1);
     expect(deadline.expired()).toBe(false);
-    deadline.timedOut = true;
+    expect(deadline.remaining()).toBe(1);
+    now.mockReturnValue(deadline.at); // the clock reaches the deadline
+    expect(deadline.expired()).toBe(true);
+    now.mockReturnValue(deadline.at - 5000); // NTP step or VM resume
     expect(deadline.expired()).toBe(true);
     expect(deadline.remaining()).toBe(0);
+    expect(deadline.timedOut).toBe(true);
   });
 });
 
