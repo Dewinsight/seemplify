@@ -250,7 +250,6 @@ async function listRecentMissedClockOuts(organizationId, userIds, { timezone = D
     return result;
 }
 
-/** Clock-in entries flagged as missed clock-outs are no longer the active session. */
 // Worked hours for corrected times: clock-in to clock-out, minus any break (SS-2).
 function correctionHours(changes = {}) {
     const span = (start, end) => (start && end ? Math.max(0, new Date(end) - new Date(start)) : 0);
@@ -271,9 +270,12 @@ function reviewerLabel(exception) {
     return named?.userName || 'HR';
 }
 
-function missedClockOutApprovalSummary({ pendingException, completedException, completedHours, rejectedException } = {}) {
+function missedClockOutApprovalSummary({ pendingExceptions = [], completedException, completedHours, rejectedException } = {}) {
+    const pendingList = pendingExceptions.map((exception) => ({ date: correctionDate(exception), reviewer: reviewerLabel(exception) }));
     return {
-        pending: pendingException ? { date: correctionDate(pendingException), reviewer: reviewerLabel(pendingException) } : null,
+        // Newest first; every fix still waiting is listed (SS-2 review 11).
+        pending: pendingList[0] || null,
+        pendingList,
         // The latest rejected fix and why, so the employee is not left guessing (SS-2 review 7).
         rejected: rejectedException
             ? { date: correctionDate(rejectedException), note: rejectedException.correctionRequest?.reviewNote || '', reviewedBy: rejectedException.correctionRequest?.reviewedByName || null }
@@ -288,6 +290,7 @@ function missedClockOutApprovalSummary({ pendingException, completedException, c
     };
 }
 
+/** Clock-in entries flagged as missed clock-outs are no longer the active session. */
 function isActiveClockIn(entry) {
     return entry?.entryType === 'clock_in' && !entry.missedClockOut;
 }

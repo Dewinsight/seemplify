@@ -263,3 +263,30 @@ describe('SS-2 review 4, 6, 7', () => {
         expect((await sendFix(clockIn._id, `${day}T17:00:00Z`, 'Left at 6pm')).status).toBe(201);
     });
 });
+
+describe('SS-2 review 11, 12', () => {
+    test('every pending fix is listed, newest first', async () => {
+        const first = await entry('clock_in', '2026-11-18T07:00:00Z', { missedClockOut: true });
+        const second = await entry('clock_in', '2026-11-19T07:00:00Z', { missedClockOut: true });
+        expect((await sendFix(first._id, '2026-11-18T16:00:00Z')).status).toBe(201);
+        expect((await sendFix(second._id, '2026-11-19T16:00:00Z')).status).toBe(201);
+        const status = await api('GET', '/clock/status', 'kemi');
+        expect(status.body.missedClockOutApproval.pendingList).toEqual([
+            { date: '2026-11-19', reviewer: 'Ada Okafor' },
+            { date: '2026-11-18', reviewer: 'Ada Okafor' },
+        ]);
+        expect(status.body.missedClockOutApproval.pending).toEqual({ date: '2026-11-19', reviewer: 'Ada Okafor' });
+    });
+
+    test('a fix overtaken by later time tells the manager what happened, and writes nothing', async () => {
+        const clockIn = await entry('clock_in', '2026-11-19T07:00:00Z', { missedClockOut: true });
+        await sendFix(clockIn._id, '2026-11-19T16:00:00Z');
+        await entry('clock_in', '2026-11-19T15:00:00Z');
+        const approved = await review((await pendingFix())._id, 'ada');
+        expect(approved.status).toBe(409);
+        expect(approved.body.code).toBe('END_TIME_OVERLAPS_LATER_ENTRY');
+        expect(approved.body.error).toMatch(/^Kemi Adeyemi has since recorded time/);
+        expect(await clockOuts()).toHaveLength(0);
+        expect((await pendingFix()).correctionRequest.decision).toBe('pending');
+    });
+});

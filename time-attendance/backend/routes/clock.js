@@ -305,9 +305,9 @@ function pendingCorrectionFor(userId, organizationId, clockInAt) {
 // SS-2: the clock screen's "awaiting approval" and "attendance complete" lines.
 async function missedClockOutApproval(userId, organizationId, now = new Date()) {
     const filter = { organizationId, userId, type: 'missed_clock_out', 'correctionRequest.requestedChanges.clockOut': { $exists: true } };
-    const [pendingException, completedException, rejectedException] = await Promise.all([
-        AttendanceException.findOne({ ...filter, status: 'correction_requested', 'correctionRequest.decision': 'pending' })
-            .sort({ 'correctionRequest.requestedAt': -1 }).lean(),
+    const [pendingExceptions, completedException, rejectedException] = await Promise.all([
+        AttendanceException.find({ ...filter, status: 'correction_requested', 'correctionRequest.decision': 'pending' })
+            .sort({ 'correctionRequest.requestedAt': -1 }).limit(14).lean(),
         AttendanceException.findOne({
             ...filter,
             'correctionRequest.decision': 'accepted',
@@ -334,7 +334,7 @@ async function missedClockOutApproval(userId, organizationId, now = new Date()) 
         }
         completedHours = Math.round(((new Date(clockOut) - new Date(clockIn) - breakMs) / 3600000) * 100) / 100;
     }
-    return missedClockOutApprovalSummary({ pendingException, completedException, completedHours, rejectedException });
+    return missedClockOutApprovalSummary({ pendingExceptions, completedException, completedHours, rejectedException });
 }
 
 // SS-2: the reported end time goes to the employee's manager as a correction.
@@ -525,6 +525,21 @@ async function recordReportedClockOut({ req, clockIn, validation, note }) {
 
 // SS-2: when the manager approves, add the employee's reported clock-out with
 // SS-1's own recorder (one clock_out, and a break_end if a break was open).
+// What the reviewer sees when a reported end time can no longer be applied (SS-2 review 12).
+function reviewerMessage(code, name) {
+    const who = name || 'The employee';
+    switch (code) {
+    case 'END_TIME_OVERLAPS_LATER_ENTRY':
+        return `${who} has since recorded time before the reported end time. Reject this fix and ask them to send it again.`;
+    case 'ALREADY_CLOCKED_OUT':
+        return `${who} already has a clock-out for this session, so there is nothing to approve.`;
+    case 'END_TIME_IN_FUTURE':
+        return 'The reported end time is in the future, so it cannot be approved yet.';
+    default:
+        return `The reported end time can no longer be applied. Reject this fix and ask ${name || 'the employee'} to send it again.`;
+    }
+}
+
 async function applyApprovedMissedClockOut(exception) {
     const clockIn = await TimeEntry.findOne({
         _id: exception.calculation?.missedClockOutEntryId,
@@ -552,7 +567,7 @@ async function applyApprovedMissedClockOut(exception) {
     }).sort({ timestamp: 1 }).lean();
     const reportedEnd = new Date(exception.correctionRequest.requestedChanges.clockOut).toISOString();
     const validation = validateReportedEndTime({ value: reportedEnd, clockIn, now: new Date(), laterEntries, timezone });
-    if (!validation.ok) return { status: 409, error: validation.error || 'The reported end time can no longer be applied' };
+    if (!validation.ok) return { status: 409, code: validation.code, error: reviewerMessage(validation.code, exception.userName) };
     const employeeReq = {
         user: { id: exception.userId, email: exception.userEmail, name: exception.userName, authSurface: 'web' },
         organizationId: exception.organizationId,

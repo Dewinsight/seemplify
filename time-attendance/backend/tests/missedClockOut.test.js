@@ -137,6 +137,8 @@ function installFakes() {
             && item.occurrenceDate >= criteria.occurrenceDate.$gte && item.occurrenceDate < criteria.occurrenceDate.$lt
             && item.calculation?.missedClockOutEntryId !== criteria['calculation.missedClockOutEntryId'].$ne;
     }));
+    jest.spyOn(AttendanceException, 'find').mockImplementation(criteria => query(() => mockCorrections.filter(item => item.status === criteria.status
+        && decisionMatches(item, criteria['correctionRequest.decision']))));
     jest.spyOn(AttendanceException, 'findOne').mockImplementation(criteria => query(() => mockCorrections.find(item => {
         if (criteria['calculation.missedClockOutEntryId']) {
             return item.calculation?.missedClockOutEntryId === criteria['calculation.missedClockOutEntryId'] && criteria.status.$in.includes(item.status);
@@ -907,6 +909,7 @@ describe('SS-2: manager approval of a missed clock-out', () => {
         const status = await call('GET', '/status');
         expect(status.body.missedClockOutApproval).toEqual({
             pending: null,
+            pendingList: [],
             rejected: null,
             completed: { date: '2026-11-19', hours: 8.5, approvedBy: 'Ngozi Bello' },
         });
