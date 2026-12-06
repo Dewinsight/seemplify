@@ -299,7 +299,14 @@ export default function TaxSettingsPage() {
         name: String(member?.name || member?.displayName || [member?.given_name, member?.family_name].filter(Boolean).join(' ') || member?.email || '').trim(),
         email: String(member?.email || '').trim(),
       })).filter((member: { userId: string; name: string }) => member.userId && member.name));
-      applySelection(details.find((item) => item._id === nextId) || details.find((item) => item._id === selected?._id) || details[0] || null);
+      const requested = new URLSearchParams(window.location.search);
+      const requestedJurisdiction = details.find((item) => item._id === requested.get('jurisdiction'))
+        || details.find((item) => item.countryCode === requested.get('country'));
+      applySelection(details.find((item) => item._id === nextId)
+        || details.find((item) => item._id === selected?._id)
+        || requestedJurisdiction
+        || details[0]
+        || null);
     } catch (fetchError: any) {
       setError(fetchError?.response?.data?.error || 'Failed to load tax jurisdictions');
     } finally {

@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, ArrowLeft, Building2, CheckCircle2, Loader2, Pencil, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
 
@@ -110,6 +110,7 @@ export default function EmployerEntitiesPage() {
   const [saving, setSaving] = useState(false);
   const [activatingId, setActivatingId] = useState('');
   const [error, setError] = useState('');
+  const openedLinkedEmployer = useRef(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -123,7 +124,14 @@ export default function EmployerEntitiesPage() {
       setEntities(entityRows);
       setCandidates(candidateRows);
       setJurisdictions(jurisdictionRows);
-      if (entityRows.length === 0) {
+      const linkedId = new URLSearchParams(window.location.search).get('employer');
+      const linkedEmployer = entityRows.find((entity) => entity._id === linkedId);
+      if (linkedEmployer && !openedLinkedEmployer.current) {
+        openedLinkedEmployer.current = true;
+        setEditingId(linkedEmployer._id);
+        setForm(formFromEntity(linkedEmployer));
+        setShowForm(true);
+      } else if (entityRows.length === 0) {
         setForm(defaultForm('NG', organization?.name || '', candidateRows, jurisdictionRows));
         setShowForm(true);
       }
@@ -149,6 +157,25 @@ export default function EmployerEntitiesPage() {
     () => jurisdictions.find((jurisdiction) => jurisdiction._id === form.taxJurisdictionConfigId),
     [form.taxJurisdictionConfigId, jurisdictions]
   );
+
+  const defaults = defaultForm(form.countryCode, form.legalName, candidates, jurisdictions);
+  const canApplyTaxSettings = Boolean(editingId
+    && defaults.countryCode === form.countryCode
+    && defaults.status === 'active'
+    && defaults.defaultCurrency === form.defaultCurrency
+    && (defaults.taxJurisdictionConfigId !== form.taxJurisdictionConfigId
+      || defaults.taxJurisdictionVersionId !== form.taxJurisdictionVersionId
+      || defaults.taxAdapterCandidateId !== form.taxAdapterCandidateId));
+
+  const applyTaxSettings = () => {
+    setForm(current => ({
+      ...current,
+      jurisdictionCode: defaults.jurisdictionCode,
+      taxJurisdictionConfigId: defaults.taxJurisdictionConfigId,
+      taxJurisdictionVersionId: defaults.taxJurisdictionVersionId,
+      taxAdapterCandidateId: defaults.taxAdapterCandidateId,
+    }));
+  };
 
   const selectCountry = (countryCode: string) => {
     const next = defaultForm(countryCode, form.legalName || organization?.name || '', candidates, jurisdictions);
@@ -321,6 +348,16 @@ export default function EmployerEntitiesPage() {
                 Internal reference
                 <input required value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value.toUpperCase() })} className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5" />
               </label>
+              {editingId && (
+                <label className="text-sm text-zinc-300">
+                  Payroll status
+                  <select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as EmployerForm['status'] })} className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5">
+                    <option value="active">Active</option>
+                    <option value="draft">Draft</option>
+                    {form.status === 'inactive' && <option value="inactive">Inactive</option>}
+                  </select>
+                </label>
+              )}
             </div>
 
             <div className="mt-5 border border-zinc-700 bg-zinc-950/50 p-4">
@@ -331,15 +368,35 @@ export default function EmployerEntitiesPage() {
                 <div><dt className="text-xs text-zinc-500">Tax pack</dt><dd className="mt-0.5 font-medium">{selectedJurisdiction?.displayName || 'Not available yet'}</dd></div>
                 <div><dt className="text-xs text-zinc-500">Calculation adapter</dt><dd className="mt-0.5 font-medium">{selectedCandidate?.displayName || 'Not available yet'}</dd></div>
               </dl>
+              <Link href={`/admin/settings/tax?country=${encodeURIComponent(form.countryCode)}`} className="mt-3 inline-flex min-h-10 items-center text-sm text-amber-300 underline underline-offset-4">
+                Review tax rules for this country
+              </Link>
+              {canApplyTaxSettings && (
+                <button type="button" onClick={applyTaxSettings} className="ml-4 min-h-10 text-sm text-amber-300 underline underline-offset-4">
+                  Use the released tax settings
+                </button>
+              )}
             </div>
 
             <fieldset className="mt-5">
               <legend className="text-sm font-medium text-zinc-200">Tax registration</legend>
-              <p className="mt-1 text-xs text-zinc-500">These values come from official employer documents, so payroll will never invent them.</p>
+              <p className="mt-1 text-sm text-zinc-400">Tax registration is optional for calculating payroll. If you enter any of these details, fill in all three. You may need them for remittance exports.</p>
               <div className="mt-3 grid gap-4 md:grid-cols-3">
-                <label className="text-sm text-zinc-300">Tax authority<input value={form.authorityCode} onChange={(event) => setForm({ ...form, authorityCode: event.target.value })} placeholder="For example, LIRS or HMRC" className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5" /></label>
-                <label className="text-sm text-zinc-300">Registration reference<input value={form.registrationReference} onChange={(event) => setForm({ ...form, registrationReference: event.target.value })} placeholder="Reference on the registration" className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5" /></label>
-                <label className="text-sm text-zinc-300">Evidence reference<input value={form.evidenceReference} onChange={(event) => setForm({ ...form, evidenceReference: event.target.value })} placeholder="Document or secure file reference" className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5" /></label>
+                <div>
+                  <label htmlFor="tax-authority" className="text-sm text-zinc-300">Tax authority</label>
+                  <input id="tax-authority" aria-describedby="tax-authority-help" value={form.authorityCode} onChange={(event) => setForm({ ...form, authorityCode: event.target.value })} placeholder="For example, LIRS or HMRC" className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5" />
+                  <p id="tax-authority-help" className="mt-1 text-xs text-zinc-400">The government tax office that registered this employer.</p>
+                </div>
+                <div>
+                  <label htmlFor="registration-reference" className="text-sm text-zinc-300">Registration reference</label>
+                  <input id="registration-reference" aria-describedby="registration-reference-help" value={form.registrationReference} onChange={(event) => setForm({ ...form, registrationReference: event.target.value })} className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5" />
+                  <p id="registration-reference-help" className="mt-1 text-xs text-zinc-400">The employer registration number or reference issued by that tax office.</p>
+                </div>
+                <div>
+                  <label htmlFor="evidence-reference" className="text-sm text-zinc-300">Evidence reference</label>
+                  <input id="evidence-reference" aria-describedby="evidence-reference-help" value={form.evidenceReference} onChange={(event) => setForm({ ...form, evidenceReference: event.target.value })} className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2.5" />
+                  <p id="evidence-reference-help" className="mt-1 text-xs text-zinc-400">A document number or secure file reference for the registration proof.</p>
+                </div>
               </div>
             </fieldset>
 
