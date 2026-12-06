@@ -1,4 +1,5 @@
 import axios, { AxiosError, AxiosInstance } from 'axios';
+import type { Holiday, HolidayPresetResult, PublicHoliday, PublicHolidayInput } from '@/types';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5002/api';
 
@@ -331,24 +332,43 @@ export const leavePoliciesApi = {
     return response.data;
   },
 
-  getHolidays: async (year?: number) => {
+  getHolidays: async (year?: number): Promise<{ year: number; holidayCalendar: string | null; holidays: Holiday[] }> => {
     const response = await api.get('/leave-policies/holidays', { params: { year } });
     return response.data;
   },
 
-  addHoliday: async (date: string, name: string, isRecurring?: boolean) => {
+  /** replaceOneOffs: a yearly holiday replaces one-off holidays on the same day (after a 409 ONE_OFF_CONFLICT). */
+  addHoliday: async (date: string, name: string, isRecurring?: boolean, options: { replaceOneOffs?: boolean } = {}): Promise<{ success: boolean; holiday: PublicHoliday; replaced: PublicHoliday[] }> => {
     const response = await api.post('/leave-policies/holidays', {
       date,
       name,
       isRecurring,
+      ...(options.replaceOneOffs ? { replaceOneOffs: true } : {}),
     });
     return response.data;
   },
 
+  updateHoliday: async (holidayId: string, updates: Partial<PublicHolidayInput> & { replaceOneOffs?: boolean }): Promise<{ success: boolean; holiday: PublicHoliday; replaced: PublicHoliday[] }> => {
+    const response = await api.put(`/leave-policies/holidays/${encodeURIComponent(holidayId)}`, updates);
+    return response.data;
+  },
+
+  deleteHoliday: async (holidayId: string): Promise<{ success: boolean }> => {
+    const response = await api.delete(`/leave-policies/holidays/${encodeURIComponent(holidayId)}`);
+    return response.data;
+  },
+
+  /** @deprecated Deletes every holiday on that date; use deleteHoliday(id). */
   removeHoliday: async (date: string) => {
     const response = await api.delete('/leave-policies/holidays', {
       data: { date },
     });
+    return response.data;
+  },
+
+  /** Adds Nigeria's federal public holidays for a year. Safe to repeat: existing dates are skipped. */
+  applyNigeriaPreset: async (year: number): Promise<HolidayPresetResult> => {
+    const response = await api.post('/leave-policies/holidays/presets/ng', { year });
     return response.data;
   },
 

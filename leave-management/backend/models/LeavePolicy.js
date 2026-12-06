@@ -73,6 +73,9 @@ const leavePolicySchema = new mongoose.Schema({
     date: { type: Date, required: true },
     name: { type: String },
     isRecurring: { type: Boolean, default: false }, // Repeats yearly
+    // Set for preset dates that depend on a government declaration (for
+    // example Eid dates). HR clears it by editing the holiday.
+    needsConfirmation: { type: Boolean, default: false },
   }],
 
   // Holiday calendar reference (e.g., 'US', 'UK', 'NG')

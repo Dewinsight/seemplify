@@ -288,9 +288,37 @@ export interface TeamCalendarCoverage extends CalendarCoverageSummary {
 }
 
 export interface Holiday {
+  id?: string;
   date: string;
   name: string;
   isRecurring: boolean;
+  needsConfirmation?: boolean;
+}
+
+/** A holiday as the admin screen edits it: date is a UTC calendar date (YYYY-MM-DD). */
+export interface PublicHoliday {
+  id: string;
+  date: string;
+  name: string;
+  isRecurring: boolean;
+  needsConfirmation: boolean;
+}
+
+export interface PublicHolidayInput {
+  name: string;
+  date: string;
+  isRecurring: boolean;
+}
+
+export interface HolidayPresetResult {
+  year: number;
+  calendar: string;
+  added: PublicHoliday[];
+  /** Fixed holidays added for this year only, because one-off holidays on the same day exist in other years. */
+  addedThisYearOnly: Array<{ holiday: PublicHoliday; conflicts: PublicHoliday[] }>;
+  skipped: Array<{ name: string; date: string; isRecurring: boolean; existingHoliday: PublicHoliday }>;
+  /** Holidays the preset has no date for; HR enters them by hand. */
+  manualEntryRequired: string[];
 }
 
 export interface ApiResponse<T> {
