@@ -20,6 +20,7 @@ const user = {
 
 const year = new Date().getUTCFullYear();
 const LONG_NAME = 'X'.repeat(100);
+const LONG_SPACED_NAME = 'Holiday '.repeat(13).slice(0, 100).trim();
 const oneOffChristmas = { id: 'h-xmas-last-year', name: 'Christmas Day', date: `${year - 1}-12-25`, isRecurring: false, needsConfirmation: false };
 
 type HolidayPost = { date: string; name: string; isRecurring?: boolean; replaceOneOffs?: boolean };
@@ -28,7 +29,7 @@ async function json(route: Route, body: unknown, status = 200) {
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
-async function openPanel(page: Page, posts: HolidayPost[]) {
+async function openPanel(page: Page, posts: HolidayPost[], conflict = oneOffChristmas) {
   await page.addInitScript(() => localStorage.setItem('accessToken', 'e2e-token'));
   await page.route('**/api/**', async (route) => {
     const request = route.request();
@@ -38,7 +39,10 @@ async function openPanel(page: Page, posts: HolidayPost[]) {
       return json(route, {
         year,
         holidayCalendar: 'NG',
-        holidays: [{ id: 'h-long', name: LONG_NAME, date: `${year}-06-12`, isRecurring: false, needsConfirmation: false }],
+        holidays: [
+          { id: 'h-long', name: LONG_NAME, date: `${year}-06-12`, isRecurring: false, needsConfirmation: false },
+          { id: 'h-long-spaced', name: LONG_SPACED_NAME, date: `${year}-10-01`, isRecurring: false, needsConfirmation: false },
+        ],
       });
     }
     if (path.endsWith('/leave-policies/holidays') && request.method() === 'POST') {
@@ -48,9 +52,9 @@ async function openPanel(page: Page, posts: HolidayPost[]) {
         // Vary the response time so the warning arrives at different points
         // in React's render cycle, which is how QA saw it go missing.
         await new Promise((resolve) => setTimeout(resolve, posts.length % 4 * 15));
-        return json(route, { error: 'Christmas Day is already a holiday on 25 December for single years', code: 'ONE_OFF_CONFLICT', conflicts: [oneOffChristmas] }, 409);
+        return json(route, { error: 'Christmas Day is already a holiday on 25 December for single years', code: 'ONE_OFF_CONFLICT', conflicts: [conflict] }, 409);
       }
-      return json(route, { success: true, holiday: { id: 'h-new', ...body }, replaced: [oneOffChristmas] }, 201);
+      return json(route, { success: true, holiday: { id: 'h-new', ...body }, replaced: [conflict] }, 201);
     }
     return json(route, {});
   });
@@ -165,4 +169,98 @@ test.describe('public holiday dialogs', () => {
     expect(overflow.title).toBeLessThanOrEqual(0);
     expect(overflow.panelRight).toBeLessThanOrEqual(overflow.viewport);
   });
+
+  test('Replace can be reached and used from the keyboard straight away', async ({ page }) => {
+    const posts: HolidayPost[] = [];
+    await openPanel(page, posts);
+    const dialog = await fillYearlyChristmas(page);
+    await dialog.getByRole('button', { name: 'Add holiday' }).click();
+    await expect(dialog.getByRole('group', { name: /already has a holiday for one year only/ })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name: 'Replace with yearly holiday' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    expect(posts.filter((post) => post.replaceOneOffs)).toHaveLength(1);
+  });
+
+  test('a long holiday name wraps inside the replace warning', async ({ page }) => {
+    const longConflict = { ...oneOffChristmas, name: LONG_NAME };
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 683, height: 330 }, { width: 320, height: 568 }]) {
+      await page.setViewportSize(viewport);
+      await openPanel(page, [], longConflict);
+      const dialog = await fillYearlyChristmas(page);
+      await dialog.getByRole('button', { name: 'Add holiday' }).click();
+      const warning = dialog.getByRole('group', { name: /already has a holiday for one year only/ });
+      await expect(warning).toBeVisible();
+      const overflow = await warning.evaluate((node) => {
+        const body = node.parentElement as HTMLElement;
+        return { warning: node.scrollWidth - node.clientWidth, body: body.scrollWidth - body.clientWidth };
+      });
+      expect(overflow, `${viewport.width}x${viewport.height}`).toEqual({ warning: 0, body: 0 });
+      await page.keyboard.press('Escape');
+      await page.unroute('**/api/**');
+    }
+  });
+
+  test('delete buttons stay on screen at 320x256 with long names', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 256 });
+    await openPanel(page, []);
+    for (const name of [LONG_NAME, LONG_SPACED_NAME]) {
+      await page.getByRole('button', { name: `Delete ${name}` }).click();
+      const dialog = page.getByRole('alertdialog');
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('button', { name: 'Keep holiday' }), name).toBeInViewport({ ratio: 1 });
+      await expect(dialog.getByRole('button', { name: 'Delete holiday' }), name).toBeInViewport({ ratio: 1 });
+      const layout = await dialog.evaluate((panel) => {
+        const title = panel.querySelector('h3') as HTMLElement;
+        const body = title.parentElement as HTMLElement;
+        return { bodyHeight: body.clientHeight, titleOverflow: title.scrollWidth - title.clientWidth, scrolls: getComputedStyle(body).overflowY };
+      });
+      expect(layout.bodyHeight, name).toBeGreaterThanOrEqual(100);
+      expect(layout.titleOverflow, name).toBeLessThanOrEqual(0);
+      expect(layout.scrolls).toBe('auto');
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+    }
+  });
+});
+
+test.describe('double click on Add holiday', () => {
+  for (const viewport of [{ width: 683, height: 330 }, { width: 640, height: 360 }]) {
+    test(`never replaces the one-off at ${viewport.width}x${viewport.height} (10 runs)`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      const posts: HolidayPost[] = [];
+      await openPanel(page, posts);
+      const gaps = [80, 120, 160, 200, 250];
+
+      for (let run = 0; run < 10; run += 1) {
+        const dialog = await fillYearlyChristmas(page);
+        const box = await dialog.getByRole('button', { name: 'Add holiday' }).boundingBox();
+        if (!box) throw new Error('Add holiday button has no box');
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        const gap = gaps[run % gaps.length];
+        // Even runs: a real double click (second click has detail 2).
+        // Odd runs: two separate single clicks, which only the arming delay
+        // and the swapped button order can stop.
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.up();
+        await page.waitForTimeout(gap);
+        const clickCount = run % 2 === 0 ? 2 : 1;
+        await page.mouse.down({ clickCount });
+        await page.mouse.up({ clickCount });
+
+        const warning = dialog.getByRole('group', { name: /already has a holiday for one year only/ });
+        await expect(warning, `run ${run + 1}`).toBeVisible();
+        const underPointer = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest('button')?.textContent?.trim() || null, [x, y]);
+        expect(underPointer, `run ${run + 1}: button where Add holiday was`).not.toBe('Replace with yearly holiday');
+        await page.waitForTimeout(300);
+        expect(posts.filter((post) => post.replaceOneOffs), `run ${run + 1}`).toHaveLength(0);
+
+        await page.keyboard.press('Escape');
+        await expect(dialog).toBeHidden();
+      }
+    });
+  }
 });

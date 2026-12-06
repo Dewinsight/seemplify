@@ -28,6 +28,9 @@ const DIALOG_OVERLAY = 'fixed inset-0 z-50 flex items-center justify-center bg-b
 const DIALOG_PANEL = 'flex max-h-full w-full max-w-md flex-col rounded-lg border border-border bg-background shadow-xl outline-none';
 const DIALOG_HEADER = 'shrink-0 px-5 pt-5 sm:px-6 sm:pt-6';
 const DIALOG_BODY = 'min-h-0 flex-1 overflow-y-auto px-5 pb-1 sm:px-6';
+// How long after the replace warning appears a pointer click on Replace is
+// still treated as part of the click that submitted the form.
+const REPLACE_ARMING_MS = 500;
 const DIALOG_FOOTER = 'flex shrink-0 flex-wrap justify-end gap-2 border-t border-border px-5 py-3 sm:px-6 sm:py-4';
 const DESTRUCTIVE_CONTRAST = 'bg-red-700 text-white hover:bg-red-800 dark:bg-destructive dark:hover:bg-destructive/90';
 
@@ -150,6 +153,7 @@ function HolidayFormDialog({
   const savingRef = useRef(false);
   // One-off holidays a yearly holiday would replace, once the server asks.
   const [conflicts, setConflicts] = useState<PublicHoliday[] | null>(null);
+  const replaceArmedAtRef = useRef(0);
   const { dialogRef, initialFocusRef } = useModalFocus(() => { if (!saving) onClose(); });
   const nameRef = useRef<HTMLInputElement | null>(null);
   const dateRef = useRef<HTMLInputElement | null>(null);
@@ -186,8 +190,24 @@ function HolidayFormDialog({
 
   // Runs after React has put the callout on the page, every time it appears.
   useEffect(() => {
-    if (conflicts) showConflicts();
+    if (!conflicts) return;
+    replaceArmedAtRef.current = performance.now() + REPLACE_ARMING_MS;
+    showConflicts();
   }, [conflicts]);
+
+  // Replacing deletes HR's one-off holidays, so it must be a fresh, deliberate
+  // action. Pointer clicks that belong to the submit gesture are ignored: a
+  // second click of a double click (detail > 1), or any click in the first
+  // moments after the warning appears. Keyboard activation (detail 0) is
+  // always accepted, because focus has to be moved to the button first.
+  function isSubmitGestureClick(event: React.MouseEvent<HTMLButtonElement>) {
+    return event.detail > 1 || (event.detail > 0 && performance.now() < replaceArmedAtRef.current);
+  }
+
+  function confirmReplace(event: React.MouseEvent<HTMLButtonElement>) {
+    if (isSubmitGestureClick(event)) return;
+    void save(true);
+  }
 
   // Enter in a field submits the form. While the replace warning shows there
   // is no submit button, and if a submit still arrives it only brings the
@@ -304,7 +324,7 @@ function HolidayFormDialog({
               </div>
             </div>
             {conflicts && (
-              <div ref={conflictRef} tabIndex={-1} role="group" aria-labelledby={`${ids}-conflict-title`} aria-describedby={`${ids}-conflict-list ${ids}-conflict-body`} className="mt-5 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+              <div ref={conflictRef} tabIndex={-1} role="group" aria-labelledby={`${ids}-conflict-title`} aria-describedby={`${ids}-conflict-list ${ids}-conflict-body`} className="mt-5 min-w-0 rounded-md [overflow-wrap:anywhere] border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
                 <p id={`${ids}-conflict-title`} className="font-medium">
                   {conflicts.length === 1 ? 'This day already has a holiday for one year only' : `This day already has ${conflicts.length} holidays for single years`}
                 </p>
@@ -318,29 +338,39 @@ function HolidayFormDialog({
             )}
           </div>
           <div className={cn(DIALOG_FOOTER, 'mt-4')}>
-            {/* The same two buttons in every state, and aria-disabled rather
-                than disabled while saving, so the focused button never
-                disappears from under the keyboard. */}
-            <Button
-              type="button"
-              variant="outline"
-              aria-disabled={saving}
-              className={cn(saving && 'cursor-not-allowed opacity-50')}
-              onClick={() => {
-                if (savingRef.current) return;
-                if (conflicts) { setConflicts(null); dateRef.current?.focus(); } else onClose();
-              }}
-            >
-              {conflicts ? 'Go back' : 'Cancel'}
-            </Button>
-            <Button
-              type={conflicts ? 'button' : 'submit'}
-              aria-disabled={saving}
-              onClick={conflicts ? () => { void save(true); } : undefined}
-              className={cn(PRIMARY_CONTRAST, saving && 'cursor-not-allowed opacity-50')}
-            >
-              {saving ? 'Saving…' : conflicts ? 'Replace with yearly holiday' : holiday ? 'Save changes' : 'Add holiday'}
-            </Button>
+            {/* The same two buttons in every state (keyed, so React moves
+                rather than remounts them), and aria-disabled rather than
+                disabled while saving, so the focused button never disappears
+                from under the keyboard. While the warning shows, Go back
+                takes the place where Add holiday was, so a double click on
+                Add can't land on Replace. */}
+            {(conflicts ? ['primary', 'secondary'] : ['secondary', 'primary']).map((slot) => slot === 'secondary' ? (
+              <Button
+                key="secondary"
+                type="button"
+                variant="outline"
+                aria-disabled={saving}
+                className={cn(saving && 'cursor-not-allowed opacity-50')}
+                onClick={(event) => {
+                  if (savingRef.current) return;
+                  // Go back now sits where Add holiday was. The rest of the
+                  // submitting double click shouldn't dismiss the warning.
+                  if (conflicts) { if (!isSubmitGestureClick(event)) { setConflicts(null); dateRef.current?.focus(); } } else onClose();
+                }}
+              >
+                {conflicts ? 'Go back' : 'Cancel'}
+              </Button>
+            ) : (
+              <Button
+                key="primary"
+                type={conflicts ? 'button' : 'submit'}
+                aria-disabled={saving}
+                onClick={conflicts ? confirmReplace : undefined}
+                className={cn(PRIMARY_CONTRAST, saving && 'cursor-not-allowed opacity-50')}
+              >
+                {saving ? 'Saving…' : conflicts ? 'Replace with yearly holiday' : holiday ? 'Save changes' : 'Add holiday'}
+              </Button>
+            ))}
           </div>
         </form>
       </div>
@@ -387,10 +417,10 @@ function DeleteHolidayDialog({
   return createPortal(
     <div className={DIALOG_OVERLAY}>
       <div ref={dialogRef} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby={`${ids}-title`} aria-describedby={`${ids}-body`} className={DIALOG_PANEL}>
-        <div className={DIALOG_HEADER}>
+        {/* The title holds the holiday name, which can be long, so it scrolls
+            with the body and the buttons below always stay on screen. */}
+        <div className={cn(DIALOG_BODY, 'pt-5 sm:pt-6')}>
           <h3 id={`${ids}-title`} className="text-lg font-semibold [overflow-wrap:anywhere]">Delete {holiday.name}?</h3>
-        </div>
-        <div className={DIALOG_BODY}>
           <p id={`${ids}-body`} className="mt-2 text-sm text-muted-foreground">Leave requests will count {when} as a working day again.</p>
           {error && <p role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
         </div>
