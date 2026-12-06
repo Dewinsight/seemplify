@@ -48,17 +48,29 @@ const NG_FIXED_HOLIDAYS = [
 
 // Islamic holidays depend on moon sighting. The Federal Government (Ministry
 // of Interior) declares the actual dates each year, often only days ahead and
-// sometimes as two consecutive days. These are the expected main days, so the
-// preset marks them as needing HR confirmation.
-//   2026: Eid-el-Fitr and Eid-el-Kabir match the Ministry of Interior
-//         declarations (19-20 Mar and 27-28 May 2026); Eid-el-Maulud is the
-//         expected date (12 Rabi' al-Awwal 1448).
-//   2027-2028: expected dates from the Umm al-Qura calendar, as published by
-//         public holiday calendars (timeanddate.com, officeholidays.com).
+// sometimes as two consecutive days. The preset marks every Eid date as
+// needing HR confirmation.
+//   2026: Eid-el-Fitr and Eid-el-Kabir follow the Ministry of Interior
+//         declarations of two days each: 19-20 Mar and 27-28 May 2026. The
+//         main day is in NG_EID_DATES and the other declared day in
+//         NG_EID_EXTRA_DAYS. Eid-el-Maulud is the expected date
+//         (12 Rabi' al-Awwal 1448), one day.
+//   2027-2028: one expected main day each, from the Umm al-Qura calendar as
+//         published by public holiday calendars (timeanddate.com,
+//         officeholidays.com). Nothing has been declared yet, so there are no
+//         extra days; HR adds any second day once it is announced.
 const NG_EID_DATES = {
   2026: { fitr: '2026-03-20', kabir: '2026-05-27', maulud: '2026-08-26' },
   2027: { fitr: '2027-03-10', kabir: '2027-05-17', maulud: '2027-08-15' },
   2028: { fitr: '2028-02-27', kabir: '2028-05-05', maulud: '2028-08-04' },
+};
+
+// Second declared days, named "<Eid> holiday" so they read apart from the main day.
+const NG_EID_EXTRA_DAYS = {
+  2026: [
+    { key: 'fitr', date: '2026-03-19' },
+    { key: 'kabir', date: '2026-05-28' },
+  ],
 };
 
 const NG_EID_NAMES = {
@@ -99,6 +111,9 @@ function buildNigeriaHolidays(year) {
     for (const [key, name] of Object.entries(NG_EID_NAMES)) {
       holidays.push({ name, date: eid[key], isRecurring: false, needsConfirmation: true });
     }
+    for (const { key, date } of NG_EID_EXTRA_DAYS[year] || []) {
+      holidays.push({ name: `${NG_EID_NAMES[key]} holiday`, date, isRecurring: false, needsConfirmation: true });
+    }
   }
 
   holidays.sort((a, b) => a.date.localeCompare(b.date));
@@ -112,6 +127,7 @@ module.exports = {
   MIN_PRESET_YEAR,
   MAX_PRESET_YEAR,
   NG_EID_DATES,
+  NG_EID_EXTRA_DAYS,
   easterSunday,
   buildNigeriaHolidays,
   isSupportedPresetYear,

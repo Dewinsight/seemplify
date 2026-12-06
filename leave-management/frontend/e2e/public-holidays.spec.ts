@@ -205,10 +205,14 @@ test.describe('public holiday dialogs', () => {
   test('delete buttons stay on screen at 320x256 with long names', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 256 });
     await openPanel(page, []);
+    await expect(page.getByText('Holiday changes apply to new leave requests. Requests already made keep the days they were charged.', { exact: false })).toBeVisible();
+    await expect(page.getByText('including requests already made')).toHaveCount(0);
     for (const name of [LONG_NAME, LONG_SPACED_NAME]) {
       await page.getByRole('button', { name: `Delete ${name}` }).click();
       const dialog = page.getByRole('alertdialog');
       await expect(dialog).toBeVisible();
+      // The body must not promise a recount of requests already made.
+      await expect(dialog).toHaveAccessibleDescription(/^New leave requests will count .+ as a working day\. Requests already made keep the days they were charged\.$/);
       await expect(dialog.getByRole('button', { name: 'Keep holiday' }), name).toBeInViewport({ ratio: 1 });
       await expect(dialog.getByRole('button', { name: 'Delete holiday' }), name).toBeInViewport({ ratio: 1 });
       const layout = await dialog.evaluate((panel) => {

@@ -421,7 +421,7 @@ function DeleteHolidayDialog({
             with the body and the buttons below always stay on screen. */}
         <div className={cn(DIALOG_BODY, 'pt-5 sm:pt-6')}>
           <h3 id={`${ids}-title`} className="text-lg font-semibold [overflow-wrap:anywhere]">Delete {holiday.name}?</h3>
-          <p id={`${ids}-body`} className="mt-2 text-sm text-muted-foreground">Leave requests will count {when} as a working day again.</p>
+          <p id={`${ids}-body`} className="mt-2 text-sm text-muted-foreground">New leave requests will count {when} as a working day. Requests already made keep the days they were charged.</p>
           {error && <p role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
         </div>
         <div className={cn(DIALOG_FOOTER, 'mt-4')}>
@@ -565,10 +565,10 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
       </div>
 
       <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-        Adding, moving or deleting a holiday changes how many days a request uses, including requests already made.{' '}
+        Holiday changes apply to new leave requests. Requests already made keep the days they were charged.{' '}
         {onOpenHolidayCorrections
-          ? <>Requests charged for a holiday are listed in{' '}<a href="/admin?tab=holiday-corrections" onClick={(event) => { event.preventDefault(); onOpenHolidayCorrections(); }} className="font-medium underline underline-offset-2">Holiday corrections</a>.</>
-          : 'Someone who can manage leave can give back days charged for a holiday from Holiday corrections.'}
+          ? <>If a new holiday falls on a day someone was already charged for, give it back in{' '}<a href="/admin?tab=holiday-corrections" onClick={(event) => { event.preventDefault(); onOpenHolidayCorrections(); }} className="font-medium underline underline-offset-2">Holiday corrections</a>.</>
+          : 'If a new holiday falls on a day someone was already charged for, someone who can manage leave can give it back in Holiday corrections.'}
       </p>
 
       <div className="flex flex-wrap items-center justify-between gap-3">

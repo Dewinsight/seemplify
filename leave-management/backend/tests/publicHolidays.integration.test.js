@@ -6,7 +6,7 @@ const { MongoMemoryReplSet } = require('mongodb-memory-server');
 const leavePolicyRoutes = require('../routes/leavePolicies');
 const leaveRequestRoutes = require('../routes/leaveRequests');
 const { errorHandler } = require('../middleware/errorHandler');
-const { easterSunday } = require('../services/holidayPresets');
+const { easterSunday, buildNigeriaHolidays } = require('../services/holidayPresets');
 const {
   AuditLog,
   IntegrationDelivery,
@@ -387,7 +387,7 @@ describe('public holidays administration API', () => {
       expect(response.body.manualEntryRequired).toEqual([]);
       expect(response.body.calendar).toBe('NG');
       const added = byName(response.body.added);
-      expect(Object.keys(added)).toHaveLength(11);
+      expect(Object.keys(added)).toHaveLength(13);
       expect(added["New Year's Day"]).toMatchObject({ date: '2026-01-01', isRecurring: true, needsConfirmation: false });
       expect(added["Workers' Day"]).toMatchObject({ date: '2026-05-01', isRecurring: true });
       expect(added['Democracy Day']).toMatchObject({ date: '2026-06-12', isRecurring: true });
@@ -399,13 +399,15 @@ describe('public holidays administration API', () => {
       expect(added['Eid-el-Fitr']).toMatchObject({ date: '2026-03-20', isRecurring: false, needsConfirmation: true });
       expect(added['Eid-el-Kabir']).toMatchObject({ date: '2026-05-27', isRecurring: false, needsConfirmation: true });
       expect(added['Eid-el-Maulud']).toMatchObject({ date: '2026-08-26', isRecurring: false, needsConfirmation: true });
+      expect(added['Eid-el-Fitr holiday']).toMatchObject({ date: '2026-03-19', isRecurring: false, needsConfirmation: true });
+      expect(added['Eid-el-Kabir holiday']).toMatchObject({ date: '2026-05-28', isRecurring: false, needsConfirmation: true });
 
       const stored = await storedHolidays();
-      expect(stored).toHaveLength(11);
+      expect(stored).toHaveLength(13);
       expect(stored.every((holiday) => holiday.date.toISOString().endsWith('T00:00:00.000Z'))).toBe(true);
 
       const events = await IntegrationDelivery.countDocuments({ event: 'holiday.updated' });
-      expect(events).toBe(11);
+      expect(events).toBe(13);
       expect(await AuditLog.countDocuments({ organizationId: 'org-a', action: 'public_holidays_preset_applied' })).toBe(1);
     });
 
@@ -415,9 +417,9 @@ describe('public holidays administration API', () => {
 
       expect(again.status).toBe(200);
       expect(again.body.added).toEqual([]);
-      expect(again.body.skipped).toHaveLength(11);
-      expect(await storedHolidays()).toHaveLength(11);
-      expect(await IntegrationDelivery.countDocuments({ event: 'holiday.updated' })).toBe(11);
+      expect(again.body.skipped).toHaveLength(13);
+      expect(await storedHolidays()).toHaveLength(13);
+      expect(await IntegrationDelivery.countDocuments({ event: 'holiday.updated' })).toBe(13);
     });
 
     test('a second year adds only that year\'s moving holidays; the yearly ones already apply', async () => {
@@ -435,7 +437,7 @@ describe('public holidays administration API', () => {
       expect(response.body.skipped.map((item) => item.name).sort()).toEqual([
         'Boxing Day', 'Christmas Day', 'Democracy Day', 'Independence Day', "New Year's Day", "Workers' Day",
       ]);
-      expect(await storedHolidays()).toHaveLength(16);
+      expect(await storedHolidays()).toHaveLength(18);
     });
 
     test('QA round 1: a one-off in an earlier year does not stop this year\'s holiday being added', async () => {
@@ -447,7 +449,7 @@ describe('public holidays administration API', () => {
 
       expect(response.status).toBe(200);
       const added = byName(response.body.added);
-      expect(Object.keys(added)).toHaveLength(11);
+      expect(Object.keys(added)).toHaveLength(13);
       expect(added['Christmas Day']).toMatchObject({ date: '2026-12-25', isRecurring: false });
       expect(added['Independence Day']).toMatchObject({ date: '2026-10-01', isRecurring: false });
       expect(added['Boxing Day']).toMatchObject({ date: '2026-12-26', isRecurring: true });
@@ -470,7 +472,7 @@ describe('public holidays administration API', () => {
       // Running it again adds nothing
       const again = await loadPreset(2026);
       expect(again.body.added).toEqual([]);
-      expect(again.body.skipped).toHaveLength(11);
+      expect(again.body.skipped).toHaveLength(13);
     });
 
     test('skips a preset date only when that exact date is already a holiday', async () => {
@@ -482,7 +484,7 @@ describe('public holidays administration API', () => {
 
       expect(response.body.skipped.map((item) => [item.name, item.existingHoliday.name]).sort())
         .toEqual([['Democracy Day', 'June 12'], ['Good Friday', 'Good Friday (company)']]);
-      expect(response.body.added).toHaveLength(9);
+      expect(response.body.added).toHaveLength(11);
     });
 
     test('stops listing an Eid holiday to enter by hand once HR has added it for that year', async () => {
@@ -505,7 +507,7 @@ describe('public holidays administration API', () => {
 
       const skipped = byName(response.body.skipped);
       expect(skipped['Christmas Day'].existingHoliday).toMatchObject({ name: 'Xmas (company)', date: '2026-12-25' });
-      expect(response.body.added).toHaveLength(10);
+      expect(response.body.added).toHaveLength(12);
     });
 
     test('a year outside the Eid table adds fixed and Easter holidays and asks for the Eid dates by hand', async () => {
@@ -530,12 +532,30 @@ describe('public holidays administration API', () => {
 
     test('confirming an Eid date by editing clears the flag', async () => {
       const added = byName((await loadPreset(2026)).body.added);
-      const eid = added['Eid-el-Fitr'];
+      const eid = added['Eid-el-Maulud'];
 
-      const response = await api('put', `/holidays/${eid.id}`).send({ date: '2026-03-19' });
+      const response = await api('put', `/holidays/${eid.id}`).send({ date: '2026-08-25' });
 
       expect(response.status).toBe(200);
-      expect(response.body.holiday).toMatchObject({ date: '2026-03-19', needsConfirmation: false });
+      expect(response.body.holiday).toMatchObject({ date: '2026-08-25', needsConfirmation: false });
+    });
+
+    test('the preset table matches its comment: two declared days for each 2026 Eid, one expected day later', () => {
+      const eidDays = (year) => buildNigeriaHolidays(year).holidays
+        .filter((holiday) => holiday.name.startsWith('Eid'))
+        .map(({ name, date }) => [name, date]);
+
+      expect(eidDays(2026)).toEqual([
+        ['Eid-el-Fitr holiday', '2026-03-19'],
+        ['Eid-el-Fitr', '2026-03-20'],
+        ['Eid-el-Kabir', '2026-05-27'],
+        ['Eid-el-Kabir holiday', '2026-05-28'],
+        ['Eid-el-Maulud', '2026-08-26'],
+      ]);
+      expect(eidDays(2027)).toHaveLength(3);
+      expect(eidDays(2028)).toHaveLength(3);
+      expect(buildNigeriaHolidays(2026).holidays.filter((holiday) => holiday.name.startsWith('Eid'))
+        .every((holiday) => holiday.needsConfirmation && !holiday.isRecurring)).toBe(true);
     });
 
     test('only touches the calling organization', async () => {
