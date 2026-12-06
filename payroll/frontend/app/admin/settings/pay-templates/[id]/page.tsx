@@ -14,6 +14,11 @@ import { clonePayTemplate, FieldError, getPayTemplate, PayTemplate, toApiError, 
 
 const TEMPLATE_GONE_MESSAGE = 'This pay template was deleted while you were editing it, so your changes were not saved.';
 const LEAVE_WARNING = 'You have unsaved changes to this pay template. Leave without saving?';
+// "Make an editable copy" leaves the copy's id here, so the copy's editor can say where HR is and move focus.
+const COPY_ARRIVAL_KEY = 'payTemplates.copyArrival';
+
+// How HR got to this editor, when it is worth announcing: "Reload template" or "Make an editable copy".
+type Arrival = 'reloaded' | 'copied' | null;
 
 const STARTER_DISCLAIMER = 'Starter template based on the Nigeria Tax Act 2025 and common statutory rates. Your organisation is responsible for confirming rates with its tax adviser.';
 
@@ -26,15 +31,17 @@ type SaveState =
   | { kind: 'failed'; message: string }
   | { kind: 'gone'; message: string };
 
-function TemplateEditor({ template, reloaded, onReload }: { template: PayTemplate; reloaded: boolean; onReload: () => void }) {
+function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate; arrival: Arrival; onReload: () => void }) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>(() => draftFromTemplate(template));
   const [baseline, setBaseline] = useState(() => JSON.stringify(draftToPayload(draftFromTemplate(template))));
   const [version, setVersion] = useState(template.version);
   const [fieldErrors, setFieldErrors] = useState<FieldError[]>([]);
-  const [saveState, setSaveState] = useState<SaveState>(() => (reloaded
-    ? { kind: 'saved', message: `Reloaded. You’re now editing version ${template.version}.` }
-    : { kind: 'idle' }));
+  const [saveState, setSaveState] = useState<SaveState>(() => {
+    if (arrival === 'reloaded') return { kind: 'saved', message: `Reloaded. You’re now editing version ${template.version}.` };
+    if (arrival === 'copied') return { kind: 'saved', message: `Copy made. You’re now editing “${template.name}”.` };
+    return { kind: 'idle' };
+  });
   const [copying, setCopying] = useState(false);
   const summaryRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -52,11 +59,12 @@ function TemplateEditor({ template, reloaded, onReload }: { template: PayTemplat
   // Not once the template is gone: there is nothing left to save to.
   useLeaveGuard(dirty && !archived && saveState.kind !== 'gone', LEAVE_WARNING);
 
-  // "Reload template" remounts this editor. Put focus somewhere visible and
-  // useful (the name field) instead of letting it fall to the page body.
+  // "Reload template" remounts this editor and "Make an editable copy" opens
+  // a new one. Put focus somewhere visible and useful (the name field)
+  // instead of letting it fall to the page body.
   useEffect(() => {
-    if (reloaded) nameRef.current?.focus();
-  }, [reloaded]);
+    if (arrival) nameRef.current?.focus();
+  }, [arrival]);
 
   // Name the pay line, input or field HR sees, not the API path.
   const errorLabel = (error: FieldError) => {
@@ -78,6 +86,7 @@ function TemplateEditor({ template, reloaded, onReload }: { template: PayTemplat
     setCopying(true);
     try {
       const copy = await clonePayTemplate(template.id);
+      window.sessionStorage.setItem(COPY_ARRIVAL_KEY, copy.id);
       router.push(`/admin/settings/pay-templates/${copy.id}`);
     } catch (copyError) {
       setSaveState({ kind: 'failed', message: toApiError(copyError, 'The template could not be copied.').message });
@@ -226,9 +235,10 @@ export default function PayTemplateEditorPage() {
   const id = params?.id;
   const [template, setTemplate] = useState<PayTemplate | null>(null);
   const [loadCount, setLoadCount] = useState(0);
-  // Set only by "Reload template", not by the first load (which React may run
-  // twice in development), so the editor knows to announce and move focus.
-  const [reloaded, setReloaded] = useState(false);
+  // Set only by "Reload template" or on arriving from "Make an editable copy",
+  // never cleared by a plain load (which React may run twice in development),
+  // so the editor knows to announce and move focus.
+  const [arrival, setArrival] = useState<Arrival>(null);
   const [error, setError] = useState('');
 
   const load = useCallback(async ({ reload = false } = {}) => {
@@ -236,7 +246,12 @@ export default function PayTemplateEditorPage() {
     setError('');
     try {
       setTemplate(await getPayTemplate(id));
-      setReloaded(reload);
+      if (reload) {
+        setArrival('reloaded');
+      } else if (window.sessionStorage.getItem(COPY_ARRIVAL_KEY) === id) {
+        window.sessionStorage.removeItem(COPY_ARRIVAL_KEY);
+        setArrival('copied');
+      }
       setLoadCount((count) => count + 1);
     } catch (loadError) {
       const apiError = toApiError(loadError, 'This pay template could not be loaded.');
@@ -261,7 +276,7 @@ export default function PayTemplateEditorPage() {
           </div>
         ) : (
           // A reload remounts the editor, so local edits reset to the server copy.
-          <TemplateEditor key={`${template.id}:${loadCount}`} template={template} reloaded={reloaded} onReload={() => void load({ reload: true })} />
+          <TemplateEditor key={`${template.id}:${loadCount}`} template={template} arrival={arrival} onReload={() => void load({ reload: true })} />
         )}
       </div>
     </main>

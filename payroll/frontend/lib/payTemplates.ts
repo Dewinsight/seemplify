@@ -150,13 +150,22 @@ export type PayTemplateApiError = {
   currentVersion?: number;
 };
 
+/**
+ * Writes give up after this long. The API answers a write within about 10
+ * seconds even when the database stops answering (a 503, never a late
+ * commit), so this only fires when the API itself cannot be reached.
+ */
+const WRITE_TIMEOUT_MS = 20000;
+const TIMED_OUT_MESSAGE = 'The server did not answer in time, so we could not confirm the change. Reload to check, then try again.';
+
 export function toApiError(error: unknown, fallback: string): PayTemplateApiError {
   const response = (error as { response?: { status?: number; data?: Record<string, unknown> } })?.response;
   const data = response?.data || {};
+  const timedOut = !response && (error as { code?: string })?.code === 'ECONNABORTED';
   return {
     status: response?.status || 0,
-    code: String(data.code || 'NETWORK_ERROR'),
-    message: String(data.error || (error as Error)?.message || fallback),
+    code: String(data.code || (timedOut ? 'TIMED_OUT' : 'NETWORK_ERROR')),
+    message: String(data.error || (timedOut ? TIMED_OUT_MESSAGE : (error as Error)?.message) || fallback),
     fieldErrors: Array.isArray(data.fieldErrors) ? (data.fieldErrors as FieldError[]) : [],
     assignedCount: typeof data.assignedCount === 'number' ? data.assignedCount : undefined,
     currentVersion: typeof data.currentVersion === 'number' ? data.currentVersion : undefined,
@@ -181,17 +190,17 @@ export async function getPayTemplate(id: string) {
 }
 
 export async function createPayTemplate(body: { starter?: string; name?: string }) {
-  const response = await api.post(BASE, body);
+  const response = await api.post(BASE, body, { timeout: WRITE_TIMEOUT_MS });
   return response.data.template as PayTemplate;
 }
 
 export async function updatePayTemplate(id: string, expectedVersion: number, content: EditablePayTemplate) {
-  const response = await api.put(`${BASE}/${encodeURIComponent(id)}`, { ...content, expectedVersion });
+  const response = await api.put(`${BASE}/${encodeURIComponent(id)}`, { ...content, expectedVersion }, { timeout: WRITE_TIMEOUT_MS });
   return response.data as { template: PayTemplate; changed: boolean };
 }
 
 export async function clonePayTemplate(id: string) {
-  const response = await api.post(`${BASE}/${encodeURIComponent(id)}/clone`, {});
+  const response = await api.post(`${BASE}/${encodeURIComponent(id)}/clone`, {}, { timeout: WRITE_TIMEOUT_MS });
   return response.data.template as PayTemplate;
 }
 
@@ -201,7 +210,7 @@ export async function checkPayTemplateDelete(id: string) {
 }
 
 export async function deletePayTemplate(id: string) {
-  const response = await api.delete(`${BASE}/${encodeURIComponent(id)}`);
+  const response = await api.delete(`${BASE}/${encodeURIComponent(id)}`, { timeout: WRITE_TIMEOUT_MS });
   return response.data as { action: 'deleted' | 'archived'; id: string };
 }
 

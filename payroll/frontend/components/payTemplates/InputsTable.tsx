@@ -102,12 +102,12 @@ export default function InputsTable({ inputs, errorsByInput, onChange }: InputsT
                   <td className="px-4 py-2.5">
                     <input value={input.label || ''} onChange={(event) => update(input._key, { label: event.target.value })} aria-label={`Label for ${input.key}`} className={fieldClass} />
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="min-w-[9rem] px-4 py-2.5">
                     <select value={input.type} onChange={(event) => changeType(input, event.target.value as InputType)} aria-label={`Type for ${rowLabel}`} className={fieldClass}>
                       {(Object.keys(TYPE_LABELS) as InputType[]).map((type) => <option key={type} value={type}>{TYPE_LABELS[type]}</option>)}
                     </select>
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="min-w-[10.5rem] px-4 py-2.5">
                     <select value={input.scope} onChange={(event) => update(input._key, { scope: event.target.value as InputScope })} aria-label={`When ${rowLabel} is entered`} className={fieldClass}>
                       <option value="employee">Per employee</option>
                       <option value="run">Per run</option>
