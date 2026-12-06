@@ -57,7 +57,7 @@ function kindOf(req) {
     if (/^\/import\/commit\/?$/.test(req.path)) return 'import';
     if (req.method === 'DELETE' || /^\/bulk-unassign\/?$/.test(req.path)) return 'unassign';
     if (/^\/bulk-assign\/?$/.test(req.path)) return 'assign';
-    return 'save';
+    return 'paySetup';
   }
   return req.method === 'DELETE' ? 'delete' : 'save';
 }

@@ -1354,12 +1354,13 @@ export default function EmployeesPage() {
                                         <Link
                                             href={`/admin/employees/${encodeURIComponent(row.userId)}/pay-setup`}
                                             className="flex min-h-9 min-w-0 items-center justify-end gap-2 rounded-md text-right hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                                            aria-label={`Pay setup for ${getEmployeeName(row)}: ${paySetup?.template?.name || 'no pay template'}${paySetup ? `, ${STATE_LABELS[paySetup.state]}` : ''}`}
                                         >
+                                            {/* The accessible name starts with the visible text (WCAG 2.5.3, QA F4): "Assign pay template for Ada …". */}
                                             <span className="truncate text-zinc-300">{paySetup?.template?.name || 'Assign'}</span>
                                             {paySetup && paySetup.state !== 'unassigned' ? (
                                                 <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${STATE_TONES[paySetup.state]}`}>{STATE_LABELS[paySetup.state]}</span>
                                             ) : null}
+                                            <span className="sr-only">{paySetup?.template?.name ? `: pay setup for ${getEmployeeName(row)}` : ` pay template for ${getEmployeeName(row)}`}</span>
                                             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
                                         </Link>
                                     </div>

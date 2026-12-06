@@ -150,3 +150,24 @@ test('a double-click on save sends one request', async ({ page }) => {
   await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
   expect(puts).toBe(1);
 });
+
+test('the live preview reads amounts as save does and names fields by their label', async ({ page }) => {
+  await page.goto('/admin/employees/syn-user-01/pay-setup');
+  await page.getByLabel('Template', { exact: true }).selectOption({ label: TEMPLATE_NAME });
+  for (const [key, value] of Object.entries(FIXTURE_A)) await page.locator(`#pay-input-${key}`).fill(value);
+  await page.locator('#pay-input-state_of_residence').selectOption('LA');
+  // Thousands separators: the same pay as 1200000.00 (QA F2).
+  await page.locator('#pay-input-annual_rent').fill('1,200,000.00');
+  await expectFixtureAPreview(page);
+  // Three decimals: an error that names the field, as save would refuse it (QA F3).
+  await page.locator('#pay-input-annual_rent').fill('1200000.005');
+  await expect(page.getByText('Can’t calculate yet')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/Annual rent paid must be an amount/)).toBeVisible();
+  await expect(page.getByText(/"annual_rent"/)).toHaveCount(0);
+});
+
+test('the employees list link names start with their visible text (WCAG 2.5.3)', async ({ page }) => {
+  await page.goto('/admin/employees');
+  const card = page.getByTestId('pay-setup-syn-user-01');
+  await expect(card.getByRole('link')).toHaveAccessibleName('Assign pay template for Ada Fixture');
+});

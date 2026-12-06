@@ -66,7 +66,7 @@ const NOTHING_SENT = new Set(['before-write', 'in-transaction']);
  * before a commit was sent, or when the database failed while nothing that
  * could commit had been sent yet (review N-2); otherwise "could not confirm".
  */
-function unavailable(error, kind = 'save', deadline = null) {
+function unavailable(error, kind = 'paySetup', deadline = null) {
   const messages = UNAVAILABLE_MESSAGES[kind] || UNAVAILABLE_MESSAGES.save;
   const notSaved = error?.outcome ? error.outcome === 'not_saved' : Boolean(deadline && NOTHING_SENT.has(deadline.phase));
   return new PaySetupError(503, 'PAY_TEMPLATE_UNAVAILABLE', notSaved ? messages.notSaved : messages.unknown, { cause: error });
@@ -100,7 +100,7 @@ function writeDeadline() {
 }
 
 /** A read on the way to a write, bounded by the write's deadline. */
-async function readBefore(deadline, read, kind = 'save') {
+async function readBefore(deadline, read, kind = 'paySetup') {
   if (!deadline) return read;
   try {
     return await PayTemplate.raceDeadline(read, deadline);
@@ -427,7 +427,7 @@ function parseRevision(value) {
  * are kept (those the template does not have are dropped). openingYtd null clears it.
  */
 async function saveEmployee(organizationId, userId, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
-  deadline.kind = deadline.kind || 'save';
+  deadline.kind = deadline.kind || 'paySetup';
   const expectedRevision = parseRevision(body.expectedRevision);
   const fieldErrors = [];
   if (expectedRevision === null) {
@@ -445,7 +445,7 @@ async function saveEmployee(organizationId, userId, body = {}, actor = {}, { dea
 
   await assertTemplateInOrganization(organizationId, templateId, deadline);
   const now = new Date();
-  return inTransaction(deadline, 'save', async (session, beforeWrite) => {
+  return inTransaction(deadline, 'paySetup', async (session, beforeWrite) => {
     await touchGuards(organizationId, [templateId], session, 'assign');
     const template = await PayTemplate.findOne({ _id: templateId, organizationId }).session(session).lean();
     if (!template) throw new PaySetupError(404, 'PAY_TEMPLATE_NOT_FOUND', TEMPLATE_NOT_FOUND, { fieldErrors: [{ path: 'templateId', field: 'templateId', code: 'NOT_FOUND', message: TEMPLATE_NOT_FOUND }] });
@@ -669,7 +669,9 @@ function resolveTemplate(cell, templates) {
     return { error: rowError(csv.TEMPLATE_COLUMN, 'AMBIGUOUS_TEMPLATE', `More than one active template is called “${cell.slice(0, 80)}”. Use the template id instead.`) };
   }
   if (named.length > 0) return { error: rowError(csv.TEMPLATE_COLUMN, 'PAY_TEMPLATE_ARCHIVED', `“${cell.slice(0, 80)}” is archived and can’t be given to employees.`) };
-  return { error: rowError(csv.TEMPLATE_COLUMN, 'UNKNOWN_TEMPLATE', `No pay template is called “${cell.slice(0, 80)}”.`) };
+  // Excel's "CSV (Comma delimited)" can change characters such as an en dash
+  // in the name (QA F5): the template_id column still matches.
+  return { error: rowError(csv.TEMPLATE_COLUMN, 'UNKNOWN_TEMPLATE', `No pay template is called “${cell.slice(0, 80)}”. Check the name, or fill the template_id column with the template’s id (the downloaded file has it): a row with a template_id is matched by the id.`) };
 }
 
 /** Index profiles by employee ID and email (lower case), keeping duplicates so they can be reported. */
@@ -983,11 +985,30 @@ async function previewEmployee(organizationId, userId, body = {}) {
   const period = body.period && typeof body.period === 'object'
     ? { year: Number(body.period.year), month: Number(body.period.month) }
     : { year: new Date().getUTCFullYear(), month: startMonth };
+  // The form's values go through the same checks as save (QA F2, F3): one
+  // parser for amounts ("1,200,000.00" is fine, 3 decimals or -5 are not),
+  // and messages that name the field by its label.
+  let employeeInputs = templateInputs(template, plainInputs(profile.payInputs));
+  let openingYtd = plainOpening(profile.openingYtd) || undefined;
+  const errors = [];
+  if (body.payInputs !== undefined) {
+    const checked = validatePayInputs(template, body.payInputs, { unknown: 'drop' });
+    errors.push(...checked.errors);
+    employeeInputs = checked.values;
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'openingYtd')) {
+    const checked = validateOpeningYtd(body.openingYtd);
+    errors.push(...checked.errors);
+    openingYtd = checked.value || undefined;
+  }
+  if (errors.length > 0) {
+    return { template: templateSummary(template), period, valid: false, lines: [], totals: null, warnings: [], errors };
+  }
   const result = calculate({
     template,
-    employeeInputs: body.payInputs && typeof body.payInputs === 'object' ? body.payInputs : templateInputs(template, plainInputs(profile.payInputs)),
+    employeeInputs,
     runInputs: body.runInputs && typeof body.runInputs === 'object' ? body.runInputs : {},
-    openingYtd: Object.prototype.hasOwnProperty.call(body, 'openingYtd') ? (body.openingYtd || undefined) : (plainOpening(profile.openingYtd) || undefined),
+    openingYtd,
     employment: profile.employeeInfo?.dateOfJoining ? { startDate: profile.employeeInfo.dateOfJoining } : undefined,
     period,
   });

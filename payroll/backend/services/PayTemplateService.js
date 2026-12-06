@@ -422,6 +422,11 @@ const UNAVAILABLE_MESSAGES = {
     notSaved: 'The payroll database did not answer in time, so the pay template was not removed. Try again in a moment.',
     unknown: 'We could not confirm that the pay template was removed. Reload to check, then try again.',
   },
+  // One employee's pay setup (assign or change inputs, QA nit): reload that employee, not a template.
+  paySetup: {
+    notSaved: NOT_SAVED_MESSAGE,
+    unknown: 'We could not confirm the save. Reload the employee’s pay setup to check whether your change was saved, then try again.',
+  },
   assign: {
     notSaved: 'The payroll database did not answer in time, so nobody was moved. Try again in a moment.',
     unknown: 'We could not confirm the change. Reload the employee list to check, then try again.',

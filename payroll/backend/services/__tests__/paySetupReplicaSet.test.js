@@ -1104,3 +1104,95 @@ describe('review S1, N-1, N-2: the write deadline on every pay setup write', () 
     expect(response.elapsed).toBeLessThan(LIMIT_MS + 1000);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Phase 3 QA round 1 (da5a1a36): F1, F2, F3, F5 and the save-wording nit
+// ---------------------------------------------------------------------------
+
+describe('QA round 1: CSV round trip, one parser for preview and save, messages', () => {
+  const previewOne = (userId, body) => call('POST', `/pay-setup/employees/${userId}/preview`, { body });
+
+  test('F1: a template called "+ Interns" and an employee id "-RT-1" survive download -> re-import', async () => {
+    await seedEmployees(ORG_A, [{ userId: 'syn-rt-1', name: 'Round Trip', email: 'round.trip@example.test', employeeId: '-RT-1', dateOfJoining: '2024-01-15' }]);
+    const template = await createTemplate('hrA', '+ Interns');
+    const saved = await call('PUT', '/pay-setup/employees/syn-rt-1', { body: { templateId: template.id, payInputs: FIXTURE_A_INPUTS, expectedRevision: 0 } });
+    expect(saved.status).toBe(200);
+    const file = await call('GET', `/pay-setup/import/template.csv?templateId=${template.id}&employees=assigned`);
+    expect(file.status).toBe(200);
+    expect(file.text).toContain("'+ Interns"); // guarded for the spreadsheet
+    expect(file.text).toContain("'-RT-1");
+    const withId = await preview(file.text);
+    expect(withId.body.summary).toMatchObject({ total: 1, unchanged: 1, invalid: 0 });
+    // By name alone too (template_id column taken out): the guard quote is stripped, so the name matches.
+    const lines = file.text.replace(/^﻿/, '').trim().split('\r\n').map((line) => line.split(','));
+    const idColumn = lines[0].indexOf('template_id');
+    expect(idColumn).toBeGreaterThan(-1);
+    const byName = lines.map((cells) => cells.filter((_cell, index) => index !== idColumn).join(',')).join('\r\n');
+    const named = await preview(`${byName}\r\n`);
+    expect(named.body.summary).toMatchObject({ total: 1, unchanged: 1, invalid: 0 });
+    expect((await profileOf('syn-rt-1')).payInputs.basic).toBe('500000.00');
+  });
+
+  test('F2: "1,200,000.00" previews exactly as it saves', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    const plain = await previewOne('syn-user-01', { templateId: template.id, payInputs: FIXTURE_A_INPUTS });
+    expect(plain.status).toBe(200);
+    expect(plain.body.valid).toBe(true);
+    const grouped = await previewOne('syn-user-01', { templateId: template.id, payInputs: { ...FIXTURE_A_INPUTS, annual_rent: '1,200,000.00' } });
+    expect(grouped.body.errors).toEqual([]);
+    expect(grouped.body.totals).toEqual(plain.body.totals);
+    const saved = await assignFixtureA(template.id, { payInputs: { ...FIXTURE_A_INPUTS, annual_rent: '1,200,000.00' } });
+    expect(saved.status).toBe(200);
+    expect((await profileOf('syn-user-01')).payInputs.annual_rent).toBe('1200000.00');
+  });
+
+  test.each([
+    ['3 decimal places', '1200000.005'],
+    ['a negative amount', '-5'],
+  ])('F3: %s is an error in the preview, with the field label, as save refuses it', async (_name, value) => {
+    await seedEmployees();
+    const template = await createTemplate();
+    const label = template.inputs?.find((input) => input.key === 'annual_rent')?.label
+      || (await call('GET', `/pay-templates/${template.id}`)).body.template.inputs.find((input) => input.key === 'annual_rent').label;
+    const previewed = await previewOne('syn-user-01', { templateId: template.id, payInputs: { ...FIXTURE_A_INPUTS, annual_rent: value } });
+    expect(previewed.status).toBe(200);
+    expect(previewed.body.valid).toBe(false);
+    expect(previewed.body.totals).toBeNull();
+    expect(previewed.body.errors).toHaveLength(1);
+    expect(previewed.body.errors[0]).toMatchObject({ code: 'INVALID_MONEY' });
+    expect(previewed.body.errors[0].message).toContain(label);
+    expect(previewed.body.errors[0].message).not.toContain('"annual_rent"');
+    const saved = await assignFixtureA(template.id, { payInputs: { ...FIXTURE_A_INPUTS, annual_rent: value } });
+    expect(saved.status).toBe(400);
+    expect(saved.body.fieldErrors.map((error) => error.code)).toEqual(['INVALID_MONEY']);
+  });
+
+  test('F2: a missing required input is named by its label in the preview', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    const { basic, ...rest } = FIXTURE_A_INPUTS;
+    expect(basic).toBeTruthy();
+    const previewed = await previewOne('syn-user-01', { templateId: template.id, payInputs: rest });
+    expect(previewed.body.valid).toBe(false);
+    expect(previewed.body.errors[0]).toMatchObject({ code: 'REQUIRED' });
+    expect(previewed.body.errors[0].message).not.toMatch(/"basic"/);
+  });
+
+  test('F5: an unknown template name says the template_id column works too', async () => {
+    await seedEmployees();
+    await createTemplate();
+    const byName = await preview('employee_id,template,basic,housing,transport,state_of_residence\nSYN-001,Nigeria � Standard staff,500000.00,300000.00,200000.00,LA\n');
+    expect(byName.body.rows[0].errors[0]).toMatchObject({ column: 'template', code: 'UNKNOWN_TEMPLATE' });
+    expect(byName.body.rows[0].errors[0].message).toContain('template_id');
+  });
+
+  test('nit: a single pay setup save that could not be confirmed says to reload the employee, not a template', () => {
+    const { unavailable } = paySetupService._internal;
+    const unknown = unavailable(new Error('stalled'), 'paySetup', { phase: 'unconfirmed' });
+    expect(unknown.message).toMatch(/employee’s pay setup/);
+    expect(unknown.message).not.toMatch(/Reload the template/);
+    expect(unavailable(new Error('stalled'), 'assign', { phase: 'unconfirmed' }).message).toMatch(/employee list/);
+    expect(unavailable(new Error('stalled'), 'paySetup', { phase: 'before-write' }).message).toMatch(/not saved/);
+  });
+});
