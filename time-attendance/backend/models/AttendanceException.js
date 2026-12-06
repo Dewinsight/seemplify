@@ -54,7 +54,7 @@ const AttendanceExceptionSchema = new Schema({
         reviewedBy: String,
         reviewedByName: String,
         reviewedAt: Date,
-        decision: { type: String, enum: ['pending', 'accepted', 'rejected'] },
+        decision: { type: String, enum: ['pending', 'applying', 'accepted', 'rejected'] },
         reviewNote: String,
         appliedAt: Date,
         appliedTimesheetId: { type: Schema.Types.ObjectId, ref: 'Timesheet' },

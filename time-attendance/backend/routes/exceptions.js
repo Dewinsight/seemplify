@@ -53,7 +53,7 @@ async function canReviewTimesheet(req, timesheet) {
     ));
 }
 
-async function resolveCorrectionReviewers(req, timesheet) {
+async function resolveCorrectionReviewers(req, timesheet, { skipRosterManager = false } = {}) {
     const candidates = [];
     const addCandidate = (candidate) => {
         if (!candidate?.userId || String(candidate.userId) === String(timesheet.userId)) return;
@@ -69,7 +69,7 @@ async function resolveCorrectionReviewers(req, timesheet) {
     addCandidate(assigned);
 
     const employeeRoster = await EmployeeRoster.findOne({ organizationId: req.organizationId, userId: timesheet.userId }).lean();
-    if (employeeRoster?.managerId) {
+    if (!skipRosterManager && employeeRoster?.managerId) {
         const manager = await EmployeeRoster.findOne({ organizationId: req.organizationId, userId: employeeRoster.managerId, status: 'active' }).lean();
         addCandidate({
             userId: employeeRoster.managerId,
@@ -393,10 +393,26 @@ router.post('/timesheets/:timesheetId/correction-requests', async (req, res) => 
         const occurrenceDate = validDate(req.body.date);
         if (!occurrenceDate || !isWithinTimesheet(occurrenceDate, timesheet)) return res.status(400).json({ error: 'The correction date must be inside this timesheet period' });
 
+        const exception = await findOrCreateDayException(req, timesheet, occurrenceDate, {
+            exceptionId: req.body.exceptionId,
+            type: req.body.type,
+            explanation: req.body.explanation,
+        });
+        const result = await applyCorrectionRequest(req, exception, timesheet);
+        if (result.error) return res.status(result.status).json({ error: result.error });
+        res.status(201).json({ exception: exceptionView(result.exception, timesheet), routing: result.routing });
+    } catch (error) {
+        console.error('Create timesheet correction request error:', error);
+        res.status(500).json({ error: 'Failed to request the correction' });
+    }
+});
+
+// The open exception for a day of this timesheet, or a new employee-raised one.
+async function findOrCreateDayException(req, timesheet, occurrenceDate, { exceptionId, type, explanation } = {}) {
         let exception = null;
-        if (req.body.exceptionId) {
+        if (exceptionId) {
             exception = await AttendanceException.findOne({
-                _id: req.body.exceptionId,
+                _id: exceptionId,
                 organizationId: req.organizationId,
                 userId: req.user.id,
                 timesheetId: timesheet._id,
@@ -428,7 +444,7 @@ router.post('/timesheets/:timesheetId/correction-requests', async (req, res) => 
                 timesheetId: timesheet._id,
                 timesheetVersion: timesheet.version || 1,
                 occurrenceDate,
-                type: String(req.body.type || 'employee_correction_request'),
+                type: String(type || 'employee_correction_request'),
                 ruleKey: 'employee.correction_request',
                 description: 'The employee requested review of this attendance day.',
                 explanation: 'The employee requested review of this attendance day.',
@@ -436,17 +452,11 @@ router.post('/timesheets/:timesheetId/correction-requests', async (req, res) => 
                 approvalBlocking: false,
                 fingerprint,
                 raisedBy: { userId: req.user.id, userName: req.user.name, userEmail: req.user.email, raisedAt: new Date() },
-                auditLog: [{ action: 'employee_flagged', actorId: req.user.id, actorName: req.user.name, details: String(req.body.explanation || '') }],
+                auditLog: [{ action: 'employee_flagged', actorId: req.user.id, actorName: req.user.name, details: String(explanation || '') }],
             });
         }
-        const result = await applyCorrectionRequest(req, exception, timesheet);
-        if (result.error) return res.status(result.status).json({ error: result.error });
-        res.status(201).json({ exception: exceptionView(result.exception, timesheet), routing: result.routing });
-    } catch (error) {
-        console.error('Create timesheet correction request error:', error);
-        res.status(500).json({ error: 'Failed to request the correction' });
-    }
-});
+        return exception;
+}
 
 router.post('/:id/correction-requests', async (req, res) => {
     try {
@@ -508,7 +518,31 @@ router.post('/:id/review', async (req, res) => {
         if (note.length < 3) return res.status(400).json({ error: 'A decision reason of at least 3 characters is required' });
         const accepted = req.body.accepted === true;
         let applied = null;
-        if (accepted) {
+        const missedClockOutFix = exception.type === 'missed_clock_out' && exception.calculation?.missedClockOutEntryId;
+        if (missedClockOutFix) {
+            // One decision only: two reviewers, or a double click, cannot both act (SS-2 review).
+            const claimed = await AttendanceException.findOneAndUpdate(
+                { _id: exception._id, organizationId: req.organizationId, status: 'correction_requested', 'correctionRequest.decision': 'pending' },
+                { $set: { 'correctionRequest.decision': 'applying' } },
+                { new: true },
+            );
+            if (!claimed) return res.status(409).json({ error: 'This fix has already been decided', code: 'CORRECTION_ALREADY_DECIDED' });
+            const release = () => AttendanceException.updateOne({ _id: exception._id, 'correctionRequest.decision': 'applying' }, { $set: { 'correctionRequest.decision': 'pending' } });
+            if (accepted) {
+                // Lazy require: clock.js also requires this file.
+                const { applyApprovedMissedClockOut } = require('./clock');
+                try {
+                    applied = await applyApprovedMissedClockOut(exception);
+                } catch (error) {
+                    await release();
+                    throw error;
+                }
+                if (applied.error) {
+                    await release();
+                    return res.status(applied.status).json({ error: applied.error, code: applied.code });
+                }
+            }
+        } else if (accepted) {
             applied = await applyApprovedCorrection({
                 exception,
                 timesheet,
@@ -523,7 +557,10 @@ router.post('/:id/review', async (req, res) => {
         exception.correctionRequest.reviewedByName = req.user.name;
         exception.correctionRequest.reviewedAt = new Date();
         exception.correctionRequest.reviewNote = note.slice(0, 2000);
-        if (applied) {
+        if (applied && !applied.target) {
+            exception.correctionRequest.appliedAt = new Date();
+            exception.correctionRequest.replacementEntryIds = applied.entryIds;
+        } else if (applied) {
             exception.correctionRequest.appliedAt = new Date();
             exception.correctionRequest.appliedTimesheetId = applied.target._id;
             exception.correctionRequest.createdAdjustmentVersion = applied.createdAdjustment;
@@ -550,7 +587,7 @@ router.post('/:id/review', async (req, res) => {
         });
         res.json({
             exception: exceptionView(exception, timesheet),
-            applied: applied ? {
+            applied: applied?.target ? {
                 timesheetId: String(applied.target._id),
                 version: applied.target.version,
                 createdAdjustment: applied.createdAdjustment,
@@ -567,3 +604,7 @@ module.exports.canManage = canManage;
 module.exports.canReviewTimesheet = canReviewTimesheet;
 module.exports.exceptionView = exceptionView;
 module.exports.recordOpenExceptionResolution = recordOpenExceptionResolution;
+module.exports.findOrCreateDayException = findOrCreateDayException;
+module.exports.applyCorrectionRequest = applyCorrectionRequest;
+module.exports.resolveCorrectionReviewers = resolveCorrectionReviewers;
+module.exports.notifyCorrectionRequested = notifyCorrectionRequested;
