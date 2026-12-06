@@ -12,6 +12,7 @@ const PayTemplate = require('../../models/PayTemplate');
 const PayTemplateVersion = require('../../models/PayTemplateVersion');
 const PayrollProfile = require('../../models/PayrollProfile');
 const Payslip = require('../../models/Payslip');
+const PayrollEmployerEntity = require('../../models/PayrollEmployerEntity');
 const router = require('../../routes/payTemplates');
 const payTemplateWriteDeadline = require('../../middleware/payTemplateWriteDeadline');
 const payTemplateService = require('../PayTemplateService');
@@ -295,5 +296,180 @@ describe('Pay Templates API on a replica set: a database that stops answering', 
     await settle();
     expect(await PayTemplate.findById(template.id).lean()).not.toBeNull();
     expect(await versionsOf(template.id)).toHaveLength(1);
+  });
+
+  // Code review B1: a status-only save (the archive) runs in our own
+  // transaction under the deadline, so a freeze after it is sent cannot
+  // archive the template once the 503 has said nothing was deleted.
+  test('frozen mid-archive: 503 "nothing was deleted" within the limit, and the template stays active after unpause', async () => {
+    const template = await createFromStarter();
+    await Payslip.collection.insertOne({
+      organizationId: ORG, payslipNumber: 'SYN-PAID-FREEZE', status: 'paid', templateRef: { templateId: new mongoose.Types.ObjectId(template.id), version: 1 },
+    });
+    await freeze('update'); // the archive's template update
+    const response = await timed(() => call('DELETE', `/${template.id}`));
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatch(/nothing was deleted/);
+    expect(response.elapsed).toBeLessThan(LIMIT_MS + 1000);
+    await settle(); // the held update runs now; its transaction must abort, not commit
+    expect(await PayTemplate.findById(template.id).lean()).toMatchObject({ status: 'active', version: 1 });
+    // A delete afterwards archives normally.
+    expect((await call('DELETE', `/${template.id}`)).body.action).toBe('archived');
+  });
+
+  // Code review S1: the assignment count is read before the write, so a stall
+  // there says "not saved" truthfully and nothing is written.
+  test('the assignment count stalls on the way to a save: 503 "not saved", and nothing is stored', async () => {
+    const template = await createFromStarter();
+    const realPath = PayrollProfile.schema.path.bind(PayrollProfile.schema);
+    jest.spyOn(PayrollProfile.schema, 'path').mockImplementation((name, ...rest) => (
+      name === payTemplateService.ASSIGNMENT_PATH && rest.length === 0 ? { path: name } : realPath(name, ...rest)
+    ));
+    await freeze('aggregate');
+    const response = await timed(() => call('PUT', `/${template.id}`, { expectedVersion: 1, name: 'Count stalls' }));
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatch(/not saved/);
+    expect(response.elapsed).toBeLessThan(LIMIT_MS + 1000);
+    await settle();
+    expect(await PayTemplate.findById(template.id).lean()).toMatchObject({ name: template.name, version: 1 });
+    expect(await versionsOf(template.id)).toHaveLength(1);
+  });
+});
+
+describe('Pay Templates on a replica set: deadline edges (code review B1, S1)', () => {
+  test('a status-only save whose deadline already passed writes nothing', async () => {
+    const created = await createFromStarter();
+    const doc = await PayTemplate.findById(created.id);
+    doc.status = 'archived';
+    const expired = PayTemplate.createWriteDeadline(PayTemplate.db, 0);
+    await expect(doc.saveWithin(expired)).rejects.toMatchObject({ code: 'PAY_TEMPLATE_UNAVAILABLE', outcome: 'not_saved' });
+    // Through save() too (a deadline set on the document by saveWithin's caller).
+    doc.$locals.payTemplateDeadline = PayTemplate.createWriteDeadline(PayTemplate.db, 0);
+    await expect(doc.save()).rejects.toMatchObject({ code: 'PAY_TEMPLATE_UNAVAILABLE' });
+    delete doc.$locals.payTemplateDeadline;
+    expect(await PayTemplate.findById(created.id).lean()).toMatchObject({ status: 'active', version: 1 });
+  });
+
+  test('a status-only save runs in its own transaction and makes no new version', async () => {
+    const created = await createFromStarter();
+    const doc = await PayTemplate.findById(created.id);
+    doc.status = 'archived';
+    const deadline = PayTemplate.createWriteDeadline(PayTemplate.db, 5000);
+    await doc.saveWithin(deadline);
+    expect(deadline.phase).toBe('done');
+    expect(await PayTemplate.findById(created.id).lean()).toMatchObject({ status: 'archived', version: 1 });
+    expect(await versionsOf(created.id)).toHaveLength(1);
+  });
+
+  test('a timeout after the commit never says "not saved"', () => {
+    const deadline = PayTemplate.createWriteDeadline(PayTemplate.db, 0);
+    deadline.phase = 'done';
+    expect(deadline.timeoutError()).toMatchObject({ outcome: 'unknown' });
+    expect(payTemplateService.unavailableError(deadline.timeoutError()).message).toMatch(/could not confirm/);
+  });
+});
+
+describe('Pay Templates API on a replica set: employer, delete re-check, cross-org, versions', () => {
+  const OTHER_ORG = 'org-rs-other-synthetic';
+  const entity = (organizationId, code) => PayrollEmployerEntity.collection.insertOne({
+    organizationId, code, legalName: `Synthetic ${code} Ltd`, countryCode: 'NG', jurisdictionCode: 'NG', defaultCurrency: 'NGN', status: 'active',
+  }).then((result) => String(result.insertedId));
+
+  // Code review S2.
+  test('employerEntityId must be a legal employer of the same organisation', async () => {
+    const template = await createFromStarter();
+    const foreign = await entity(OTHER_ORG, 'FOREIGN1');
+    const rejected = await call('PUT', `/${template.id}`, { expectedVersion: 1, employerEntityId: foreign });
+    expect(rejected.status).toBe(400);
+    expect(rejected.body.fieldErrors).toEqual([expect.objectContaining({ field: 'employerEntityId' })]);
+    expect((await call('PUT', `/${template.id}`, { expectedVersion: 1, employerEntityId: 'not-an-id' })).status).toBe(400);
+    expect((await call('POST', '/', { starter: 'ng-standard', employerEntityId: foreign })).status).toBe(400);
+    expect(await versionsOf(template.id)).toHaveLength(1);
+
+    const own = await entity(ORG, 'OWN1');
+    const accepted = await call('PUT', `/${template.id}`, { expectedVersion: 1, employerEntityId: own });
+    expect(accepted.status).toBe(200);
+    expect(accepted.body.template.employerEntityId).toBe(own);
+    const cleared = await call('PUT', `/${template.id}`, { expectedVersion: 2, employerEntityId: '' });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.template.employerEntityId).toBeNull();
+  });
+
+  // Code review S3: the rules read before the delete can be stale by the time
+  // it runs, so they are checked again inside its transaction.
+  test('a locked payslip written after the delete plan was read: archived instead of deleted', async () => {
+    const template = await createFromStarter();
+    const realStart = mongoose.connection.startSession.bind(mongoose.connection);
+    jest.spyOn(mongoose.connection, 'startSession').mockImplementationOnce(async (...args) => {
+      await Payslip.collection.insertOne({
+        organizationId: ORG, payslipNumber: 'SYN-RACE-1', status: 'approved', templateRef: { templateId: new mongoose.Types.ObjectId(template.id), version: 1 },
+      });
+      return realStart(...args);
+    });
+    const response = await call('DELETE', `/${template.id}`);
+    expect(response.status).toBe(200);
+    expect(response.body.action).toBe('archived');
+    expect(await PayTemplate.findById(template.id).lean()).toMatchObject({ status: 'archived' });
+    expect(await versionsOf(template.id)).toHaveLength(1);
+  });
+
+  test('an employee assigned after the delete plan was read: 409, nothing deleted', async () => {
+    const template = await createFromStarter();
+    const realPath = PayrollProfile.schema.path.bind(PayrollProfile.schema);
+    jest.spyOn(PayrollProfile.schema, 'path').mockImplementation((name, ...rest) => (
+      name === payTemplateService.ASSIGNMENT_PATH && rest.length === 0 ? { path: name } : realPath(name, ...rest)
+    ));
+    const realStart = mongoose.connection.startSession.bind(mongoose.connection);
+    jest.spyOn(mongoose.connection, 'startSession').mockImplementationOnce(async (...args) => {
+      await PayrollProfile.collection.insertOne({
+        organizationId: ORG, userId: 'synthetic-employee-race', payTemplate: { templateId: new mongoose.Types.ObjectId(template.id) },
+      });
+      return realStart(...args);
+    });
+    const response = await call('DELETE', `/${template.id}`);
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({ code: 'PAY_TEMPLATE_ASSIGNED', assignedCount: 1 });
+    expect(response.body).not.toHaveProperty('stopsDelete');
+    expect(await PayTemplate.findById(template.id).lean()).toMatchObject({ status: 'active' });
+    expect(await versionsOf(template.id)).toHaveLength(1);
+  });
+
+  test('an archived template no locked payroll uses any more is deleted for good (spec section 11)', async () => {
+    const template = await createFromStarter();
+    const { insertedId } = await Payslip.collection.insertOne({
+      organizationId: ORG, payslipNumber: 'SYN-RETRACTED-1', status: 'paid', templateRef: { templateId: new mongoose.Types.ObjectId(template.id), version: 1 },
+    });
+    expect((await call('DELETE', `/${template.id}`)).body.action).toBe('archived');
+    expect((await call('DELETE', `/${template.id}`)).body.action).toBe('archived'); // still used: stays archived
+    await Payslip.collection.updateOne({ _id: insertedId }, { $set: { status: 'draft' } });
+    expect((await call('DELETE', `/${template.id}`)).body.action).toBe('deleted');
+    expect(await PayTemplate.findById(template.id).lean()).toBeNull();
+    expect(await versionsOf(template.id)).toHaveLength(0);
+  });
+
+  test('another organisation\'s template: PUT and DELETE are 404 and change nothing (real Mongoose)', async () => {
+    const foreign = new PayTemplate({
+      organizationId: OTHER_ORG, name: 'Other org template', currency: 'NGN', inputs: [], components: [], status: 'active',
+    });
+    await foreign.save();
+    const id = String(foreign._id);
+    const put = await call('PUT', `/${id}`, { expectedVersion: 1, name: 'Cross-org edit' });
+    expect(put.status).toBe(404);
+    expect(put.body.code).toBe('PAY_TEMPLATE_NOT_FOUND');
+    const del = await call('DELETE', `/${id}`);
+    expect(del.status).toBe(404);
+    expect(await PayTemplate.findById(id).lean()).toMatchObject({ organizationId: OTHER_ORG, name: 'Other org template', status: 'active', version: 1 });
+    expect(await PayTemplateVersion.countDocuments({ templateId: foreign._id })).toBe(1);
+  });
+
+  test('expectedVersion must be a whole number: 400, not a 409 or a coerced match', async () => {
+    const template = await createFromStarter();
+    for (const expectedVersion of ['abc', true, 1.5, -1, {}, '']) {
+      const response = await call('PUT', `/${template.id}`, { expectedVersion, name: 'Bad version' });
+      expect([expectedVersion, response.status]).toEqual([expectedVersion, 400]);
+      expect(response.body.fieldErrors).toEqual([expect.objectContaining({ field: 'expectedVersion' })]);
+    }
+    expect((await call('PUT', `/${template.id}`, { expectedVersion: '1', name: 'String version' })).status).toBe(200);
+    expect(await versionsOf(template.id)).toHaveLength(2);
   });
 });

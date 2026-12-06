@@ -19,6 +19,7 @@ const PayTemplateVersion = require('../models/PayTemplateVersion');
 const PayrollProfile = require('../models/PayrollProfile');
 const Payslip = require('../models/Payslip');
 const PayrollRun = require('../models/PayrollRun');
+const PayrollEmployerEntity = require('../models/PayrollEmployerEntity');
 const { calculate, validateTemplate, _internal } = require('./PayTemplateEngine');
 const { STARTER_TEMPLATES, NIGERIA_STARTER_DISCLAIMER } = require('./payTemplateStarters');
 const { minorToString } = _internal;
@@ -68,32 +69,37 @@ function assignmentFieldExists() {
   return Boolean(PayrollProfile.schema?.path?.(ASSIGNMENT_PATH));
 }
 
-/** Employees assigned per template id. Zero for all until phase 3 adds the field. */
-async function countAssignments(organizationId, templateIds) {
+/**
+ * Employees assigned per template id. Zero for all until phase 3 adds the field.
+ * `session` reads inside a transaction (the hard delete re-checks there).
+ */
+async function countAssignments(organizationId, templateIds, session = null) {
   const counts = new Map(templateIds.map((id) => [String(id), 0]));
   if (!assignmentFieldExists() || templateIds.length === 0) return counts;
   const rows = await PayrollProfile.aggregate([
     { $match: { organizationId, [ASSIGNMENT_PATH]: { $in: templateIds.map(toObjectId).filter(Boolean) } } },
     { $group: { _id: `$${ASSIGNMENT_PATH}`, count: { $sum: 1 } } },
-  ]);
+  ]).session(session);
   for (const row of rows) counts.set(String(row._id), row.count);
   return counts;
 }
 
-async function countAssigned(organizationId, templateId) {
-  return (await countAssignments(organizationId, [templateId])).get(String(templateId)) || 0;
+async function countAssigned(organizationId, templateId, session = null) {
+  return (await countAssignments(organizationId, [templateId], session)).get(String(templateId)) || 0;
 }
 
 /** True when a locked payslip or run references the template. */
-async function isUsedByLockedPayroll(organizationId, templateId) {
+async function isUsedByLockedPayroll(organizationId, templateId, session = null) {
   const id = toObjectId(templateId);
-  const [payslip, run] = await Promise.all([
-    Payslip.exists({ organizationId, 'templateRef.templateId': id, status: { $in: LOCKED_PAYSLIP_STATUSES } })
-      .setOptions({ strictQuery: false }),
-    PayrollRun.exists({ organizationId, 'payTemplateRefs.templateId': id, status: { $in: LOCKED_RUN_STATUSES } })
-      .setOptions({ strictQuery: false }),
-  ]);
-  return Boolean(payslip || run);
+  // In sequence: a transaction's session runs one operation at a time.
+  const payslip = await Payslip.exists({ organizationId, 'templateRef.templateId': id, status: { $in: LOCKED_PAYSLIP_STATUSES } })
+    .setOptions({ strictQuery: false })
+    .session(session);
+  if (payslip) return true;
+  const run = await PayrollRun.exists({ organizationId, 'payTemplateRefs.templateId': id, status: { $in: LOCKED_RUN_STATUSES } })
+    .setOptions({ strictQuery: false })
+    .session(session);
+  return Boolean(run);
 }
 
 // ---------------------------------------------------------------------------
@@ -222,6 +228,27 @@ function pickEditable(body = {}) {
   }
   if (fieldErrors.length > 0) throw validationError(fieldErrors);
   return content;
+}
+
+const EMPLOYER_MESSAGE = 'Choose a legal employer from this organisation, or leave it empty.';
+
+/**
+ * employerEntityId must name a legal employer of the same organisation
+ * (code review S2): any other id is a 400, never stored. Empty means none.
+ */
+async function checkEmployerEntity(organizationId, content, deadline = null) {
+  if (!Object.prototype.hasOwnProperty.call(content, 'employerEntityId')) return;
+  const value = content.employerEntityId;
+  if (value === null || value === '') {
+    content.employerEntityId = null;
+    return;
+  }
+  const invalid = () => validationError([{ path: 'employerEntityId', field: 'employerEntityId', code: 'INVALID', message: EMPLOYER_MESSAGE }]);
+  const id = typeof value === 'string' || value instanceof mongoose.Types.ObjectId ? toObjectId(value) : null;
+  if (!id) throw invalid();
+  const found = await readBefore(deadline, PayrollEmployerEntity.exists({ _id: id, organizationId }).exec());
+  if (!found) throw invalid();
+  content.employerEntityId = id;
 }
 
 /** Template-level fields the engine does not check, with messages HR can act on. */
@@ -398,7 +425,6 @@ function unavailableError(error, kind = 'save') {
   return new PayTemplateServiceError(503, 'PAY_TEMPLATE_UNAVAILABLE', message, { cause: error });
 }
 
-const unavailableSave = (error) => unavailableError(error, 'save');
 
 /*
  * Error shapes the editor relies on:
@@ -423,7 +449,8 @@ async function storedVersion(template, deadline) {
     current = await PayTemplate.raceDeadline(read, deadline);
   } catch (error) {
     // Nothing was saved (the save lost a race), whatever the read says.
-    throw new PayTemplateServiceError(503, 'PAY_TEMPLATE_UNAVAILABLE', NOT_SAVED_MESSAGE, { cause: error });
+    const messages = UNAVAILABLE_MESSAGES[deadline?.kind] || UNAVAILABLE_MESSAGES.save;
+    throw new PayTemplateServiceError(503, 'PAY_TEMPLATE_UNAVAILABLE', messages.notSaved, { cause: error });
   }
   return current ? current.version : null;
 }
@@ -456,7 +483,8 @@ async function saveTemplate(template, deadline = writeDeadline()) {
     if (error?.name === 'ValidationError') {
       throw validationError(fieldErrorsFromMongoose(error, template));
     }
-    if (isUnavailable(error)) throw unavailableSave(error);
+    // A DELETE that archives saves too: its 503 must speak of the delete.
+    if (isUnavailable(error)) throw unavailableError(error, deadline.kind || 'save');
     throw error;
   }
 }
@@ -514,6 +542,7 @@ async function create(organizationId, body = {}, actor = {}, { deadline = writeD
   if (content.components) content.components = normaliseComponentOrder(content.components);
   // A blank template has no components yet, which is valid. Anything else is checked before the write.
   assertValid(content);
+  await checkEmployerEntity(organizationId, content, deadline);
   const template = new PayTemplate({
     ...content,
     organizationId,
@@ -541,7 +570,13 @@ async function update(organizationId, id, body = {}, actor = {}, { deadline = wr
   if (body.expectedVersion === undefined || body.expectedVersion === null) {
     throw validationError([{ path: 'expectedVersion', message: 'expectedVersion is required.', code: 'REQUIRED', field: 'expectedVersion' }]);
   }
-  if (Number(body.expectedVersion) !== template.version) {
+  const expectedVersion = typeof body.expectedVersion === 'string' && /^\d+$/.test(body.expectedVersion.trim())
+    ? Number(body.expectedVersion.trim())
+    : body.expectedVersion;
+  if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0) {
+    throw validationError([{ path: 'expectedVersion', message: 'expectedVersion must be a whole version number.', code: 'INVALID', field: 'expectedVersion' }]);
+  }
+  if (expectedVersion !== template.version) {
     throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_CONFLICT', CONFLICT_MESSAGE, {
       currentVersion: template.version,
     });
@@ -551,15 +586,20 @@ async function update(organizationId, id, body = {}, actor = {}, { deadline = wr
   if (changes.components) changes.components = normaliseComponentOrder(changes.components);
   const merged = { ...serializeTemplate(template), ...changes };
   assertValid(merged);
+  await checkEmployerEntity(organizationId, changes, deadline);
+  // Read before the write, never after it (code review S1): an edit does not
+  // change who is assigned, and a read that stalls after the commit would
+  // turn a saved change into a 503.
+  const employeesAssigned = await readBefore(deadline, countAssigned(organizationId, template._id));
 
   const before = JSON.stringify(PayTemplate.buildSnapshot(template));
   template.set(changes);
   if (JSON.stringify(PayTemplate.buildSnapshot(template)) === before) {
-    return { template: serializeTemplate(template, { employeesAssigned: await countAssigned(organizationId, template._id) }), changed: false };
+    return { template: serializeTemplate(template, { employeesAssigned }), changed: false };
   }
   template.updatedBy = actor.userId || template.updatedBy;
   await saveTemplate(template, deadline);
-  return { template: serializeTemplate(template, { employeesAssigned: await countAssigned(organizationId, template._id) }), changed: true };
+  return { template: serializeTemplate(template, { employeesAssigned }), changed: true };
 }
 
 async function clone(organizationId, id, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
@@ -575,9 +615,18 @@ async function deletePlan(organizationId, id, deadline = null) {
   const template = await loadTemplate(organizationId, id, deadline);
   const assignedCount = await readBefore(deadline, countAssigned(organizationId, template._id));
   if (assignedCount > 0) return { action: 'blocked', assignedCount, template };
-  if (template.status === 'archived') return { action: 'archive', assignedCount, template, alreadyArchived: true };
   const used = await readBefore(deadline, isUsedByLockedPayroll(organizationId, template._id));
-  return { action: used ? 'archive' : 'delete', assignedCount, template };
+  // Spec section 11 decides on locked use alone, so an archived template that
+  // no locked payslip or run uses any more (a run retracted since) can still
+  // be deleted for good; one still in use stays archived.
+  if (used) return { action: 'archive', assignedCount, template, alreadyArchived: template.status === 'archived' };
+  return { action: 'delete', assignedCount, template };
+}
+
+function assignedError(assignedCount, template) {
+  return new PayTemplateServiceError(409, 'PAY_TEMPLATE_ASSIGNED',
+    `${assignedCount} ${assignedCount === 1 ? 'employee is' : 'employees are'} still on this pay template. Move them to another template first.`,
+    { assignedCount, currentVersion: template.version, stopsDelete: true });
 }
 
 /**
@@ -589,23 +638,31 @@ async function remove(organizationId, id, actor = {}, { deadline = writeDeadline
   deadline.kind = 'delete'; // so a timeout says "nothing was deleted"
   const plan = await deletePlan(organizationId, id, deadline);
   const { template } = plan;
-  if (plan.action === 'blocked') {
-    throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_ASSIGNED',
-      `${plan.assignedCount} ${plan.assignedCount === 1 ? 'employee is' : 'employees are'} still on this pay template. Move them to another template first.`,
-      { assignedCount: plan.assignedCount, currentVersion: template.version });
-  }
-  if (plan.action === 'archive') {
-    if (!plan.alreadyArchived) {
-      template.status = 'archived';
-      template.updatedBy = actor.userId || template.updatedBy;
-      await saveTemplate(template, deadline);
-    }
+  if (plan.action === 'blocked') throw assignedError(plan.assignedCount, template);
+  const archive = async () => {
+    template.status = 'archived';
+    template.updatedBy = actor.userId || template.updatedBy;
+    await saveTemplate(template, deadline);
     return { action: 'archived', id: String(template._id) };
+  };
+  if (plan.action === 'archive') {
+    if (plan.alreadyArchived) return { action: 'archived', id: String(template._id) };
+    return archive();
   }
-  // Template and versions go together (one transaction on a replica set).
+  // Template and versions go together (one transaction on a replica set). The
+  // rules are checked again inside that transaction (code review S3): an
+  // assignment or a locked run made since the plan was read stops the delete.
+  const assertDeletable = async (session) => {
+    const assignedCount = await countAssigned(organizationId, template._id, session);
+    if (assignedCount > 0) throw assignedError(assignedCount, template);
+    if (await isUsedByLockedPayroll(organizationId, template._id, session)) {
+      throw Object.assign(new Error('Used by locked payroll since the delete was planned'), { stopsDelete: true, archiveInstead: true });
+    }
+  };
   try {
-    await template.hardDelete(deadline);
+    await template.hardDelete(deadline, { assertDeletable });
   } catch (error) {
+    if (error?.archiveInstead) return archive();
     if (error instanceof PayTemplateConflictError || error?.code === 'PAY_TEMPLATE_CONFLICT') {
       throw new PayTemplateServiceError(404, 'PAY_TEMPLATE_NOT_FOUND', 'This pay template was already deleted.');
     }

@@ -196,7 +196,10 @@ const UNCONFIRMED_MESSAGE = 'The payroll database did not answer in time, so the
  * - 'before-write' / 'in-transaction': nothing can become visible (our own
  *   transaction is never committed after the deadline), so "not saved";
  * - 'committing' (commit sent, no answer) or 'unconfirmed' (writing without a
- *   transaction, standalone or a caller's session): the outcome is unknown.
+ *   transaction, standalone or a caller's session): the outcome is unknown;
+ * - 'done' (committed): the change is saved, so a timeout after it (a slow
+ *   read afterwards) must never say "not saved" (code review S1). It says
+ *   the outcome could not be confirmed.
  */
 function createWriteDeadline(connection, ms = connectionWaitMS(connection)) {
   const at = Date.now() + ms;
@@ -206,7 +209,7 @@ function createWriteDeadline(connection, ms = connectionWaitMS(connection)) {
     remaining() { return Math.max(0, at - Date.now()); },
     expired() { return Date.now() >= at; },
     timeoutError() {
-      const unknown = this.phase === 'committing' || this.phase === 'unconfirmed';
+      const unknown = this.phase === 'committing' || this.phase === 'unconfirmed' || this.phase === 'done';
       const error = new PayTemplateUnavailableError(unknown ? UNCONFIRMED_MESSAGE : NOT_SAVED_MESSAGE);
       error.outcome = unknown ? 'unknown' : 'not_saved';
       return error;
@@ -384,10 +387,15 @@ PayTemplateSchema.pre('validate', function validatePayTemplate(next) {
 
 PayTemplateSchema.pre('save', async function writeTemplateVersion() {
   const contentChanged = this.isNew || VERSIONED_PATHS.some((path) => this.isModified(path));
-  if (!contentChanged) return;
+  // A save with nothing to write sends nothing, so it needs no deadline or transaction.
+  if (!contentChanged && this.modifiedPaths().length === 0) return;
 
   // saveWithin() passes the request's deadline; a plain save() gets its own,
-  // so our transaction is never committed late either way.
+  // so our transaction is never committed late either way. A status-only
+  // change (archive) makes no new version but still runs in our own
+  // transaction under the deadline (code review B1): sent as a bare update,
+  // a freeze after the send would answer "nothing was deleted" and the
+  // archive would apply when the database came back.
   const deadline = this.$locals.payTemplateDeadline || createWriteDeadline(this.constructor.db);
   if (deadline.expired()) throw deadline.timeoutError();
 
@@ -437,6 +445,9 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
       throw new PayTemplateConflictError('This pay template was changed by someone else; reload it and apply your edit again');
     }
   }
+  // Only a content change makes a new version.
+  if (!contentChanged) return;
+
   // Number from the latest stored version, so a version left behind by a
   // failed template write leaves a gap instead of blocking later saves. Two
   // concurrent edits pick the same number and the unique index rejects one.
@@ -551,6 +562,8 @@ PayTemplateSchema.post('save', function mapSaveConflict(error, doc, next) {
  * before commit, so it never lands after the 503.
  */
 PayTemplateSchema.methods.saveWithin = function saveWithin(deadline = createWriteDeadline(this.constructor.db), options) {
+  // Past the deadline nothing is sent at all (the request has answered 503).
+  if (deadline.expired()) return Promise.reject(deadline.timeoutError());
   this.$locals.payTemplateDeadline = deadline;
   const saving = this.save(options).finally(() => { delete this.$locals.payTemplateDeadline; });
   return raceDeadline(saving, deadline);
@@ -566,15 +579,22 @@ PayTemplateSchema.methods.saveWithin = function saveWithin(deadline = createWrit
  * Rejects with PayTemplateConflictError if the template was already deleted.
  * Bounded by a write deadline like saveWithin(): never committed after it.
  */
-PayTemplateSchema.methods.hardDelete = function hardDelete(deadline = createWriteDeadline(this.constructor.db)) {
-  return raceDeadline(hardDeleteBefore(this, deadline), deadline);
+PayTemplateSchema.methods.hardDelete = function hardDelete(deadline = createWriteDeadline(this.constructor.db), { assertDeletable = null } = {}) {
+  if (deadline.expired()) return Promise.reject(deadline.timeoutError());
+  return raceDeadline(hardDeleteBefore(this, deadline, assertDeletable), deadline);
 };
 
-async function hardDeleteBefore(doc, deadline) {
+/**
+ * `assertDeletable(session)`, when given, re-checks the delete rules inside
+ * the delete's own transaction, with its session (code review S3), and throws
+ * to stop the delete. The rules read earlier could be stale by then.
+ */
+async function hardDeleteBefore(doc, deadline, assertDeletable = null) {
   const Model = doc.constructor;
   const filter = { _id: doc._id, organizationId: doc.organizationId };
   const PayTemplateVersion = mongoose.model('PayTemplateVersion');
   const run = async (session) => {
+    if (assertDeletable) await assertDeletable(session);
     const result = await Model.deleteOne(filter).session(session);
     if (!result || result.deletedCount !== 1) {
       throw new PayTemplateConflictError('This pay template was already deleted');
@@ -601,7 +621,7 @@ async function hardDeleteBefore(doc, deadline) {
         return purged;
       } catch (error) {
         if (session.inTransaction()) await session.abortTransaction().catch(() => {});
-        const retry = hasTransientLabel(error) && !(error instanceof PayTemplateConflictError) && !deadline.expired();
+        const retry = hasTransientLabel(error) && !(error instanceof PayTemplateConflictError) && !error?.stopsDelete && !deadline.expired();
         if (!retry) throw error;
         deadline.phase = 'before-write';
       }

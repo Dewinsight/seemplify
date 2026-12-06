@@ -178,9 +178,12 @@ function simulateAssignments(countsByTemplateId) {
   jest.spyOn(PayrollProfile.schema, 'path').mockImplementation((name, ...rest) => (
     name === payTemplateService.ASSIGNMENT_PATH && rest.length === 0 ? { path: name } : realPath(name, ...rest)
   ));
-  jest.spyOn(PayrollProfile, 'aggregate').mockImplementation(async (pipeline) => {
+  // Like Mongoose's Aggregate: chainable .session(), then awaited.
+  jest.spyOn(PayrollProfile, 'aggregate').mockImplementation((pipeline) => {
     const ids = pipeline[0].$match[payTemplateService.ASSIGNMENT_PATH].$in.map(String);
-    return ids.filter((id) => countsByTemplateId[id]).map((id) => ({ _id: id, count: countsByTemplateId[id] }));
+    const rows = Promise.resolve(ids.filter((id) => countsByTemplateId[id]).map((id) => ({ _id: id, count: countsByTemplateId[id] })));
+    const aggregate = { session: () => aggregate, then: (resolve, reject) => rows.then(resolve, reject) };
+    return aggregate;
   });
 }
 

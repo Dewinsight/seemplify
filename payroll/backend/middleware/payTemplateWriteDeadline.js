@@ -24,6 +24,13 @@ const { unavailableError } = require('../services/PayTemplateService');
  *   middleware) ends a late or 503 response with the res.end from before the
  *   session wrapped it, so the whole body goes out at once. Nothing is lost:
  *   the write was refused, and a session touch only extends its expiry.
+ * - Known limit (code review nit): an answer given in time and not a 503 (a
+ *   saved change, a 400, a fast 409) still goes through express-session, so
+ *   if the store freezes during that touch/save its body waits for the store
+ *   even though its headers are out. The change itself is already decided by
+ *   then; only the delivery is late. The timer also answers for any write
+ *   under this path that no route handles in time (a fall-through), which is
+ *   the same "nothing was saved" outcome.
  * Previews (POST .../preview) only read, so they are left alone.
  */
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
