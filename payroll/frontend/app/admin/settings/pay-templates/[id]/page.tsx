@@ -8,7 +8,7 @@ import { AlertTriangle, ArrowLeft, Copy, Loader2, RefreshCw, Save } from 'lucide
 import ComponentsTable from '@/components/payTemplates/ComponentsTable';
 import InputsTable from '@/components/payTemplates/InputsTable';
 import PreviewPanel from '@/components/payTemplates/PreviewPanel';
-import { clientProblems, Draft, draftFromTemplate, draftToPayload, fieldClass, groupErrors } from '@/components/payTemplates/draft';
+import { clientProblems, Draft, draftFromTemplate, draftToPayload, fieldClass, groupErrors, hasInvalidBandText } from '@/components/payTemplates/draft';
 import { useLeaveGuard } from '@/lib/leaveGuard';
 import { clonePayTemplate, FieldError, getPayTemplate, PayTemplate, toApiError, updatePayTemplate } from '@/lib/payTemplates';
 
@@ -43,12 +43,13 @@ function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate
     return { kind: 'idle' };
   });
   const [copying, setCopying] = useState(false);
+  const [problemsShownAt, setProblemsShownAt] = useState(0);
   const summaryRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const saving = saveState.kind === 'saving';
 
   const payload = useMemo(() => draftToPayload(draft), [draft]);
-  const dirty = JSON.stringify(payload) !== baseline;
+  const dirty = JSON.stringify(payload) !== baseline || hasInvalidBandText(draft);
   const grouped = useMemo(() => groupErrors(fieldErrors), [fieldErrors]);
   const inputKeys = useMemo(() => draft.inputs.map((input) => input.key), [draft.inputs]);
   const archived = template.status === 'archived';
@@ -78,8 +79,15 @@ function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate
   const showProblems = (problems: FieldError[]) => {
     setFieldErrors(problems);
     setSaveState({ kind: 'invalid', message: `Not saved. Fix ${problems.length === 1 ? 'the problem' : `the ${problems.length} problems`} below, then save again.` });
-    window.requestAnimationFrame(() => summaryRef.current?.focus());
+    setProblemsShownAt((count) => count + 1);
   };
+
+  // Focus the error summary once it is on the page: after the render that
+  // shows it, however slow that render is (a requestAnimationFrame could run
+  // first under CPU load, before the summary existed).
+  useEffect(() => {
+    if (problemsShownAt > 0) summaryRef.current?.focus();
+  }, [problemsShownAt]);
 
   const makeCopy = async () => {
     if (copying) return;
@@ -210,7 +218,7 @@ function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate
       ) : null}
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
-        <fieldset disabled={archived} className="min-w-0 space-y-6">
+        <fieldset className="min-w-0 space-y-6">
           <legend className="sr-only">Template details</legend>
           <ComponentsTable
             components={draft.components}

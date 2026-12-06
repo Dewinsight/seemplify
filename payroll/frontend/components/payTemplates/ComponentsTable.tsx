@@ -98,12 +98,16 @@ export default function ComponentsTable({ components, inputKeys, errorsByCompone
           <h2 id="components-heading" className="text-base font-semibold text-zinc-100">Pay lines</h2>
           <p className="mt-1 text-sm text-zinc-400">Shown on payslips in this order. Use a line’s code in other formulas, for example <code className="rounded bg-zinc-800 px-1 font-mono text-zinc-200">basic * 0.08</code>.</p>
         </div>
-        <button id={ADD_LINE_ID} type="button" onClick={add} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-zinc-700 px-3 text-sm font-medium text-zinc-200 hover:border-amber-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+        <button id={ADD_LINE_ID} type="button" onClick={add} disabled={readOnly} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-zinc-700 px-3 text-sm font-medium text-zinc-200 hover:border-amber-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:opacity-60">
           <Plus className="h-4 w-4" aria-hidden="true" /> Add pay line
         </button>
       </div>
       <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
       <div className="relative overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400" {...(readOnly ? { tabIndex: 0, role: 'region', 'aria-label': 'Pay lines table' } : {})}>
+        {/* Read-only (archived): the controls are disabled here, inside the
+            scroll region, so the region itself is not in a disabled fieldset
+            (axe scrollable-region-focusable, code review nit). */}
+        <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
         <table className="w-full min-w-[1040px] text-left text-sm">
           <caption className="sr-only">Pay lines, in payslip order</caption>
           <thead className="text-xs uppercase tracking-wide text-zinc-400">
@@ -241,15 +245,18 @@ export default function ComponentsTable({ components, inputKeys, errorsByCompone
             })}
           </tbody>
         </table>
+        </fieldset>
       </div>
-      {components.filter((component) => component.kind === 'tax').map((component) => (
-        <TaxEditor
-          key={component._key}
-          component={component}
-          errors={errorsByComponent.get(component.code) || []}
-          onChange={(tax) => update(component._key, { tax })}
-        />
-      ))}
+      <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
+        {components.filter((component) => component.kind === 'tax').map((component) => (
+          <TaxEditor
+            key={component._key}
+            component={component}
+            errors={errorsByComponent.get(component.code) || []}
+            onChange={(tax) => update(component._key, { tax })}
+          />
+        ))}
+      </fieldset>
     </section>
   );
 }

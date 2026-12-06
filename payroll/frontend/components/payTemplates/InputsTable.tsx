@@ -61,12 +61,14 @@ export default function InputsTable({ inputs, errorsByInput, onChange, readOnly 
           <h2 id="inputs-heading" className="text-base font-semibold text-zinc-100">Inputs</h2>
           <p className="mt-1 text-sm text-zinc-400">Values HR enters. <em className="not-italic text-zinc-300">Per employee</em> are set once on the employee; <em className="not-italic text-zinc-300">per run</em> are entered each month, like a bonus.</p>
         </div>
-        <button id={ADD_INPUT_ID} type="button" onClick={add} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-zinc-700 px-3 text-sm font-medium text-zinc-200 hover:border-amber-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+        <button id={ADD_INPUT_ID} type="button" onClick={add} disabled={readOnly} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-zinc-700 px-3 text-sm font-medium text-zinc-200 hover:border-amber-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:opacity-60">
           <Plus className="h-4 w-4" aria-hidden="true" /> Add input
         </button>
       </div>
       {/* A size container, so a choices editor can match the visible width. */}
       <div className="relative overflow-x-auto [container-type:inline-size] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400" {...(readOnly ? { tabIndex: 0, role: 'region', 'aria-label': 'Inputs table' } : {})}>
+        {/* Read-only: controls disabled inside the scroll region (see ComponentsTable). */}
+        <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
         <table className="w-full min-w-[880px] text-left text-sm">
           <caption className="sr-only">Template inputs</caption>
           <thead className="text-xs uppercase tracking-wide text-zinc-400">
@@ -146,6 +148,7 @@ export default function InputsTable({ inputs, errorsByInput, onChange, readOnly 
             })}
           </tbody>
         </table>
+        </fieldset>
       </div>
     </section>
   );

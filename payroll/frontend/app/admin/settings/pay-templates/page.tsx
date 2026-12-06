@@ -36,14 +36,19 @@ export default function PayTemplatesPage() {
   const [showArchived, setShowArchived] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
+  // Only the latest list request may fill the table: toggling "Show archived"
+  // quickly must not let a slower, older answer land last (code review nit).
+  const latestLoad = useRef(0);
   const load = useCallback(async () => {
+    const request = ++latestLoad.current;
     setError('');
     try {
-      setTemplates(await listPayTemplates(showArchived));
+      const list = await listPayTemplates(showArchived);
+      if (request === latestLoad.current) setTemplates(list);
     } catch (loadError) {
-      setError(toApiError(loadError, 'Pay templates could not be loaded.').message);
+      if (request === latestLoad.current) setError(toApiError(loadError, 'Pay templates could not be loaded.').message);
     } finally {
-      setLoading(false);
+      if (request === latestLoad.current) setLoading(false);
     }
   }, [showArchived]);
 

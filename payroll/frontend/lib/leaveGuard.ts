@@ -48,6 +48,10 @@ let activeGuard: Guard | null = null;
 let droppingGuardEntry = false;
 // A drop was asked for and its popstate has not arrived yet.
 let dropPending = false;
+// Work waiting for the pending drop to finish (a guard that turned on again).
+let afterDrop: (() => void) | null = null;
+// If the drop's popstate never comes (the browser dropped the traversal), stop waiting.
+const DROP_WAIT_MS = 1000;
 function holdScroll() {
   window.history.scrollRestoration = 'manual';
 }
@@ -84,17 +88,45 @@ function dropGuardEntry() {
   dropPending = true;
   holdScroll();
   // Registered before any new guard's listener, so it runs first.
+  let fallback = 0;
+  const finish = () => {
+    window.clearTimeout(fallback);
+    droppingGuardEntry = false;
+    dropPending = false;
+    const next = afterDrop;
+    afterDrop = null;
+    if (next) next();
+    else if (!activeGuard) releaseScroll();
+  };
   const markDrop = () => {
     window.removeEventListener('popstate', markDrop);
     droppingGuardEntry = true;
-    window.setTimeout(() => {
-      droppingGuardEntry = false;
-      dropPending = false;
-      if (!activeGuard) releaseScroll();
-    }, 0);
+    window.setTimeout(finish, 0);
   };
   window.addEventListener('popstate', markDrop);
+  fallback = window.setTimeout(() => {
+    window.removeEventListener('popstate', markDrop);
+    finish();
+  }, DROP_WAIT_MS);
   window.history.back();
+}
+
+/**
+ * Run `work` once no drop is pending (code review S4). A guard that turns on
+ * in the same tick as the previous one turned off (clean, then dirty again)
+ * must not push its entry while the drop's history.back() is still queued:
+ * the push lands under the traversal, the drop's popstate is swallowed, and
+ * the next Back leaves without asking. Returns a cancel function.
+ */
+function whenNoDropPending(work: () => void): () => void {
+  if (!dropPending) {
+    work();
+    return () => {};
+  }
+  afterDrop = work;
+  return () => {
+    if (afterDrop === work) afterDrop = null;
+  };
 }
 
 /** True when there is nothing to lose, or HR agreed to leave. Call before navigating in code. */
@@ -165,12 +197,15 @@ export function useLeaveGuard(active: boolean, message: string) {
       }
     };
 
-    holdScroll();
-    pushGuardEntry();
+    const cancelStart = whenNoDropPending(() => {
+      holdScroll();
+      pushGuardEntry();
+    });
     window.addEventListener('beforeunload', onBeforeUnload);
     window.addEventListener('popstate', onPopState);
     document.addEventListener('click', onClick, true);
     return () => {
+      cancelStart();
       window.removeEventListener('beforeunload', onBeforeUnload);
       window.removeEventListener('popstate', onPopState);
       document.removeEventListener('click', onClick, true);

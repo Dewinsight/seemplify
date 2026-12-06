@@ -54,6 +54,16 @@ export function parseBandLimit(raw: string): { ok: true; value: number | null } 
   return { ok: true, value: Number(cleaned) };
 }
 
+/**
+ * A band limit typed but not a number yet. The payload keeps the last valid
+ * limit, so this counts as an unsaved change on its own (code review nit):
+ * otherwise the leave guard would let HR go without asking.
+ */
+export function hasInvalidBandText(draft: Draft): boolean {
+  return draft.components.some((component) => (component.tax?.bands || [])
+    .some((band) => band.draftText !== undefined && !parseBandLimit(band.draftText).ok));
+}
+
 export const BAND_LIMIT_MESSAGE = 'Enter a number, or leave it blank for no limit.';
 export const NAME_REQUIRED_MESSAGE = 'Enter a name for this template.';
 
