@@ -66,6 +66,10 @@ export default function LeaveRequestCard({
             {request.numberOfDays} {pluralize(request.numberOfDays, 'day')}
           </div>
 
+          {request.reliever?.userName && (
+            <p className="mt-3 text-sm text-muted-foreground">Reliever: <span className="font-medium text-foreground">{request.reliever.userName}</span></p>
+          )}
+
           {request.reason && (
             <p className="mt-3 line-clamp-2 text-sm" style={{ color: 'var(--suite-muted)' }}>{request.reason}</p>
           )}

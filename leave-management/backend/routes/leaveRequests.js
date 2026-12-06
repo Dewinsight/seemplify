@@ -39,6 +39,7 @@ const { queueLeaveEvent } = require('../services/attendanceIntegrationService');
 const { normalizeLeaveTypeKey } = require('../services/leaveEntitlementService');
 const { fetchOrganizationDirectory, fetchOrganizationRoster } = require('../services/rosterService');
 const { findHolidayOvercharges, CHARGED_STATUSES } = require('../services/holidayOverchargeService');
+const { findRelieverLeave, listColleagues, relieverRequirement, resolveReliever } = require('../services/relieverService');
 const { buildCalendarAnalytics, daysInRange } = require('../services/calendarAnalyticsService');
 const {
   persistLeaveRequestAndBalance,
@@ -533,6 +534,32 @@ router.post('/:id/holiday-correction', requireLeavePermission('manage_leaves'), 
   });
 }));
 
+// Colleagues an employee can name as their reliever, and whether HR has made
+// it off, optional or required (SS-5). Only ids and names are shared.
+router.get('/relievers', asyncHandler(async (req, res) => {
+  const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
+  const requirement = relieverRequirement(policy);
+  if (requirement === 'off') return res.json({ requirement, colleagues: [] });
+  try {
+    const roster = await fetchOrganizationRoster(req.organizationId);
+    res.json({ requirement, colleagues: listColleagues(roster, req.user.id) });
+  } catch (error) {
+    // Identity unavailable: say so, so the form can explain instead of hiding the picker.
+    res.json({ requirement, colleagues: [], unavailable: true });
+  }
+}));
+
+// Whether a chosen reliever is already on leave during the dates (SS-5).
+router.get('/relievers/:userId/leave', asyncHandler(async (req, res) => {
+  const { startDate, endDate } = req.query;
+  if (!startDate || !endDate || Number.isNaN(new Date(startDate).getTime()) || Number.isNaN(new Date(endDate).getTime())) {
+    throw new AppError('startDate and endDate must be valid dates', 400, 'INVALID_PARAMS');
+  }
+  const periods = await findRelieverLeave(LeaveRequest, req.organizationId, req.params.userId, startDate, endDate);
+  // Only yes or no: a colleague's leave dates are not shared.
+  res.json({ onLeave: periods.length > 0 });
+}));
+
 // Get single leave request
 router.get('/:id', asyncHandler(async (req, res) => {
   const request = await LeaveRequest.findById(req.params.id);
@@ -662,6 +689,28 @@ router.post('/',
       );
     }
 
+    // Reliever (SS-5): checked against the policy and the organization roster
+    const needsRoster = relieverRequirement(policy) !== 'off'
+      && (req.body.relieverUserId || relieverRequirement(policy) === 'required');
+    let relieverRoster = [];
+    if (needsRoster) {
+      try {
+        relieverRoster = await fetchOrganizationRoster(req.organizationId);
+      } catch (error) {
+        throw new AppError('We could not check your colleagues right now. Try again shortly.', 503, 'IDP_UNAVAILABLE');
+      }
+    }
+    const relieverCheck = resolveReliever({
+      policy,
+      roster: relieverRoster,
+      relieverUserId: req.body.relieverUserId,
+      requesterId: req.user.id,
+    });
+    if (relieverCheck.error) {
+      throw new AppError(relieverCheck.error, 400, relieverCheck.code);
+    }
+
+
     // Find approver: line manager → manager of the team above → HR (SS-6).
     // The preview endpoint (GET /approval-route) uses the same resolver.
     const userinfo = req.user?.userinfo || req.user;
@@ -697,6 +746,8 @@ router.post('/',
       endDate: new Date(endDate),
       numberOfDays,
       reason,
+      reliever: relieverCheck.reliever || undefined,
+      handoverNote: relieverCheck.reliever ? String(req.body.handoverNote || '').trim().slice(0, 1000) || undefined : undefined,
       timezone: policy.timezone,
       status: policy.requiresApprovalForType(leaveType) ? 'pending' : 'approved',
       assignedApprover: approverAssignment.approverId ? {
@@ -772,6 +823,7 @@ router.post('/',
       }
     }
     await runPostSaveEffect('confirmation email', leaveRequest, () => emailService.sendLeaveRequestCreatedConfirmation(leaveRequest));
+    if (leaveRequest.reliever?.userEmail) await runPostSaveEffect('reliever email', leaveRequest, () => emailService.sendRelieverAssigned(leaveRequest));
 
     res.status(201).json({
       success: true,
@@ -915,6 +967,7 @@ router.post('/:id/approve',
     if (policy.notifyRequesterOnDecision) {
       await emailService.sendLeaveRequestApproved(approvedRequest);
     }
+    if (approvedRequest.reliever?.userEmail) await emailService.sendRelieverUpdate(approvedRequest, 'approved');
 
     res.json({
       success: true,
@@ -993,6 +1046,7 @@ router.post('/:id/reject',
     if (policy.notifyRequesterOnDecision) {
       await emailService.sendLeaveRequestRejected(leaveRequest);
     }
+    if (leaveRequest.reliever?.userEmail) await emailService.sendRelieverUpdate(leaveRequest, 'rejected');
 
     res.json({
       success: true,
@@ -1079,6 +1133,7 @@ router.delete('/:id', asyncHandler(async (req, res) => {
   if (policy.notifyApproversOnRequest && leaveRequest.assignedApprover?.userEmail) {
     await emailService.sendLeaveRequestCancelled(leaveRequest);
   }
+  if (leaveRequest.reliever?.userEmail) await emailService.sendRelieverUpdate(leaveRequest, 'cancelled');
 
   res.json({
     success: true,

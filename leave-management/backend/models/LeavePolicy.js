@@ -89,6 +89,9 @@ const leavePolicySchema = new mongoose.Schema({
   // Notification settings
   notifyApproversOnRequest: { type: Boolean, default: true },
   notifyRequesterOnDecision: { type: Boolean, default: true },
+
+  // Whether employees name a colleague to cover for them (SS-5): set by HR per organization
+  relieverRequirement: { type: String, enum: ['off', 'optional', 'required'], default: 'optional' },
   reminderDaysBeforeLeave: { type: Number, default: 1 },
 
   // Custom fields (for extensibility)

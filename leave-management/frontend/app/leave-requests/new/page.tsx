@@ -30,6 +30,14 @@ export default function NewLeaveRequestPage() {
   const [routeLoading, setRouteLoading] = useState(true);
   const [routeError, setRouteError] = useState('');
   const [dayPreview, setDayPreview] = useState<{ numberOfDays: number; excludedHolidays: { name: string; date: string }[] } | null>(null);
+  const [relieverRequirement, setRelieverRequirement] = useState<'off' | 'optional' | 'required'>('off');
+  const [colleagues, setColleagues] = useState<{ userId: string; name: string }[]>([]);
+  const [relieverUserId, setRelieverUserId] = useState('');
+  const [handoverNote, setHandoverNote] = useState('');
+  const [relieverOnLeave, setRelieverOnLeave] = useState(false);
+  const [relieversUnavailable, setRelieversUnavailable] = useState(false);
+  // Required only when there is a colleague to choose (matches the server rule).
+  const relieverRequired = relieverRequirement === 'required' && colleagues.length > 0;
 
   const teams = useMemo(() => (user?.teams || []).filter(
     (team) => team.organizationId === user?.currentOrganization?.id
@@ -58,6 +66,15 @@ export default function NewLeaveRequestPage() {
       })
       .catch((requestError) => setError(requestError.response?.data?.error || 'Unable to load leave options.'))
       .finally(() => setLoading(false));
+    // Reliever options (SS-5); the form still works if they cannot be loaded.
+    leaveRequestsApi.getRelievers()
+      .then((response) => {
+        if (cancelled) return;
+        setRelieverRequirement(response.requirement);
+        setColleagues(response.colleagues || []);
+        setRelieversUnavailable(Boolean(response.unavailable));
+      })
+      .catch(() => { if (!cancelled) setRelieverRequirement('off'); });
     return () => { cancelled = true; };
   }, [isAuthenticated, teams]);
 
@@ -86,6 +103,16 @@ export default function NewLeaveRequestPage() {
       .catch(() => { if (!cancelled) setDayPreview(null); });
     return () => { cancelled = true; };
   }, [isAuthenticated, startDate, endDate]);
+  // Warn when the chosen reliever is already on leave during these dates.
+  useEffect(() => {
+    setRelieverOnLeave(false);
+    if (!relieverUserId || !startDate || !endDate || startDate > endDate) return;
+    let cancelled = false;
+    leaveRequestsApi.getRelieverLeave(relieverUserId, { startDate, endDate })
+      .then((response) => { if (!cancelled) setRelieverOnLeave(response.onLeave); })
+      .catch(() => { if (!cancelled) setRelieverOnLeave(false); });
+    return () => { cancelled = true; };
+  }, [relieverUserId, startDate, endDate]);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -94,9 +121,17 @@ export default function NewLeaveRequestPage() {
       setError('Choose a leave type and both dates.');
       return;
     }
+    if (relieverRequired && !relieverUserId) {
+      setError('Choose a colleague to cover for you while you are away.');
+      return;
+    }
     setSubmitting(true);
     try {
-      await leaveRequestsApi.create({ leaveType, startDate, endDate, reason, teamId: teamId || undefined });
+      await leaveRequestsApi.create({
+        leaveType, startDate, endDate, reason, teamId: teamId || undefined,
+        relieverUserId: relieverUserId || undefined,
+        handoverNote: relieverUserId ? handoverNote : undefined,
+      });
       setSubmitted(true);
       window.setTimeout(() => router.push('/leave-requests'), 1200);
     } catch (requestError: any) {
@@ -171,6 +206,26 @@ export default function NewLeaveRequestPage() {
                   {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
                 </select>
               </label>
+            )}
+
+            {relieverRequirement !== 'off' && (
+              <>
+                <label className="md:col-span-2">
+                  <span className="text-sm font-medium">Reliever {!relieverRequired && <span className="font-normal text-muted-foreground">(optional)</span>}</span>
+                  <select value={relieverUserId} onChange={(event) => setRelieverUserId(event.target.value)} required={relieverRequired} className="mt-2 h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
+                    <option value="">{relieverRequired ? 'Choose who will cover for you' : 'No reliever'}</option>
+                    {colleagues.map((colleague) => <option key={colleague.userId} value={colleague.userId}>{colleague.name}</option>)}
+                  </select>
+                  {relieversUnavailable && <p role="alert" className="mt-2 text-sm text-amber-700">We could not load your colleagues right now. Try again shortly.</p>}
+                  {relieverOnLeave && <p role="alert" className="mt-2 text-sm text-amber-700">This colleague is also on leave during some of these dates.</p>}
+                </label>
+                {relieverUserId && (
+                  <label className="md:col-span-2">
+                    <span className="text-sm font-medium">Handover note <span className="font-normal text-muted-foreground">(optional)</span></span>
+                    <textarea value={handoverNote} onChange={(event) => setHandoverNote(event.target.value)} rows={3} maxLength={1000} className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" placeholder="What should your reliever know or take care of?" />
+                  </label>
+                )}
+              </>
             )}
 
             <label className="md:col-span-2">

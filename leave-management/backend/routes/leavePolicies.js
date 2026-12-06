@@ -69,6 +69,7 @@ router.put('/',
       'accrualDay',
       'notifyApproversOnRequest',
       'notifyRequesterOnDecision',
+      'relieverRequirement',
       'reminderDaysBeforeLeave',
       'customSettings',
     ];

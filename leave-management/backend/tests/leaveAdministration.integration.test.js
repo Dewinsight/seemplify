@@ -7,6 +7,7 @@ const leaveBalanceRoutes = require('../routes/leaveBalances');
 const leaveRequestRoutes = require('../routes/leaveRequests');
 const leaveTypeRoutes = require('../routes/leaveTypes');
 const { errorHandler } = require('../middleware/errorHandler');
+const { createLeaveRequestLimiter } = require('../middleware/rateLimiter');
 const emailService = require('../services/emailService');
 const {
   AuditLog,
@@ -95,6 +96,8 @@ describe('leave administration API', () => {
 
   beforeEach(async () => {
     await Promise.all(Object.values(mongoose.connection.collections).map((collection) => collection.deleteMany({})));
+    // Each test starts with a fresh hourly create limit, like it starts with an empty database.
+    createLeaveRequestLimiter.resetKey('employee-a-create-leave');
     await Promise.all([
       LeavePolicy.findOrCreate('org-a', 'Organization A'),
       LeavePolicy.findOrCreate('org-b', 'Organization B'),
@@ -645,6 +648,132 @@ describe('leave administration API', () => {
       const saved = await LeaveRequest.findById(id);
       expect(saved.numberOfDays).toBe(5);
       expect(saved.auditLog.some((entry) => /Holiday correction/.test(entry.details || ''))).toBe(false);
+    });
+  });
+
+  describe('SS-5: relievers on leave requests', () => {
+    const emailService = require('../services/emailService');
+    let assigned;
+    let updated;
+
+    beforeEach(() => {
+      assigned = jest.spyOn(emailService, 'sendRelieverAssigned').mockResolvedValue({ success: true });
+      updated = jest.spyOn(emailService, 'sendRelieverUpdate').mockResolvedValue({ success: true });
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    const requestLeave = (body) => request(app)
+      .post('/api/leave-requests')
+      .set('x-test-organization', 'org-a')
+      .set('x-test-user', 'employee')
+      .send({ leaveType: 'annual', startDate: '2099-03-02', endDate: '2099-03-04', ...body });
+
+    test('lists colleagues by name only, without the employee themself', async () => {
+      const response = await request(app).get('/api/leave-requests/relievers')
+        .set('x-test-organization', 'org-a').set('x-test-user', 'employee');
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ requirement: 'optional', colleagues: [{ userId: 'employee-x', name: 'Employee X' }] });
+    });
+
+    test('saves the reliever and handover note, and emails the reliever', async () => {
+      const response = await requestLeave({ relieverUserId: 'employee-x', handoverNote: 'Client calls on Tuesday' });
+      expect(response.status).toBe(201);
+      expect(response.body.request.reliever).toEqual({ userId: 'employee-x', userName: 'Employee X', userEmail: 'x@example.com' });
+      expect(response.body.request.handoverNote).toBe('Client calls on Tuesday');
+      expect(assigned).toHaveBeenCalledTimes(1);
+      expect(assigned.mock.calls[0][0].userName).toBe('Employee A');
+    });
+
+    test('rejects a reliever who is not an active colleague, or the employee themself', async () => {
+      expect((await requestLeave({ relieverUserId: 'employee-b' })).body.code).toBe('RELIEVER_INVALID');
+      expect((await requestLeave({ relieverUserId: 'employee-a' })).body.code).toBe('RELIEVER_INVALID');
+      expect(assigned).not.toHaveBeenCalled();
+    });
+
+    test('requires a reliever when HR makes it required, and ignores it when HR turns it off', async () => {
+      await LeavePolicy.updateOne({ organizationId: 'org-a' }, { $set: { relieverRequirement: 'required' } });
+      const missing = await requestLeave({});
+      expect(missing.status).toBe(400);
+      expect(missing.body.code).toBe('RELIEVER_REQUIRED');
+
+      await LeavePolicy.updateOne({ organizationId: 'org-a' }, { $set: { relieverRequirement: 'off' } });
+      const off = await requestLeave({ relieverUserId: 'employee-x', handoverNote: 'ignored' });
+      expect(off.status).toBe(201);
+      expect(off.body.request.reliever?.userId).toBeUndefined();
+      expect(off.body.request.handoverNote).toBeUndefined();
+      expect(assigned).not.toHaveBeenCalled();
+    });
+
+    test('tells the reliever when the leave is approved or cancelled', async () => {
+      const first = await requestLeave({ relieverUserId: 'employee-x' });
+      const approve = await request(app).post(`/api/leave-requests/${first.body.request._id}/approve`)
+        .set('x-test-organization', 'org-a').send({ comment: 'Approved' });
+      expect(approve.status).toBe(200);
+      expect(updated).toHaveBeenLastCalledWith(expect.anything(), 'approved');
+
+      const second = await requestLeave({ relieverUserId: 'employee-x', startDate: '2099-04-06', endDate: '2099-04-07' });
+      const cancel = await request(app).delete(`/api/leave-requests/${second.body.request._id}`)
+        .set('x-test-organization', 'org-a').set('x-test-user', 'employee').send({ reason: 'Plans changed' });
+      expect(cancel.status).toBe(200);
+      expect(updated).toHaveBeenLastCalledWith(expect.anything(), 'cancelled');
+    });
+
+    test('shows whether the reliever is on leave during the dates, without leave details', async () => {
+      await LeaveRequest.collection.insertOne({
+        organizationId: 'org-a', userId: 'employee-x', userName: 'Employee X', userEmail: 'x@example.com',
+        leaveType: 'sick', reason: 'Private', startDate: new Date('2099-03-03T00:00:00Z'), endDate: new Date('2099-03-05T00:00:00Z'),
+        numberOfDays: 3, status: 'approved',
+      });
+      const busy = await request(app).get('/api/leave-requests/relievers/employee-x/leave')
+        .query({ startDate: '2099-03-02', endDate: '2099-03-04' })
+        .set('x-test-organization', 'org-a').set('x-test-user', 'employee');
+      expect(busy.status).toBe(200);
+      expect(busy.body).toEqual({ onLeave: true });
+
+      const free = await request(app).get('/api/leave-requests/relievers/employee-x/leave')
+        .query({ startDate: '2099-03-09', endDate: '2099-03-10' })
+        .set('x-test-organization', 'org-a').set('x-test-user', 'employee');
+      expect(free.body).toEqual({ onLeave: false });
+    });
+  });
+  describe('SS-5 self-review: privacy, Identity unavailable, no colleagues', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    test('the reliever check says only yes or no, never the colleague\'s leave dates', async () => {
+      await LeaveRequest.collection.insertOne({
+        organizationId: 'org-a', userId: 'employee-x', userName: 'Employee X', userEmail: 'x@example.com',
+        leaveType: 'sick', reason: 'Private', startDate: new Date('2099-03-03T00:00:00Z'), endDate: new Date('2099-03-05T00:00:00Z'),
+        numberOfDays: 3, status: 'approved',
+      });
+      const response = await request(app).get('/api/leave-requests/relievers/employee-x/leave')
+        .query({ startDate: '2099-03-02', endDate: '2099-03-04' })
+        .set('x-test-organization', 'org-a').set('x-test-user', 'employee');
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ onLeave: true });
+    });
+
+    test('when Identity is unavailable the reliever list says so instead of failing', async () => {
+      jest.spyOn(global, 'fetch').mockRejectedValue(new Error('connect ECONNREFUSED'));
+      const response = await request(app).get('/api/leave-requests/relievers')
+        .set('x-test-organization', 'org-a').set('x-test-user', 'employee');
+      expect(response.status).toBe(200);
+      expect(response.body).toMatchObject({ requirement: 'optional', colleagues: [], unavailable: true });
+    });
+
+    test('a required reliever is not enforced when the employee has no colleagues to choose', async () => {
+      await LeavePolicy.updateOne({ organizationId: 'org-a' }, { $set: { relieverRequirement: 'required' } });
+      jest.spyOn(global, 'fetch').mockImplementation(async (_url, options) => ({
+        ok: true,
+        json: async () => ({
+          schemaVersion: '1.0',
+          organizationId: JSON.parse(options.body).organizationId,
+          memberships: [{ userId: 'account-a', idpSubject: 'employee-a', name: 'Employee A', email: 'a@example.com', role: 'staff', status: 'active', teamIds: ['team-a'] }],
+        }),
+      }));
+      const create = await request(app).post('/api/leave-requests')
+        .set('x-test-organization', 'org-a').set('x-test-user', 'employee')
+        .send({ leaveType: 'annual', startDate: '2099-03-02', endDate: '2099-03-04' });
+      expect(create.status).toBe(201);
     });
   });
 });
