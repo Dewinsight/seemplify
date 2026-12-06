@@ -200,14 +200,22 @@ const UNCONFIRMED_MESSAGE = 'The payroll database did not answer in time, so the
  * - 'done' (committed): the change is saved, so a timeout after it (a slow
  *   read afterwards) must never say "not saved" (code review S1). It says
  *   the outcome could not be confirmed.
+ *
+ * The timer is the authority (review N1). A deadline timer (the middleware's
+ * 503, raceDeadline) sets `timedOut` before it answers, and expired() is
+ * true from then on. Without this, libuv can run a timer a few ms before
+ * Date.now() reaches `at` (timers are scheduled from its cached loop time),
+ * and a write checking expired() in that gap would commit after the client
+ * was told "not saved".
  */
 function createWriteDeadline(connection, ms = connectionWaitMS(connection)) {
   const at = Date.now() + ms;
   return {
     at,
     phase: 'before-write',
-    remaining() { return Math.max(0, at - Date.now()); },
-    expired() { return Date.now() >= at; },
+    timedOut: false,
+    remaining() { return this.timedOut ? 0 : Math.max(0, at - Date.now()); },
+    expired() { return this.timedOut || Date.now() >= at; },
     timeoutError() {
       const unknown = this.phase === 'committing' || this.phase === 'unconfirmed' || this.phase === 'done';
       const error = new PayTemplateUnavailableError(unknown ? UNCONFIRMED_MESSAGE : NOT_SAVED_MESSAGE);
@@ -223,7 +231,11 @@ function raceDeadline(work, deadline) {
   promise.catch(() => {}); // its late outcome is handled where it runs (the commit step aborts)
   if (deadline.expired()) return Promise.reject(deadline.timeoutError());
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(deadline.timeoutError()), deadline.remaining());
+    const timer = setTimeout(() => {
+      // Mark first, so a write checking expired() after this never commits (review N1).
+      deadline.timedOut = true;
+      reject(deadline.timeoutError());
+    }, deadline.remaining());
     promise.then((value) => { clearTimeout(timer); resolve(value); }, (error) => { clearTimeout(timer); reject(error); });
   });
 }

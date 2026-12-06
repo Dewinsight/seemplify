@@ -14,6 +14,9 @@ const { unavailableError } = require('../services/PayTemplateService');
  *   service uses it, so a write that only gets going after the limit refuses
  *   before touching anything, and a write in progress is never committed
  *   after it (see PayTemplate.createWriteDeadline).
+ * - When the timer fires it marks the deadline timed out before answering,
+ *   so expired() agrees with the 503 even if Date.now() is a few ms short of
+ *   the deadline (review N1).
  * - If nothing has answered by then, this answers 503 PAY_TEMPLATE_UNAVAILABLE
  *   itself. The message says "nothing was saved" unless the commit had
  *   already been sent, when it says the outcome could not be confirmed.
@@ -54,6 +57,10 @@ function payTemplateWriteDeadline(req, res, next) {
   res[END_BEFORE_SESSION] = endBeforeSession;
 
   const timer = setTimeout(() => {
+    // Mark first, even if a handler already answered: from here on no write
+    // under this deadline may commit (review N1, the timer can run a few ms
+    // before Date.now() reaches the deadline).
+    deadline.timedOut = true;
     if (res.headersSent) return;
     const error = unavailableError(deadline.timeoutError(), deadline.kind);
     console.warn('[pay-templates] write timed out', req.method, req.originalUrl, deadline.phase);
