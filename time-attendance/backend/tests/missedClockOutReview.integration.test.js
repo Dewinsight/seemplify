@@ -20,7 +20,12 @@ function orgClaim(id, permissions, scope) {
 const EMPLOYEE_PERMS = ['employee.view', 'corrections.request'];
 const MANAGER_PERMS = ['employee.view', 'corrections.request', 'management.view', 'team.view', 'timesheets.approve', 'corrections.review'];
 const PEOPLE = {
-    kemi: { id: 'emp-1', name: 'Kemi Adeyemi', email: 'kemi@example.com', organizations: [orgClaim(ORG, EMPLOYEE_PERMS, 'self')], teams: [] },
+    kemi: {
+        id: 'emp-1', name: 'Kemi Adeyemi', email: 'kemi@example.com', organizations: [orgClaim(ORG, EMPLOYEE_PERMS, 'self')],
+        teams: [{ id: 'team-1', organizationId: ORG, role: 'member', managerId: 'mgr-1', managerName: 'Ada Okafor' }],
+    },
+    // No line manager in Identity, although the synced roster below still names one.
+    sade: { id: 'emp-2', name: 'Sade Bello', email: 'sade@example.com', organizations: [orgClaim(ORG, EMPLOYEE_PERMS, 'self')], teams: [] },
     ada: {
         id: 'mgr-1', name: 'Ada Okafor', email: 'ada@example.com', organizations: [orgClaim(ORG, MANAGER_PERMS, 'reports')],
         teams: [{ id: 'team-1', organizationId: ORG, role: 'line_manager', directReports: ['emp-1'] }],
@@ -55,7 +60,8 @@ async function api(method, path, user, body) {
 }
 
 beforeAll(async () => {
-    replSet = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } });
+    // Generous start-up time: under a full parallel test run mongod can take longer than the 10s default.
+    replSet = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' }, instanceOpts: [{ launchTimeout: 60000 }] });
     await mongoose.connect(replSet.getUri());
     await Promise.all([TimeEntry.init(), Timesheet.init(), AttendanceException.init(), AttendancePolicy.init(), EmployeeRoster.init()]);
     app = express();
@@ -113,7 +119,7 @@ describe('SS-2 review 1: the fix uses its own exception', () => {
         expect(fix.calculation.missedClockOutEntryId).toBe(String(clockIn._id));
 
         const status = await api('GET', '/clock/status', 'kemi');
-        expect(status.body.missedClockOutApproval.pending).toEqual({ date: '2026-11-19' });
+        expect(status.body.missedClockOutApproval.pending).toEqual({ date: '2026-11-19', reviewer: 'Ada Okafor' });
 
         const approved = await review(fix._id, 'ada');
         expect(approved.status).toBe(200);
@@ -210,5 +216,50 @@ describe('SS-2 review 5: the real review route', () => {
         const saved = await AttendanceException.findById(fix._id).lean();
         expect(saved).toMatchObject({ status: 'open', correctionRequest: expect.objectContaining({ decision: 'rejected', reviewedByName: 'Ada Okafor' }) });
         expect(await clockOuts()).toHaveLength(0);
+    });
+});
+
+describe('SS-2 review 4, 6, 7', () => {
+    test('the fix goes to the line manager from Identity claims, and the reply names them', async () => {
+        const clockIn = await entry('clock_in', '2026-11-19T07:00:00Z', { missedClockOut: true });
+        const sent = await sendFix(clockIn._id, '2026-11-19T16:00:00Z');
+        expect(sent.status).toBe(201);
+        expect(sent.body.message).toMatch(/sent to Ada Okafor/);
+        const fix = await pendingFix();
+        expect(fix.correctionRequest.reviewRouting.recipients.map((r) => r.userId)).toEqual(['mgr-1']);
+        const status = await api('GET', '/clock/status', 'kemi');
+        expect(status.body.missedClockOutApproval.pending).toEqual({ date: '2026-11-19', reviewer: 'Ada Okafor' });
+    });
+
+    test('without a line manager in Identity, the roster manager is not used and HR is named', async () => {
+        await EmployeeRoster.create({ organizationId: ORG, userId: 'emp-2', name: 'Sade Bello', email: 'sade@example.com', status: 'active', managerId: 'mgr-1' });
+        const clockIn = await TimeEntry.create({ userId: 'emp-2', userEmail: 'sade@example.com', userName: 'Sade Bello', organizationId: ORG, organizationName: ORG, entryType: 'clock_in', timestamp: new Date('2026-11-19T07:00:00Z'), source: 'web', missedClockOut: true });
+        const sent = await api('POST', `/clock/missed-clock-out/${clockIn._id}`, 'sade', { endTime: '2026-11-19T16:00:00Z', note: 'Forgot to clock out' });
+        expect(sent.status).toBe(201);
+        expect(sent.body.message).toMatch(/sent to HR/);
+        const fix = await AttendanceException.findOne({ userId: 'emp-2', type: 'missed_clock_out' }).lean();
+        expect(fix.correctionRequest.reviewRouting.recipients.map((r) => r.userId)).not.toContain('mgr-1');
+    });
+
+    test('the server requires a reason of 5 to 500 characters', async () => {
+        const clockIn = await entry('clock_in', '2026-11-19T07:00:00Z', { missedClockOut: true });
+        const short = await sendFix(clockIn._id, '2026-11-19T16:00:00Z', 'ok');
+        expect(short.status).toBe(400);
+        expect(short.body.code).toBe('MISSED_CLOCK_OUT_REASON_REQUIRED');
+        const long = await sendFix(clockIn._id, '2026-11-19T16:00:00Z', 'x'.repeat(501));
+        expect(long.body.code).toBe('MISSED_CLOCK_OUT_REASON_TOO_LONG');
+        expect(await AttendanceException.countDocuments()).toBe(0);
+    });
+
+    test('after a rejection the employee sees why, and can send a new fix', async () => {
+        // A recent day, inside SS-1's 14-day window for unresolved missed clock-outs.
+        const day = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const clockIn = await entry('clock_in', `${day}T07:00:00Z`, { missedClockOut: true });
+        await sendFix(clockIn._id, `${day}T16:00:00Z`);
+        await review((await pendingFix())._id, 'ada', false);
+        const status = await api('GET', '/clock/status', 'kemi');
+        expect(status.body.missedClockOutApproval.rejected).toEqual({ date: day, note: 'Not right', reviewedBy: 'Ada Okafor' });
+        expect(status.body.unresolvedMissedClockOuts.map((item) => item.localDate)).toContain(day);
+        expect((await sendFix(clockIn._id, `${day}T17:00:00Z`, 'Left at 6pm')).status).toBe(201);
     });
 });

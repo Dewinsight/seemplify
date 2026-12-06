@@ -124,6 +124,9 @@ function installFakes() {
         return Promise.resolve(this);
     });
     const decisionMatches = (item, wanted) => (wanted && typeof wanted === 'object' && wanted.$in ? wanted.$in.includes(item.correctionRequest?.decision) : item.correctionRequest?.decision === wanted);
+    jest.spyOn(AttendanceException, 'distinct').mockImplementation(async () => mockCorrections
+        .filter(item => item.status === 'correction_requested')
+        .map(item => item.correctionRequest.requestedChanges.clockIn));
     jest.spyOn(AttendanceException, 'exists').mockImplementation(async criteria => mockCorrections.some(item => {
         if (criteria['correctionRequest.requestedChanges.clockIn']) {
             return decisionMatches(item, criteria['correctionRequest.decision'])
@@ -162,6 +165,8 @@ function at(iso) {
 }
 
 function call(method, url, body = {}, router = clockRouter) {
+    // The server requires a reason with a reported end time (SS-2 review 6).
+    if (body.endTime && body.note === undefined) body = { ...body, note: 'Forgot to clock out' };
     return new Promise((resolve, reject) => {
         const req = { method, url, body, headers: {}, query: {}, ip: '127.0.0.1', app: { get: () => false }, on: () => {} };
         const res = {
@@ -252,7 +257,7 @@ describe('clock-out the next morning', () => {
         const status = await call('GET', '/status');
         expect(status.body).toMatchObject({ isClockedIn: false, pendingMissedClockOut: null });
         expect(status.body.timeWorked.minutes).toBe(0);
-        expect(status.body.missedClockOutApproval.pending).toEqual({ date: '2026-11-19' });
+        expect(status.body.missedClockOutApproval.pending).toEqual({ date: '2026-11-19', reviewer: 'HR' });
     });
 
     test('closes an open break at the reported end time, not now', async () => {
@@ -902,6 +907,7 @@ describe('SS-2: manager approval of a missed clock-out', () => {
         const status = await call('GET', '/status');
         expect(status.body.missedClockOutApproval).toEqual({
             pending: null,
+            rejected: null,
             completed: { date: '2026-11-19', hours: 8.5, approvedBy: 'Ngozi Bello' },
         });
     });

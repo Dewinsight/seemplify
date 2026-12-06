@@ -26,6 +26,7 @@ const {
     localDateKey,
     missedClockOutApprovalSummary,
     policyTimeZone,
+    reviewerLabel,
     summarizeMissedSession,
     validateReportedEndTime,
 } = require('../services/missedClockOutService');
@@ -261,6 +262,12 @@ async function findUnresolvedMissedClockOuts(userId, organizationId, timezone, n
         missedClockOut: true,
         timestamp: { $gte: new Date(now.getTime() - UNRESOLVED_LOOKBACK_DAYS * DAY_MS) },
     }).sort({ timestamp: -1 }).lean();
+    const pendingClockIns = new Set((await AttendanceException.distinct('correctionRequest.requestedChanges.clockIn', {
+        organizationId,
+        userId,
+        type: 'missed_clock_out',
+        status: 'correction_requested',
+    })).map((value) => new Date(value).getTime()));
     const unresolved = [];
     for (const clockIn of flagged) {
         const next = await TimeEntry.findOne({
@@ -272,7 +279,7 @@ async function findUnresolvedMissedClockOuts(userId, organizationId, timezone, n
         // A flagged clock-in with nothing after it (for example a rejected fix) still needs an end time.
         if (next?.entryType === 'clock_out') continue;
         // A fix already sent to the manager for this clock-in is no longer asked for again (SS-2).
-        if (await pendingCorrectionFor(userId, organizationId, clockIn.timestamp)) continue;
+        if (pendingClockIns.has(new Date(clockIn.timestamp).getTime())) continue;
         unresolved.push({
             entryId: String(clockIn._id),
             clockInAt: clockIn.timestamp,
@@ -298,12 +305,18 @@ function pendingCorrectionFor(userId, organizationId, clockInAt) {
 // SS-2: the clock screen's "awaiting approval" and "attendance complete" lines.
 async function missedClockOutApproval(userId, organizationId, now = new Date()) {
     const filter = { organizationId, userId, type: 'missed_clock_out', 'correctionRequest.requestedChanges.clockOut': { $exists: true } };
-    const [pendingException, completedException] = await Promise.all([
+    const [pendingException, completedException, rejectedException] = await Promise.all([
         AttendanceException.findOne({ ...filter, status: 'correction_requested', 'correctionRequest.decision': 'pending' })
             .sort({ 'correctionRequest.requestedAt': -1 }).lean(),
         AttendanceException.findOne({
             ...filter,
             'correctionRequest.decision': 'accepted',
+            'correctionRequest.reviewedAt': { $gte: new Date(now.getTime() - COMPLETED_NOTICE_DAYS * DAY_MS) },
+        }).sort({ 'correctionRequest.reviewedAt': -1 }).lean(),
+        AttendanceException.findOne({
+            ...filter,
+            status: 'open',
+            'correctionRequest.decision': 'rejected',
             'correctionRequest.reviewedAt': { $gte: new Date(now.getTime() - COMPLETED_NOTICE_DAYS * DAY_MS) },
         }).sort({ 'correctionRequest.reviewedAt': -1 }).lean(),
     ]);
@@ -321,11 +334,29 @@ async function missedClockOutApproval(userId, organizationId, now = new Date()) 
         }
         completedHours = Math.round(((new Date(clockOut) - new Date(clockIn) - breakMs) / 3600000) * 100) / 100;
     }
-    return missedClockOutApprovalSummary({ pendingException, completedException, completedHours });
+    return missedClockOutApprovalSummary({ pendingException, completedException, completedHours, rejectedException });
 }
 
 // SS-2: the reported end time goes to the employee's manager as a correction.
 // The day stays a missed clock-out, counting no hours, until it is approved.
+// SS-2 review 4: route to the line manager named in the employee's Identity
+// team claims, the same source that approval permission uses. Without one,
+// the assigned approver or the HR / attendance admin queue gets the fix; the
+// synced-roster manager is not used, so nobody is notified who then gets 403.
+async function resolveMissedClockOutReviewers(req, timesheet) {
+    const team = (req.user.teams || []).find((item) => String(item.organizationId) === String(req.organizationId)
+        && item.managerId && String(item.managerId) !== String(req.user.id));
+    if (team) {
+        const name = team.managerName || 'Line manager';
+        return {
+            recipients: [{ userId: String(team.managerId), userName: name, userEmail: team.managerEmail, roleLabel: 'Line manager' }],
+            fallbackLabel: `${name} (Line manager)`,
+            reason: 'Employee line manager',
+        };
+    }
+    return resolveCorrectionReviewers(req, timesheet, { skipRosterManager: true });
+}
+
 // SS-2: the reported end time goes to the employee's manager for approval.
 // Everything is checked before anything is written (SS-2 review 3), and the
 // fix has its own exception keyed to the clock-in (SS-2 review 1).
@@ -361,7 +392,7 @@ async function requestMissedClockOutApproval({ req, clockIn, validation, note, t
         organizationName: req.organizationName,
     }, storedPolicy, new Date(clockIn.timestamp));
 
-    const explanation = String(note || '').trim() || 'I did not clock out and entered the time I stopped working.';
+    const explanation = String(note || '').trim();
     let exception = await AttendanceException.findOne({
         organizationId,
         userId,
@@ -393,7 +424,7 @@ async function requestMissedClockOutApproval({ req, clockIn, validation, note, t
         });
     }
 
-    const routing = await resolveCorrectionReviewers(req, timesheet);
+    const routing = await resolveMissedClockOutReviewers(req, timesheet);
     exception.status = 'correction_requested';
     exception.correctionRequest = {
         explanation,
@@ -543,6 +574,14 @@ async function resolveMissedClockOut({ req, res, clockIn, classification }) {
     const userId = req.user.id;
     const organizationId = req.organizationId;
     const { endTime, note } = req.body || {};
+    // Same rule as the form: a short reason for the reviewer (SS-2 review 6).
+    const reason = String(note || '').trim();
+    if (endTime && reason.length < 5) {
+        return res.status(400).json({ error: 'Add a short reason for your manager (at least 5 characters).', code: 'MISSED_CLOCK_OUT_REASON_REQUIRED' });
+    }
+    if (endTime && reason.length > 500) {
+        return res.status(400).json({ error: 'Keep the reason under 500 characters.', code: 'MISSED_CLOCK_OUT_REASON_TOO_LONG' });
+    }
     const now = new Date();
     const laterEntries = await TimeEntry.find({
         userId,
@@ -579,7 +618,7 @@ async function resolveMissedClockOut({ req, res, clockIn, classification }) {
         awaitingApproval: true,
         missedClockOut: { ...summary, endTime: validation.endTime },
         routing: result.routing,
-        message: `Your clock-out time for ${summary.localDate} was sent to your manager for approval.`,
+        message: `Your clock-out time for ${summary.localDate} was sent to ${reviewerLabel(result.exception)} for approval.`,
     });
 }
 

@@ -53,7 +53,7 @@ async function canReviewTimesheet(req, timesheet) {
     ));
 }
 
-async function resolveCorrectionReviewers(req, timesheet) {
+async function resolveCorrectionReviewers(req, timesheet, { skipRosterManager = false } = {}) {
     const candidates = [];
     const addCandidate = (candidate) => {
         if (!candidate?.userId || String(candidate.userId) === String(timesheet.userId)) return;
@@ -69,7 +69,7 @@ async function resolveCorrectionReviewers(req, timesheet) {
     addCandidate(assigned);
 
     const employeeRoster = await EmployeeRoster.findOne({ organizationId: req.organizationId, userId: timesheet.userId }).lean();
-    if (employeeRoster?.managerId) {
+    if (!skipRosterManager && employeeRoster?.managerId) {
         const manager = await EmployeeRoster.findOne({ organizationId: req.organizationId, userId: employeeRoster.managerId, status: 'active' }).lean();
         addCandidate({
             userId: employeeRoster.managerId,

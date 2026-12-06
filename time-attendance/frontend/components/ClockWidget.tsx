@@ -14,7 +14,8 @@ interface ClockStatus {
     pendingMissedClockOut?: MissedClockOut | null;
     unresolvedMissedClockOuts?: MissedClockOut[];
     missedClockOutApproval?: {
-        pending: { date: string } | null;
+        pending: { date: string; reviewer?: string } | null;
+        rejected?: { date: string; note: string; reviewedBy: string | null } | null;
         completed: { date: string; hours: number; approvedBy: string | null } | null;
     };
     _receivedAt?: number;
@@ -292,6 +293,11 @@ export default function ClockWidget({ initialStatus, onStatusChange }: ClockWidg
                             ? 'Tell us when you actually stopped working. If you clock in for today instead, that day is marked as a missed clock-out.'
                             : 'That day is marked as a missed clock-out and counts no hours until you add the time you stopped working.'}
                     </p>
+                    {status.missedClockOutApproval?.rejected && status.missedClockOutApproval.rejected.date === missedSession.localDate && (
+                        <p role="alert" className="mt-2 text-xs" style={{ color: 'var(--suite-danger)' }}>
+                            Your earlier fix was not approved{status.missedClockOutApproval.rejected.reviewedBy ? ` by ${status.missedClockOutApproval.rejected.reviewedBy}` : ''}{status.missedClockOutApproval.rejected.note ? `: ${status.missedClockOutApproval.rejected.note}` : '.'}
+                        </p>
+                    )}
                     {!fixingMissed ? (
                         <button type="button" onClick={() => setFixingMissed(true)} className="suite-button-secondary mt-3 h-9 px-3 text-sm">Fix it</button>
                     ) : (<>
@@ -336,7 +342,7 @@ export default function ClockWidget({ initialStatus, onStatusChange }: ClockWidg
             )}
             {!missedSession && status.missedClockOutApproval?.pending && (
                 <div role="status" className="mb-4 flex items-center gap-2 rounded-lg border px-3 py-2.5 text-sm" style={{ borderColor: 'var(--suite-line)', background: 'var(--suite-surface-muted)', color: 'var(--suite-muted)' }}>
-                    <Clock3 className="h-4 w-4 shrink-0" />Your fix for {formatDay(status.missedClockOutApproval.pending.date)} is awaiting your manager&apos;s approval
+                    <Clock3 className="h-4 w-4 shrink-0" />Your fix for {formatDay(status.missedClockOutApproval.pending.date)} is awaiting approval from {status.missedClockOutApproval.pending.reviewer || 'your manager'}
                 </div>
             )}
             {!missedSession && !status.missedClockOutApproval?.pending && status.missedClockOutApproval?.completed && (

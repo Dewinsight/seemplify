@@ -264,9 +264,20 @@ function correctionDate(exception) {
 }
 
 // SS-2: a missed clock-out fix waiting for the manager, and one approved recently.
-function missedClockOutApprovalSummary({ pendingException, completedException, completedHours } = {}) {
+// Who a fix was sent to, in words: the manager's name, or HR.
+function reviewerLabel(exception) {
+    const routing = exception?.correctionRequest?.reviewRouting || {};
+    const named = (routing.recipients || []).find((recipient) => recipient.roleLabel === 'Line manager' || recipient.roleLabel === 'Assigned timesheet approver');
+    return named?.userName || 'HR';
+}
+
+function missedClockOutApprovalSummary({ pendingException, completedException, completedHours, rejectedException } = {}) {
     return {
-        pending: pendingException ? { date: correctionDate(pendingException) } : null,
+        pending: pendingException ? { date: correctionDate(pendingException), reviewer: reviewerLabel(pendingException) } : null,
+        // The latest rejected fix and why, so the employee is not left guessing (SS-2 review 7).
+        rejected: rejectedException
+            ? { date: correctionDate(rejectedException), note: rejectedException.correctionRequest?.reviewNote || '', reviewedBy: rejectedException.correctionRequest?.reviewedByName || null }
+            : null,
         completed: completedException
             ? {
                 date: correctionDate(completedException),
@@ -295,6 +306,7 @@ function summarizeMissedSession(clockIn, classification, latestAllowed) {
 module.exports = {
     correctionHours,
     missedClockOutApprovalSummary,
+    reviewerLabel,
     DEFAULT_MAX_SHIFT_HOURS,
     DEFAULT_TIMEZONE,
     SCHEDULED_SHIFT_OVERRUN_HOURS,
