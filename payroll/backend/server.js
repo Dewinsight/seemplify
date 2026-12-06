@@ -128,6 +128,9 @@ app.use(session({
     maxAge: 24 * 60 * 60 * 1000 // 24 hours
   }
 }));
+// A pay template write that timed out (503) answers without waiting on the
+// session store, which may be the part of the database that stopped answering.
+app.use('/api/payroll/pay-templates', require('./middleware/payTemplateWriteDeadline').skipSessionWhenLate);
 
 // Claims refresh middleware (handles stale claims from webhooks)
 app.use('/api', claimsRefreshMiddleware);
