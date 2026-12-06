@@ -417,7 +417,11 @@ test.describe('review follow-ups', () => {
     // Shift+Tab from the first button reaches the scrolling body.
     await page.keyboard.press('Shift+Tab');
     await expect(body).toBeFocused();
-    for (let i = 0; i < 10; i += 1) await page.keyboard.press('ArrowDown');
-    await expect(dialog.getByText('as a working day again')).toBeInViewport({ ratio: 1 });
+    const lastSentence = dialog.getByText('Requests already made keep the days they were charged.');
+    await expect(lastSentence).not.toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+    await page.keyboard.press('End');
+    await expect(lastSentence).toBeInViewport({ ratio: 1 });
   });
 });
