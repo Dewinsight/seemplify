@@ -13,6 +13,7 @@ const PayTemplateVersion = require('../../models/PayTemplateVersion');
 const PayrollProfile = require('../../models/PayrollProfile');
 const Payslip = require('../../models/Payslip');
 const router = require('../../routes/payTemplates');
+const payTemplateWriteDeadline = require('../../middleware/payTemplateWriteDeadline');
 const payTemplateService = require('../PayTemplateService');
 
 jest.setTimeout(180000);
@@ -28,6 +29,8 @@ beforeAll(async () => {
   replSet = await MongoMemoryReplSet.create({
     binary: { version: process.env.MONGOMS_VERSION || '8.0.28' },
     replSet: { count: 1, storageEngine: 'wiredTiger' },
+    // failCommand fail points (the frozen-database tests) need test commands.
+    instanceOpts: [{ args: ['--setParameter', 'enableTestCommands=1'] }],
   });
   await mongoose.connect(replSet.getUri('payroll_paytemplate_route_rs_test'));
   await PayTemplate.init();
@@ -35,6 +38,7 @@ beforeAll(async () => {
 
   const app = express();
   app.use(express.json());
+  app.use('/api/payroll/pay-templates', payTemplateWriteDeadline); // as in server.js
   app.use((req, _res, next) => { req.session = { user: JSON.parse(JSON.stringify(USER)) }; next(); });
   app.use('/api/payroll/pay-templates', router);
   await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
@@ -207,5 +211,89 @@ describe('Pay Templates API on a replica set: delete rules', () => {
     const stored = await PayTemplate.findById(template.id).lean();
     expect(stored).toMatchObject({ name: 'Through save', version: 2 });
     expect(await versionsOf(template.id)).toHaveLength(2);
+  });
+});
+
+// QA r3 #2: a server that stops answering while the driver still reports
+// "connected" (docker pause). failCommand with blockConnection holds one
+// command on the server for blockTimeMS, like a frozen process would.
+describe('Pay Templates API on a replica set: a database that stops answering', () => {
+  const LIMIT_MS = 1500;
+  const BLOCK_MS = 4000;
+  let previousBufferTimeout;
+
+  const freeze = (command) => mongoose.connection.db.admin().command({
+    configureFailPoint: 'failCommand',
+    mode: { times: 1 },
+    data: { failCommands: [command], blockConnection: true, blockTimeMS: BLOCK_MS },
+  });
+  const thaw = () => mongoose.connection.db.admin().command({ configureFailPoint: 'failCommand', mode: 'off' });
+  const settle = () => new Promise((resolve) => { setTimeout(resolve, BLOCK_MS + 1500); });
+  const timed = async (work) => {
+    const started = Date.now();
+    const result = await work();
+    return { ...result, elapsed: Date.now() - started };
+  };
+
+  beforeEach(() => {
+    previousBufferTimeout = mongoose.get('bufferTimeoutMS');
+    mongoose.set('bufferTimeoutMS', LIMIT_MS);
+  });
+  afterEach(async () => {
+    mongoose.set('bufferTimeoutMS', previousBufferTimeout);
+    await thaw();
+  });
+
+  test('frozen mid-save: 503 within the limit, and nothing is committed when the server comes back', async () => {
+    const template = await createFromStarter();
+    await freeze('insert'); // the version snapshot, inside the save's transaction
+    const response = await timed(() => call('PUT', `/${template.id}`, { expectedVersion: 1, name: 'Frozen edit' }));
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({ code: 'PAY_TEMPLATE_UNAVAILABLE' });
+    expect(response.body.error).toMatch(/not saved/);
+    expect(response.elapsed).toBeLessThan(LIMIT_MS + 1000);
+
+    await settle(); // the held insert runs now; the save must abort, not commit
+    expect(await PayTemplate.findById(template.id).lean()).toMatchObject({ name: template.name, version: 1 });
+    expect((await versionsOf(template.id)).map((version) => version.version)).toEqual([1]);
+    // And the template still saves normally afterwards.
+    expect((await call('PUT', `/${template.id}`, { expectedVersion: 1, name: 'After thaw' })).status).toBe(200);
+  });
+
+  test('frozen before the request (the load hangs): 503 within the limit, nothing stored', async () => {
+    const template = await createFromStarter();
+    await freeze('find');
+    const response = await timed(() => call('PUT', `/${template.id}`, { expectedVersion: 1, name: 'Frozen load' }));
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatch(/not saved/);
+    expect(response.elapsed).toBeLessThan(LIMIT_MS + 1000);
+    await settle();
+    expect(await PayTemplate.findById(template.id).lean()).toMatchObject({ version: 1 });
+    expect(await versionsOf(template.id)).toHaveLength(1);
+  });
+
+  test('frozen after the commit was sent: 503 in time, and it says the outcome is unconfirmed', async () => {
+    const template = await createFromStarter();
+    await freeze('commitTransaction');
+    const response = await timed(() => call('PUT', `/${template.id}`, { expectedVersion: 1, name: 'Commit in flight' }));
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatch(/could not confirm|Reload/);
+    expect(response.elapsed).toBeLessThan(LIMIT_MS + 1000);
+    await settle();
+    // The commit had already reached the server, so it may land: HR is told to reload, not that it failed.
+    const stored = await PayTemplate.findById(template.id).lean();
+    expect((await versionsOf(template.id)).map((version) => version.version)).toEqual(stored.version === 2 ? [1, 2] : [1]);
+  });
+
+  test('frozen mid hard delete: 503 within the limit, and the template and its versions are kept', async () => {
+    const template = await createFromStarter();
+    await freeze('delete');
+    const response = await timed(() => call('DELETE', `/${template.id}`));
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatch(/nothing was deleted/);
+    expect(response.elapsed).toBeLessThan(LIMIT_MS + 1000);
+    await settle();
+    expect(await PayTemplate.findById(template.id).lean()).not.toBeNull();
+    expect(await versionsOf(template.id)).toHaveLength(1);
   });
 });

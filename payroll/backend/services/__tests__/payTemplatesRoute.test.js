@@ -17,6 +17,7 @@ const PayrollProfile = require('../../models/PayrollProfile');
 const Payslip = require('../../models/Payslip');
 const PayrollRun = require('../../models/PayrollRun');
 const router = require('../../routes/payTemplates');
+const payTemplateWriteDeadline = require('../../middleware/payTemplateWriteDeadline');
 const { PayTemplateWriteBypassError, BLOCKED_STATICS } = require('../payTemplateWriteGuard');
 const payTemplateService = require('../PayTemplateService');
 
@@ -199,6 +200,13 @@ let baseUrl;
 beforeAll(async () => {
   const app = express();
   app.use(express.json());
+  // As in server.js: the write deadline starts before anything else that reads the database.
+  app.use('/api/payroll/pay-templates', payTemplateWriteDeadline);
+  // Stands in for middleware stuck on a frozen database (session store, claims refresh).
+  app.use((req, _res, next) => {
+    const stallMS = Number(req.headers['x-test-stall-ms'] || 0);
+    if (stallMS > 0) setTimeout(next, stallMS); else next();
+  });
   app.use((req, _res, next) => {
     const user = USERS[req.headers['x-test-user']];
     req.session = user ? { user: clone(user) } : {};
@@ -213,10 +221,14 @@ afterAll(async () => {
   await new Promise((resolve) => server.close(resolve));
 });
 
-async function call(method, route, { user = 'hrA', body } = {}) {
+async function call(method, route, { user = 'hrA', body, stallMS } = {}) {
   const response = await fetch(`${baseUrl}${route}`, {
     method,
-    headers: { 'content-type': 'application/json', ...(user ? { 'x-test-user': user } : {}) },
+    headers: {
+      'content-type': 'application/json',
+      ...(user ? { 'x-test-user': user } : {}),
+      ...(stallMS ? { 'x-test-stall-ms': String(stallMS) } : {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
@@ -737,5 +749,56 @@ describe('PayTemplate write guard (bypass methods cannot skip versioning)', () =
     ];
     const pattern = new RegExp(`PayTemplate\\.(${BLOCKED_STATICS.join('|')})\\(`);
     for (const file of files) expect([file, pattern.test(fs.readFileSync(file, 'utf8'))]).toEqual([file, false]);
+  });
+});
+
+// QA r3 #2: with a frozen database, a write can hang in middleware that reads
+// MongoDB (session store, claims refresh) before it reaches this router. The
+// deadline starts when the request arrives, so HR still gets a 503 in time,
+// and the write, arriving late, refuses instead of saving.
+describe('Pay Templates API: the write deadline counts from when the request arrives (QA r3)', () => {
+  const LIMIT_MS = 300;
+  let previousBufferTimeout;
+  beforeEach(() => {
+    previousBufferTimeout = mongoose.get('bufferTimeoutMS');
+    mongoose.set('bufferTimeoutMS', LIMIT_MS);
+  });
+  afterEach(() => mongoose.set('bufferTimeoutMS', previousBufferTimeout));
+  const settle = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+  test('a save stuck before the router: 503 "not saved" at the limit, and nothing is written when it gets through', async () => {
+    const template = await createFromStarter();
+    const writesBefore = { ...store.writes };
+    const started = Date.now();
+    const response = await call('PUT', `/${template.id}`, { body: { expectedVersion: 1, name: 'Late edit' }, stallMS: LIMIT_MS * 3 });
+    const elapsed = Date.now() - started;
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({ code: 'PAY_TEMPLATE_UNAVAILABLE', error: expect.stringMatching(/not saved/) });
+    expect(elapsed).toBeLessThan(LIMIT_MS * 3);
+    await settle(LIMIT_MS * 4); // the stalled request now reaches the service
+    expect(store.writes).toEqual(writesBefore);
+    expect(store.templates.get(template.id)).toMatchObject({ name: template.name, version: 1 });
+  });
+
+  test('a delete stuck before the router: 503 "nothing was deleted", and the template stays', async () => {
+    const template = await createFromStarter();
+    const response = await call('DELETE', `/${template.id}`, { stallMS: LIMIT_MS * 3 });
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatch(/nothing was deleted/);
+    await settle(LIMIT_MS * 4);
+    expect(store.templates.has(template.id)).toBe(true);
+  });
+
+  test('reads and previews are not bounded by it', async () => {
+    const template = await createFromStarter();
+    expect((await call('GET', `/${template.id}`, { stallMS: LIMIT_MS * 2 })).status).toBe(200);
+    expect((await call('POST', `/${template.id}/preview`, { body: { inputs: {} }, stallMS: LIMIT_MS * 2 })).status).not.toBe(503);
+  });
+
+  test('a write that answers in time is unaffected', async () => {
+    const template = await createFromStarter();
+    const response = await call('PUT', `/${template.id}`, { body: { expectedVersion: 1, name: 'In time' } });
+    expect(response.status).toBe(200);
+    expect(response.body.template.version).toBe(2);
   });
 });

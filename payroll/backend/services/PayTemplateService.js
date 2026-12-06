@@ -348,10 +348,29 @@ function serializeCalculation(result) {
 // Persistence
 // ---------------------------------------------------------------------------
 
-async function loadTemplate(organizationId, id) {
+/** A write's time limit, from when the request starts it (see PayTemplate.createWriteDeadline). */
+function writeDeadline() {
+  return PayTemplate.createWriteDeadline(PayTemplate.db);
+}
+
+/**
+ * A read made on the way to a write, bounded by the write's deadline: a
+ * database that stops answering gives a 503 in time instead of a hang.
+ */
+async function readBefore(deadline, read) {
+  if (!deadline) return read;
+  try {
+    return await PayTemplate.raceDeadline(read, deadline);
+  } catch (error) {
+    if (error?.code === 'PAY_TEMPLATE_UNAVAILABLE') throw unavailableError(error, deadline.kind);
+    throw error;
+  }
+}
+
+async function loadTemplate(organizationId, id, deadline = null) {
   const objectId = toObjectId(id);
   if (!objectId) throw notFound();
-  const template = await PayTemplate.findOne({ _id: objectId, organizationId });
+  const template = await readBefore(deadline, PayTemplate.findOne({ _id: objectId, organizationId }).exec());
   if (!template) throw notFound();
   return template;
 }
@@ -359,6 +378,27 @@ async function loadTemplate(organizationId, id) {
 const CONFLICT_MESSAGE = 'This pay template was changed by someone else. Reload it and apply your edit again.';
 const UNAVAILABLE_SAVE_MESSAGE = 'We could not confirm the save. Reload the template to check whether your change was saved, then try again.';
 const DELETED_WHILE_EDITING_MESSAGE = 'This pay template was deleted while you were editing it, so your changes were not saved.';
+const NOT_SAVED_MESSAGE = 'The payroll database did not answer in time, so your change was not saved. Try again in a moment.';
+const UNAVAILABLE_MESSAGES = {
+  save: { notSaved: NOT_SAVED_MESSAGE, unknown: UNAVAILABLE_SAVE_MESSAGE },
+  delete: {
+    notSaved: 'The payroll database did not answer in time, so nothing was deleted. Try again in a moment.',
+    unknown: 'We could not confirm the delete. Reload the list to check, then try again.',
+  },
+};
+
+/**
+ * 503 PAY_TEMPLATE_UNAVAILABLE for a save or a delete. When the write's
+ * deadline passed before any commit was sent, nothing changed and never will,
+ * so say so; otherwise the outcome is unknown and HR should reload to check.
+ */
+function unavailableError(error, kind = 'save') {
+  const messages = UNAVAILABLE_MESSAGES[kind] || UNAVAILABLE_MESSAGES.save;
+  const message = error?.outcome === 'not_saved' ? messages.notSaved : messages.unknown;
+  return new PayTemplateServiceError(503, 'PAY_TEMPLATE_UNAVAILABLE', message, { cause: error });
+}
+
+const unavailableSave = (error) => unavailableError(error, 'save');
 
 /*
  * Error shapes the editor relies on:
@@ -374,14 +414,16 @@ const DELETED_WHILE_EDITING_MESSAGE = 'This pay template was deleted while you w
  * The stored version right now, so a 409 can say what to reload to.
  * Null when the template is gone. Throws a 503 when it cannot be read.
  */
-async function storedVersion(template) {
+async function storedVersion(template, deadline) {
   let current;
   try {
-    current = await PayTemplate.findOne({ _id: template._id, organizationId: template.organizationId })
+    const read = PayTemplate.findOne({ _id: template._id, organizationId: template.organizationId })
       .select('version')
       .lean();
+    current = await PayTemplate.raceDeadline(read, deadline);
   } catch (error) {
-    throw new PayTemplateServiceError(503, 'PAY_TEMPLATE_UNAVAILABLE', UNAVAILABLE_SAVE_MESSAGE, { cause: error });
+    // Nothing was saved (the save lost a race), whatever the read says.
+    throw new PayTemplateServiceError(503, 'PAY_TEMPLATE_UNAVAILABLE', NOT_SAVED_MESSAGE, { cause: error });
   }
   return current ? current.version : null;
 }
@@ -399,13 +441,13 @@ function isUnavailable(error) {
   return /MongoNetwork|MongoServerSelection|MongoNotConnected|PoolClosed/.test(error.name || '');
 }
 
-async function saveTemplate(template) {
+async function saveTemplate(template, deadline = writeDeadline()) {
   try {
-    await template.save();
+    await template.saveWithin(deadline);
     return template;
   } catch (error) {
     if ((error instanceof PayTemplateConflictError || error?.code === 'PAY_TEMPLATE_CONFLICT') && !template.isNew) {
-      const currentVersion = await storedVersion(template);
+      const currentVersion = await storedVersion(template, deadline);
       if (currentVersion === null) {
         throw new PayTemplateServiceError(404, 'PAY_TEMPLATE_NOT_FOUND', DELETED_WHILE_EDITING_MESSAGE);
       }
@@ -414,9 +456,7 @@ async function saveTemplate(template) {
     if (error?.name === 'ValidationError') {
       throw validationError(fieldErrorsFromMongoose(error, template));
     }
-    if (isUnavailable(error)) {
-      throw new PayTemplateServiceError(503, 'PAY_TEMPLATE_UNAVAILABLE', UNAVAILABLE_SAVE_MESSAGE, { cause: error });
-    }
+    if (isUnavailable(error)) throw unavailableSave(error);
     throw error;
   }
 }
@@ -459,7 +499,7 @@ function blankTemplate() {
  * Create from `{ starter: 'ng-standard', name? }`, from a blank template
  * (`{ starter: 'blank' }` or no starter), or from a full body.
  */
-async function create(organizationId, body = {}, actor = {}) {
+async function create(organizationId, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
   let content;
   if (body.starter && body.starter !== 'blank') {
     const starter = STARTER_TEMPLATES[body.starter];
@@ -481,7 +521,7 @@ async function create(organizationId, body = {}, actor = {}) {
     createdBy: actor.userId || null,
     updatedBy: actor.userId || null,
   });
-  await saveTemplate(template);
+  await saveTemplate(template, deadline);
   return serializeTemplate(template);
 }
 
@@ -489,8 +529,10 @@ async function create(organizationId, body = {}, actor = {}) {
  * Update with the client's last-seen `expectedVersion`. A mismatch is a 409,
  * so one editor never silently overwrites another's change.
  */
-async function update(organizationId, id, body = {}, actor = {}) {
-  const template = await loadTemplate(organizationId, id);
+async function update(organizationId, id, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
+  // One time limit for the whole write, load included (QA r3: a frozen database);
+  // the route passes the one that started when the request arrived.
+  const template = await loadTemplate(organizationId, id, deadline);
   if (template.status === 'archived') {
     throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_ARCHIVED', 'This pay template is archived and can no longer be edited. Clone it to make a new one.', {
       currentVersion: template.version,
@@ -516,25 +558,25 @@ async function update(organizationId, id, body = {}, actor = {}) {
     return { template: serializeTemplate(template, { employeesAssigned: await countAssigned(organizationId, template._id) }), changed: false };
   }
   template.updatedBy = actor.userId || template.updatedBy;
-  await saveTemplate(template);
+  await saveTemplate(template, deadline);
   return { template: serializeTemplate(template, { employeesAssigned: await countAssigned(organizationId, template._id) }), changed: true };
 }
 
-async function clone(organizationId, id, body = {}, actor = {}) {
-  const source = await loadTemplate(organizationId, id);
+async function clone(organizationId, id, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
+  const source = await loadTemplate(organizationId, id, deadline);
   const plain = serializeTemplate(source);
   const content = pickEditable(plain);
   content.name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : `${plain.name} (copy)`;
-  return create(organizationId, content, actor);
+  return create(organizationId, content, actor, { deadline });
 }
 
 /** What DELETE would do, so the UI can say "delete" or "archive" before the user confirms. */
-async function deletePlan(organizationId, id) {
-  const template = await loadTemplate(organizationId, id);
-  const assignedCount = await countAssigned(organizationId, template._id);
+async function deletePlan(organizationId, id, deadline = null) {
+  const template = await loadTemplate(organizationId, id, deadline);
+  const assignedCount = await readBefore(deadline, countAssigned(organizationId, template._id));
   if (assignedCount > 0) return { action: 'blocked', assignedCount, template };
   if (template.status === 'archived') return { action: 'archive', assignedCount, template, alreadyArchived: true };
-  const used = await isUsedByLockedPayroll(organizationId, template._id);
+  const used = await readBefore(deadline, isUsedByLockedPayroll(organizationId, template._id));
   return { action: used ? 'archive' : 'delete', assignedCount, template };
 }
 
@@ -543,8 +585,9 @@ async function deletePlan(organizationId, id) {
  * locked payslip or run used it (its versions stay, history depends on them);
  * otherwise the template and all its versions are removed.
  */
-async function remove(organizationId, id, actor = {}) {
-  const plan = await deletePlan(organizationId, id);
+async function remove(organizationId, id, actor = {}, { deadline = writeDeadline() } = {}) {
+  deadline.kind = 'delete'; // so a timeout says "nothing was deleted"
+  const plan = await deletePlan(organizationId, id, deadline);
   const { template } = plan;
   if (plan.action === 'blocked') {
     throw new PayTemplateServiceError(409, 'PAY_TEMPLATE_ASSIGNED',
@@ -555,20 +598,18 @@ async function remove(organizationId, id, actor = {}) {
     if (!plan.alreadyArchived) {
       template.status = 'archived';
       template.updatedBy = actor.userId || template.updatedBy;
-      await saveTemplate(template);
+      await saveTemplate(template, deadline);
     }
     return { action: 'archived', id: String(template._id) };
   }
   // Template and versions go together (one transaction on a replica set).
   try {
-    await template.hardDelete();
+    await template.hardDelete(deadline);
   } catch (error) {
     if (error instanceof PayTemplateConflictError || error?.code === 'PAY_TEMPLATE_CONFLICT') {
       throw new PayTemplateServiceError(404, 'PAY_TEMPLATE_NOT_FOUND', 'This pay template was already deleted.');
     }
-    if (isUnavailable(error)) {
-      throw new PayTemplateServiceError(503, 'PAY_TEMPLATE_UNAVAILABLE', 'We could not confirm the delete. Reload the list to check, then try again.', { cause: error });
-    }
+    if (isUnavailable(error)) throw unavailableError(error, 'delete');
     throw error;
   }
   return { action: 'deleted', id: String(template._id) };
@@ -638,6 +679,7 @@ module.exports = {
   listVersions,
   preview,
   PayTemplateServiceError,
+  unavailableError,
   LOCKED_PAYSLIP_STATUSES,
   LOCKED_RUN_STATUSES,
   ASSIGNMENT_PATH,

@@ -33,6 +33,8 @@ function withOrg(handler) {
 }
 
 function respondError(res, error) {
+  // The write deadline (middleware/payTemplateWriteDeadline.js) already answered 503.
+  if (res.headersSent) return undefined;
   const status = error?.statusCode && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500;
   if (status >= 500) console.error('[pay-templates]', error);
   // 503 messages are written for HR (reload and retry); other 5xx stay generic.
@@ -45,6 +47,11 @@ function respondError(res, error) {
     ...(error?.assignedCount !== undefined ? { assignedCount: error.assignedCount } : {}),
     ...(error?.currentVersion !== undefined ? { currentVersion: error.currentVersion } : {}),
   });
+}
+
+// The deadline set when the request arrived, if server.js mounted the middleware; else the service starts one.
+function writeOptions(req) {
+  return req.payTemplateWriteDeadline ? { deadline: req.payTemplateWriteDeadline } : {};
 }
 
 router.get('/', withOrg(async (req, res, current) => {
@@ -64,7 +71,7 @@ router.post('/preview', withOrg(async (req, res, current) => {
 }));
 
 router.post('/', withOrg(async (req, res, current) => {
-  const template = await payTemplateService.create(current.organizationId, req.body || {}, current);
+  const template = await payTemplateService.create(current.organizationId, req.body || {}, current, writeOptions(req));
   res.status(201).json({ template });
 }));
 
@@ -73,12 +80,12 @@ router.get('/:id', withOrg(async (req, res, current) => {
 }));
 
 router.put('/:id', withOrg(async (req, res, current) => {
-  const { template, changed } = await payTemplateService.update(current.organizationId, req.params.id, req.body || {}, current);
+  const { template, changed } = await payTemplateService.update(current.organizationId, req.params.id, req.body || {}, current, writeOptions(req));
   res.json({ template, changed });
 }));
 
 router.post('/:id/clone', withOrg(async (req, res, current) => {
-  const template = await payTemplateService.clone(current.organizationId, req.params.id, req.body || {}, current);
+  const template = await payTemplateService.clone(current.organizationId, req.params.id, req.body || {}, current, writeOptions(req));
   res.status(201).json({ template });
 }));
 
@@ -87,7 +94,7 @@ router.get('/:id/delete-check', withOrg(async (req, res, current) => {
 }));
 
 router.delete('/:id', withOrg(async (req, res, current) => {
-  res.json(await payTemplateService.remove(current.organizationId, req.params.id, current));
+  res.json(await payTemplateService.remove(current.organizationId, req.params.id, current, writeOptions(req)));
 }));
 
 router.get('/:id/versions', withOrg(async (req, res, current) => {

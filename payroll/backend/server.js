@@ -104,6 +104,10 @@ app.use(cookieParser());
 // Trust Hostinger Traefik
 app.set('trust proxy', 1);
 
+// Before the session store, claims refresh and RBAC, which also read MongoDB:
+// a pay template write answers in time even when the database stops answering.
+app.use('/api/payroll/pay-templates', require('./middleware/payTemplateWriteDeadline'));
+
 const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/payroll-management';
 const payrollSessionStore = MongoStore.create({
   mongoUrl: mongoUri,

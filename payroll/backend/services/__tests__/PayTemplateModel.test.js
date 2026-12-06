@@ -260,3 +260,39 @@ describe('PayTemplate versioning', () => {
     expect(entry[1]).toMatchObject({ unique: true });
   });
 });
+
+// QA r3 #2: the write deadline. The end-to-end proof (a frozen server, no late
+// commit) is in payTemplatesRouteReplicaSet.test.js; this covers the rules.
+describe('PayTemplate write deadline (QA r3)', () => {
+  test('a timeout before any commit says nothing was saved; after the commit was sent, it says unconfirmed', () => {
+    const deadline = PayTemplate.createWriteDeadline(PayTemplate.db, 1000);
+    for (const phase of ['before-write', 'in-transaction']) {
+      deadline.phase = phase;
+      expect(deadline.timeoutError()).toMatchObject({ code: 'PAY_TEMPLATE_UNAVAILABLE', statusCode: 503, outcome: 'not_saved' });
+    }
+    for (const phase of ['committing', 'unconfirmed']) {
+      deadline.phase = phase;
+      expect(deadline.timeoutError()).toMatchObject({ statusCode: 503, outcome: 'unknown' });
+    }
+  });
+
+  test('raceDeadline answers 503 at the limit while the work is still pending, and passes results through in time', async () => {
+    const pending = new Promise(() => {});
+    const started = Date.now();
+    await expect(PayTemplate.raceDeadline(pending, PayTemplate.createWriteDeadline(PayTemplate.db, 80)))
+      .rejects.toMatchObject({ code: 'PAY_TEMPLATE_UNAVAILABLE', outcome: 'not_saved' });
+    expect(Date.now() - started).toBeLessThan(1000);
+    await expect(PayTemplate.raceDeadline(Promise.resolve('done'), PayTemplate.createWriteDeadline(PayTemplate.db, 1000))).resolves.toBe('done');
+  });
+
+  test('the default limit is Mongoose\'s bufferTimeoutMS', () => {
+    const previous = mongoose.get('bufferTimeoutMS');
+    mongoose.set('bufferTimeoutMS', 2500);
+    try {
+      expect(PayTemplate.createWriteDeadline(PayTemplate.db).remaining()).toBeGreaterThan(2000);
+      expect(PayTemplate.createWriteDeadline(PayTemplate.db).remaining()).toBeLessThanOrEqual(2500);
+    } finally {
+      mongoose.set('bufferTimeoutMS', previous);
+    }
+  });
+});

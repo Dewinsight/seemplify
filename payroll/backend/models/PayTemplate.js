@@ -42,6 +42,14 @@ const Schema = mongoose.Schema;
  * - If the connection drops after that, save() and hardDelete() wait for it
  *   no longer than Mongoose's bufferTimeoutMS (default 10s), then refuse
  *   (503), so a request never hangs and then commits late.
+ * - A server that stops answering while the driver still reports "connected"
+ *   (a frozen process, a stalled network) is bounded by a write deadline
+ *   (createWriteDeadline, the same 10s). saveWithin() and hardDelete() answer
+ *   503 when it passes, and our own transaction is never committed after it:
+ *   the commit step checks the deadline and aborts instead. Writes already
+ *   sent stay inside the uncommitted transaction, so nothing becomes visible.
+ *   The one case that stays unknown is a server that stops answering after
+ *   the commit itself was sent; that 503 says the outcome is unconfirmed.
  *
  * Concurrent edits: the schema uses optimistic concurrency. A stale or racing
  * save rejects with PayTemplateConflictError (statusCode 409) instead of
@@ -162,9 +170,9 @@ function connectionWaitMS(connection) {
  * request gave up. Wait no longer than a buffered query would, then refuse
  * with PayTemplateUnavailableError (a 503) so nothing is written late.
  */
-async function startSessionWithin(connection) {
+async function startSessionWithin(connection, deadline = null) {
   if (connection.readyState !== CONNECTED) {
-    const waitMS = connectionWaitMS(connection);
+    const waitMS = deadline ? deadline.remaining() : connectionWaitMS(connection);
     await new Promise((resolve, reject) => {
       let timer = null;
       const onConnected = () => { clearTimeout(timer); resolve(); };
@@ -176,6 +184,53 @@ async function startSessionWithin(connection) {
     });
   }
   return connection.startSession();
+}
+
+const NOT_SAVED_MESSAGE = 'The payroll database did not answer in time, so nothing was saved. Try again in a moment.';
+const UNCONFIRMED_MESSAGE = 'The payroll database did not answer in time, so the change could not be confirmed. Reload to check, then try again.';
+
+/**
+ * A time limit for one write (load, checks, transaction and commit), measured
+ * from when the request started it. Defaults to the connection wait above.
+ * `phase` records how far the write got, which decides what a timeout means:
+ * - 'before-write' / 'in-transaction': nothing can become visible (our own
+ *   transaction is never committed after the deadline), so "not saved";
+ * - 'committing' (commit sent, no answer) or 'unconfirmed' (writing without a
+ *   transaction, standalone or a caller's session): the outcome is unknown.
+ */
+function createWriteDeadline(connection, ms = connectionWaitMS(connection)) {
+  const at = Date.now() + ms;
+  return {
+    at,
+    phase: 'before-write',
+    remaining() { return Math.max(0, at - Date.now()); },
+    expired() { return Date.now() >= at; },
+    timeoutError() {
+      const unknown = this.phase === 'committing' || this.phase === 'unconfirmed';
+      const error = new PayTemplateUnavailableError(unknown ? UNCONFIRMED_MESSAGE : NOT_SAVED_MESSAGE);
+      error.outcome = unknown ? 'unknown' : 'not_saved';
+      return error;
+    },
+  };
+}
+
+/** Settles with `work`, or rejects with the deadline's 503 when it passes first. `work` carries on in the background. */
+function raceDeadline(work, deadline) {
+  const promise = Promise.resolve(work);
+  promise.catch(() => {}); // its late outcome is handled where it runs (the commit step aborts)
+  if (deadline.expired()) return Promise.reject(deadline.timeoutError());
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(deadline.timeoutError()), deadline.remaining());
+    promise.then((value) => { clearTimeout(timer); resolve(value); }, (error) => { clearTimeout(timer); reject(error); });
+  });
+}
+
+/** Commit our own transaction only while the deadline has not passed; past it, the caller aborts. */
+async function commitBeforeDeadline(session, deadline) {
+  if (deadline.expired()) throw deadline.timeoutError();
+  deadline.phase = 'committing';
+  await session.commitTransaction();
+  deadline.phase = 'done';
 }
 
 /**
@@ -331,6 +386,11 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
   const contentChanged = this.isNew || VERSIONED_PATHS.some((path) => this.isModified(path));
   if (!contentChanged) return;
 
+  // saveWithin() passes the request's deadline; a plain save() gets its own,
+  // so our transaction is never committed late either way.
+  const deadline = this.$locals.payTemplateDeadline || createWriteDeadline(this.constructor.db);
+  if (deadline.expired()) throw deadline.timeoutError();
+
   const attached = this.$session() || null;
   // A session only joins the caller's unit of work when a transaction is
   // running on it. Without one, writing through it would not be atomic, so
@@ -342,6 +402,7 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
     callerSession,
     restoreSession: callerSession ? null : attached,
     ownSession: null,
+    deadline,
     previous: {
       version: this.version, contentHash: this.contentHash, versionKey: this.__v, isNew: this.isNew,
     },
@@ -350,12 +411,16 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
 
   let session = callerSession;
   if (!session && await supportsTransactions(this.constructor.db)) {
-    session = await startSessionWithin(this.constructor.db);
+    session = await startSessionWithin(this.constructor.db, deadline);
     session.startTransaction();
     state.ownSession = session;
+    deadline.phase = 'in-transaction';
     // Mongoose reads the document's session after the pre hooks, so the
     // template update joins this transaction too.
     this.$session(session);
+  } else {
+    // No transaction of our own: once a write is sent, a timeout cannot say it was not saved.
+    deadline.phase = 'unconfirmed';
   }
 
   if (!this.isNew) {
@@ -422,7 +487,13 @@ async function endOwnSession(doc, state, outcome) {
   doc.$session(state.restoreSession || null);
   try {
     if (outcome === 'commit') {
-      await session.commitTransaction();
+      // Never after the deadline: the request has already answered 503.
+      try {
+        await commitBeforeDeadline(session, state.deadline);
+      } catch (error) {
+        if (session.inTransaction()) await session.abortTransaction().catch(() => {});
+        throw error;
+      }
     } else if (session.inTransaction()) {
       await session.abortTransaction();
     }
@@ -474,6 +545,18 @@ PayTemplateSchema.post('save', function mapSaveConflict(error, doc, next) {
 });
 
 /**
+ * save() bounded by a write deadline (default: createWriteDeadline). Answers
+ * with PayTemplateUnavailableError (503) once it passes, even while the server
+ * is silent; the save keeps running in the background and is then aborted
+ * before commit, so it never lands after the 503.
+ */
+PayTemplateSchema.methods.saveWithin = function saveWithin(deadline = createWriteDeadline(this.constructor.db), options) {
+  this.$locals.payTemplateDeadline = deadline;
+  const saving = this.save(options).finally(() => { delete this.$locals.payTemplateDeadline; });
+  return raceDeadline(saving, deadline);
+};
+
+/**
  * Hard delete (spec section 11): removes this template and every one of its
  * versions as one unit. Only for a template that no locked payslip or run
  * used; the caller (PayTemplateService.remove) decides that. On a replica set
@@ -481,10 +564,15 @@ PayTemplateSchema.post('save', function mapSaveConflict(error, doc, next) {
  * development only) they run in order, template first, so a failure can only
  * leave unreachable versions behind, never a template without its history.
  * Rejects with PayTemplateConflictError if the template was already deleted.
+ * Bounded by a write deadline like saveWithin(): never committed after it.
  */
-PayTemplateSchema.methods.hardDelete = async function hardDelete() {
-  const Model = this.constructor;
-  const filter = { _id: this._id, organizationId: this.organizationId };
+PayTemplateSchema.methods.hardDelete = function hardDelete(deadline = createWriteDeadline(this.constructor.db)) {
+  return raceDeadline(hardDeleteBefore(this, deadline), deadline);
+};
+
+async function hardDeleteBefore(doc, deadline) {
+  const Model = doc.constructor;
+  const filter = { _id: doc._id, organizationId: doc.organizationId };
   const PayTemplateVersion = mongoose.model('PayTemplateVersion');
   const run = async (session) => {
     const result = await Model.deleteOne(filter).session(session);
@@ -492,20 +580,36 @@ PayTemplateSchema.methods.hardDelete = async function hardDelete() {
       throw new PayTemplateConflictError('This pay template was already deleted');
     }
     return PayTemplateVersion.purgeForHardDeletedTemplate(
-      { organizationId: this.organizationId, templateId: this._id },
+      { organizationId: doc.organizationId, templateId: doc._id },
       { session },
     );
   };
-  if (!(await supportsTransactions(Model.db))) return run(null);
-  const session = await startSessionWithin(Model.db);
+  if (!(await supportsTransactions(Model.db))) {
+    deadline.phase = 'unconfirmed';
+    return run(null);
+  }
+  const session = await startSessionWithin(Model.db, deadline);
   try {
-    let purged;
-    await session.withTransaction(async () => { purged = await run(session); });
-    return purged;
+    // Like session.withTransaction(): retry a transient failure, but only while
+    // time remains, and commit only before the deadline.
+    for (;;) {
+      session.startTransaction();
+      deadline.phase = 'in-transaction';
+      try {
+        const purged = await run(session);
+        await commitBeforeDeadline(session, deadline);
+        return purged;
+      } catch (error) {
+        if (session.inTransaction()) await session.abortTransaction().catch(() => {});
+        const retry = hasTransientLabel(error) && !(error instanceof PayTemplateConflictError) && !deadline.expired();
+        if (!retry) throw error;
+        deadline.phase = 'before-write';
+      }
+    }
   } finally {
     await session.endSession();
   }
-};
+}
 
 PayTemplateSchema.statics.computeContentHash = computeContentHash;
 PayTemplateSchema.statics.PayTemplateConflictError = PayTemplateConflictError;
@@ -584,6 +688,8 @@ module.exports.PayTemplateUnavailableError = PayTemplateUnavailableError;
 module.exports.setTransactionSupportForTesting = setTransactionSupportForTesting;
 module.exports.supportsTransactions = supportsTransactions;
 module.exports.startSessionWithin = startSessionWithin;
+module.exports.createWriteDeadline = createWriteDeadline;
+module.exports.raceDeadline = raceDeadline;
 module.exports.isConcurrencyConflict = isConcurrencyConflict;
 module.exports.writeGuard = Object.freeze({
   installPayTemplateWriteGuard,
