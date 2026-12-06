@@ -34,6 +34,7 @@ const CSV = 'employee_id,template\nSYN-001,Nigeria – Standard staff\n';
 const ENDPOINTS = [
   { method: 'GET', path: '/employees', service: 'listEmployees', result: { employees: [] } },
   { method: 'GET', path: '/employees/syn-user-01', service: 'getEmployee', result: {} },
+  { method: 'GET', path: '/employees/syn-user-01/history', service: 'employeeHistory', result: { changes: [] } },
   { method: 'PUT', path: '/employees/syn-user-01', service: 'saveEmployee', body: { templateId: 'x', expectedRevision: 0 }, result: {} },
   { method: 'DELETE', path: '/employees/syn-user-01/template?expectedRevision=0', service: 'unassignEmployee', result: {} },
   { method: 'POST', path: '/employees/syn-user-01/preview', service: 'previewEmployee', body: {}, result: {} },

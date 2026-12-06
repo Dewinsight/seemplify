@@ -36,6 +36,7 @@ const mongoose = require('mongoose');
 const PayTemplate = require('../models/PayTemplate');
 const PayrollProfile = require('../models/PayrollProfile');
 const PayTemplateAssignmentGuard = require('../models/PayTemplateAssignmentGuard');
+const PaySetupChange = require('../models/PaySetupChange');
 const { calculate } = require('./PayTemplateEngine');
 const {
   validatePayInputs, validateOpeningYtd, missingRequiredInputs, employeeInputDefs, isBlank,
@@ -318,6 +319,30 @@ async function getEmployee(organizationId, userId) {
   return serializeEmployee(profile, templates.get(String(profile.payTemplate?.templateId || '')) || null);
 }
 
+/**
+ * GET /employees/:userId/history (N-13): saved changes to this employee's pay
+ * setup, newest first. HR only (the route's guard), organization-scoped.
+ */
+async function employeeHistory(organizationId, userId, { limit = 100 } = {}) {
+  const profile = await loadProfile(organizationId, userId);
+  if (!profile) throw new PaySetupError(404, 'EMPLOYEE_NOT_FOUND', 'Employee payroll profile not found.');
+  const size = Math.min(Math.max(Number.parseInt(limit, 10) || 100, 1), 500);
+  const records = await PaySetupChange.find({ organizationId, userId }).sort({ createdAt: -1, revision: -1 }).limit(size).lean();
+  return {
+    employee: employeeSummary(profile),
+    changes: records.map((record) => ({
+      id: String(record._id),
+      revision: record.revision,
+      source: record.source,
+      action: record.action,
+      template: record.templateId ? { id: String(record.templateId), name: record.templateName, version: record.templateVersion } : null,
+      changes: record.changes || [],
+      actorId: record.actorId,
+      at: record.createdAt,
+    })),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Planning a change (shared by single save, bulk and import)
 // ---------------------------------------------------------------------------
@@ -391,7 +416,59 @@ function planProfileChange(profile, template, { inputs, unknownInputs = 'error',
     ...(sameJson(before.openingYtd, openingValue) ? [] : ['openingYtd']),
     ...(before.version !== template.version && sameTemplate ? ['version'] : []),
   ];
-  return { action: sameTemplate ? 'update' : 'assign', errors: [], update, changes };
+  const diff = describeChanges(template, before, after, { sameTemplate, changedInputs });
+  return { action: sameTemplate ? 'update' : 'assign', errors: [], update, changes, diff, template };
+}
+
+/**
+ * N-13: what changed, for the pay setup history. Sensitive inputs (a tax ID,
+ * an RSA PIN) are recorded as changed without their values.
+ */
+function describeChanges(template, before, after, { sameTemplate, changedInputs }) {
+  const defs = new Map((template?.inputs || []).map((def) => [def.key, def]));
+  const diff = [];
+  if (!sameTemplate) {
+    diff.push({ field: 'template', label: 'Pay template', before: before.templateId, after: String(template._id) });
+  } else if (before.version !== after.version) {
+    diff.push({ field: 'version', label: 'Template version checked', before: before.version, after: after.version });
+  }
+  for (const key of changedInputs) {
+    const def = defs.get(key);
+    const sensitive = Boolean(def?.sensitive);
+    diff.push({
+      field: `payInputs.${key}`,
+      label: def?.label || key,
+      before: sensitive ? null : (before.payInputs[key] ?? null),
+      after: sensitive ? null : (after.payInputs[key] ?? null),
+      sensitive,
+    });
+  }
+  if (!sameJson(before.openingYtd, after.openingYtd)) {
+    diff.push({ field: 'openingYtd', label: 'Opening year to date', before: before.openingYtd, after: after.openingYtd });
+  }
+  return diff;
+}
+
+/** The history record of one applied change (N-13). */
+function changeRecord(profile, { source, action, template = null, diff = [], actorId = null }) {
+  return {
+    organizationId: profile.organizationId,
+    userId: profile.userId,
+    revision: (profile.paySetupRevision || 0) + 1,
+    source,
+    action,
+    templateId: template?._id || null,
+    templateName: template?.name || '',
+    templateVersion: template?.version ?? null,
+    changes: diff,
+    actorId: actorId || null,
+  };
+}
+
+async function recordChanges(records, session, beforeWrite) {
+  if (records.length === 0) return;
+  beforeWrite();
+  await PaySetupChange.insertMany(records, { session, ordered: true });
 }
 
 function writeFilter(profile) {
@@ -469,6 +546,7 @@ async function saveEmployee(organizationId, userId, body = {}, actor = {}, { dea
       if (result.matchedCount !== 1) {
         throw new PaySetupError(409, 'PAY_SETUP_CONFLICT', CHANGED_MESSAGE, { currentRevision: null });
       }
+      await recordChanges([changeRecord(profile, { source: 'employee', action: plan.action, template, diff: plan.diff, actorId: actor.userId })], session, beforeWrite);
     }
     const saved = plan.action === 'unchanged' ? profile : await loadProfile(organizationId, userId, session);
     return { ...serializeEmployee(saved, template), changed: plan.action !== 'unchanged', action: plan.action };
@@ -500,6 +578,7 @@ async function unassignEmployee(organizationId, userId, body = {}, actor = {}, {
       $inc: { paySetupRevision: 1 },
     }, { session });
     if (result.matchedCount !== 1) throw new PaySetupError(409, 'PAY_SETUP_CONFLICT', CHANGED_MESSAGE, { currentRevision: null });
+    await recordChanges([unassignRecord(profile, 'unassign', actor.userId)], session, beforeWrite);
     return { ...serializeEmployee(await loadProfile(organizationId, userId, session), null), changed: true, action: 'unassign' };
   });
 }
@@ -531,7 +610,7 @@ async function loadProfilesFor(organizationId, userIds, session) {
  * transaction nothing is then committed. On a standalone server (local
  * development) the writes before it stay: there is no transaction to undo them.
  */
-async function applyUpdates(plans, session, beforeWrite) {
+async function applyUpdates(plans, session, beforeWrite, { source, actorId = null } = {}) {
   const operations = plans.map(({ profile, plan }) => ({ updateOne: { filter: revisionFilter(profile), update: plan.update } }));
   if (operations.length === 0) return;
   beforeWrite();
@@ -539,6 +618,19 @@ async function applyUpdates(plans, session, beforeWrite) {
   if (result.matchedCount !== operations.length) {
     throw new PaySetupError(409, 'PAY_SETUP_CONFLICT', 'Some employees were changed by someone else while this was saving. Reload and try again.');
   }
+  // N-13: one history record per changed employee, in the same transaction.
+  await recordChanges(plans.map(({ profile, plan, record }) => record || changeRecord(profile, {
+    source, action: plan.action, template: plan.template, diff: plan.diff, actorId,
+  })), session, beforeWrite);
+}
+
+function unassignRecord(profile, source, actorId) {
+  return changeRecord(profile, {
+    source,
+    action: 'unassign',
+    diff: [{ field: 'template', label: 'Pay template', before: String(profile.payTemplate.templateId), after: null }],
+    actorId,
+  });
 }
 
 /**
@@ -579,7 +671,7 @@ async function bulkAssign(organizationId, body = {}, actor = {}, { deadline = wr
         employees: employees.filter((employee) => employee.errors.length > 0),
       });
     }
-    await applyUpdates(plans, session, beforeWrite);
+    await applyUpdates(plans, session, beforeWrite, { source: 'bulk_assign', actorId: actor.userId });
     return { template: templateSummary(template), summary: countActions(employees), employees };
   });
 }
@@ -605,9 +697,13 @@ async function bulkUnassign(organizationId, body = {}, actor = {}, { deadline = 
         continue;
       }
       employees.push({ userId, name: employeeLabel(profile), action: 'unassign', errors: [] });
-      operations.push({ profile, plan: { update: { $unset: { payTemplate: '' }, $set: { paySetupUpdatedAt: now, paySetupUpdatedBy: actor.userId || null }, $inc: { paySetupRevision: 1 } } } });
+      operations.push({
+        profile,
+        plan: { update: { $unset: { payTemplate: '' }, $set: { paySetupUpdatedAt: now, paySetupUpdatedBy: actor.userId || null }, $inc: { paySetupRevision: 1 } } },
+        record: unassignRecord(profile, 'bulk_unassign', actor.userId),
+      });
     }
-    await applyUpdates(operations, session, beforeWrite);
+    await applyUpdates(operations, session, beforeWrite, { source: 'bulk_unassign', actorId: actor.userId });
     return { summary: countActions(employees), employees };
   });
 }
@@ -941,7 +1037,7 @@ async function importCommit(organizationId, text, { planHash } = {}, actor = {},
     if (planHashOf(plan.rows) !== planHash) {
       throw new PaySetupError(409, 'PAY_IMPORT_STALE', 'Employees or templates changed since you previewed this file, so nothing was imported. Preview it again.', { summary: plan.summary });
     }
-    await applyUpdates(plan.rows.filter((row) => row.plan?.update).map((row) => ({ profile: row.profile, plan: row.plan })), session, beforeWrite);
+    await applyUpdates(plan.rows.filter((row) => row.plan?.update).map((row) => ({ profile: row.profile, plan: row.plan })), session, beforeWrite, { source: 'import', actorId: actor.userId });
     return { fileHash: fileHashOf(text), summary: plan.summary, rows: plan.rows.map(publicRow) };
   });
 }
@@ -1055,6 +1151,7 @@ module.exports = {
   importErrorReport,
   importTemplateFile,
   previewEmployee,
+  employeeHistory,
   PaySetupError,
   MAX_BULK_EMPLOYEES,
   _internal: { planImport, planHashOf, fileHashOf, assignmentStatus, inTransaction, unavailable },
