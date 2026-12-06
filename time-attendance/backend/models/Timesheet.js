@@ -411,10 +411,12 @@ TimesheetSchema.methods.calculateSummary = function () {
 };
 
 // Static method to find or create current week timesheet
-TimesheetSchema.statics.findOrCreateCurrentPeriod = async function (userId, organizationId, userInfo, policy = {}) {
+// `date` picks the period to find or create; it defaults to today so existing
+// callers keep their behaviour. A missed clock-out can fall in an earlier period.
+TimesheetSchema.statics.findOrCreateCurrentPeriod = async function (userId, organizationId, userInfo, policy = {}, date = new Date()) {
     const { getPeriodBounds, enumerateLocalDates } = require('../services/timeCalculationService');
     const period = getPeriodBounds(
-        new Date(),
+        date,
         policy.timesheetSettings?.periodType || 'weekly',
         policy.timezone || userInfo.timezone || 'UTC'
     );

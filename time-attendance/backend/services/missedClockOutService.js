@@ -250,6 +250,46 @@ async function listRecentMissedClockOuts(organizationId, userIds, { timezone = D
     return result;
 }
 
+// Worked hours for corrected times: clock-in to clock-out, minus any break (SS-2).
+function correctionHours(changes = {}) {
+    const span = (start, end) => (start && end ? Math.max(0, new Date(end) - new Date(start)) : 0);
+    const milliseconds = span(changes.clockIn, changes.clockOut) - span(changes.breakStart, changes.breakEnd);
+    return Math.round((Math.max(0, milliseconds) / HOUR_MS) * 100) / 100;
+}
+
+function correctionDate(exception) {
+    return exception?.correctionRequest?.requestedChanges?.workDate
+        || new Date(exception.occurrenceDate).toISOString().slice(0, 10);
+}
+
+// SS-2: a missed clock-out fix waiting for the manager, and one approved recently.
+// Who a fix was sent to, in words: the manager's name, or HR.
+function reviewerLabel(exception) {
+    const routing = exception?.correctionRequest?.reviewRouting || {};
+    const named = (routing.recipients || []).find((recipient) => recipient.roleLabel === 'Line manager' || recipient.roleLabel === 'Assigned timesheet approver');
+    return named?.userName || 'HR';
+}
+
+function missedClockOutApprovalSummary({ pendingExceptions = [], completedException, completedHours, rejectedException } = {}) {
+    const pendingList = pendingExceptions.map((exception) => ({ date: correctionDate(exception), reviewer: reviewerLabel(exception) }));
+    return {
+        // Newest first; every fix still waiting is listed (SS-2 review 11).
+        pending: pendingList[0] || null,
+        pendingList,
+        // The latest rejected fix and why, so the employee is not left guessing (SS-2 review 7).
+        rejected: rejectedException
+            ? { date: correctionDate(rejectedException), note: rejectedException.correctionRequest?.reviewNote || '', reviewedBy: rejectedException.correctionRequest?.reviewedByName || null }
+            : null,
+        completed: completedException
+            ? {
+                date: correctionDate(completedException),
+                hours: completedHours ?? correctionHours(completedException.correctionRequest?.requestedChanges),
+                approvedBy: completedException.correctionRequest?.reviewedByName || null,
+            }
+            : null,
+    };
+}
+
 /** Clock-in entries flagged as missed clock-outs are no longer the active session. */
 function isActiveClockIn(entry) {
     return entry?.entryType === 'clock_in' && !entry.missedClockOut;
@@ -267,6 +307,9 @@ function summarizeMissedSession(clockIn, classification, latestAllowed) {
 }
 
 module.exports = {
+    correctionHours,
+    missedClockOutApprovalSummary,
+    reviewerLabel,
     DEFAULT_MAX_SHIFT_HOURS,
     DEFAULT_TIMEZONE,
     SCHEDULED_SHIFT_OVERRUN_HOURS,
