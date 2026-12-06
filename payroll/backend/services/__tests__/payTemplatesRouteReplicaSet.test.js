@@ -334,6 +334,100 @@ describe('Pay Templates API on a replica set: a database that stops answering', 
     expect(await PayTemplate.findById(template.id).lean()).toMatchObject({ name: template.name, version: 1 });
     expect(await versionsOf(template.id)).toHaveLength(1);
   });
+
+  // Review N1: libuv can run the deadline timer a few ms before Date.now()
+  // reaches the deadline. Hold the clock 1 ms short of the next request's
+  // deadline, so only the timer can say the time is up: the write held by
+  // the freeze must still abort, never commit after the 503.
+  // The Date.now() clamp is process-wide (driver, Express, Jest) until
+  // restoreClock(), so never assert elapsed time in these tests: with the
+  // clock held it would pass trivially.
+  const realNow = Date.now.bind(Date);
+  let restoreClock = () => {};
+  const clockStopsJustShortOfNextDeadline = () => {
+    let ceiling = null;
+    const create = PayTemplate.createWriteDeadline;
+    const createSpy = jest.spyOn(PayTemplate, 'createWriteDeadline').mockImplementationOnce((...args) => {
+      const deadline = create(...args);
+      ceiling = deadline.at - 1;
+      return deadline;
+    });
+    const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => (ceiling === null ? realNow() : Math.min(realNow(), ceiling)));
+    restoreClock = () => { nowSpy.mockRestore(); createSpy.mockRestore(); restoreClock = () => {}; };
+    return { deadline: () => createSpy.mock.results[0]?.value, clockAtCeiling: () => ceiling !== null && Date.now() === ceiling };
+  };
+  afterEach(() => restoreClock());
+
+  test('N1: the timer fires while the clock is still short of the deadline, mid-save: "not saved", and nothing commits', async () => {
+    const template = await createFromStarter();
+    const clock = clockStopsJustShortOfNextDeadline();
+    await freeze('insert'); // the version snapshot, inside the save's transaction
+    const response = await timed(() => call('PUT', `/${template.id}`, { expectedVersion: 1, name: 'Timer before clock' }));
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatch(/not saved/);
+    // The race really happened: the clock never reached the deadline, only the timer said so.
+    expect(clock.clockAtCeiling()).toBe(true);
+    expect(clock.deadline().timedOut).toBe(true);
+    expect(clock.deadline().expired()).toBe(true);
+
+    await settle(); // the held insert runs now, with the clock still short: the commit step must abort
+    expect(await PayTemplate.findById(template.id).lean()).toMatchObject({ name: template.name, version: 1 });
+    expect((await versionsOf(template.id)).map((version) => version.version)).toEqual([1]);
+    restoreClock();
+    expect((await call('PUT', `/${template.id}`, { expectedVersion: 1, name: 'After thaw' })).status).toBe(200);
+  });
+
+  test('N1: the same race mid-archive: "nothing was deleted", and the template stays active', async () => {
+    const template = await createFromStarter();
+    await Payslip.collection.insertOne({
+      organizationId: ORG, payslipNumber: 'SYN-PAID-N1', status: 'paid', templateRef: { templateId: new mongoose.Types.ObjectId(template.id), version: 1 },
+    });
+    const clock = clockStopsJustShortOfNextDeadline();
+    await freeze('update'); // the archive's template update
+    const response = await timed(() => call('DELETE', `/${template.id}`));
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatch(/nothing was deleted/);
+    expect(clock.clockAtCeiling()).toBe(true);
+    expect(clock.deadline().timedOut).toBe(true);
+
+    await settle();
+    expect(await PayTemplate.findById(template.id).lean()).toMatchObject({ status: 'active', version: 1 });
+    restoreClock();
+    expect((await call('DELETE', `/${template.id}`)).body.action).toBe('archived');
+  });
+
+  test('N1: the same race mid hard delete: "nothing was deleted", and the template and its versions are kept', async () => {
+    const template = await createFromStarter();
+    const clock = clockStopsJustShortOfNextDeadline();
+    await freeze('delete');
+    const response = await timed(() => call('DELETE', `/${template.id}`));
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatch(/nothing was deleted/);
+    expect(clock.clockAtCeiling()).toBe(true);
+    expect(clock.deadline().timedOut).toBe(true);
+
+    await settle();
+    expect(await PayTemplate.findById(template.id).lean()).not.toBeNull();
+    expect(await versionsOf(template.id)).toHaveLength(1);
+  });
+
+  test('N1: with the commit already sent, the same race says the outcome could not be confirmed', async () => {
+    const template = await createFromStarter();
+    const clock = clockStopsJustShortOfNextDeadline();
+    await freeze('commitTransaction');
+    const response = await timed(() => call('PUT', `/${template.id}`, { expectedVersion: 1, name: 'Commit in flight N1' }));
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatch(/could not confirm/);
+    expect(response.body.error).not.toMatch(/not saved/);
+    expect(clock.clockAtCeiling()).toBe(true);
+    expect(clock.deadline().phase).toBe('committing');
+    await settle();
+    restoreClock();
+    // The commit had really gone out (and the clamp did not stop it): "could
+    // not confirm" was the honest answer, and the change landed.
+    expect(await PayTemplate.findById(template.id).lean()).toMatchObject({ name: 'Commit in flight N1', version: 2 });
+    expect((await versionsOf(template.id)).map((version) => version.version)).toEqual([1, 2]);
+  });
 });
 
 describe('Pay Templates on a replica set: deadline edges (code review B1, S1)', () => {

@@ -200,14 +200,29 @@ const UNCONFIRMED_MESSAGE = 'The payroll database did not answer in time, so the
  * - 'done' (committed): the change is saved, so a timeout after it (a slow
  *   read afterwards) must never say "not saved" (code review S1). It says
  *   the outcome could not be confirmed.
+ *
+ * The timer is the authority (review N1). A deadline timer (the middleware's
+ * 503, raceDeadline) sets `timedOut` before it answers, and expired() is
+ * true from then on. Without this, libuv can run a timer a few ms before
+ * Date.now() reaches `at` (timers are scheduled from its cached loop time),
+ * and a write checking expired() in that gap would commit after the client
+ * was told "not saved". A write outside our own transaction (a standalone
+ * server, local development only) re-checks expired() right before each
+ * write it sends, since there is no commit step to stop it.
  */
 function createWriteDeadline(connection, ms = connectionWaitMS(connection)) {
   const at = Date.now() + ms;
   return {
     at,
     phase: 'before-write',
-    remaining() { return Math.max(0, at - Date.now()); },
-    expired() { return Date.now() >= at; },
+    timedOut: false,
+    remaining() { return this.expired() ? 0 : Math.max(0, at - Date.now()); },
+    // Latches: once past the deadline (by the timer or the clock) it stays
+    // past, even if the wall clock later steps back (NTP, VM resume).
+    expired() {
+      if (!this.timedOut && Date.now() >= at) this.timedOut = true;
+      return this.timedOut;
+    },
     timeoutError() {
       const unknown = this.phase === 'committing' || this.phase === 'unconfirmed' || this.phase === 'done';
       const error = new PayTemplateUnavailableError(unknown ? UNCONFIRMED_MESSAGE : NOT_SAVED_MESSAGE);
@@ -223,7 +238,11 @@ function raceDeadline(work, deadline) {
   promise.catch(() => {}); // its late outcome is handled where it runs (the commit step aborts)
   if (deadline.expired()) return Promise.reject(deadline.timeoutError());
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(deadline.timeoutError()), deadline.remaining());
+    const timer = setTimeout(() => {
+      // Mark first, so a write checking expired() after this never commits (review N1).
+      deadline.timedOut = true;
+      reject(deadline.timeoutError());
+    }, deadline.remaining());
     promise.then((value) => { clearTimeout(timer); resolve(value); }, (error) => { clearTimeout(timer); reject(error); });
   });
 }
@@ -238,11 +257,12 @@ async function commitBeforeDeadline(session, deadline) {
 
 /**
  * Tests without a database only: record what the deployment supports, since
- * an unconnected connection is otherwise refused. Pass undefined to forget.
+ * an unconnected connection is otherwise refused. Pass undefined to forget,
+ * or a promise to model a slow answer (the hello still in flight).
  */
 function setTransactionSupportForTesting(connection, supported) {
   if (supported === undefined) transactionSupport.delete(connection);
-  else transactionSupport.set(connection, Promise.resolve(Boolean(supported)));
+  else transactionSupport.set(connection, Promise.resolve(supported).then(Boolean));
 }
 
 const SelectOptionSchema = new Schema({
@@ -418,6 +438,14 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
   this.$locals.payTemplateSave = state;
 
   let session = callerSession;
+  // Without our own transaction there is no commit step to stop a late write,
+  // so each write re-checks the deadline right before it is sent (N1 review).
+  // supportsTransactions() can wait (the first write after start-up, or after
+  // a failed hello), and the request may have answered 503 meanwhile.
+  const beforeUnguardedWrite = () => {
+    if (deadline.expired()) throw deadline.timeoutError();
+    deadline.phase = 'unconfirmed';
+  };
   if (!session && await supportsTransactions(this.constructor.db)) {
     session = await startSessionWithin(this.constructor.db, deadline);
     session.startTransaction();
@@ -426,10 +454,13 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
     // Mongoose reads the document's session after the pre hooks, so the
     // template update joins this transaction too.
     this.$session(session);
-  } else {
-    // No transaction of our own: once a write is sent, a timeout cannot say it was not saved.
-    deadline.phase = 'unconfirmed';
+  } else if (callerSession) {
+    // The caller's transaction: the caller commits it, so a timeout cannot say it was not saved.
+    beforeUnguardedWrite();
   }
+  // Standalone (no session): nothing is sent until the first write below, so
+  // the phase stays 'before-write' through the reads.
+  const unguarded = !session;
 
   if (!this.isNew) {
     // Refuse a stale copy before writing a snapshot of it. The update itself is
@@ -446,7 +477,10 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
     }
   }
   // Only a content change makes a new version.
-  if (!contentChanged) return;
+  if (!contentChanged) {
+    if (unguarded) beforeUnguardedWrite(); // the template update Mongoose sends next
+    return;
+  }
 
   // Number from the latest stored version, so a version left behind by a
   // failed template write leaves a gap instead of blocking later saves. Two
@@ -460,6 +494,7 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
 
   const snapshot = buildSnapshot(this);
   const contentHash = computeContentHash(this);
+  if (unguarded) beforeUnguardedWrite();
   await PayTemplateVersion.create([{
     organizationId: this.organizationId,
     templateId: this._id,
@@ -468,6 +503,10 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
     snapshot,
     createdBy: this.updatedBy || this.createdBy || null,
   }], { session });
+  // Standalone: the snapshot is out; still refuse the template update after
+  // the deadline. A snapshot without its template write only leaves a gap in
+  // the version numbers (see above). The phase is already 'unconfirmed'.
+  if (unguarded && deadline.expired()) throw deadline.timeoutError();
 
   this.version = nextVersion;
   this.contentHash = contentHash;
@@ -595,6 +634,14 @@ async function hardDeleteBefore(doc, deadline, assertDeletable = null) {
   const PayTemplateVersion = mongoose.model('PayTemplateVersion');
   const run = async (session) => {
     if (assertDeletable) await assertDeletable(session);
+    if (!session) {
+      // Standalone: no commit step to stop a late delete, so re-check right
+      // before it is sent. supportsTransactions() and the rule reads above can
+      // wait past the deadline (N1 review). Once the template delete is out,
+      // the purge of its versions follows, so no orphaned versions are left.
+      if (deadline.expired()) throw deadline.timeoutError();
+      deadline.phase = 'unconfirmed';
+    }
     const result = await Model.deleteOne(filter).session(session);
     if (!result || result.deletedCount !== 1) {
       throw new PayTemplateConflictError('This pay template was already deleted');
@@ -604,12 +651,10 @@ async function hardDeleteBefore(doc, deadline, assertDeletable = null) {
       { session },
     );
   };
-  if (!(await supportsTransactions(Model.db))) {
-    deadline.phase = 'unconfirmed';
-    return run(null);
-  }
+  if (!(await supportsTransactions(Model.db))) return run(null);
   const session = await startSessionWithin(Model.db, deadline);
   try {
+    if (deadline.expired()) throw deadline.timeoutError(); // fail fast; the commit gate would stop it anyway
     // Like session.withTransaction(): retry a transient failure, but only while
     // time remains, and commit only before the deadline.
     for (;;) {
