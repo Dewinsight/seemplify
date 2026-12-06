@@ -18,6 +18,7 @@ import {
   ImportResult,
   ImportRow,
   previewImport,
+  readCsvFile,
   saveBlob,
   TemplateFileScope,
   toPaySetupError,
@@ -180,22 +181,39 @@ export default function PayImportPage() {
     return problemsOnly ? step.preview.rows.filter((row) => row.action === 'invalid') : step.preview.rows;
   }, [step, problemsOnly]);
 
-  const download = async () => {
-    if (!templateId || downloading) return;
+  // One request at a time, decided synchronously: a fast double click must
+  // never send a second check or import (review S8; state updates too late).
+  const inFlight = useRef(false);
+  const runOnce = async (kind: '' | 'checking' | 'importing' | 'report', work: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    if (kind) setBusy(kind);
+    try {
+      await work();
+    } finally {
+      inFlight.current = false;
+      if (kind) setBusy('');
+    }
+  };
+
+  const download = () => runOnce('', async () => {
+    if (!templateId) return;
     setDownloading(true);
     setNotice(null);
     try {
-      const { blob, filename } = await downloadImportTemplate(templateId, scope);
+      const { blob, filename, capped } = await downloadImportTemplate(templateId, scope);
       saveBlob(blob, filename);
+      if (capped) {
+        setNotice({ tone: 'warning', message: `More than ${IMPORT_MAX_ROWS} employees match, so the file has the first ${IMPORT_MAX_ROWS} by name. Import it, then download again for the rest.` });
+      }
     } catch (error) {
       setNotice({ tone: 'error', message: toPaySetupError(error, 'The CSV file could not be downloaded.').message });
     } finally {
       setDownloading(false);
     }
-  };
+  });
 
-  const check = async (fileName: string, csv: string) => {
-    setBusy('checking');
+  const check = (fileName: string, csv: string) => runOnce('checking', async () => {
     setNotice(null);
     try {
       const preview = await previewImport(csv);
@@ -204,10 +222,9 @@ export default function PayImportPage() {
     } catch (error) {
       setNotice({ tone: 'error', message: toPaySetupError(error, 'The file could not be checked.').message });
     } finally {
-      setBusy('');
       if (fileRef.current) fileRef.current.value = '';
     }
-  };
+  });
 
   const chooseFile = async (file: File | undefined) => {
     if (!file) return;
@@ -219,16 +236,17 @@ export default function PayImportPage() {
       setNotice({ tone: 'error', message: `That file is ${(file.size / 1024 / 1024).toFixed(1)} MB. Files can be up to 1 MB (${IMPORT_MAX_ROWS} employees); split it into smaller files.` });
       return;
     }
-    await check(file.name, await file.text());
+    // Excel on Windows saves Windows-1252, not UTF-8 (review S2).
+    const { text } = await readCsvFile(file);
+    await check(file.name, text);
   };
 
-  const importAll = async () => {
-    if (step.kind !== 'review' || busy) return;
+  const importAll = () => runOnce('importing', async () => {
+    if (step.kind !== 'review') return;
     if (!step.preview.canCommit) {
       setNotice({ tone: 'error', message: `Fix ${plural(step.preview.summary.invalid, 'row')} in your file, then choose it again. Nothing has been imported.` });
       return;
     }
-    setBusy('importing');
     setNotice(null);
     try {
       const result = await commitImport(step.csv, step.preview.planHash);
@@ -244,22 +262,17 @@ export default function PayImportPage() {
       } else {
         setNotice({ tone: 'error', message: apiError.message });
       }
-    } finally {
-      setBusy('');
     }
-  };
+  });
 
-  const downloadReport = async () => {
-    if (step.kind !== 'review' || busy) return;
-    setBusy('report');
+  const downloadReport = () => runOnce('report', async () => {
+    if (step.kind !== 'review') return;
     try {
       saveBlob(await downloadImportErrors(step.csv), `${step.fileName.replace(/\.csv$/i, '')}-problems.csv`);
     } catch (error) {
       setNotice({ tone: 'error', message: toPaySetupError(error, 'The problem report could not be downloaded.').message });
-    } finally {
-      setBusy('');
     }
-  };
+  });
 
   const startOver = () => {
     setStep({ kind: 'choose' });

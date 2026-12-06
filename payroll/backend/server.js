@@ -88,7 +88,9 @@ app.use(cors({
       callback(null, true); // Allow for now, log for debugging
     }
   },
-  credentials: true
+  credentials: true,
+  // Pay setup CSV downloads: the file name, and whether the file was capped.
+  exposedHeaders: ['Content-Disposition', 'X-Pay-Setup-Rows-Capped'],
 }));
 // Preserve the exact webhook bytes for the IdP V2 delivery signature.
 app.use(express.json({

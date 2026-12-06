@@ -14,9 +14,19 @@
  *   nothing commits;
  * - transient failures (write conflicts) retry while time remains.
  *
+ * - on a standalone server (local development) there is no transaction, so
+ *   each write re-checks the deadline right before it is sent (beforeWrite,
+ *   the N1 rule); the phase stays 'before-write' through the reads.
+ *
  * Phase 2 review N2: every assignment transaction first writes the target
  * template's PayTemplateAssignmentGuard, and so does the template's hard
- * delete (PayTemplateService.remove). The two can never both commit.
+ * delete and archive (PayTemplateService.remove). Two of them can never both
+ * commit. The guard is only ever written inside a transaction.
+ *
+ * Inputs a template does not have are kept when an employee moves to it
+ * (phase 3 review S4), so moving back restores them; they are validated only
+ * against the template they belong to, and the engine only sees the inputs
+ * of the assigned template.
  *
  * Every query is scoped to the caller's organization.
  */
@@ -28,7 +38,7 @@ const PayrollProfile = require('../models/PayrollProfile');
 const PayTemplateAssignmentGuard = require('../models/PayTemplateAssignmentGuard');
 const { calculate } = require('./PayTemplateEngine');
 const {
-  validatePayInputs, validateOpeningYtd, missingRequiredInputs, employeeInputDefs, maskValue, isBlank,
+  validatePayInputs, validateOpeningYtd, missingRequiredInputs, employeeInputDefs, isBlank,
 } = require('./paySetupValidation');
 const csv = require('./paySetupCsv');
 const payTemplateService = require('./PayTemplateService');
@@ -47,18 +57,19 @@ class PaySetupError extends Error {
 }
 
 const TEMPLATE_NOT_FOUND = 'That pay template no longer exists. Reload and choose another.';
-const NOT_SAVED = {
-  save: 'The payroll database did not answer in time, so your change was not saved. Try again in a moment.',
-  import: 'The payroll database did not answer in time, so nothing was imported. Try again in a moment.',
-};
-const UNKNOWN = {
-  save: 'We could not confirm the save. Reload to check whether your change was saved, then try again.',
-  import: 'We could not confirm the import. Preview the file again: rows that were saved show as unchanged.',
-};
+const { UNAVAILABLE_MESSAGES } = payTemplateService;
+// Phases in which nothing has been sent that could still be committed.
+const NOTHING_SENT = new Set(['before-write', 'in-transaction']);
 
-function unavailable(error, kind = 'save') {
-  const message = error?.outcome === 'not_saved' ? NOT_SAVED[kind] : UNKNOWN[kind];
-  return new PaySetupError(503, 'PAY_TEMPLATE_UNAVAILABLE', message, { cause: error });
+/**
+ * 503 for a write that did not finish. "Not saved" when the deadline passed
+ * before a commit was sent, or when the database failed while nothing that
+ * could commit had been sent yet (review N-2); otherwise "could not confirm".
+ */
+function unavailable(error, kind = 'save', deadline = null) {
+  const messages = UNAVAILABLE_MESSAGES[kind] || UNAVAILABLE_MESSAGES.save;
+  const notSaved = error?.outcome ? error.outcome === 'not_saved' : Boolean(deadline && NOTHING_SENT.has(deadline.phase));
+  return new PaySetupError(503, 'PAY_TEMPLATE_UNAVAILABLE', notSaved ? messages.notSaved : messages.unknown, { cause: error });
 }
 
 function isUnavailable(error) {
@@ -94,45 +105,43 @@ async function readBefore(deadline, read, kind = 'save') {
   try {
     return await PayTemplate.raceDeadline(read, deadline);
   } catch (error) {
-    if (error?.code === 'PAY_TEMPLATE_UNAVAILABLE') throw unavailable(error, kind);
+    // A network or buffering error is a 503 too, never a bare 500 (review N-3).
+    if (error instanceof PaySetupError) throw error;
+    if (isUnavailable(error)) throw unavailable(error, kind, deadline);
     throw error;
   }
 }
 
 /**
- * Create the guard documents outside the transaction, so the transaction only
- * updates them: two transactions inserting the same new document could
- * otherwise fail with a duplicate key instead of a retryable write conflict.
- */
-async function ensureGuards(organizationId, templateIds, deadline, kind) {
-  for (const templateId of templateIds) {
-    await readBefore(deadline, PayTemplateAssignmentGuard.updateOne(
-      { _id: templateId },
-      { $setOnInsert: { organizationId, writes: 0 } },
-      { upsert: true },
-    ).exec(), kind);
-  }
-}
-
-/**
- * Run `work(session)` as one transaction on a replica set, committed only
- * before the deadline; retried on a transient error while time remains. On a
- * standalone server (local development) `work(null)` runs without one.
- * The whole call is raced against the deadline, so it answers by then.
+ * Run `work(session, beforeWrite)` as one transaction on a replica set,
+ * committed only before the deadline; retried on a transient error while
+ * time remains. On a standalone server (local development) `work(null,
+ * beforeWrite)` runs without one, and `beforeWrite()` must be called right
+ * before each write is sent: it refuses once the deadline has passed (the
+ * request has answered 503 "not saved") and otherwise marks the outcome
+ * unconfirmed (the N1 rule). In a transaction it does nothing: the commit
+ * step is the gate. The whole call is raced against the deadline.
  */
 async function inTransaction(deadline, kind, work) {
   const run = async () => {
+    if (deadline.expired()) throw deadline.timeoutError();
     if (!(await PayTemplate.supportsTransactions(PayTemplate.db))) {
-      deadline.phase = 'unconfirmed';
-      return work(null);
+      // Phase stays 'before-write' through the reads.
+      const beforeWrite = () => {
+        if (deadline.expired()) throw deadline.timeoutError();
+        deadline.phase = 'unconfirmed';
+      };
+      return work(null, beforeWrite);
     }
     const session = await PayTemplate.startSessionWithin(PayTemplate.db, deadline);
+    const inTransactionWrite = () => {};
     try {
       for (let attempt = 0; ; attempt += 1) {
+        if (deadline.expired()) throw deadline.timeoutError();
         session.startTransaction();
         deadline.phase = 'in-transaction';
         try {
-          const result = await work(session);
+          const result = await work(session, inTransactionWrite);
           await PayTemplate.commitBeforeDeadline(session, deadline);
           return result;
         } catch (error) {
@@ -153,7 +162,7 @@ async function inTransaction(deadline, kind, work) {
     return await PayTemplate.raceDeadline(run(), deadline);
   } catch (error) {
     if (error instanceof PaySetupError) throw error;
-    if (isUnavailable(error)) throw unavailable(error, kind);
+    if (isUnavailable(error)) throw unavailable(error, kind, deadline);
     throw error;
   }
 }
@@ -221,10 +230,16 @@ function templateSummary(template) {
   } : null;
 }
 
-/** Inputs for lists: sensitive values masked. */
-function maskedInputs(template, values) {
-  const sensitive = new Set(employeeInputDefs(template).filter((def) => def.sensitive).map((def) => def.key));
-  return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, sensitive.has(key) ? maskValue(value) : value]));
+/** Stored inputs that belong to the template (what the engine and the template's checks see). */
+function templateInputs(template, values) {
+  const keys = new Set(employeeInputDefs(template).map((def) => def.key));
+  return Object.fromEntries(Object.entries(values || {}).filter(([key]) => keys.has(key)));
+}
+
+/** Stored inputs the template does not have: kept as they are (review S4). */
+function otherInputs(template, values) {
+  const keys = new Set((template?.inputs || []).map((def) => def.key));
+  return Object.fromEntries(Object.entries(values || {}).filter(([key]) => !keys.has(key)));
 }
 
 /** What the employee list shows for one profile. */
@@ -325,7 +340,11 @@ function planProfileChange(profile, template, { inputs, unknownInputs = 'error',
   if (profile.status === 'terminated') {
     errors.push({ path: 'employee', code: 'EMPLOYEE_TERMINATED', message: 'This employee has left, so they cannot be given a pay template.' });
   }
-  if (template.status !== 'active') {
+  const templateId = String(template._id);
+  const sameTemplate = String(profile.payTemplate?.templateId || '') === templateId;
+  // An archived template can't be given to anyone new; someone already on it
+  // can still have their inputs corrected (review N-7).
+  if (template.status !== 'active' && !sameTemplate) {
     errors.push({ path: 'templateId', field: 'templateId', code: 'PAY_TEMPLATE_ARCHIVED', message: `“${template.name}” is archived and can’t be given to employees.` });
   }
   const inputResult = validatePayInputs(template, inputs, { unknown: unknownInputs });
@@ -338,9 +357,9 @@ function planProfileChange(profile, template, { inputs, unknownInputs = 'error',
   }
   if (errors.length > 0) return { action: 'invalid', errors };
 
-  const templateId = String(template._id);
-  const sameTemplate = String(profile.payTemplate?.templateId || '') === templateId;
-  const values = sortedObject(inputResult.values);
+  // The template's inputs as validated, plus any stored inputs of other
+  // templates, untouched (review S4: moving A -> B -> A restores them).
+  const values = sortedObject({ ...otherInputs(template, plainInputs(profile.payInputs)), ...inputResult.values });
   const before = {
     templateId: profile.payTemplate?.templateId ? String(profile.payTemplate.templateId) : null,
     version: profile.payTemplate?.version ?? null,
@@ -425,9 +444,8 @@ async function saveEmployee(organizationId, userId, body = {}, actor = {}, { dea
   if (fieldErrors.length > 0) throw invalid(fieldErrors);
 
   await assertTemplateInOrganization(organizationId, templateId, deadline);
-  await ensureGuards(organizationId, [templateId], deadline, 'save');
   const now = new Date();
-  return inTransaction(deadline, 'save', async (session) => {
+  return inTransaction(deadline, 'save', async (session, beforeWrite) => {
     await touchGuards(organizationId, [templateId], session, 'assign');
     const template = await PayTemplate.findOne({ _id: templateId, organizationId }).session(session).lean();
     if (!template) throw new PaySetupError(404, 'PAY_TEMPLATE_NOT_FOUND', TEMPLATE_NOT_FOUND, { fieldErrors: [{ path: 'templateId', field: 'templateId', code: 'NOT_FOUND', message: TEMPLATE_NOT_FOUND }] });
@@ -445,6 +463,7 @@ async function saveEmployee(organizationId, userId, body = {}, actor = {}, { dea
     });
     if (plan.action === 'invalid') throw invalid(plan.errors);
     if (plan.action !== 'unchanged') {
+      beforeWrite();
       const result = await PayrollProfile.updateOne(revisionFilter(profile), plan.update, { session });
       if (result.matchedCount !== 1) {
         throw new PaySetupError(409, 'PAY_SETUP_CONFLICT', CHANGED_MESSAGE, { currentRevision: null });
@@ -461,18 +480,19 @@ function invalid(fieldErrors) {
 
 /** DELETE /employees/:userId/template { expectedRevision }: unassign. Inputs are kept for a later reassignment. */
 async function unassignEmployee(organizationId, userId, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
-  deadline.kind = deadline.kind || 'save';
+  deadline.kind = deadline.kind || 'unassign';
   const expectedRevision = parseRevision(body.expectedRevision);
   if (expectedRevision === null) {
     throw invalid([{ path: 'expectedRevision', field: 'expectedRevision', code: 'REQUIRED', message: 'expectedRevision is required.' }]);
   }
-  return inTransaction(deadline, 'save', async (session) => {
+  return inTransaction(deadline, 'unassign', async (session, beforeWrite) => {
     const profile = await loadProfile(organizationId, userId, session);
     if (!profile) throw new PaySetupError(404, 'EMPLOYEE_NOT_FOUND', 'Employee payroll profile not found.');
     if ((profile.paySetupRevision || 0) !== expectedRevision) {
       throw new PaySetupError(409, 'PAY_SETUP_CONFLICT', CHANGED_MESSAGE, { currentRevision: profile.paySetupRevision || 0 });
     }
     if (!profile.payTemplate?.templateId) return { ...serializeEmployee(profile, null), changed: false, action: 'unchanged' };
+    beforeWrite();
     const result = await PayrollProfile.updateOne(revisionFilter(profile), {
       $unset: { payTemplate: '' },
       $set: { paySetupUpdatedAt: new Date(), paySetupUpdatedBy: actor.userId || null },
@@ -505,10 +525,15 @@ async function loadProfilesFor(organizationId, userIds, session) {
   return { byUserId, missing };
 }
 
-/** Apply planned updates. Throws a 409 if any profile changed under us (standalone only). */
-async function applyUpdates(plans, session) {
+/**
+ * Apply planned updates. A profile changed under us is a 409; in a
+ * transaction nothing is then committed. On a standalone server (local
+ * development) the writes before it stay: there is no transaction to undo them.
+ */
+async function applyUpdates(plans, session, beforeWrite) {
   const operations = plans.map(({ profile, plan }) => ({ updateOne: { filter: revisionFilter(profile), update: plan.update } }));
   if (operations.length === 0) return;
+  beforeWrite();
   const result = await PayrollProfile.bulkWrite(operations, { session, ordered: true });
   if (result.matchedCount !== operations.length) {
     throw new PaySetupError(409, 'PAY_SETUP_CONFLICT', 'Some employees were changed by someone else while this was saving. Reload and try again.');
@@ -517,18 +542,18 @@ async function applyUpdates(plans, session) {
 
 /**
  * POST /bulk-assign { templateId, userIds }: move employees to a template,
- * keeping their stored inputs (inputs the template does not have are dropped).
- * All or nothing: if any employee's inputs do not fit, nobody moves.
+ * keeping all their stored inputs (those the template does not have are kept
+ * for a later move back). All or nothing: if any employee's inputs do not
+ * fit the template, nobody moves.
  */
 async function bulkAssign(organizationId, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
-  deadline.kind = deadline.kind || 'save';
+  deadline.kind = deadline.kind || 'assign';
   const userIds = readUserIds(body);
   const templateId = toObjectId(body.templateId);
   if (!templateId) throw invalid([{ path: 'templateId', field: 'templateId', code: 'REQUIRED', message: 'Choose a pay template.' }]);
   await assertTemplateInOrganization(organizationId, templateId, deadline);
-  await ensureGuards(organizationId, [templateId], deadline, 'save');
   const now = new Date();
-  return inTransaction(deadline, 'save', async (session) => {
+  return inTransaction(deadline, 'assign', async (session, beforeWrite) => {
     await touchGuards(organizationId, [templateId], session, 'bulk-assign');
     const template = await PayTemplate.findOne({ _id: templateId, organizationId }).session(session).lean();
     if (!template) throw new PaySetupError(404, 'PAY_TEMPLATE_NOT_FOUND', TEMPLATE_NOT_FOUND);
@@ -553,16 +578,16 @@ async function bulkAssign(organizationId, body = {}, actor = {}, { deadline = wr
         employees: employees.filter((employee) => employee.errors.length > 0),
       });
     }
-    await applyUpdates(plans, session);
+    await applyUpdates(plans, session, beforeWrite);
     return { template: templateSummary(template), summary: countActions(employees), employees };
   });
 }
 
 /** POST /bulk-unassign { userIds }. All or nothing. */
 async function bulkUnassign(organizationId, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
-  deadline.kind = deadline.kind || 'save';
+  deadline.kind = deadline.kind || 'unassign';
   const userIds = readUserIds(body);
-  return inTransaction(deadline, 'save', async (session) => {
+  return inTransaction(deadline, 'unassign', async (session, beforeWrite) => {
     const { byUserId, missing } = await loadProfilesFor(organizationId, userIds, session);
     if (missing.length > 0) {
       throw new PaySetupError(400, 'PAY_SETUP_BULK_INVALID', 'Some employees were not found, so nobody was changed.', {
@@ -581,7 +606,7 @@ async function bulkUnassign(organizationId, body = {}, actor = {}, { deadline = 
       employees.push({ userId, name: employeeLabel(profile), action: 'unassign', errors: [] });
       operations.push({ profile, plan: { update: { $unset: { payTemplate: '' }, $set: { paySetupUpdatedAt: now, paySetupUpdatedBy: actor.userId || null }, $inc: { paySetupRevision: 1 } } } });
     }
-    await applyUpdates(operations, session);
+    await applyUpdates(operations, session, beforeWrite);
     return { summary: countActions(employees), employees };
   });
 }
@@ -615,7 +640,23 @@ function rowError(column, code, message) {
   return { column, code, message };
 }
 
-/** Resolve the template named in a row: by id, or by name among this organization's templates. */
+/**
+ * Resolve a row's template: by the template_id column when it is filled in
+ * (the downloaded file has it, and an id survives any spreadsheet encoding,
+ * review S2), else by the template cell (an id or a name).
+ */
+function resolveTemplateOfRow(values, templates) {
+  const idCell = (values[csv.TEMPLATE_ID_COLUMN] || '').trim();
+  if (idCell) {
+    const found = toObjectId(idCell) ? templates.find((template) => String(template._id) === idCell.toLowerCase()) : null;
+    if (!found) return { error: rowError(csv.TEMPLATE_ID_COLUMN, 'UNKNOWN_TEMPLATE', `No pay template has the id “${idCell.slice(0, 40)}”.`) };
+    if (found.status !== 'active') return { template: found, archived: true };
+    return { template: found };
+  }
+  return resolveTemplate(values[csv.TEMPLATE_COLUMN], templates);
+}
+
+/** Resolve the template named in a cell: by id, or by name among this organization's templates. */
 function resolveTemplate(cell, templates) {
   if (!cell) return { error: rowError(csv.TEMPLATE_COLUMN, 'REQUIRED', 'Enter the pay template name.') };
   const byId = toObjectId(cell) ? templates.find((template) => String(template._id) === cell.toLowerCase()) : null;
@@ -670,7 +711,7 @@ function resolveEmployee(values, index) {
   return pick(index.byEmail.get(email.toLowerCase()), 'email', `the email “${email.slice(0, 120)}”`);
 }
 
-const FIXED_COLUMNS = new Set([...csv.IDENTITY_COLUMNS, csv.TEMPLATE_COLUMN, csv.NAME_COLUMN, ...Object.keys(csv.OPENING_COLUMNS)]);
+const FIXED_COLUMNS = new Set(csv.FIXED_COLUMNS);
 
 /**
  * Plan an import against the database state read with `session`.
@@ -689,7 +730,7 @@ async function planImport(organizationId, text, { session = null, actorId = null
   // A misspelt column is a file error. But when a row names a template that
   // does not exist (deleted meanwhile, or another organization's), its columns
   // are unknown for that reason: report the template on those rows instead.
-  const everyTemplateKnown = file.rows.every((row) => !resolveTemplate(row.values[csv.TEMPLATE_COLUMN], templates).error);
+  const everyTemplateKnown = file.rows.every((row) => !resolveTemplateOfRow(row.values, templates).error);
   if (unknownColumns.length > 0 && everyTemplateKnown) {
     const runOnly = unknownColumns.filter((column) => runKeys.has(column));
     throw new csv.CsvFileError('CSV_UNKNOWN_COLUMNS', runOnly.length === unknownColumns.length
@@ -698,7 +739,7 @@ async function planImport(organizationId, text, { session = null, actorId = null
   }
 
   // Resolve templates first, so their guards are written before profiles are read (N2).
-  const resolved = file.rows.map((row) => ({ row, ...resolveTemplate(row.values[csv.TEMPLATE_COLUMN], templates) }));
+  const resolved = file.rows.map((row) => ({ row, ...resolveTemplateOfRow(row.values, templates) }));
   if (touch) {
     await touch(resolved.filter((item) => item.template && item.template.status === 'active').map((item) => item.template._id));
   }
@@ -784,6 +825,9 @@ function planHashOf(rows) {
   const content = rows.map((row) => ({
     row: row.row,
     userId: row.employee?.userId || null,
+    // An HR edit to this employee since the preview makes the import stale
+    // (409, preview again) instead of being overwritten unseen (review N-4).
+    revision: row.profile?.paySetupRevision || 0,
     action: row.action,
     templateId: row.template?.id || null,
     version: row.template?.version ?? null,
@@ -845,13 +889,8 @@ async function importCommit(organizationId, text, { planHash } = {}, actor = {},
   }
   // Fail fast on the file itself, before any write.
   try { csv.readImportFile(text); } catch (error) { throw wrapCsvError(error); }
-  const templateIdsInFile = await readBefore(deadline, (async () => {
-    const preview = await planImport(organizationId, text).catch((error) => { throw wrapCsvError(error); });
-    return [...new Set(preview.rows.filter((row) => row.template && row.template.status === 'active').map((row) => row.template.id))];
-  })(), 'import');
-  await ensureGuards(organizationId, templateIdsInFile.map((id) => new mongoose.Types.ObjectId(id)), deadline, 'import');
   const now = new Date();
-  return inTransaction(deadline, 'import', async (session) => {
+  return inTransaction(deadline, 'import', async (session, beforeWrite) => {
     let plan;
     try {
       plan = await planImport(organizationId, text, {
@@ -872,7 +911,7 @@ async function importCommit(organizationId, text, { planHash } = {}, actor = {},
     if (planHashOf(plan.rows) !== planHash) {
       throw new PaySetupError(409, 'PAY_IMPORT_STALE', 'Employees or templates changed since you previewed this file, so nothing was imported. Preview it again.', { summary: plan.summary });
     }
-    await applyUpdates(plan.rows.filter((row) => row.plan?.update).map((row) => ({ profile: row.profile, plan: row.plan })), session);
+    await applyUpdates(plan.rows.filter((row) => row.plan?.update).map((row) => ({ profile: row.profile, plan: row.plan })), session, beforeWrite);
     return { fileHash: fileHashOf(text), summary: plan.summary, rows: plan.rows.map(publicRow) };
   });
 }
@@ -891,18 +930,26 @@ async function importErrorReport(organizationId, text) {
   }
 }
 
-/** GET /import/template.csv?templateId=&employees=all|unassigned|none */
+/**
+ * GET /import/template.csv?templateId=&employees=all|unassigned|assigned|none
+ * The filter runs in the query, before the row limit (review S6). When more
+ * employees match than one import file may hold, the first maxRows (by name)
+ * are written and `capped` is true, so the client can say so.
+ */
 async function importTemplateFile(organizationId, { templateId, employees = 'all' } = {}) {
   const id = toObjectId(templateId);
   const template = id ? await PayTemplate.findOne({ _id: id, organizationId }).lean() : null;
   if (!template) throw new PaySetupError(404, 'PAY_TEMPLATE_NOT_FOUND', 'Pay template not found.');
   let rows = [];
+  let capped = false;
   if (employees !== 'none') {
     const filter = { organizationId, status: { $ne: 'terminated' } };
-    const profiles = await PayrollProfile.find(filter).select(PROFILE_FIELDS).sort({ 'employeeInfo.name': 1 }).limit(csv.LIMITS.maxRows).lean();
-    rows = profiles
-      .filter((profile) => employees !== 'unassigned' || !profile.payTemplate?.templateId)
-      .filter((profile) => employees !== 'assigned' || String(profile.payTemplate?.templateId || '') === String(template._id))
+    if (employees === 'unassigned') filter['payTemplate.templateId'] = { $exists: false };
+    if (employees === 'assigned') filter['payTemplate.templateId'] = template._id;
+    const profiles = await PayrollProfile.find(filter).select(PROFILE_FIELDS)
+      .sort({ 'employeeInfo.name': 1, _id: 1 }).limit(csv.LIMITS.maxRows + 1).lean();
+    capped = profiles.length > csv.LIMITS.maxRows;
+    rows = profiles.slice(0, csv.LIMITS.maxRows)
       .map((profile) => ({
         employeeId: profile.employeeInfo?.employeeId || '',
         email: profile.employeeInfo?.email || '',
@@ -913,7 +960,7 @@ async function importTemplateFile(organizationId, { templateId, employees = 'all
       }));
   }
   const safeName = template.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'pay-template';
-  return { filename: `pay-setup-${safeName}.csv`, content: csv.templateCsv(template, rows) };
+  return { filename: `pay-setup-${safeName}.csv`, content: csv.templateCsv(template, rows), capped };
 }
 
 // ---------------------------------------------------------------------------
@@ -938,7 +985,7 @@ async function previewEmployee(organizationId, userId, body = {}) {
     : { year: new Date().getUTCFullYear(), month: startMonth };
   const result = calculate({
     template,
-    employeeInputs: body.payInputs && typeof body.payInputs === 'object' ? body.payInputs : plainInputs(profile.payInputs),
+    employeeInputs: body.payInputs && typeof body.payInputs === 'object' ? body.payInputs : templateInputs(template, plainInputs(profile.payInputs)),
     runInputs: body.runInputs && typeof body.runInputs === 'object' ? body.runInputs : {},
     openingYtd: Object.prototype.hasOwnProperty.call(body, 'openingYtd') ? (body.openingYtd || undefined) : (plainOpening(profile.openingYtd) || undefined),
     employment: profile.employeeInfo?.dateOfJoining ? { startDate: profile.employeeInfo.dateOfJoining } : undefined,
@@ -961,5 +1008,5 @@ module.exports = {
   previewEmployee,
   PaySetupError,
   MAX_BULK_EMPLOYEES,
-  _internal: { planImport, planHashOf, fileHashOf, maskedInputs, assignmentStatus, inTransaction },
+  _internal: { planImport, planHashOf, fileHashOf, assignmentStatus, inTransaction, unavailable },
 };

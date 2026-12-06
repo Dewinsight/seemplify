@@ -23,6 +23,16 @@ const Schema = mongoose.Schema;
  * write must go through save() (validation, versioning, write guard), which
  * would bump its version on every assignment.
  *
+ * The guard document is created by the first touch() (an upsert inside the
+ * transaction), so nothing is ever written outside a transaction (phase 3
+ * review S1). Two first touches can race: the loser gets a write conflict
+ * or a duplicate key error, and both are labelled TransientTransactionError,
+ * so the transaction is retried and its second touch finds the document.
+ *
+ * Writers: single and bulk assignment, CSV import, the hard delete, and the
+ * archive (phase 3 review N-8), so an archive and an assignment cannot both
+ * commit either.
+ *
  * On a standalone server (local development only) there are no transactions,
  * and touch() is not called.
  */
@@ -50,7 +60,11 @@ PayTemplateAssignmentGuardSchema.statics.touch = function touch({ organizationId
     { _id: templateId },
     { $inc: { writes: 1 }, $set: { organizationId, lastWriteAt: new Date(), lastWriteKind: kind } },
     { upsert: true, session },
-  );
+  ).exec().catch((error) => {
+    // Two first touches raced to insert the guard: retry the transaction.
+    if (error?.code === 11000 && typeof error.addErrorLabel === 'function') error.addErrorLabel('TransientTransactionError');
+    throw error;
+  });
 };
 
 module.exports = mongoose.model('PayTemplateAssignmentGuard', PayTemplateAssignmentGuardSchema);

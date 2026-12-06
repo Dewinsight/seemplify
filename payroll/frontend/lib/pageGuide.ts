@@ -170,6 +170,62 @@ const guides: RouteGuideMatcher[] = [
     },
   },
   {
+    // Before /admin/employees/[id]: the first matching pattern wins.
+    pattern: /^\/admin\/employees\/pay-import$/,
+    guide: {
+      id: 'admin-pay-setup-import',
+      title: 'Import Pay Setup Guide',
+      audience: 'HR admins',
+      summary: 'Give many employees a pay template and their pay inputs at once, from a CSV file. Every row is imported, or none are.',
+      steps: [
+        'Choose the pay template and which employees to include, then download the CSV file.',
+        'Fill in each employee’s inputs in a spreadsheet and save it as CSV. Leave a cell blank to keep what is saved.',
+        'Choose the file. Nothing is saved yet: check each row, and download the problem list if any row needs fixing.',
+        'When every row is right, import. If someone changed an employee meanwhile, check the file again first.',
+      ],
+      checks: [
+        'Each row shows the employee you expect, and the changes you meant to make.',
+        'No row needs fixing before you import.',
+      ],
+      tips: [
+        'Keep the template_id column from the downloaded file: it still matches if your spreadsheet changes how the template name is written.',
+        'Tax IDs and other sensitive inputs are left blank in downloads. Blank cells keep what is saved.',
+        'Importing the same file twice changes nothing.',
+      ],
+      related: [
+        { href: '/admin/employees', label: 'Employees' },
+        { href: '/admin/settings/pay-templates', label: 'Pay Templates' },
+      ],
+    },
+  },
+  {
+    pattern: /^\/admin\/employees\/[^/]+\/pay-setup$/,
+    guide: {
+      id: 'admin-employee-pay-setup',
+      title: 'Employee Pay Setup Guide',
+      audience: 'HR admins',
+      summary: 'Choose this employee’s pay template and fill in their pay inputs. The preview shows a month’s pay as the form stands, before you save.',
+      steps: [
+        'Choose a pay template. Its inputs appear below; those marked * are required.',
+        'Fill in the inputs. Bonus and other run inputs are entered on each payroll run, not here.',
+        'Only for someone who joined this tax year from another employer: add their opening year-to-date figures.',
+        'Check the preview, then save.',
+      ],
+      checks: [
+        'The preview shows no problems and the net pay looks right.',
+        'The status at the top says Ready after saving.',
+      ],
+      tips: [
+        'Moving an employee to another template keeps the inputs the new one does not use, so moving back restores them.',
+        'Review inputs means the template changed since this employee was checked: look over the inputs and save again.',
+      ],
+      related: [
+        { href: '/admin/employees', label: 'Employees' },
+        { href: '/admin/employees/pay-import', label: 'Import Pay Setup' },
+      ],
+    },
+  },
+  {
     pattern: /^\/admin\/employees\/configure\/[^/]+$/,
     guide: {
       id: 'admin-employee-payroll-configure',

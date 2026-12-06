@@ -101,3 +101,52 @@ test('a file with a bad row shows the row number and imports nothing', async ({ 
   await expect(page.getByRole('button', { name: 'Import', exact: true })).toHaveAttribute('aria-disabled', 'true');
   await expect(page.getByRole('button', { name: 'Download problems' })).toBeVisible();
 });
+
+test('a CSV saved by Windows Excel (windows-1252) imports by template_id', async ({ page, request }) => {
+  const fs = await import('fs');
+  const templates = await (await request.get(`${API}/payroll/pay-templates`, { headers: AUTH })).json();
+  const templateId = String(templates.templates[0].id);
+  // Excel keeps the en dash as the single byte 0x96 and may mangle the name; the id still matches.
+  const lines = fs.readFileSync(FIXTURE_CSV, 'utf8').trim().split(/\r?\n/);
+  const csv = [`${lines[0]},template_id`, ...lines.slice(1).map((line) => `${line},${templateId}`)].join('\r\n');
+  const parts = csv.split('–');
+  const buffer = Buffer.concat(parts.flatMap((part, index) => (index === 0 ? [Buffer.from(part, 'latin1')] : [Buffer.from([0x96]), Buffer.from(part, 'latin1')])));
+  expect(buffer.includes(0x96)).toBeTruthy();
+  await page.goto('/admin/employees/pay-import');
+  await page.locator('#import-file').setInputFiles({ name: 'excel-1252.csv', mimeType: 'text/csv', buffer });
+  await expect(page.getByTestId('import-count-invalid')).toHaveText('0');
+  await expect(page.getByTestId('import-count-assign')).toHaveText('10');
+});
+
+test('bulk assign from the employees list: confirm once, see who needs fixing', async ({ page }) => {
+  let posts = 0;
+  page.on('request', (req) => { if (req.method() === 'POST' && req.url().endsWith('/pay-setup/bulk-assign')) posts += 1; });
+  await page.goto('/admin/employees');
+  await page.getByRole('checkbox', { name: 'Select Ada Fixture for a pay template' }).check();
+  await page.getByRole('checkbox', { name: 'Select Bayo Sample for a pay template' }).check();
+  const bar = page.getByRole('region', { name: 'Assign a pay template to the selected employees' });
+  await expect(bar).toContainText('2 selected');
+  await expect(bar.getByLabel('Pay template')).toHaveValue(/.+/);
+  await bar.getByRole('button', { name: 'Assign template' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(`Move 2 employees to “${TEMPLATE_NAME}”?`);
+  // A double-click on confirm sends one request.
+  await dialog.getByRole('button', { name: 'Assign template' }).dblclick();
+  // Nobody has pay inputs yet, so the move is refused as a whole and lists both.
+  const alert = bar.getByRole('alert');
+  await expect(alert.getByRole('link', { name: 'Ada Fixture' })).toBeVisible();
+  await expect(alert.getByRole('link', { name: 'Bayo Sample' })).toBeVisible();
+  expect(posts).toBe(1);
+});
+
+test('a double-click on save sends one request', async ({ page }) => {
+  let puts = 0;
+  page.on('request', (req) => { if (req.method() === 'PUT' && req.url().includes('/pay-setup/employees/')) puts += 1; });
+  await page.goto('/admin/employees/syn-user-01/pay-setup');
+  await page.getByLabel('Template', { exact: true }).selectOption({ label: TEMPLATE_NAME });
+  for (const [key, value] of Object.entries(FIXTURE_A)) await page.locator(`#pay-input-${key}`).fill(value);
+  await page.locator('#pay-input-state_of_residence').selectOption('LA');
+  await page.getByRole('button', { name: 'Save pay setup' }).dblclick();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  expect(puts).toBe(1);
+});

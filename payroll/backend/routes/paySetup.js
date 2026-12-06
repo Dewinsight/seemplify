@@ -83,6 +83,12 @@ function writeOptions(req) {
   return req.payTemplateWriteDeadline ? { deadline: req.payTemplateWriteDeadline } : {};
 }
 
+/** Pay setup answers carry salary inputs and IDs: never cached by the browser or a proxy. */
+router.use((_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
 router.get('/employees', withOrg(async (_req, res, current) => {
   res.json({ employees: await paySetupService.listEmployees(current.organizationId) });
 }));
@@ -114,28 +120,25 @@ router.post('/bulk-unassign', withOrg(async (req, res, current) => {
 }));
 
 router.get('/import/template.csv', withOrg(async (req, res, current) => {
-  const { filename, content } = await paySetupService.importTemplateFile(current.organizationId, {
+  const { filename, content, capped } = await paySetupService.importTemplateFile(current.organizationId, {
     templateId: req.query.templateId,
     employees: ['all', 'unassigned', 'assigned', 'none'].includes(req.query.employees) ? req.query.employees : 'all',
   });
   res.set('Content-Type', 'text/csv; charset=utf-8');
   res.set('Content-Disposition', `attachment; filename="${filename}"`);
-  res.set('Cache-Control', 'no-store');
+  // More employees match than one file can hold: the client says so.
+  if (capped) res.set('X-Pay-Setup-Rows-Capped', String(LIMITS.maxRows));
   res.set('X-Content-Type-Options', 'nosniff');
   // BOM so Excel reads UTF-8 names correctly.
   res.send(`﻿${content}`);
 }));
 
-// Reads only (left out of the write deadline by its /preview path).
+// Reads only (left out of the write deadline by its /preview path; /import/errors too).
 router.post('/import/preview', withCsv(async (req, res, current) => {
   res.json(await paySetupService.importPreview(current.organizationId, req.body));
 }));
 
-router.post('/import/commit', (req, _res, next) => {
-  // A timeout answered by the shared deadline timer says "nothing was imported".
-  if (req.payTemplateWriteDeadline) req.payTemplateWriteDeadline.kind = 'import';
-  next();
-}, withCsv(async (req, res, current) => {
+router.post('/import/commit', withCsv(async (req, res, current) => {
   res.json(await paySetupService.importCommit(current.organizationId, req.body, { planHash: req.query.planHash }, current, writeOptions(req)));
 }));
 
@@ -143,7 +146,6 @@ router.post('/import/errors', withCsv(async (req, res, current) => {
   const content = await paySetupService.importErrorReport(current.organizationId, req.body);
   res.set('Content-Type', 'text/csv; charset=utf-8');
   res.set('Content-Disposition', 'attachment; filename="pay-setup-import-errors.csv"');
-  res.set('Cache-Control', 'no-store');
   res.set('X-Content-Type-Options', 'nosniff');
   res.send(`﻿${content}`);
 }));

@@ -64,6 +64,9 @@ export default function EmployeePreviewPanel({ userId, templateId, payInputs, op
     };
   }, [requestKey]);
 
+  // An aborted request leaves `loading` set; without a template nothing is
+  // loading, so the spinner never sticks (review N-9).
+  const busy = loading && Boolean(templateId);
   const currency = result?.template.currency || '';
   const visibleLines = (result?.lines || []).filter((line) => line.kind !== 'earning' || line.amountMinor !== 0);
   const years = [period.year - 1, period.year, period.year + 1];
@@ -74,7 +77,7 @@ export default function EmployeePreviewPanel({ userId, templateId, payInputs, op
         <h2 id="pay-preview-title" className="flex items-center gap-2 text-base font-semibold text-zinc-100">
           <Calculator className="h-4 w-4 text-amber-300" aria-hidden="true" /> Pay preview
         </h2>
-        {loading ? <Loader2 className="h-4 w-4 animate-spin text-zinc-400" aria-label="Calculating" /> : null}
+        {busy ? <Loader2 className="h-4 w-4 animate-spin text-zinc-400" aria-label="Calculating" /> : null}
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
         <label className="text-xs text-zinc-400">
@@ -96,7 +99,7 @@ export default function EmployeePreviewPanel({ userId, templateId, payInputs, op
       {requestError ? <p role="alert" className="mt-4 rounded-md border border-red-500/40 pt-tone-error bg-red-950/30 px-3 py-2 text-sm text-red-200">{requestError}</p> : null}
 
       {templateId && result ? (
-        <div aria-live="polite" aria-busy={loading} className={loading ? 'opacity-70 transition-opacity' : 'transition-opacity'}>
+        <div aria-live="polite" aria-busy={busy} className={busy ? 'opacity-70 transition-opacity' : 'transition-opacity'}>
           {result.errors.length > 0 ? (
             <div className="mt-4 rounded-md border border-amber-500/50 pt-tone-warning bg-amber-950/30 px-3 py-2 text-sm text-amber-100">
               <p className="flex items-center gap-1.5 font-medium"><AlertTriangle className="h-4 w-4" aria-hidden="true" /> Can’t calculate yet</p>

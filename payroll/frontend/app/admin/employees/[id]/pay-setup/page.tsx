@@ -78,6 +78,9 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
   const [problemsShownAt, setProblemsShownAt] = useState(0);
   const summaryRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  // Set synchronously, so a fast double click never sends a second write
+  // (review S8: `saving` from state is stale until the next render).
+  const writing = useRef(false);
 
   const template = form.templateId ? details[form.templateId] : undefined;
   const payload = useMemo(() => payloadOf(form, template), [form, template]);
@@ -142,11 +145,12 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
   };
 
   const save = async () => {
-    if (saving) return;
+    if (writing.current) return;
     if (!form.templateId) {
       showProblems([{ path: 'templateId', field: 'templateId', code: 'REQUIRED', message: 'Choose a pay template.' }]);
       return;
     }
+    writing.current = true;
     setStatus({ kind: 'saving' });
     try {
       const result = await savePaySetupEmployee(userId, { ...payload, expectedRevision: revision });
@@ -168,10 +172,20 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
       else if (apiError.status === 404 && apiError.code === 'PAY_TEMPLATE_NOT_FOUND') showProblems(apiError.fieldErrors.length ? apiError.fieldErrors : [{ path: 'templateId', code: 'NOT_FOUND', message: apiError.message }]);
       else if (apiError.status === 409) setStatus({ kind: 'conflict', message: apiError.message });
       else setStatus({ kind: 'failed', message: apiError.message });
+    } finally {
+      writing.current = false;
     }
   };
 
+  // Reloading replaces the form with the saved copy: ask first if that loses edits (review N-10).
+  const reload = () => {
+    if (dirty && !window.confirm(LEAVE_WARNING)) return;
+    onReload();
+  };
+
   const unassign = async () => {
+    if (writing.current) return;
+    writing.current = true;
     setUnassigning(true);
     try {
       const result = await unassignPaySetupEmployee(userId, revision);
@@ -189,6 +203,7 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
       setConfirmUnassign(false);
       setStatus(apiError.status === 409 ? { kind: 'conflict', message: apiError.message } : { kind: 'failed', message: apiError.message });
     } finally {
+      writing.current = false;
       setUnassigning(false);
     }
   };
@@ -237,7 +252,7 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
       {status.kind === 'conflict' ? (
         <div role="alert" className="mb-5 flex flex-col gap-3 rounded-lg border border-amber-500/50 pt-tone-warning bg-amber-950/30 px-4 py-3 text-sm text-amber-100 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex items-start gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{status.message}</p>
-          <button type="button" onClick={onReload} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-amber-400/60 px-3 font-medium text-amber-100 hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300">
+          <button type="button" onClick={reload} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-amber-400/60 px-3 font-medium text-amber-100 hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300">
             <RefreshCw className="h-4 w-4" aria-hidden="true" /> Reload
           </button>
         </div>
@@ -368,6 +383,8 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
         </div>
 
         <EmployeePreviewPanel
+          // A template with another tax year start begins on its own first month (review N-9).
+          key={template?.taxYear?.startMonth || 1}
           userId={userId}
           templateId={template ? form.templateId : ''}
           payInputs={payload.payInputs}
@@ -386,7 +403,8 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
         cancelLabel="Keep it"
       >
         <p>{setup.employee.name || 'This employee'} won’t be included in payroll runs for this template until you assign one again.</p>
-        <p>Their inputs are kept.</p>
+        <p>Their inputs are kept, so assigning a template again restores them.</p>
+        {dirty ? <p className="font-medium">Your unsaved changes on this page will be discarded.</p> : null}
       </ConfirmDialog>
     </>
   );

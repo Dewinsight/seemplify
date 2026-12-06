@@ -97,6 +97,7 @@ export type PaySetupApiError = ReturnType<typeof toApiError> & {
   summary?: ImportSummary;
   currentRevision?: number | null;
   row?: number;
+  employees?: BulkAssignEmployee[];
 };
 
 /** Same as the pay template editor: the API answers a write within ~10 s, this only catches an unreachable API. */
@@ -116,6 +117,7 @@ export function toPaySetupError(error: unknown, fallback: string): PaySetupApiEr
     summary: data.summary && typeof data.summary === 'object' ? (data.summary as ImportSummary) : undefined,
     currentRevision: typeof data.currentRevision === 'number' ? data.currentRevision : undefined,
     row: typeof data.row === 'number' ? data.row : undefined,
+    employees: Array.isArray(data.employees) ? (data.employees as BulkAssignEmployee[]) : undefined,
   };
 }
 
@@ -173,7 +175,37 @@ export async function downloadImportTemplate(templateId: string, employees: Temp
   const response = await withJsonError(api.get(`${BASE}/import/template.csv`, { params: { templateId, employees }, responseType: 'blob' }));
   const disposition = String(response.headers?.['content-disposition'] || '');
   const filename = /filename="([^"]+)"/.exec(disposition)?.[1] || 'pay-setup.csv';
-  return { blob: response.data as Blob, filename };
+  // More employees matched than one file holds: the first IMPORT_MAX_ROWS by name are in it.
+  const capped = Boolean(response.headers?.['x-pay-setup-rows-capped']);
+  return { blob: response.data as Blob, filename, capped };
+}
+
+/**
+ * Read a chosen CSV file as text. Files saved by Excel on Windows ("CSV
+ * (Comma delimited)") are Windows-1252, not UTF-8: the starter template's
+ * en-dash and accented names would otherwise arrive as U+FFFD. Valid UTF-8 is
+ * read as UTF-8 (a BOM is dropped); anything else as Windows-1252.
+ */
+export async function readCsvFile(file: Blob): Promise<{ text: string; encoding: 'utf-8' | 'windows-1252' }> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  try {
+    return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes), encoding: 'utf-8' };
+  } catch {
+    return { text: new TextDecoder('windows-1252').decode(bytes), encoding: 'windows-1252' };
+  }
+}
+
+export type BulkAssignEmployee = { userId: string; name?: string; action: 'assign' | 'update' | 'unchanged' | 'invalid'; errors: Array<{ code: string; message: string }> };
+export type BulkAssignResult = {
+  template: PaySetupTemplateRef;
+  summary: { total: number; assign: number; update: number; unchanged: number; invalid: number };
+  employees: BulkAssignEmployee[];
+};
+
+/** Move employees to a template, all or nothing. Their stored inputs are kept. */
+export async function bulkAssignPaySetup(templateId: string, userIds: string[]) {
+  const response = await api.post(`${BASE}/bulk-assign`, { templateId, userIds }, { timeout: WRITE_TIMEOUT_MS });
+  return response.data as BulkAssignResult;
 }
 
 export async function previewImport(csv: string) {

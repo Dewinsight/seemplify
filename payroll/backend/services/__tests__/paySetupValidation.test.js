@@ -200,3 +200,61 @@ describe('CSV writing: template file and injection-safe error report', () => {
     expect(csv.csvCell('two\nlines')).toBe('"two\nlines"');
   });
 });
+
+describe('phase 3 review fixes (pure)', () => {
+  const { validateTemplate, PAY_SETUP_COLUMN_NAMES } = require('../PayTemplateEngine');
+  const withInput = (input) => ({ ...NIGERIA, inputs: [...NIGERIA.inputs, input] });
+
+  test('S3: one formula-guard apostrophe is taken off on import, nothing else', () => {
+    expect(csv.unguard("'+2348012345678")).toBe('+2348012345678');
+    expect(csv.unguard("'-5")).toBe('-5');
+    expect(csv.unguard("'=SUM(A1)")).toBe('=SUM(A1)');
+    expect(csv.unguard("'@x")).toBe('@x');
+    expect(csv.unguard("'plain")).toBe("'plain");
+    expect(csv.unguard("''+1")).toBe("''+1");
+    expect(csv.unguard('+1')).toBe('+1');
+    // What the download writes, the import reads back unchanged.
+    for (const value of ['+2348012345678', '-5', '=1+1', '@ref', 'plain', "'quoted"]) {
+      const cell = csv.csvCell(value);
+      const [record] = csv.parseCsv(`${cell}\n`);
+      expect(csv.unguard(record.cells[0])).toBe(value);
+    }
+  });
+
+  test('S5: rows of only commas or blanks are skipped and keep later row numbers', () => {
+    const file = csv.readImportFile('employee_id,template,basic\n,,\nSYN-001,T,1\n , ,\n\nSYN-002,T,2\n,,,\n');
+    expect(file.rows.map((row) => row.row)).toEqual([3, 6]);
+    expect(file.rows.every((row) => row.problems.length === 0)).toBe(true);
+  });
+
+  test('S2: a template_id column is accepted on its own, and the downloaded file has one', () => {
+    const file = csv.readImportFile('employee_id,template_id\nSYN-001,64b000000000000000000001\n');
+    expect(file.rows[0].values.template_id).toBe('64b000000000000000000001');
+    const header = csv.templateCsv({ ...NIGERIA, _id: '64b000000000000000000001' }).split('\r\n')[0].split(',');
+    expect(header.slice(0, 5)).toEqual(['employee_id', 'email', 'employee_name', 'template', 'template_id']);
+  });
+
+  test('N-6: a __proto__ or constructor header is only a column', () => {
+    const file = csv.readImportFile('employee_id,template,__proto__,constructor\nSYN-001,T,x,y\n');
+    expect(Object.getPrototypeOf(file.rows[0].values)).toBeNull();
+    expect(file.rows[0].values.__proto__).toBe('x'); // eslint-disable-line no-proto
+    expect({}.x).toBeUndefined();
+  });
+
+  test('N-5: an input may not use a pay setup import column name', () => {
+    expect([...csv.FIXED_COLUMNS].sort()).toEqual([...PAY_SETUP_COLUMN_NAMES].sort());
+    for (const key of csv.FIXED_COLUMNS) {
+      const result = validateTemplate(withInput({ key, label: key, type: 'text', scope: 'employee' }));
+      expect(result.errors.some((error) => error.code === 'RESERVED_NAME')).toBe(true);
+    }
+  });
+
+  test('N-14: numbers beyond 2^53 and true/false are refused, not stored rounded or as text', () => {
+    const template = withInput({ key: 'count_x', label: 'Count', type: 'number', scope: 'employee' });
+    const ok = { ...FIXTURE_A };
+    expect(validatePayInputs(template, { ...ok, count_x: '9007199254740991' }).errors).toEqual([]);
+    expect(validatePayInputs(template, { ...ok, count_x: '9007199254740993' }).errors[0]).toMatchObject({ input: 'count_x', code: 'INVALID_NUMBER' });
+    expect(validatePayInputs(template, { ...ok, count_x: '-5' }).values.count_x).toBe(-5);
+    expect(validatePayInputs(NIGERIA, { ...ok, tax_id: true }).errors[0]).toMatchObject({ input: 'tax_id', code: 'INVALID' });
+  });
+});

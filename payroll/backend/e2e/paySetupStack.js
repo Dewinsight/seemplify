@@ -73,7 +73,7 @@ async function main() {
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-      res.setHeader('Access-Control-Expose-Headers', 'content-disposition');
+      res.setHeader('Access-Control-Expose-Headers', 'content-disposition, x-pay-setup-rows-capped');
     }
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     return next();

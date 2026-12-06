@@ -12,6 +12,10 @@
  * - errorReportCsv(rows): row errors as a CSV that is safe to open in a
  *   spreadsheet (CSV injection: a cell that starts with = + - @ tab or CR is
  *   prefixed with an apostrophe so it is shown as text, never run as a formula).
+ * - On import, exactly that one apostrophe is taken off again (review S3), so
+ *   downloading a file and importing it back changes nothing.
+ * - Rows with no value in any cell (",,,," that spreadsheets leave behind)
+ *   are skipped, keeping the row numbers of the rows after them (review S5).
  */
 
 const { employeeInputDefs, OPENING_FIELDS } = require('./paySetupValidation');
@@ -26,6 +30,9 @@ const LIMITS = Object.freeze({
 // Fixed columns. Input columns use the template's InputDef keys as headers.
 const IDENTITY_COLUMNS = Object.freeze(['employee_id', 'email']);
 const TEMPLATE_COLUMN = 'template';
+// The template's id: the downloaded file fills it in, and the import prefers
+// it to the name, which a spreadsheet may re-encode (review S2).
+const TEMPLATE_ID_COLUMN = 'template_id';
 const OPENING_COLUMNS = Object.freeze({
   opening_ytd_tax_year: 'taxYear',
   opening_ytd_periods: 'periods',
@@ -33,6 +40,8 @@ const OPENING_COLUMNS = Object.freeze({
   opening_ytd_tax: 'tax',
 });
 const NAME_COLUMN = 'employee_name'; // optional, ignored on import: helps HR read the sheet
+// Columns the file itself uses: no template input may be called this (review N-5).
+const FIXED_COLUMNS = Object.freeze([...IDENTITY_COLUMNS, NAME_COLUMN, TEMPLATE_COLUMN, TEMPLATE_ID_COLUMN, ...Object.keys(OPENING_COLUMNS)]);
 
 class CsvFileError extends Error {
   constructor(code, message, details = {}) {
@@ -64,7 +73,7 @@ function parseCsv(input) {
   const endRecord = () => {
     endCell();
     rowNumber += 1;
-    const blank = cells.length === 1 && cells[0].trim() === '';
+    const blank = cells.every((value) => value.trim() === '');
     if (!blank) records.push({ row: rowNumber, line: recordStartLine, cells });
     cells = [];
   };
@@ -142,7 +151,7 @@ function readImportFile(text, limits = LIMITS) {
   if (!header.includes('employee_id') && !header.includes('email')) {
     throw new CsvFileError('CSV_NO_EMPLOYEE_COLUMN', 'Add an employee_id or email column so each row can be matched to an employee.');
   }
-  if (!header.includes(TEMPLATE_COLUMN)) {
+  if (!header.includes(TEMPLATE_COLUMN) && !header.includes(TEMPLATE_ID_COLUMN)) {
     throw new CsvFileError('CSV_NO_TEMPLATE_COLUMN', 'Add a template column with the pay template name for each row.');
   }
   const openingPresent = Object.keys(OPENING_COLUMNS).filter((column) => header.includes(column));
@@ -156,13 +165,14 @@ function readImportFile(text, limits = LIMITS) {
   }
 
   const rows = dataRecords.map((record) => {
-    const values = {};
+    // No prototype: a "__proto__" or "constructor" header is just a column (review N-6).
+    const values = Object.create(null);
     const problems = [];
     if (record.cells.length > header.length && record.cells.slice(header.length).some((value) => value.trim() !== '')) {
       problems.push({ code: 'EXTRA_CELLS', message: `This row has ${record.cells.length} cells but row 1 names ${header.length} columns.` });
     }
     header.forEach((column, index) => {
-      const value = (record.cells[index] ?? '').trim();
+      const value = unguard((record.cells[index] ?? '').trim());
       if (value.length > limits.maxCellLength) {
         problems.push({ column, code: 'CELL_TOO_LONG', message: `The ${column} cell is longer than ${limits.maxCellLength} characters.` });
         values[column] = '';
@@ -180,6 +190,12 @@ function readImportFile(text, limits = LIMITS) {
 // ---------------------------------------------------------------------------
 
 const FORMULA_TRIGGERS = /^[=+\-@\t\r]/;
+const GUARDED = /^'[=+\-@\t\r]/;
+
+/** Undo csvCell's formula guard: one leading apostrophe before = + - @ tab or CR. */
+function unguard(value) {
+  return GUARDED.test(value) ? value.slice(1) : value;
+}
 
 /** One cell, quoted when needed. With `safe`, a formula-looking value is made text. */
 function csvCell(value, { safe = true } = {}) {
@@ -199,6 +215,7 @@ function templateColumns(template, { includeOpening = true } = {}) {
     'email',
     NAME_COLUMN,
     TEMPLATE_COLUMN,
+    TEMPLATE_ID_COLUMN,
     ...employeeInputDefs(template).map((def) => def.key),
     ...(includeOpening ? Object.keys(OPENING_COLUMNS) : []),
   ];
@@ -222,6 +239,7 @@ function templateCsv(template, employees = []) {
       employee.email || '',
       employee.name || '',
       template.name,
+      String(template._id || template.id),
       ...defs.map((def) => (def.sensitive ? '' : (inputs[def.key] ?? ''))),
       opening ? opening.taxYear : '',
       opening ? opening.periods : '',
@@ -250,8 +268,10 @@ module.exports = {
   LIMITS,
   IDENTITY_COLUMNS,
   TEMPLATE_COLUMN,
+  TEMPLATE_ID_COLUMN,
   OPENING_COLUMNS,
   NAME_COLUMN,
+  FIXED_COLUMNS,
   CsvFileError,
   parseCsv,
   readImportFile,
@@ -259,5 +279,6 @@ module.exports = {
   templateCsv,
   errorReportCsv,
   csvCell,
+  unguard,
   OPENING_FIELDS,
 };

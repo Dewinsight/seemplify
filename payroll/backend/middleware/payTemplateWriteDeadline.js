@@ -34,13 +34,32 @@ const { unavailableError } = require('../services/PayTemplateService');
  *   then; only the delivery is late. The timer also answers for any write
  *   under this path that no route handles in time (a fall-through), which is
  *   the same "nothing was saved" outcome.
- * Previews (POST .../preview) only read, so they are left alone.
+ * Previews (POST .../preview) and the pay setup import problem report
+ * (POST /pay-setup/import/errors) only read, so they are left alone.
+ * The timeout wording follows the operation (kindOf), decided here, before
+ * the session store and auth run, so a freeze there is worded right too.
  */
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const END_BEFORE_SESSION = Symbol('payTemplateEndBeforeSession');
 
+function isPaySetup(req) {
+  return /\/pay-setup$/.test(req.baseUrl || '');
+}
+
 function isWrite(req) {
-  return WRITE_METHODS.has(req.method) && !/\/preview\/?$/.test(req.path);
+  if (!WRITE_METHODS.has(req.method) || /\/preview\/?$/.test(req.path)) return false;
+  return !(isPaySetup(req) && /^\/import\/errors\/?$/.test(req.path));
+}
+
+/** Which "not saved" wording a timeout uses (PayTemplateService UNAVAILABLE_MESSAGES). */
+function kindOf(req) {
+  if (isPaySetup(req)) {
+    if (/^\/import\/commit\/?$/.test(req.path)) return 'import';
+    if (req.method === 'DELETE' || /^\/bulk-unassign\/?$/.test(req.path)) return 'unassign';
+    if (/^\/bulk-assign\/?$/.test(req.path)) return 'assign';
+    return 'save';
+  }
+  return req.method === 'DELETE' ? 'delete' : 'save';
 }
 
 /** The answer has nothing to save in the session: the deadline passed, or the database is unavailable. */
@@ -51,7 +70,7 @@ function isLate(res, deadline) {
 function payTemplateWriteDeadline(req, res, next) {
   if (!isWrite(req)) return next();
   const deadline = PayTemplate.createWriteDeadline(PayTemplate.db);
-  deadline.kind = req.method === 'DELETE' ? 'delete' : 'save';
+  deadline.kind = kindOf(req);
   req.payTemplateWriteDeadline = deadline;
   const endBeforeSession = res.end;
   res[END_BEFORE_SESSION] = endBeforeSession;
@@ -91,4 +110,5 @@ function skipSessionWhenLate(req, res, next) {
 
 module.exports = payTemplateWriteDeadline;
 module.exports.isWrite = isWrite;
+module.exports.kindOf = kindOf;
 module.exports.skipSessionWhenLate = skipSessionWhenLate;

@@ -52,7 +52,8 @@ function normaliseNumber(raw) {
   const text = typeof raw === 'number' ? (Number.isFinite(raw) ? String(raw) : '') : String(raw).trim();
   if (!NUMBER_PATTERN.test(text)) return null;
   const number = Number(text.replace(/,/g, ''));
-  return Number.isFinite(number) ? number : null;
+  // Whole part beyond 2^53 would be stored rounded (review N-14).
+  return Number.isFinite(number) && Math.abs(number) <= Number.MAX_SAFE_INTEGER ? number : null;
 }
 
 function normaliseDate(raw) {
@@ -91,7 +92,8 @@ function checkValue(def, raw) {
     }
     return { value: undefined };
   }
-  if (typeof raw === 'object' && !(raw instanceof Date)) {
+  // Only text, numbers (and dates) are values: true/false are not stored as "true" (review N-14).
+  if ((typeof raw === 'object' && !(raw instanceof Date)) || !['string', 'number', 'object'].includes(typeof raw)) {
     return { error: fieldError(def, 'INVALID', `${labelOf(def)} must be a single value.`) };
   }
   switch (def.type) {

@@ -98,7 +98,7 @@ async function call(method, route, { user = 'hrA', body, csv } = {}) {
   const text = await response.text();
   let json = null;
   try { json = JSON.parse(text); } catch (error) { json = null; }
-  return { status: response.status, body: json, text, elapsed: Date.now() - started };
+  return { status: response.status, body: json, text, headers: response.headers, elapsed: Date.now() - started };
 }
 
 async function createTemplate(user = 'hrA', name) {
@@ -470,8 +470,8 @@ describe('pay setup on a replica set: a database that stops answering', () => {
   test('frozen mid-assignment (the profile write): 503 "not saved" in time, and nothing commits after', async () => {
     await seedEmployees();
     const template = await createTemplate();
-    // Updates: guard ensure (1), guard touch in the transaction (2), profile (3).
-    await freeze('update', { skip: 2 });
+    // Updates: the guard touch in the transaction (1), then the profile (2).
+    await freeze('update', { skip: 1 });
     const response = await assignFixtureA(template.id);
     expect(response.status).toBe(503);
     expect(response.body.code).toBe('PAY_TEMPLATE_UNAVAILABLE');
@@ -489,7 +489,7 @@ describe('pay setup on a replica set: a database that stops answering', () => {
     await seedEmployees();
     await createTemplate();
     const previewed = await preview(FIXTURE_CSV);
-    await freeze('update', { skip: 2 }); // guard ensure, guard touch, then the profiles bulk write
+    await freeze('update', { skip: 1 }); // the guard touch, then the profiles bulk write
     const response = await commit(FIXTURE_CSV, previewed.body.planHash);
     expect(response.status).toBe(503);
     expect(response.body.error).toMatch(/nothing was imported/);
@@ -592,8 +592,10 @@ describe('N2: a template delete and an assignment can never both commit', () => 
     const secondHitGuard = deferred();
     const originalTouch = PayTemplateAssignmentGuard.touch.bind(PayTemplateAssignmentGuard);
     const secondKind = first === 'delete' ? 'assign' : 'delete';
+    const second = { touches: 0, conflicts: 0 };
     jest.spyOn(PayTemplateAssignmentGuard, 'touch').mockImplementation(async (args, session) => {
       const isSecond = secondKind === 'delete' ? args.kind === 'delete' : args.kind !== 'delete';
+      if (isSecond) second.touches += 1;
       if (!guarded) {
         if (isSecond) secondHitGuard.resolve();
         return { acknowledged: true }; // the control: no guard write at all
@@ -601,7 +603,11 @@ describe('N2: a template delete and an assignment can never both commit', () => 
       try {
         return await originalTouch(args, session);
       } catch (error) {
-        if (isSecond) secondHitGuard.resolve();
+        // Only a real write conflict on the guard counts as meeting it.
+        if (isSecond && (error?.code === 112 || error?.code === 11000 || error?.codeName === 'WriteConflict')) {
+          second.conflicts += 1;
+          secondHitGuard.resolve();
+        }
         throw error;
       }
     });
@@ -634,25 +640,40 @@ describe('N2: a template delete and an assignment can never both commit', () => 
     const secondRun = (first === 'delete' ? runAssign : runDelete)();
     const secondSettled = secondRun.then((value) => ({ status: 'fulfilled', value }), (reason) => ({ status: 'rejected', reason }));
     // Release once the second has met the guard, or has finished (no guard to meet).
-    await Promise.race([secondHitGuard.promise, secondSettled, delay(8000)]);
+    const releasedBy = await Promise.race([
+      secondHitGuard.promise.then(() => 'guard'),
+      secondSettled.then(() => 'settled'),
+      delay(8000).then(() => 'timeout'),
+    ]);
     if (!guarded) await Promise.race([secondSettled, delay(8000)]);
     hold.resolve();
     const [a, b] = await Promise.all([firstSettled, secondSettled]);
     jest.restoreAllMocks();
     const [assign, remove] = first === 'delete' ? [b, a] : [a, b];
-    return outcome(round, assign, remove);
+    return { ...(await outcome(round, assign, remove)), releasedBy, second };
+  }
+
+  /** Review test gap 2: the second really met the guard (a write conflict), then retried. */
+  function expectMetTheGuard(result, { retouched = true } = {}) {
+    expect(result.releasedBy).toBe('guard');
+    expect(result.second.conflicts).toBeGreaterThanOrEqual(1);
+    // It retried: touched the guard again (an import retry that finds its
+    // template gone has nothing left to touch, so it is checked by outcome only).
+    if (retouched) expect(result.second.touches).toBeGreaterThanOrEqual(2);
   }
 
   test.each(['single', 'bulk', 'import'])('delete first, %s assignment second: the assignment retries and finds the template gone', async (variant) => {
     const result = await interleave({ first: 'delete', variant });
     expect(result.problems).toEqual([]);
     expect(result).toMatchObject({ deleted: true, assignedOk: false, exists: false, assigned: false });
+    expectMetTheGuard(result, { retouched: variant !== 'import' });
   });
 
   test.each(['single', 'bulk', 'import'])('%s assignment first, delete second: the delete retries, counts the employee and refuses', async (variant) => {
     const result = await interleave({ first: 'assign', variant });
     expect(result.problems).toEqual([]);
     expect(result).toMatchObject({ deleted: false, assignedOk: true, exists: true, assigned: true });
+    expectMetTheGuard(result);
   });
 
   test('control: without the guard write, the same interleavings DO leave an employee on a deleted template', async () => {
@@ -686,5 +707,400 @@ describe('N2: a template delete and an assignment can never both commit', () => 
     expect(tally.details).toEqual([]);
     expect(tally.inconsistent).toBe(0);
     expect(tally.rounds).toBe(ROUNDS);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 3 review (da5a1a36): fixes S1-S6, N-1, N-2, N-4, N-7, N-8
+// ---------------------------------------------------------------------------
+
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const ACTOR = { userId: 'hr-a', organizationId: ORG_A };
+
+/** The starter plus a plain text input and a number input (non-sensitive), for round trips. */
+async function createTemplateWithTextAndNumber(name = 'Round trip') {
+  const created = await createTemplate('hrA', name);
+  const full = (await call('GET', `/pay-templates/${created.id}`)).body.template;
+  const inputs = [
+    ...full.inputs,
+    { key: 'phone_ref', label: 'Phone reference', type: 'text', scope: 'employee', required: false, sensitive: false },
+    { key: 'adjust_count', label: 'Adjustment count', type: 'number', scope: 'employee', required: false, sensitive: false },
+  ];
+  const updated = await call('PUT', `/pay-templates/${created.id}`, { body: { inputs, expectedVersion: full.version } });
+  expect(updated.status).toBe(200);
+  return updated.body.template;
+}
+
+/** A small template with only a basic salary input. */
+async function createBasicOnlyTemplate(name = 'Basic only') {
+  return payTemplateService.create(ORG_A, {
+    name,
+    countryCode: 'NG',
+    currency: 'NGN',
+    payFrequency: 'monthly',
+    taxYear: { startMonth: 1 },
+    inputs: [{ key: 'basic', label: 'Basic salary', type: 'money', scope: 'employee', required: true, sensitive: false }],
+    components: [{ code: 'basic', name: 'Basic salary', kind: 'earning', formula: 'basic', taxable: true, showOnPayslip: true, rounding: { unit: 0.01, mode: 'half_up' }, sortOrder: 10, active: true }],
+  }, ACTOR);
+}
+
+describe('review S2-S6: CSV round trip, Excel files, reassignment, large organizations', () => {
+  test('S3: download -> re-import changes nothing, with +phone-like text and a negative number', async () => {
+    await seedEmployees();
+    const template = await createTemplateWithTextAndNumber();
+    const saved = await assignFixtureA(template.id, { payInputs: { ...FIXTURE_A_INPUTS, phone_ref: '+2348012345678', adjust_count: '-5' } });
+    expect(saved.status).toBe(200);
+    const file = await call('GET', `/pay-setup/import/template.csv?templateId=${template.id}&employees=assigned`);
+    expect(file.status).toBe(200);
+    expect(file.text).toContain("'+2348012345678"); // still guarded for the spreadsheet
+    expect(file.text).toContain("'-5");
+    const previewed = await preview(file.text);
+    expect(previewed.status).toBe(200);
+    expect(previewed.body.summary).toMatchObject({ total: 1, unchanged: 1, invalid: 0, update: 0 });
+    const stored = await profileOf('syn-user-01');
+    expect(stored.payInputs.phone_ref).toBe('+2348012345678');
+    expect(stored.payInputs.adjust_count).toBe(-5);
+  });
+
+  test('S2: a file re-saved by Excel (en-dash mangled) still imports by its template_id', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    const file = await call('GET', `/pay-setup/import/template.csv?templateId=${template.id}&employees=none`);
+    const header = file.text.replace(/^﻿/, '').split('\r\n')[0];
+    expect(header.split(',')).toContain('template_id');
+    // What a browser decoding a Windows-1252 file as UTF-8 would hand over: U+FFFD for the dash.
+    const mangled = 'Nigeria � Standard staff';
+    const columns = header.split(',');
+    const row = columns.map((column) => ({
+      employee_id: 'SYN-001', template: mangled, template_id: template.id, basic: '500000.00', housing: '300000.00',
+      transport: '200000.00', state_of_residence: 'LA',
+    }[column] ?? '')).join(',');
+    const previewed = await preview(`${header}\n${row}\n`);
+    expect(previewed.body.summary).toMatchObject({ assign: 1, invalid: 0 });
+    // Without the id, the mangled name is a row error naming the template column.
+    const byName = await preview(`employee_id,template,basic,housing,transport,state_of_residence\nSYN-001,${mangled},500000.00,300000.00,200000.00,LA\n`);
+    expect(byName.body.rows[0].errors[0]).toMatchObject({ column: 'template', code: 'UNKNOWN_TEMPLATE' });
+    // An unknown id is named as such.
+    const wrongId = await preview(`employee_id,template_id,basic,housing,transport,state_of_residence\nSYN-001,${'0'.repeat(24)},1,1,1,LA\n`);
+    expect(wrongId.body.rows[0].errors[0]).toMatchObject({ column: 'template_id', code: 'UNKNOWN_TEMPLATE' });
+  });
+
+  test('S5: rows of only commas at the end (Excel) do not block the import', async () => {
+    await seedEmployees();
+    await createTemplate();
+    const withBlankRows = `${FIXTURE_CSV}${',,,,,,,,,,,,,,,,,,\r\n'.repeat(3)},\r\n`;
+    const previewed = await preview(withBlankRows);
+    expect(previewed.body.summary).toMatchObject({ total: 10, invalid: 0 });
+    expect((await commit(withBlankRows, previewed.body.planHash)).status).toBe(200);
+  });
+
+  test('S4: A -> B -> A keeps every input, single and bulk', async () => {
+    await seedEmployees();
+    const templateA = await createTemplate();
+    const templateB = await createBasicOnlyTemplate();
+    expect((await assignFixtureA(templateA.id)).status).toBe(200);
+    const toB = await call('PUT', '/pay-setup/employees/syn-user-01', { body: { templateId: String(templateB._id || templateB.id), payInputs: { basic: '450000.00' }, expectedRevision: 1 } });
+    expect(toB.status).toBe(200);
+    expect(toB.body.state).toBe('ready');
+    let stored = await profileOf('syn-user-01');
+    expect(stored.payInputs).toMatchObject({ ...FIXTURE_A_INPUTS, basic: '450000.00' }); // A's other inputs kept
+    const backToA = await call('PUT', '/pay-setup/employees/syn-user-01', { body: { templateId: templateA.id, expectedRevision: 2 } });
+    expect(backToA.status).toBe(200);
+    expect(backToA.body.state).toBe('ready');
+    stored = await profileOf('syn-user-01');
+    expect(stored.payInputs).toMatchObject({ ...FIXTURE_A_INPUTS, basic: '450000.00' });
+
+    // Bulk: the same, both ways.
+    const bulkToB = await call('POST', '/pay-setup/bulk-assign', { body: { templateId: String(templateB._id || templateB.id), userIds: ['syn-user-01'] } });
+    expect(bulkToB.status).toBe(200);
+    const bulkToA = await call('POST', '/pay-setup/bulk-assign', { body: { templateId: templateA.id, userIds: ['syn-user-01'] } });
+    expect(bulkToA.status).toBe(200);
+    expect(bulkToA.body.summary).toMatchObject({ assign: 1, invalid: 0 });
+    expect((await call('GET', '/pay-setup/employees/syn-user-01')).body.state).toBe('ready');
+    // The preview of B ignores A's inputs (the engine sees only the template's own).
+    const onB = await call('POST', '/pay-setup/employees/syn-user-01/preview', { body: { templateId: String(templateB._id || templateB.id) } });
+    expect(onB.status).toBe(200);
+  });
+
+  test('S6: the unassigned and assigned files filter before the 1,000-row limit, and say when capped', async () => {
+    const template = await createTemplate();
+    const templateId = new mongoose.Types.ObjectId(template.id);
+    const many = [];
+    for (let index = 0; index < 1060; index += 1) {
+      many.push({
+        userId: `bulk-${index}`, organizationId: ORG_A, basicSalary: 0, status: 'active',
+        employeeInfo: { name: `Assigned ${String(index).padStart(4, '0')}`, employeeId: `BULK-${index}`, email: `bulk${index}@example.test` },
+        payTemplate: { templateId, version: 1, assignedAt: new Date() },
+      });
+    }
+    for (let index = 0; index < 40; index += 1) {
+      many.push({
+        userId: `late-${index}`, organizationId: ORG_A, basicSalary: 0, status: 'active',
+        employeeInfo: { name: `Zed Unassigned ${String(index).padStart(2, '0')}`, employeeId: `LATE-${index}`, email: `late${index}@example.test` },
+      });
+    }
+    await PayrollProfile.insertMany(many);
+    const lines = (text) => text.replace(/^﻿/, '').trim().split('\r\n').length - 1;
+    const unassigned = await call('GET', `/pay-setup/import/template.csv?templateId=${template.id}&employees=unassigned`);
+    expect(lines(unassigned.text)).toBe(40); // every one of them, though they sort after 1,060 others
+    expect(unassigned.headers.get('x-pay-setup-rows-capped')).toBeNull();
+    const assigned = await call('GET', `/pay-setup/import/template.csv?templateId=${template.id}&employees=assigned`);
+    expect(lines(assigned.text)).toBe(1000);
+    expect(assigned.headers.get('x-pay-setup-rows-capped')).toBe('1000');
+    expect(assigned.text).not.toContain('Zed Unassigned');
+    expect(assigned.headers.get('cache-control')).toBe('no-store');
+  });
+
+  test('N-7: someone on an archived template can still have their inputs corrected; nobody new can be given it', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    expect((await assignFixtureA(template.id)).status).toBe(200);
+    await PayrollProfile.updateOne({ userId: 'syn-user-01', organizationId: ORG_A }, { $unset: { payTemplate: '' } });
+    await Payslip.collection.insertOne({ organizationId: ORG_A, templateRef: { templateId: new mongoose.Types.ObjectId(template.id) }, status: 'approved' });
+    expect((await call('DELETE', `/pay-templates/${template.id}`)).body.action).toBe('archived');
+    await PayrollProfile.updateOne({ userId: 'syn-user-01', organizationId: ORG_A }, { $set: { 'payTemplate.templateId': new mongoose.Types.ObjectId(template.id), 'payTemplate.version': 1 } });
+    const revision = (await profileOf('syn-user-01')).paySetupRevision;
+    const corrected = await call('PUT', '/pay-setup/employees/syn-user-01', { body: { templateId: template.id, payInputs: { ...FIXTURE_A_INPUTS, basic: '510000.00' }, expectedRevision: revision } });
+    expect(corrected.status).toBe(200);
+    const someoneNew = await call('PUT', '/pay-setup/employees/syn-user-02', { body: { templateId: template.id, payInputs: FIXTURE_A_INPUTS, expectedRevision: 0 } });
+    expect(someoneNew.status).toBe(400);
+    expect(someoneNew.body.fieldErrors[0].code).toBe('PAY_TEMPLATE_ARCHIVED');
+  });
+
+  test('N-4: an HR edit to an employee after the preview makes the import stale', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    const previewed = await preview(FIXTURE_CSV);
+    // Another HR user assigns row 1's employee the same template meanwhile.
+    expect((await assignFixtureA(template.id, { payInputs: { ...FIXTURE_A_INPUTS, basic: '1.00' } })).status).toBe(200);
+    const committed = await commit(FIXTURE_CSV, previewed.body.planHash);
+    expect(committed.status).toBe(409);
+    expect(committed.body.code).toBe('PAY_IMPORT_STALE');
+    expect((await profileOf('syn-user-01')).payInputs.basic).toBe('1.00');
+  });
+
+  test('N-11: pay setup answers are never cached', async () => {
+    await seedEmployees();
+    for (const route of ['/pay-setup/employees', '/pay-setup/employees/syn-user-01']) {
+      expect((await call('GET', route)).headers.get('cache-control')).toBe('no-store');
+    }
+  });
+});
+
+describe('review N-8: an archive and an assignment can never both commit', () => {
+  function deferred() {
+    let resolve;
+    const promise = new Promise((done) => { resolve = done; });
+    return { promise, resolve };
+  }
+  const settle = (promise) => promise.then((value) => ({ status: 'fulfilled', value }), (reason) => ({ status: 'rejected', reason }));
+
+  async function lockedTemplate() {
+    await seedEmployees();
+    const template = await createTemplate();
+    await Payslip.collection.insertOne({ organizationId: ORG_A, templateRef: { templateId: new mongoose.Types.ObjectId(template.id) }, status: 'approved' });
+    return template;
+  }
+
+  test('assignment first (held before its write): the archive meets the guard, retries, sees the employee and refuses', async () => {
+    const template = await lockedTemplate();
+    const hold = deferred();
+    const reachedHold = deferred();
+    const archiveHitGuard = deferred();
+    const original = PayrollProfile.updateOne.bind(PayrollProfile);
+    jest.spyOn(PayrollProfile, 'updateOne').mockImplementation((...args) => {
+      if (!args[2]?.session) return original(...args);
+      reachedHold.resolve();
+      return hold.promise.then(() => original(...args));
+    });
+    const originalTouch = PayTemplateAssignmentGuard.touch.bind(PayTemplateAssignmentGuard);
+    jest.spyOn(PayTemplateAssignmentGuard, 'touch').mockImplementation(async (args, session) => {
+      try { return await originalTouch(args, session); } catch (error) {
+        if (args.kind === 'archive' && error?.code === 112) archiveHitGuard.resolve();
+        throw error;
+      }
+    });
+    const assigning = settle(paySetupService.saveEmployee(ORG_A, 'syn-user-01', { templateId: template.id, payInputs: FIXTURE_A_INPUTS, expectedRevision: 0 }, ACTOR));
+    await reachedHold.promise;
+    const archiving = settle(payTemplateService.remove(ORG_A, template.id, ACTOR));
+    const releasedBy = await Promise.race([archiveHitGuard.promise.then(() => 'guard'), wait(8000).then(() => 'timeout')]);
+    hold.resolve();
+    const [assign, archive] = await Promise.all([assigning, archiving]);
+    jest.restoreAllMocks();
+    expect(releasedBy).toBe('guard');
+    expect(assign.status).toBe('fulfilled');
+    expect(archive.status).toBe('rejected');
+    expect(archive.reason.code).toBe('PAY_TEMPLATE_ASSIGNED');
+    expect((await PayTemplate.findById(template.id).lean()).status).toBe('active');
+    expect(String((await profileOf('syn-user-01')).payTemplate.templateId)).toBe(template.id);
+  });
+
+  test('archive first (held after its guard write): the assignment meets the guard, retries and is refused', async () => {
+    const template = await lockedTemplate();
+    const hold = deferred();
+    const reachedHold = deferred();
+    const assignHitGuard = deferred();
+    const originalTouch = PayTemplateAssignmentGuard.touch.bind(PayTemplateAssignmentGuard);
+    jest.spyOn(PayTemplateAssignmentGuard, 'touch').mockImplementation(async (args, session) => {
+      if (args.kind === 'archive') {
+        const result = await originalTouch(args, session);
+        reachedHold.resolve();
+        await hold.promise;
+        return result;
+      }
+      try { return await originalTouch(args, session); } catch (error) {
+        if (error?.code === 112) assignHitGuard.resolve();
+        throw error;
+      }
+    });
+    const archiving = settle(payTemplateService.remove(ORG_A, template.id, ACTOR));
+    await reachedHold.promise;
+    const assigning = settle(paySetupService.saveEmployee(ORG_A, 'syn-user-01', { templateId: template.id, payInputs: FIXTURE_A_INPUTS, expectedRevision: 0 }, ACTOR));
+    const releasedBy = await Promise.race([assignHitGuard.promise.then(() => 'guard'), wait(8000).then(() => 'timeout')]);
+    hold.resolve();
+    const [archive, assign] = await Promise.all([archiving, assigning]);
+    jest.restoreAllMocks();
+    expect(releasedBy).toBe('guard');
+    expect(archive).toMatchObject({ status: 'fulfilled', value: { action: 'archived' } });
+    expect(assign.status).toBe('rejected');
+    expect(assign.reason.fieldErrors[0].code).toBe('PAY_TEMPLATE_ARCHIVED');
+    expect((await profileOf('syn-user-01')).payTemplate).toBeUndefined();
+  });
+});
+
+describe('review S1, N-1, N-2: the write deadline on every pay setup write', () => {
+  const LIMIT_MS = 1500;
+  const BLOCK_MS = 4000;
+  let previousBufferTimeout;
+  const freeze = (command, mode = { times: 1 }) => mongoose.connection.db.admin().command({
+    configureFailPoint: 'failCommand',
+    mode,
+    data: { failCommands: [command], blockConnection: true, blockTimeMS: BLOCK_MS },
+  });
+  const thaw = () => mongoose.connection.db.admin().command({ configureFailPoint: 'failCommand', mode: 'off' });
+  const settleDb = () => wait(BLOCK_MS + 1500);
+
+  beforeEach(() => {
+    previousBufferTimeout = mongoose.get('bufferTimeoutMS');
+    mongoose.set('bufferTimeoutMS', LIMIT_MS);
+  });
+  afterEach(async () => {
+    mongoose.set('bufferTimeoutMS', previousBufferTimeout);
+    PayTemplate.setTransactionSupportForTesting(PayTemplate.db, undefined);
+    await thaw();
+  });
+
+  test('frozen on the guard write (the first write in the transaction): 503 "not saved", no guard, no change', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    await freeze('update');
+    const response = await assignFixtureA(template.id);
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatch(/not saved/);
+    expect(response.elapsed).toBeLessThan(LIMIT_MS + 1000);
+    await thaw();
+    await settleDb();
+    expect(await PayTemplateAssignmentGuard.countDocuments({ _id: new mongoose.Types.ObjectId(template.id) })).toBe(0);
+    expect((await profileOf('syn-user-01')).payTemplate).toBeUndefined();
+  });
+
+  test('frozen opening YTD save: 503 "not saved", and the figures never land', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    await freeze('update', { skip: 1 });
+    const response = await assignFixtureA(template.id, { openingYtd: { taxYear: 2026, periods: 6, taxable: '5325000.00', tax: '853500.00' } });
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatch(/not saved/);
+    await thaw();
+    await settleDb();
+    expect((await profileOf('syn-user-01')).openingYtd).toBeUndefined();
+  });
+
+  test('frozen unassign: 503 says the template was not removed (not "nothing was deleted"), and it stays', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    expect((await assignFixtureA(template.id)).status).toBe(200);
+    await freeze('update');
+    const response = await call('DELETE', '/pay-setup/employees/syn-user-01/template?expectedRevision=1');
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatch(/pay template was not removed/);
+    expect(response.body.error).not.toMatch(/deleted/);
+    await thaw();
+    await settleDb();
+    const stored = await profileOf('syn-user-01');
+    expect(String(stored.payTemplate.templateId)).toBe(template.id);
+    expect(stored.paySetupRevision).toBe(1);
+  });
+
+  test('frozen bulk assign and bulk unassign: 503 in time, nobody changes', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    await PayrollProfile.updateMany({ organizationId: ORG_A }, { $set: { payInputs: FIXTURE_A_INPUTS } });
+    const userIds = SYNTHETIC.slice(0, 3).map((employee) => employee.userId);
+    await freeze('update', { skip: 1 }); // the guard touch, then the profiles bulk write
+    const assigning = await call('POST', '/pay-setup/bulk-assign', { body: { templateId: template.id, userIds } });
+    expect(assigning.status).toBe(503);
+    expect(assigning.body.error).toMatch(/nobody was moved/);
+    expect(assigning.elapsed).toBeLessThan(LIMIT_MS + 1000);
+    await thaw();
+    await settleDb();
+    expect(await PayrollProfile.countDocuments({ 'payTemplate.templateId': { $exists: true } })).toBe(0);
+
+    expect((await call('POST', '/pay-setup/bulk-assign', { body: { templateId: template.id, userIds } })).status).toBe(200);
+    await freeze('update');
+    const unassigning = await call('POST', '/pay-setup/bulk-unassign', { body: { userIds } });
+    expect(unassigning.status).toBe(503);
+    expect(unassigning.body.error).toMatch(/pay template was not removed/);
+    await thaw();
+    await settleDb();
+    expect(await PayrollProfile.countDocuments({ 'payTemplate.templateId': { $exists: true } })).toBe(3);
+  });
+
+  test('S1 standalone: a slow transaction check outlasts the deadline, so nothing is sent and the 503 says "not saved"', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    const updates = jest.spyOn(PayrollProfile, 'updateOne');
+    PayTemplate.setTransactionSupportForTesting(PayTemplate.db, wait(LIMIT_MS + 600).then(() => false));
+    const response = await assignFixtureA(template.id);
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatch(/not saved/);
+    expect(response.elapsed).toBeLessThan(LIMIT_MS + 1000);
+    await wait(1500); // the answer arrives; the work would carry on without the re-check
+    expect(updates).not.toHaveBeenCalled();
+    expect((await profileOf('syn-user-01')).payTemplate).toBeUndefined();
+  });
+
+  test('S1 standalone: assign, bulk and import still work without transactions', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    PayTemplate.setTransactionSupportForTesting(PayTemplate.db, false);
+    expect((await assignFixtureA(template.id)).status).toBe(200);
+    expect((await call('POST', '/pay-setup/bulk-unassign', { body: { userIds: ['syn-user-01'] } })).status).toBe(200);
+    const previewed = await preview(FIXTURE_CSV);
+    expect((await commit(FIXTURE_CSV, previewed.body.planHash)).status).toBe(200);
+    expect(await PayrollProfile.countDocuments({ 'payTemplate.templateId': { $exists: true } })).toBe(10);
+  });
+
+  test('N-2: the database fails before anything is sent: 503 says "not saved", not "could not confirm"', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    jest.spyOn(PayTemplate, 'startSessionWithin').mockRejectedValue(Object.assign(new Error('connection closed'), { name: 'MongoNetworkError' }));
+    const response = await assignFixtureA(template.id);
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatch(/not saved/);
+    expect(response.body.error).not.toMatch(/could not confirm/i);
+  });
+
+  test.each([
+    ['import commit (e332cf61)', 'importCommit', () => commit(FIXTURE_CSV, 'a'.repeat(64)), /nothing was imported/],
+    ['unassign', 'unassignEmployee', () => call('DELETE', '/pay-setup/employees/syn-user-01/template?expectedRevision=0'), /pay template was not removed/],
+    ['bulk assign', 'bulkAssign', () => call('POST', '/pay-setup/bulk-assign', { body: { templateId: 'x', userIds: ['a'] } }), /nobody was moved/],
+    ['save', 'saveEmployee', () => call('PUT', '/pay-setup/employees/syn-user-01', { body: {} }), /your change was not saved/],
+  ])('N-1: when the shared timer answers, the %s 503 is worded for that operation', async (_label, method, request, message) => {
+    jest.spyOn(paySetupService, method).mockImplementation(() => new Promise(() => {}));
+    const response = await request();
+    expect(response.status).toBe(503);
+    expect(response.body.error).toMatch(message);
+    expect(response.elapsed).toBeLessThan(LIMIT_MS + 1000);
   });
 });

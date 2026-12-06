@@ -413,10 +413,18 @@ const UNAVAILABLE_MESSAGES = {
     notSaved: 'The payroll database did not answer in time, so nothing was deleted. Try again in a moment.',
     unknown: 'We could not confirm the delete. Reload the list to check, then try again.',
   },
-  // Phase 3: pay setup CSV import (routes/paySetup.js sets deadline.kind).
+  // Phase 3 pay setup (middleware/payTemplateWriteDeadline.js picks the kind from the route).
   import: {
     notSaved: 'The payroll database did not answer in time, so nothing was imported. Try again in a moment.',
     unknown: 'We could not confirm the import. Preview the file again: rows that were saved show as unchanged.',
+  },
+  unassign: {
+    notSaved: 'The payroll database did not answer in time, so the pay template was not removed. Try again in a moment.',
+    unknown: 'We could not confirm that the pay template was removed. Reload to check, then try again.',
+  },
+  assign: {
+    notSaved: 'The payroll database did not answer in time, so nobody was moved. Try again in a moment.',
+    unknown: 'We could not confirm the change. Reload the employee list to check, then try again.',
   },
 };
 
@@ -629,19 +637,6 @@ async function deletePlan(organizationId, id, deadline = null) {
   return { action: 'delete', assignedCount, template };
 }
 
-/**
- * True on a replica set. On a standalone server (local development) and when
- * the answer cannot be read, false: hardDelete() then decides for itself
- * (it refuses with a 503 when the database is unreachable).
- */
-async function supportsTransactionsSafely() {
-  try {
-    return await PayTemplate.supportsTransactions(PayTemplate.db);
-  } catch (error) {
-    return false;
-  }
-}
-
 function assignedError(assignedCount, template) {
   return new PayTemplateServiceError(409, 'PAY_TEMPLATE_ASSIGNED',
     `${assignedCount} ${assignedCount === 1 ? 'employee is' : 'employees are'} still on this pay template. Move them to another template first.`,
@@ -658,11 +653,37 @@ async function remove(organizationId, id, actor = {}, { deadline = writeDeadline
   const plan = await deletePlan(organizationId, id, deadline);
   const { template } = plan;
   if (plan.action === 'blocked') throw assignedError(plan.assignedCount, template);
+  // Archive in its own transaction, which first writes the assignment guard
+  // and then re-checks that nobody is assigned (phase 3 review N-8): an
+  // assignment racing the archive either commits first (the archive is then
+  // refused) or conflicts and retries (and sees the template archived).
   const archive = async () => {
-    template.status = 'archived';
-    template.updatedBy = actor.userId || template.updatedBy;
-    await saveTemplate(template, deadline);
-    return { action: 'archived', id: String(template._id) };
+    for (let attempt = 0; ; attempt += 1) {
+      // After a lost conflict, give the winner a moment to commit (20, 40 ... 160 ms).
+      if (attempt > 0) await new Promise((resolve) => { setTimeout(resolve, Math.min(deadline.remaining(), 10 * 2 ** attempt)); });
+      const target = attempt === 0
+        ? template
+        : await readBefore(deadline, PayTemplate.findOne({ _id: template._id, organizationId }).exec());
+      if (!target) throw new PayTemplateServiceError(404, 'PAY_TEMPLATE_NOT_FOUND', 'This pay template was already deleted.');
+      if (target.status === 'archived') return { action: 'archived', id: String(target._id) };
+      target.status = 'archived';
+      target.updatedBy = actor.userId || target.updatedBy;
+      target.$locals.payTemplateInTransaction = async (session) => {
+        await PayTemplateAssignmentGuard.touch({ organizationId, templateId: target._id, kind: 'archive' }, session);
+        const assignedCount = await countAssigned(organizationId, target._id, session);
+        if (assignedCount > 0) throw assignedError(assignedCount, target);
+      };
+      try {
+        await saveTemplate(target, deadline);
+        return { action: 'archived', id: String(target._id) };
+      } catch (error) {
+        // Lost a write conflict to an assignment: reload and decide again.
+        if (error?.code === 'PAY_TEMPLATE_CONFLICT' && attempt < 5 && !deadline.expired()) continue;
+        throw error;
+      } finally {
+        delete target.$locals.payTemplateInTransaction;
+      }
+    }
   };
   if (plan.action === 'archive') {
     if (plan.alreadyArchived) return { action: 'archived', id: String(template._id) };
@@ -674,14 +695,8 @@ async function remove(organizationId, id, actor = {}, { deadline = writeDeadline
   // N2 (phase 3): reading alone does not conflict with a concurrent
   // assignment, so the delete first WRITES the template's assignment guard,
   // which every assignment transaction also writes. One of the two then gets
-  // a write conflict and retries, and sees the other's result.
-  if (await supportsTransactionsSafely()) {
-    await readBefore(deadline, PayTemplateAssignmentGuard.updateOne(
-      { _id: template._id },
-      { $setOnInsert: { organizationId, writes: 0 } },
-      { upsert: true },
-    ).exec());
-  }
+  // a write conflict and retries, and sees the other's result. The guard is
+  // written only inside the transaction (phase 3 review S1).
   const assertDeletable = async (session) => {
     if (session) await PayTemplateAssignmentGuard.touch({ organizationId, templateId: template._id, kind: 'delete' }, session);
     const assignedCount = await countAssigned(organizationId, template._id, session);
@@ -768,6 +783,7 @@ module.exports = {
   preview,
   PayTemplateServiceError,
   unavailableError,
+  UNAVAILABLE_MESSAGES,
   LOCKED_PAYSLIP_STATUSES,
   LOCKED_RUN_STATUSES,
   ASSIGNMENT_PATH,

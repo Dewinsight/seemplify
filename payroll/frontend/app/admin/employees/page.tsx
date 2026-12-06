@@ -5,7 +5,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import api, { authApi, handleAuthCallback } from '@/lib/api';
 import { formatPayrollMoney } from '@/lib/payrollMoney';
 import { resolveIdpUrl } from '@/lib/runtimeConfig';
-import { PaySetupSummary, STATE_LABELS, STATE_TONES } from '@/lib/paySetup';
+import { listPaySetupEmployees, PaySetupSummary, STATE_LABELS, STATE_TONES } from '@/lib/paySetup';
+import BulkAssignBar from '@/components/paySetup/BulkAssignBar';
 import Link from 'next/link';
 import {
     Search,
@@ -267,6 +268,20 @@ export default function EmployeesPage() {
     const [pageError, setPageError] = useState('');
     // SS-16 phase 3: which pay template each employee is on (no input values).
     const [paySetupByUserId, setPaySetupByUserId] = useState<Map<string, PaySetupSummary>>(() => new Map());
+    // Employees chosen for a bulk template assignment (spec 10.2).
+    const [selectedForPay, setSelectedForPay] = useState<Set<string>>(() => new Set());
+    const refreshPaySetup = () => {
+        listPaySetupEmployees()
+            .then((setups) => setPaySetupByUserId(new Map(setups.map((setup) => [String(setup.userId), setup]))))
+            .catch(() => { /* the list keeps what it showed */ });
+    };
+    const toggleSelectedForPay = (userId: string, selected: boolean) => {
+        setSelectedForPay((current) => {
+            const next = new Set(current);
+            if (selected) next.add(userId); else next.delete(userId);
+            return next;
+        });
+    };
 
     useEffect(() => {
         if (searchParams.get('setup') === 'pending') {
@@ -1167,6 +1182,26 @@ export default function EmployeesPage() {
                 </select>
             </div>
 
+            {(() => {
+                const selectable = filteredEmployees.filter((row) => !!row.profile).map((row) => row.userId);
+                const allShownSelected = selectable.length > 0 && selectable.every((userId) => selectedForPay.has(userId));
+                return selectable.length > 0 ? (
+                    <div className="max-w-6xl mx-auto mb-3 flex items-center gap-3 text-sm">
+                        <button
+                            type="button"
+                            onClick={() => setSelectedForPay((current) => {
+                                const next = new Set(current);
+                                selectable.forEach((userId) => (allShownSelected ? next.delete(userId) : next.add(userId)));
+                                return next;
+                            })}
+                            className="inline-flex min-h-11 items-center rounded-lg px-2 font-medium text-zinc-300 underline underline-offset-4 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                        >
+                            {allShownSelected ? 'Unselect all shown' : `Select all ${selectable.length} shown for a pay template`}
+                        </button>
+                    </div>
+                ) : null;
+            })()}
+
             <div className="max-w-6xl mx-auto grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {filteredEmployees.map((row) => {
                     const employee = row.profile;
@@ -1217,6 +1252,17 @@ export default function EmployeesPage() {
                                     </div>
                                 </div>
                                 <div className="flex flex-col items-end gap-2">
+                                    {hasProfile && (
+                                        <label className="flex min-h-9 cursor-pointer items-center gap-2 text-xs text-zinc-400 hover:text-zinc-200">
+                                            <input
+                                                type="checkbox"
+                                                checked={selectedForPay.has(row.userId)}
+                                                onChange={(event) => toggleSelectedForPay(row.userId, event.target.checked)}
+                                                className="h-4 w-4 accent-amber-500"
+                                            />
+                                            <span>Select<span className="sr-only"> {getEmployeeName(row)} for a pay template</span></span>
+                                        </label>
+                                    )}
                                     {!onboardingComplete && (
                                         <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-400 border border-orange-500/20">
                                             <AlertCircle className="w-3 h-3" />
@@ -1413,6 +1459,12 @@ export default function EmployeesPage() {
                     </div>
                 )}
             </div>
+
+            <BulkAssignBar
+                selected={new Map(employees.filter((row) => selectedForPay.has(row.userId)).map((row) => [row.userId, getEmployeeName(row)]))}
+                onClear={() => setSelectedForPay(new Set())}
+                onAssigned={() => { setSelectedForPay(new Set()); refreshPaySetup(); }}
+            />
         </div>
     );
 }
