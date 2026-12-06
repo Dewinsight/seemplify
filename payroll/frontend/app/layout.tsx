@@ -294,7 +294,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                       <DollarSign className="h-5 w-5" />
                     </div>
                     <div className="hidden sm:block">
-                      <div className="text-sm font-semibold text-white">Payroll Management</div>
+                      <div className="text-sm font-semibold text-white">Payroll Management</div>{' '}
                       <div className="text-xs text-zinc-400">by Seemplify</div>
                     </div>
                   </Link>

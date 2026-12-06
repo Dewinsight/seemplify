@@ -16,6 +16,8 @@ type ComponentsTableProps = {
   inputKeys: string[];
   errorsByComponent: Map<string, FieldError[]>;
   onChange: (components: DraftComponent[]) => void;
+  /** Archived: nothing inside can take focus, so the scrolling area itself does, to scroll it with the keyboard. */
+  readOnly?: boolean;
 };
 
 /** Colour marker per kind; text label always shown too, so colour is never the only cue. */
@@ -35,7 +37,7 @@ const DEFAULT_TAX = {
   allowRefund: false,
 };
 
-export default function ComponentsTable({ components, inputKeys, errorsByComponent, onChange }: ComponentsTableProps) {
+export default function ComponentsTable({ components, inputKeys, errorsByComponent, onChange, readOnly = false }: ComponentsTableProps) {
   const moveButtons = useRef(new Map<string, HTMLButtonElement>());
   const [announcement, setAnnouncement] = useState('');
 
@@ -101,7 +103,7 @@ export default function ComponentsTable({ components, inputKeys, errorsByCompone
         </button>
       </div>
       <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
-      <div className="relative overflow-x-auto">
+      <div className="relative overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400" {...(readOnly ? { tabIndex: 0, role: 'region', 'aria-label': 'Pay lines table' } : {})}>
         <table className="w-full min-w-[1040px] text-left text-sm">
           <caption className="sr-only">Pay lines, in payslip order</caption>
           <thead className="text-xs uppercase tracking-wide text-zinc-400">

@@ -217,11 +217,13 @@ function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate
             inputKeys={inputKeys}
             errorsByComponent={grouped.byComponent}
             onChange={(components) => setDraft((current) => ({ ...current, components }))}
+            readOnly={archived}
           />
           <InputsTable
             inputs={draft.inputs}
             errorsByInput={grouped.byInput}
             onChange={(inputs) => setDraft((current) => ({ ...current, inputs }))}
+            readOnly={archived}
           />
         </fieldset>
         <PreviewPanel templateId={template.id} payload={payload} />

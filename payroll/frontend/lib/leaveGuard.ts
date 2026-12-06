@@ -23,8 +23,15 @@ import { useEffect } from 'react';
  * Scroll: popping a same-URL entry makes the browser restore the scroll
  * position saved when that entry was left, which jumps the page (QA r3: Save
  * scrolled back to where editing started). While a guard entry exists,
- * history.scrollRestoration is 'manual'; it goes back to what it was when the
- * guard is gone or HR really leaves.
+ * history.scrollRestoration is 'manual'; it goes back to 'auto' when the
+ * guard is gone or HR really leaves. Always 'auto', never "what it was": the
+ * mode is kept per history entry, so after a reload with unsaved edits the
+ * entry already reports 'manual' (QA r4). Nothing else in the app sets it, so
+ * a 'manual' seen with no guard on is ours and is put back to 'auto'.
+ *
+ * Stale guard entries: reloading with unsaved edits, or leaving through a link
+ * with unsaved edits, leaves a guard entry behind. Arriving on one (the reload
+ * itself, or Back from the next page) drops it, so Back needs one press.
  *
  * Known limit: jumping back two or more entries at once (the long-press Back
  * menu) cannot be cancelled with the History API, so it leaves without asking.
@@ -41,17 +48,12 @@ let activeGuard: Guard | null = null;
 let droppingGuardEntry = false;
 // A drop was asked for and its popstate has not arrived yet.
 let dropPending = false;
-let savedScrollRestoration: ScrollRestoration | null = null;
-
 function holdScroll() {
-  if (savedScrollRestoration === null) savedScrollRestoration = window.history.scrollRestoration;
   window.history.scrollRestoration = 'manual';
 }
 
 function releaseScroll() {
-  if (savedScrollRestoration === null) return;
-  window.history.scrollRestoration = savedScrollRestoration;
-  savedScrollRestoration = null;
+  window.history.scrollRestoration = 'auto';
 }
 
 function onGuardEntry() {
@@ -59,10 +61,22 @@ function onGuardEntry() {
   return Boolean(state && state[GUARD_ENTRY]);
 }
 
-// A reload keeps the history entry, so a reload with unsaved edits leaves us
-// on a guard entry. Next replaces history.state while it hydrates, which drops
-// our mark, so read it now: this module is evaluated before hydration.
-let reloadedOnGuardEntryPath: string | null = typeof window !== 'undefined' && onGuardEntry() ? window.location.pathname : null;
+// Arrived on a guard entry left behind with no guard on: a reload with unsaved
+// edits (this module is evaluated before hydration), or Back onto it after
+// leaving through a link. Next replaces history.state while it renders, which
+// drops our mark, so it is read now and on popstate (registered before Next's
+// own listener), and the page drops the entry when it mounts.
+let landedOnGuardEntryPath: string | null = null;
+if (typeof window !== 'undefined') {
+  if (onGuardEntry()) landedOnGuardEntryPath = window.location.pathname;
+  // Ours, left over from a guard in an earlier page load.
+  if (!landedOnGuardEntryPath && window.history.scrollRestoration === 'manual') releaseScroll();
+  window.addEventListener('popstate', () => {
+    if (activeGuard || dropPending) return;
+    landedOnGuardEntryPath = onGuardEntry() ? window.location.pathname : null;
+    if (!landedOnGuardEntryPath && window.history.scrollRestoration === 'manual') releaseScroll();
+  });
+}
 
 /** Pop the guard entry we are on, without the page moving or a guard taking it for Back. */
 function dropGuardEntry() {
@@ -92,11 +106,11 @@ export function confirmLeave(): boolean {
 }
 
 export function useLeaveGuard(active: boolean, message: string) {
-  // Reloaded onto a guard entry (HR reloaded with unsaved edits and chose to
-  // leave): nothing is unsaved now, so drop it and the next Back needs one press.
+  // Landed on a stale guard entry (see above): nothing is unsaved now, so drop
+  // it and the next Back needs one press.
   useEffect(() => {
-    if (activeGuard || reloadedOnGuardEntryPath !== window.location.pathname) return;
-    reloadedOnGuardEntryPath = null;
+    if (activeGuard || landedOnGuardEntryPath !== window.location.pathname) return;
+    landedOnGuardEntryPath = null;
     dropGuardEntry();
   }, []);
 

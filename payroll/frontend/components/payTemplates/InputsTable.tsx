@@ -11,6 +11,8 @@ type InputsTableProps = {
   inputs: DraftInput[];
   errorsByInput: Map<string, FieldError[]>;
   onChange: (inputs: DraftInput[]) => void;
+  /** Archived: nothing inside can take focus, so the scrolling area itself does, to scroll it with the keyboard. */
+  readOnly?: boolean;
 };
 
 const TYPE_LABELS: Record<InputType, string> = {
@@ -21,7 +23,7 @@ const SHORT_LIST = 6;
 const ADD_INPUT_ID = 'pay-template-add-input';
 const removeId = (key?: string) => (key ? `${key}-remove` : null);
 
-export default function InputsTable({ inputs, errorsByInput, onChange }: InputsTableProps) {
+export default function InputsTable({ inputs, errorsByInput, onChange, readOnly = false }: InputsTableProps) {
   // Long lists (the starter's 37 states) start folded; short and new ones open.
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(
     inputs.filter((input) => input.type === 'select' && (input.options || []).length <= SHORT_LIST).map((input) => input._key),
@@ -64,7 +66,7 @@ export default function InputsTable({ inputs, errorsByInput, onChange }: InputsT
         </button>
       </div>
       {/* A size container, so a choices editor can match the visible width. */}
-      <div className="relative overflow-x-auto [container-type:inline-size]">
+      <div className="relative overflow-x-auto [container-type:inline-size] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400" {...(readOnly ? { tabIndex: 0, role: 'region', 'aria-label': 'Inputs table' } : {})}>
         <table className="w-full min-w-[880px] text-left text-sm">
           <caption className="sr-only">Template inputs</caption>
           <thead className="text-xs uppercase tracking-wide text-zinc-400">
