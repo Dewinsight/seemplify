@@ -1,0 +1,15 @@
+{
+  "_comment": "SS-16 phase 3: 10 SYNTHETIC employees for the pay setup CSV import fixture. Names, emails, employee IDs, Tax IDs, RSA PINs and NHF numbers are invented and belong to no real person. example.test is a reserved test domain.",
+  "employees": [
+    { "userId": "syn-user-01", "employeeId": "SYN-001", "name": "Ada Fixture", "email": "ada.fixture@example.test", "dateOfJoining": "2024-03-01" },
+    { "userId": "syn-user-02", "employeeId": "SYN-002", "name": "Bayo Sample", "email": "bayo.sample@example.test", "dateOfJoining": "2023-01-09" },
+    { "userId": "syn-user-03", "employeeId": "SYN-003", "name": "Chidi Testcase", "email": "chidi.testcase@example.test", "dateOfJoining": "2022-06-15" },
+    { "userId": "syn-user-04", "employeeId": "SYN-004", "name": "Dupe Placeholder", "email": "dupe.placeholder@example.test", "dateOfJoining": "2025-02-01" },
+    { "userId": "syn-user-05", "employeeId": "SYN-005", "name": "Emeka Mock", "email": "emeka.mock@example.test", "dateOfJoining": "2021-11-22" },
+    { "userId": "syn-user-06", "employeeId": "SYN-006", "name": "Funmi Dummy", "email": "funmi.dummy@example.test", "dateOfJoining": "2024-08-05" },
+    { "userId": "syn-user-07", "employeeId": "SYN-007", "name": "Gbenga Stub", "email": "gbenga.stub@example.test", "dateOfJoining": "2020-04-14" },
+    { "userId": "syn-user-08", "employeeId": "SYN-008", "name": "Halima Fake", "email": "halima.fake@example.test", "dateOfJoining": "2025-09-01" },
+    { "userId": "syn-user-09", "employeeId": "SYN-009", "name": "Ifeanyi Specimen", "email": "ifeanyi.specimen@example.test", "dateOfJoining": "2023-05-02" },
+    { "userId": "syn-user-10", "employeeId": "SYN-010", "name": "Joy Midyear", "email": "joy.midyear@example.test", "dateOfJoining": "2026-07-01" }
+  ]
+}

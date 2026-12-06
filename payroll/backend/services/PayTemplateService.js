@@ -20,6 +20,7 @@ const PayrollProfile = require('../models/PayrollProfile');
 const Payslip = require('../models/Payslip');
 const PayrollRun = require('../models/PayrollRun');
 const PayrollEmployerEntity = require('../models/PayrollEmployerEntity');
+const PayTemplateAssignmentGuard = require('../models/PayTemplateAssignmentGuard');
 const { calculate, validateTemplate, _internal } = require('./PayTemplateEngine');
 const { STARTER_TEMPLATES, NIGERIA_STARTER_DISCLAIMER } = require('./payTemplateStarters');
 const { minorToString } = _internal;
@@ -623,6 +624,19 @@ async function deletePlan(organizationId, id, deadline = null) {
   return { action: 'delete', assignedCount, template };
 }
 
+/**
+ * True on a replica set. On a standalone server (local development) and when
+ * the answer cannot be read, false: hardDelete() then decides for itself
+ * (it refuses with a 503 when the database is unreachable).
+ */
+async function supportsTransactionsSafely() {
+  try {
+    return await PayTemplate.supportsTransactions(PayTemplate.db);
+  } catch (error) {
+    return false;
+  }
+}
+
 function assignedError(assignedCount, template) {
   return new PayTemplateServiceError(409, 'PAY_TEMPLATE_ASSIGNED',
     `${assignedCount} ${assignedCount === 1 ? 'employee is' : 'employees are'} still on this pay template. Move them to another template first.`,
@@ -652,7 +666,19 @@ async function remove(organizationId, id, actor = {}, { deadline = writeDeadline
   // Template and versions go together (one transaction on a replica set). The
   // rules are checked again inside that transaction (code review S3): an
   // assignment or a locked run made since the plan was read stops the delete.
+  // N2 (phase 3): reading alone does not conflict with a concurrent
+  // assignment, so the delete first WRITES the template's assignment guard,
+  // which every assignment transaction also writes. One of the two then gets
+  // a write conflict and retries, and sees the other's result.
+  if (await supportsTransactionsSafely()) {
+    await readBefore(deadline, PayTemplateAssignmentGuard.updateOne(
+      { _id: template._id },
+      { $setOnInsert: { organizationId, writes: 0 } },
+      { upsert: true },
+    ).exec());
+  }
   const assertDeletable = async (session) => {
+    if (session) await PayTemplateAssignmentGuard.touch({ organizationId, templateId: template._id, kind: 'delete' }, session);
     const assignedCount = await countAssigned(organizationId, template._id, session);
     if (assignedCount > 0) throw assignedError(assignedCount, template);
     if (await isUsedByLockedPayroll(organizationId, template._id, session)) {

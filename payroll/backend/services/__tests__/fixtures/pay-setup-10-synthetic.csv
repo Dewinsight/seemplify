@@ -1,0 +1,11 @@
+employee_id,email,employee_name,template,basic,housing,transport,other_allowance,annual_rent,state_of_residence,tax_id,pfa,rsa_pin,nhf_number,opening_ytd_tax_year,opening_ytd_periods,opening_ytd_taxable,opening_ytd_tax
+SYN-001,ada.fixture@example.test,Ada Fixture,Nigeria – Standard staff,500000.00,300000.00,200000.00,,1200000.00,LA,TEST-TIN-0001,Example PFA One,PEN000000000001,TEST-NHF-0001,,,,
+SYN-002,bayo.sample@example.test,Bayo Sample,Nigeria – Standard staff,100000.00,0.00,0.00,,,OY,TEST-TIN-0002,Example PFA Two,PEN000000000002,TEST-NHF-0002,,,,
+SYN-003,chidi.testcase@example.test,Chidi Testcase,Nigeria – Standard staff,70000.00,0.00,0.00,,,EN,TEST-TIN-0003,Example PFA One,PEN000000000003,,,,,
+SYN-004,dupe.placeholder@example.test,Dupe Placeholder,Nigeria – Standard staff,350000.00,175000.00,75000.00,25000.00,900000.00,FC,TEST-TIN-0004,Example PFA Two,PEN000000000004,TEST-NHF-0004,,,,
+SYN-005,emeka.mock@example.test,Emeka Mock,Nigeria – Standard staff,"1,200,000.00","600,000.00","300,000.00",,"3,000,000.00",AN,TEST-TIN-0005,Example PFA Three,PEN000000000005,TEST-NHF-0005,,,,
+SYN-006,funmi.dummy@example.test,Funmi Dummy,Nigeria – Standard staff,250000.00,125000.00,50000.00,,600000.00,OG,TEST-TIN-0006,Example PFA One,PEN000000000006,,,,,
+SYN-007,gbenga.stub@example.test,Gbenga Stub,Nigeria – Standard staff,800000.00,400000.00,200000.00,100000.00,2400000.00,LA,TEST-TIN-0007,Example PFA Three,PEN000000000007,TEST-NHF-0007,,,,
+SYN-008,halima.fake@example.test,Halima Fake,Nigeria – Standard staff,150000.00,60000.00,40000.00,,,KN,TEST-TIN-0008,Example PFA Two,PEN000000000008,,,,,
+SYN-009,ifeanyi.specimen@example.test,Ifeanyi Specimen,Nigeria – Standard staff,450000.00,225000.00,100000.00,,1000000.00,RI,TEST-TIN-0009,Example PFA One,PEN000000000009,TEST-NHF-0009,,,,
+SYN-010,joy.midyear@example.test,Joy Midyear,Nigeria – Standard staff,500000.00,300000.00,200000.00,,1200000.00,LA,TEST-TIN-0010,Example PFA Three,PEN000000000010,TEST-NHF-0010,2026,6,5325000.00,853500.00

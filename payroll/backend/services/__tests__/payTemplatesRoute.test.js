@@ -158,7 +158,12 @@ function installStore() {
     (rows) => rows,
   ));
 
-  // Usage lookups default to "unused, unassigned".
+  // Usage lookups default to "unused, unassigned". Phase 3 added the real
+  // PayrollProfile.payTemplate path, so the assignment count always runs.
+  jest.spyOn(PayrollProfile, 'aggregate').mockImplementation(() => {
+    const aggregate = { session: () => aggregate, then: (resolve, reject) => Promise.resolve([]).then(resolve, reject) };
+    return aggregate;
+  });
   store.lockedPayslipFor = new Set();
   store.lockedRunFor = new Set();
   jest.spyOn(Payslip, 'exists').mockImplementation((filter) => queryChain(

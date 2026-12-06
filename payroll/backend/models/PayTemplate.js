@@ -755,6 +755,7 @@ module.exports.supportsTransactions = supportsTransactions;
 module.exports.startSessionWithin = startSessionWithin;
 module.exports.createWriteDeadline = createWriteDeadline;
 module.exports.raceDeadline = raceDeadline;
+module.exports.commitBeforeDeadline = commitBeforeDeadline; // phase 3: assignment and import transactions
 module.exports.isConcurrencyConflict = isConcurrencyConflict;
 module.exports.writeGuard = Object.freeze({
   installPayTemplateWriteGuard,

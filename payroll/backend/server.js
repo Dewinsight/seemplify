@@ -106,7 +106,9 @@ app.set('trust proxy', 1);
 
 // Before the session store, claims refresh and RBAC, which also read MongoDB:
 // a pay template write answers in time even when the database stops answering.
-app.use('/api/payroll/pay-templates', require('./middleware/payTemplateWriteDeadline'));
+// Employee pay setup writes (phase 3: assignment, import) use the same deadline.
+const PAY_TEMPLATE_WRITE_PATHS = ['/api/payroll/pay-templates', '/api/payroll/pay-setup'];
+app.use(PAY_TEMPLATE_WRITE_PATHS, require('./middleware/payTemplateWriteDeadline'));
 
 const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/payroll-management';
 const payrollSessionStore = MongoStore.create({
@@ -130,7 +132,7 @@ app.use(session({
 }));
 // A pay template write that timed out (503) answers without waiting on the
 // session store, which may be the part of the database that stopped answering.
-app.use('/api/payroll/pay-templates', require('./middleware/payTemplateWriteDeadline').skipSessionWhenLate);
+app.use(PAY_TEMPLATE_WRITE_PATHS, require('./middleware/payTemplateWriteDeadline').skipSessionWhenLate);
 
 // Claims refresh middleware (handles stale claims from webhooks)
 app.use('/api', claimsRefreshMiddleware);
@@ -142,6 +144,7 @@ let startupError = null;
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/payroll/employer-entities', require('./routes/employer-entities'));
 app.use('/api/payroll/pay-templates', require('./routes/payTemplates'));
+app.use('/api/payroll/pay-setup', require('./routes/paySetup'));
 app.use('/api/payroll', require('./routes/payrollCycles'));
 app.use('/api/payroll', require('./routes/payroll'));
 app.use('/api/compensation', require('./routes/compensation'));
