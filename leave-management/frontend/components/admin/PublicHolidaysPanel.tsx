@@ -47,9 +47,15 @@ function isRealDate(date: string) {
   return DATE_ONLY.test(date) && utcDate(date).toISOString().slice(0, 10) === date;
 }
 
+// The server refuses a change with 409 POLICY_CHANGED when another admin
+// changed the holidays between this request reading and saving them. Nothing
+// was saved; the panel reloads the list so HR can check it and try again.
+const POLICY_CHANGED_MESSAGE = 'Someone else changed the public holidays at the same time, so this wasn’t saved. We’ve reloaded the list. Check it, then try again.';
+
 function apiError(error: unknown, fallback: string) {
   const response = (error as { response?: { status?: number; data?: { error?: string; code?: string; conflicts?: PublicHoliday[] } } })?.response;
   if (response?.status === 403) return { message: 'You need permission to manage leave policies to change public holidays.', code: 'PERMISSION_DENIED', conflicts: undefined };
+  if (response?.data?.code === 'POLICY_CHANGED') return { message: POLICY_CHANGED_MESSAGE, code: 'POLICY_CHANGED', conflicts: undefined };
   return { message: response?.data?.error || fallback, code: response?.data?.code, conflicts: response?.data?.conflicts };
 }
 
@@ -160,11 +166,13 @@ function HolidayFormDialog({
   year,
   onClose,
   onSaved,
+  onPolicyChanged,
 }: {
   holiday: PublicHoliday | null;
   year: number;
   onClose: () => void;
   onSaved: (message: string) => void;
+  onPolicyChanged: () => void;
 }) {
   const [name, setName] = useState(holiday?.name || '');
   const [date, setDate] = useState(holiday?.date || '');
@@ -252,8 +260,11 @@ function HolidayFormDialog({
     setSaving(true);
     try {
       const payload = { name: name.trim(), date, isRecurring };
+      // A yearly holiday is listed in the year being viewed. If HR kept its
+      // day, send the date it was saved with, so a rename doesn't move it.
+      const keepsYearlyDate = holiday?.isRecurring && isRecurring && date === holiday.date && holiday.storedDate;
       const result = holiday
-        ? await leavePoliciesApi.updateHoliday(holiday.id, { ...payload, ...(replaceOneOffs ? { replaceOneOffs } : {}) })
+        ? await leavePoliciesApi.updateHoliday(holiday.id, { ...payload, ...(keepsYearlyDate ? { date: holiday.storedDate } : {}), ...(replaceOneOffs ? { replaceOneOffs } : {}) })
         : await leavePoliciesApi.addHoliday(payload.date, payload.name, payload.isRecurring, { replaceOneOffs });
       const replacedCount = result.replaced?.length || 0;
       const replacedNote = replacedCount ? ` It replaces ${replacedCount} ${replacedCount === 1 ? 'holiday' : 'holidays'} that were set for one year only.` : '';
@@ -269,6 +280,7 @@ function HolidayFormDialog({
         return;
       }
       setConflicts(null);
+      if (code === 'POLICY_CHANGED') onPolicyChanged();
       if (code === 'DUPLICATE_HOLIDAY' || code === 'LEAP_DAY_NOT_YEARLY') {
         setErrors({ date: `${message}. Choose another date, or edit that holiday instead.` });
         dateRef.current?.focus();
@@ -363,9 +375,11 @@ function HolidayFormDialog({
             {/* The same two buttons in every state (keyed, so React moves
                 rather than remounts them), and aria-disabled rather than
                 disabled while saving, so the focused button never disappears
-                from under the keyboard. While the warning shows, Go back
-                takes the place where Add holiday was, so a double click on
-                Add can't land on Replace. */}
+                from under the keyboard. While the warning shows, Replace
+                moves first, so on a one-row footer Go back sits where Add
+                holiday was. On narrow screens the footer wraps and Replace
+                can cover part of that spot; isSubmitGestureClick stops the
+                rest of the submitting click or double click from using it. */}
             {(conflicts ? ['primary', 'secondary'] : ['secondary', 'primary']).map((slot) => slot === 'secondary' ? (
               <Button
                 key="secondary"
@@ -375,8 +389,8 @@ function HolidayFormDialog({
                 className={cn(saving && 'cursor-not-allowed opacity-50')}
                 onClick={(event) => {
                   if (savingRef.current) return;
-                  // Go back now sits where Add holiday was. The rest of the
-                  // submitting double click shouldn't dismiss the warning.
+                  // The rest of the submitting click or double click
+                  // shouldn't dismiss the warning.
                   if (conflicts) { if (!isSubmitGestureClick(event)) { setConflicts(null); dateRef.current?.focus(); } } else onClose();
                 }}
               >
@@ -405,10 +419,12 @@ function DeleteHolidayDialog({
   holiday,
   onClose,
   onDeleted,
+  onPolicyChanged,
 }: {
   holiday: PublicHoliday;
   onClose: () => void;
   onDeleted: (message: string) => void;
+  onPolicyChanged: () => void;
 }) {
   const [deleting, setDeleting] = useState(false);
   const deletingRef = useRef(false);
@@ -431,7 +447,9 @@ function DeleteHolidayDialog({
       returnFocusRef.current = document.getElementById('public-holidays-title');
       onDeleted(`${holiday.name} deleted.`);
     } catch (requestError) {
-      setError(apiError(requestError, 'We couldn’t delete this holiday. Try again.').message);
+      const { message, code } = apiError(requestError, 'We couldn’t delete this holiday. Try again.');
+      if (code === 'POLICY_CHANGED') onPolicyChanged();
+      setError(message);
       deletingRef.current = false;
       setDeleting(false);
     }
@@ -536,6 +554,7 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
           id: holiday.id || '',
           name: holiday.name || '',
           date: String(holiday.date).slice(0, 10),
+          storedDate: holiday.storedDate,
           isRecurring: Boolean(holiday.isRecurring),
           needsConfirmation: Boolean(holiday.needsConfirmation),
         })));
@@ -551,6 +570,10 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
     setYear(next);
     setMessage('');
     setPresetResult(null);
+  }
+
+  function reloadHolidays() {
+    setReloadKey((key) => key + 1);
   }
 
   function finishDialog(nextMessage: string) {
@@ -574,7 +597,9 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
       setPresetResult(result);
       setReloadKey((key) => key + 1);
     } catch (requestError) {
-      setError(apiError(requestError, 'We couldn’t add Nigeria’s public holidays. Try again.').message);
+      const { message: failure, code } = apiError(requestError, 'We couldn’t add Nigeria’s public holidays. Try again.');
+      if (code === 'POLICY_CHANGED') reloadHolidays();
+      setError(failure);
     } finally {
       setApplyingPreset(false);
     }
@@ -701,10 +726,11 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
           year={year}
           onClose={() => setDialog(null)}
           onSaved={finishDialog}
+          onPolicyChanged={reloadHolidays}
         />
       )}
       {dialog?.kind === 'delete' && (
-        <DeleteHolidayDialog holiday={dialog.holiday} onClose={() => setDialog(null)} onDeleted={finishDialog} />
+        <DeleteHolidayDialog holiday={dialog.holiday} onClose={() => setDialog(null)} onDeleted={finishDialog} onPolicyChanged={reloadHolidays} />
       )}
     </section>
   );

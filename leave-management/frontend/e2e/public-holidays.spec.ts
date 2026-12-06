@@ -29,7 +29,12 @@ async function json(route: Route, body: unknown, status = 200) {
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
-async function openPanel(page: Page, posts: HolidayPost[], conflict = oneOffChristmas) {
+const defaultHolidays = [
+  { id: 'h-long', name: LONG_NAME, date: `${year}-06-12`, isRecurring: false, needsConfirmation: false },
+  { id: 'h-long-spaced', name: LONG_SPACED_NAME, date: `${year}-10-01`, isRecurring: false, needsConfirmation: false },
+];
+
+async function openPanel(page: Page, posts: HolidayPost[], conflict = oneOffChristmas, holidays: object[] = defaultHolidays) {
   await page.addInitScript(() => localStorage.setItem('accessToken', 'e2e-token'));
   await page.route('**/api/**', async (route) => {
     const request = route.request();
@@ -39,10 +44,7 @@ async function openPanel(page: Page, posts: HolidayPost[], conflict = oneOffChri
       return json(route, {
         year,
         holidayCalendar: 'NG',
-        holidays: [
-          { id: 'h-long', name: LONG_NAME, date: `${year}-06-12`, isRecurring: false, needsConfirmation: false },
-          { id: 'h-long-spaced', name: LONG_SPACED_NAME, date: `${year}-10-01`, isRecurring: false, needsConfirmation: false },
-        ],
+        holidays,
       });
     }
     if (path.endsWith('/leave-policies/holidays') && request.method() === 'POST') {
@@ -80,6 +82,8 @@ test.describe('public holiday dialogs', () => {
   test.use({ viewport: { width: 683, height: 330 } });
 
   test('shows and focuses the replace warning on every submit (20 runs, 200% zoom size)', async ({ page }) => {
+    // 20 dialog round trips take about 25 s on a fast machine.
+    test.setTimeout(120_000);
     const posts: HolidayPost[] = [];
     await openPanel(page, posts);
     const submitWays = ['click', 'enter-on-button', 'enter-in-name'] as const;
@@ -358,4 +362,62 @@ test.describe('double click on Add holiday', () => {
       }
     });
   }
+});
+
+test.describe('review follow-ups', () => {
+  test('a change that lost a race says so and reloads the list', async ({ page }) => {
+    await openPanel(page, []);
+    let listLoads = 0;
+    page.on('request', (request) => {
+      if (request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/leave-policies/holidays')) listLoads += 1;
+    });
+    await page.route('**/api/leave-policies/holidays', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      return json(route, { error: 'Someone else changed the public holidays while you were saving.', code: 'POLICY_CHANGED' }, 409);
+    });
+
+    await page.getByRole('button', { name: 'Add holiday' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Add public holiday' });
+    await dialog.getByLabel('Name').fill('Democracy Day');
+    await dialog.getByLabel('Date').fill(`${year}-06-13`);
+    await dialog.getByRole('button', { name: 'Add holiday' }).click();
+
+    await expect(dialog.getByRole('alert')).toHaveText(/Someone else changed the public holidays at the same time, so this wasn’t saved\. We’ve reloaded the list\./);
+    await expect(dialog).toBeVisible();
+    await expect.poll(() => listLoads).toBeGreaterThan(0);
+  });
+
+  test('renaming a yearly holiday from another year sends the date it was saved with', async ({ page }) => {
+    const yearly = { id: 'h-new-year', name: 'New Year', date: `${year}-01-01T00:00:00.000Z`, storedDate: `${year - 2}-01-01`, isRecurring: true, needsConfirmation: false };
+    await openPanel(page, [], oneOffChristmas, [yearly]);
+    const puts: Array<Record<string, unknown>> = [];
+    await page.route('**/api/leave-policies/holidays/h-new-year', async (route) => {
+      puts.push(route.request().postDataJSON());
+      return json(route, { success: true, holiday: { ...yearly, name: 'New Year’s Day', date: `${year - 2}-01-01` }, replaced: [] });
+    });
+
+    await page.getByRole('button', { name: 'Edit New Year' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Edit public holiday' });
+    await expect(dialog.getByLabel('Date')).toHaveValue(`${year}-01-01`);
+    await dialog.getByLabel('Name').fill('New Year’s Day');
+    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    await expect(dialog).toBeHidden();
+
+    expect(puts).toEqual([{ name: 'New Year’s Day', date: `${year - 2}-01-01`, isRecurring: true }]);
+  });
+
+  test('at 320x256 the delete text can be scrolled from the keyboard', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 256 });
+    await openPanel(page, []);
+    await page.getByRole('button', { name: `Delete ${LONG_NAME}` }).click();
+    const dialog = page.getByRole('alertdialog');
+    const body = dialog.getByRole('region', { name: `Delete ${LONG_NAME}?` });
+    await expect(dialog.getByRole('button', { name: 'Keep holiday' })).toBeFocused();
+
+    // Shift+Tab from the first button reaches the scrolling body.
+    await page.keyboard.press('Shift+Tab');
+    await expect(body).toBeFocused();
+    for (let i = 0; i < 10; i += 1) await page.keyboard.press('ArrowDown');
+    await expect(dialog.getByText('as a working day again')).toBeInViewport({ ratio: 1 });
+  });
 });

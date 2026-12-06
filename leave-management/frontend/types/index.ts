@@ -290,6 +290,8 @@ export interface TeamCalendarCoverage extends CalendarCoverageSummary {
 export interface Holiday {
   id?: string;
   date: string;
+  /** The date as saved (YYYY-MM-DD). For a yearly holiday `date` is moved into the year asked for. */
+  storedDate?: string;
   name: string;
   isRecurring: boolean;
   needsConfirmation?: boolean;
@@ -299,6 +301,8 @@ export interface Holiday {
 export interface PublicHoliday {
   id: string;
   date: string;
+  /** The date as saved, when it differs from `date` (a yearly holiday shown in another year). */
+  storedDate?: string;
   name: string;
   isRecurring: boolean;
   needsConfirmation: boolean;

@@ -358,7 +358,7 @@ export const leavePoliciesApi = {
     return response.data;
   },
 
-  /** @deprecated Deletes every holiday on that date; use deleteHoliday(id). */
+  /** @deprecated For older clients: deletes the first holiday saved on exactly that date (a yearly holiday only matches its saved year). Use deleteHoliday(id). */
   removeHoliday: async (date: string) => {
     const response = await api.delete('/leave-policies/holidays', {
       data: { date },
