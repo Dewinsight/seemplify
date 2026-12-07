@@ -114,11 +114,16 @@ function useModalFocus(onClose: () => void) {
 
     // Removing or hiding the focused element moves focus to <body> without
     // a focusin event, so check again shortly after anything inside blurs.
+    // So does an element that stops being focusable, such as the delete
+    // dialog's scroll region once the window is tall enough. Focus then goes
+    // to the dialog's first control (Keep holiday) rather than the dialog.
     let refocusFrame = 0;
     function onFocusOut() {
       cancelAnimationFrame(refocusFrame);
       refocusFrame = requestAnimationFrame(() => {
-        if (dialog && dialog.isConnected && !dialog.contains(document.activeElement)) dialog.focus();
+        if (!dialog || !dialog.isConnected || dialog.contains(document.activeElement)) return;
+        const fallback = initialFocusRef.current;
+        (fallback && fallback.isConnected ? fallback : dialog).focus();
       });
     }
 
@@ -466,7 +471,7 @@ function DeleteHolidayDialog({
         <div
           ref={bodyRef}
           {...(bodyScrolls ? { tabIndex: 0, role: 'region', 'aria-labelledby': `${ids}-title` } : {})}
-          className={cn(DIALOG_BODY, 'pt-5 sm:pt-6 [@media(max-height:480px)]:pt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring')}
+          className={cn(DIALOG_BODY, 'pt-5 sm:pt-6 [@media(max-height:480px)]:pt-4 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring')}
         >
           <div>
             <h3 id={`${ids}-title`} className="text-lg font-semibold [overflow-wrap:anywhere] [@media(max-height:480px)]:text-base">Delete {holiday.name}?</h3>
@@ -532,7 +537,12 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
   const [year, setYear] = useState(currentYear);
   const [holidays, setHolidays] = useState<PublicHoliday[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  // Two kinds of error. loadError comes from loading the list and is cleared by
+  // every reload. actionError comes from an action such as the preset; it must
+  // survive the reload that a 409 POLICY_CHANGED starts, or the message would be
+  // gone before anyone saw it.
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [message, setMessage] = useState('');
   const [presetResult, setPresetResult] = useState<HolidayPresetResult | null>(null);
   const [applyingPreset, setApplyingPreset] = useState(false);
@@ -546,7 +556,7 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
   useEffect(() => {
     let ignore = false;
     setLoading(true);
-    setError('');
+    setLoadError('');
     leavePoliciesApi.getHolidays(year)
       .then((response) => {
         if (ignore) return;
@@ -560,7 +570,7 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
         })));
       })
       .catch((requestError) => {
-        if (!ignore) setError(apiError(requestError, 'We couldn’t load public holidays. Refresh the page to try again.').message);
+        if (!ignore) setLoadError(apiError(requestError, 'We couldn’t load public holidays. Refresh the page to try again.').message);
       })
       .finally(() => { if (!ignore) setLoading(false); });
     return () => { ignore = true; };
@@ -568,6 +578,7 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
 
   function changeYear(next: number) {
     setYear(next);
+    setActionError('');
     setMessage('');
     setPresetResult(null);
   }
@@ -578,6 +589,7 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
 
   function finishDialog(nextMessage: string) {
     setDialog(null);
+    setActionError('');
     setMessage(nextMessage);
     setPresetResult(null);
     setReloadKey((key) => key + 1);
@@ -589,7 +601,7 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
     // aria-disabled, not disabled: a disabled button loses keyboard focus.
     if (presetBusy) return;
     setApplyingPreset(true);
-    setError('');
+    setActionError('');
     setMessage('');
     setPresetResult(null);
     try {
@@ -599,7 +611,7 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
     } catch (requestError) {
       const { message: failure, code } = apiError(requestError, 'We couldn’t add Nigeria’s public holidays. Try again.');
       if (code === 'POLICY_CHANGED') reloadHolidays();
-      setError(failure);
+      setActionError(failure);
     } finally {
       setApplyingPreset(false);
     }
@@ -642,7 +654,7 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
             {yearOptions.map((option) => <option key={option} value={option}>{option}</option>)}
           </select>
         </div>
-        {!loading && !error && holidays.length > 0 && (
+        {!loading && !loadError && holidays.length > 0 && (
           <p className="text-sm text-muted-foreground">
             <span className="font-medium text-foreground">{holidays.length} {holidays.length === 1 ? 'holiday' : 'holidays'}</span> in {year}
             {toConfirm > 0 && <> · {toConfirm} {toConfirm === 1 ? 'date needs' : 'dates need'} confirming</>}
@@ -662,7 +674,9 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
         {message && <p className="rounded-md border border-border bg-muted/30 px-4 py-3 text-sm">{message}</p>}
         {presetResult && <PresetSummary result={presetResult} onDismiss={() => { setPresetResult(null); presetButtonRef.current?.focus(); }} />}
       </div>
-      {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
+      {[loadError, actionError].filter(Boolean).map((text) => (
+        <p key={text} role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{text}</p>
+      ))}
 
       {/* relative: keeps the sr-only header inside this scroll box on narrow screens */}
       <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
@@ -713,7 +727,7 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
                 </td>
               </tr>
             ))}
-            {!loading && !error && holidays.length === 0 && (
+            {!loading && !loadError && holidays.length === 0 && (
               <tr><td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">No public holidays for {year} yet. Add one, or add Nigeria’s public holidays to start.</td></tr>
             )}
             {loading && <tr><td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">Loading public holidays…</td></tr>}

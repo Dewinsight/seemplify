@@ -237,8 +237,8 @@ test.describe('public holiday dialogs', () => {
   });
 });
 
-// axe-core ships with the frontend's lint tooling; it is injected straight
-// into the page so no extra test dependency is needed.
+// axe-core is a pinned devDependency (package.json); it is injected straight
+// into the page.
 async function axeViolations(page: Page, selector: string) {
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
   return page.evaluate(async (sel) => {
@@ -285,7 +285,12 @@ test.describe('QA round 6: scrolling dialog bodies work by keyboard', () => {
       await expect(remove).toBeFocused();
       await page.keyboard.press('Tab');
       await expect(region).toBeFocused();
-      expect(await region.evaluate((node) => getComputedStyle(node).boxShadow), 'focus ring').not.toBe('none');
+      // An outline, not an inset box-shadow: outlines are painted after the
+      // content, so the title can't cover the ring's top edge.
+      expect(await region.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return { style: style.outlineStyle, width: style.outlineWidth, offset: style.outlineOffset };
+      }), 'focus ring').toEqual({ style: 'solid', width: '2px', offset: '-2px' });
 
       const scrollTop = () => region.evaluate((node) => node.scrollTop);
       const maxScroll = await region.evaluate((node) => node.scrollHeight - node.clientHeight);
@@ -303,6 +308,44 @@ test.describe('QA round 6: scrolling dialog bodies work by keyboard', () => {
       await expect(dialog).toBeHidden();
     });
   }
+
+  test('a failed delete at 683x330 makes the body a focusable region with no axe violations', async ({ page }) => {
+    await page.setViewportSize({ width: 683, height: 330 });
+    await openPanel(page, []);
+    await page.route('**/api/leave-policies/holidays/*', (route) => (route.request().method() === 'DELETE'
+      ? json(route, { error: 'Server error' }, 500)
+      : route.fallback()));
+    await page.getByRole('button', { name: `Delete ${LONG_NAME}` }).click();
+    const dialog = page.getByRole('alertdialog');
+    // It fits before the error.
+    await expect(dialog.getByRole('region')).toHaveCount(0);
+
+    await dialog.getByRole('button', { name: 'Delete holiday' }).click();
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    // The error box makes the body scroll, so it becomes a named, focusable region.
+    const region = dialog.getByRole('region', { name: `Delete ${LONG_NAME}?` });
+    await expect(region).toHaveAttribute('tabindex', '0');
+    expect(await region.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeGreaterThan(1);
+    expect(await axeViolations(page, '[role="alertdialog"]')).toEqual([]);
+    await expect(dialog.getByRole('button', { name: 'Keep holiday' })).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole('button', { name: 'Delete holiday' })).toBeInViewport({ ratio: 1 });
+  });
+
+  test('when the window grows, focus on the scroll region moves to Keep holiday', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 256 });
+    await openPanel(page, []);
+    await page.getByRole('button', { name: `Delete ${LONG_NAME}` }).click();
+    const dialog = page.getByRole('alertdialog');
+    const region = dialog.getByRole('region', { name: `Delete ${LONG_NAME}?` });
+    await page.keyboard.press('Shift+Tab');
+    await expect(region).toBeFocused();
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(dialog.getByRole('region')).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Keep holiday' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name: 'Delete holiday' })).toBeFocused();
+  });
 
   test('a delete dialog that fits adds no extra tab stop', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -331,6 +374,8 @@ test.describe('QA round 6: scrolling dialog bodies work by keyboard', () => {
 test.describe('double click on Add holiday', () => {
   for (const viewport of [{ width: 683, height: 330 }, { width: 640, height: 360 }]) {
     test(`never replaces the one-off at ${viewport.width}x${viewport.height} (10 runs)`, async ({ page }) => {
+      // Ten runs with pauses come close to the default 30 s on a busy machine.
+      test.setTimeout(90_000);
       await page.setViewportSize(viewport);
       const posts: HolidayPost[] = [];
       await openPanel(page, posts);
@@ -389,6 +434,29 @@ test.describe('review follow-ups', () => {
     await expect(dialog.getByRole('alert')).toHaveText(/Someone else changed the public holidays at the same time, so this wasn’t saved\. We’ve reloaded the list\./);
     await expect(dialog).toBeVisible();
     await expect.poll(() => listLoads).toBeGreaterThan(0);
+  });
+
+  test('a preset that lost a race keeps its message after the list reloads', async ({ page }) => {
+    await openPanel(page, []);
+    let listLoads = 0;
+    page.on('requestfinished', (request) => {
+      if (request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/leave-policies/holidays')) listLoads += 1;
+    });
+    await page.route('**/api/leave-policies/holidays/presets/ng', (route) =>
+      json(route, { error: 'Someone else changed the public holidays while you were saving.', code: 'POLICY_CHANGED' }, 409));
+
+    const preset = page.getByRole('button', { name: `Add Nigeria public holidays for ${year}` });
+    await preset.click();
+
+    // The reload starts after the 409. Wait for it to finish, then the message must still be there.
+    await expect.poll(() => listLoads).toBeGreaterThan(0);
+    await expect(preset).not.toHaveAttribute('aria-disabled', 'true');
+    const alert = page.getByRole('alert').filter({ hasText: 'Someone else changed the public holidays' });
+    await expect(alert).toHaveText('Someone else changed the public holidays at the same time, so this wasn’t saved. We’ve reloaded the list. Check it, then try again.');
+    await page.waitForTimeout(300);
+    await expect(alert).toBeVisible();
+    // The reloaded list stays on screen with the message.
+    await expect(page.getByRole('list').or(page.getByRole('table')).first()).toBeVisible();
   });
 
   test('renaming a yearly holiday from another year sends the date it was saved with', async ({ page }) => {
