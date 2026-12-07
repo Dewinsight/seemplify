@@ -1,0 +1,5 @@
+tested head 1d92bbed052abaf5e38ba9a537d57703cc8a7eee
+origin/dev 0ed52b6b29b2cb4f3e0c526f0afafb1b7155e2d5
+QA merge 0bbd634919477f8a4a2f203f7e5802878b2da83b = 7707c9f3 (d3a4049c+dev, conflict resolved locally) + 1d92bbed; not pushed
+Playwright stack worktree: 1d92bbed (branch head, no dev)
+frontend-checks-{1,2}.log ran on merge 7707c9f3; 1d92bbed changes no frontend files, so they cover 1d92bbed
