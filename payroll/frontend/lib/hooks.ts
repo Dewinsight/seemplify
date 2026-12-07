@@ -41,6 +41,16 @@ export function useUserContext() {
   const orgRole = currentOrg?.role || 'member';
   const isHRAdmin = ['owner', 'admin', 'hr_manager'].includes(orgRole);
 
+  // SS-16 phase 4: the Identity "Payroll finance approver" preset (role key
+  // payroll_finance with payrollrun:approve). Navigation only: the API decides
+  // what they may do on each run.
+  const listedOrg = user?.organizations?.find((o: any) => o.id === currentOrgId);
+  const authorization = currentOrg?.authorization || listedOrg?.authorization;
+  const payrollPermissions: string[] = authorization?.permissionsByApp?.['payroll-management'] || [];
+  const isPayrollFinance = Array.isArray(authorization?.roleKeys)
+    && authorization.roleKeys.includes('payroll_finance')
+    && payrollPermissions.includes('payrollrun:approve');
+
   // Check team roles
   const teams = user?.teams || [];
   const isManager = teams.some((t: any) =>
@@ -92,6 +102,7 @@ export function useUserContext() {
     isManager,
     isHRAdmin,
     isTeamLead,
+    isPayrollFinance,
 
     // Organization
     organization: currentOrg ? {
