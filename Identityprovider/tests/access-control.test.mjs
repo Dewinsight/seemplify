@@ -7,6 +7,8 @@ import {
   DEFAULT_ACCESS_ROLES,
   HR_MANAGER_TOP_LEVEL_EXCLUSIONS,
   MEMBER_RESTRICTED_PERMISSION_EXCLUSIONS,
+  PAYROLL_FINANCE_PERMISSIONS,
+  PAYROLL_FINANCE_ROLE_KEY,
   PRODUCT_PERMISSION_CATALOG,
   getDefaultRolePermissions,
   getPermissionDefinition
@@ -501,4 +503,104 @@ test('access-control mutation middleware rejects cross-site browser requests', (
   assert.equal(response.statusCode, 403)
   assert.equal(response.body.code, 'CROSS_SITE_MUTATION')
   assert.equal(continued, false)
+})
+
+// SS-16 phase 4: the "Payroll finance approver" preset. Payroll reads the
+// `payroll_finance` role key as the finance approval level; the preset must
+// let finance review and approve runs and never change pay.
+const PAYROLL_FINANCE_FORBIDDEN = [
+  'payrollrun:manage', 'payrollrun:execute', 'compensation:manage:all', 'admin:settings', 'admin:reports', 'tax:configure',
+  'salarygrade:manage', 'salarygrade:delete'
+]
+
+test('the Payroll finance approver preset grants exactly the run review and report permissions', () => {
+  const role = DEFAULT_ACCESS_ROLES.find((entry) => entry.key === PAYROLL_FINANCE_ROLE_KEY)
+  assert.ok(role, 'payroll_finance is a built-in role')
+  assert.equal(PAYROLL_FINANCE_ROLE_KEY, 'payroll_finance')
+  assert.equal(role.name, 'Payroll finance approver')
+  assert.equal(role.locked, true)
+  // Assigned explicitly to a member: no organization or team role implies it.
+  assert.deepEqual(role.sourceOrganizationRoles, [])
+  assert.deepEqual(role.sourceTeamRoles, [])
+  assert.deepEqual(role.denies, [])
+  assert.deepEqual(role.grants, [{
+    appId: 'payroll-management',
+    permissions: ['payrollrun:view', 'payrollrun:approve', 'payslip:view:all', 'report:view:all', 'report:export']
+  }])
+  assert.deepEqual([...PAYROLL_FINANCE_PERMISSIONS].sort(), [...role.grants[0].permissions].sort())
+  for (const permissionId of role.grants[0].permissions) {
+    const definition = getPermissionDefinition('payroll-management', permissionId)
+    assert.ok(definition, `unknown permission ${permissionId}`)
+    assert.notEqual(definition.delegable, false, `${permissionId} must be delegable so an organization can assign the preset`)
+  }
+  for (const permissionId of role.grants[0].permissions) {
+    assert.ok(!PAYROLL_FINANCE_FORBIDDEN.includes(permissionId) && !permissionId.startsWith('salary:'), `preset grants ${permissionId}`)
+  }
+  // No organization role picks it up by default.
+  for (const sourceRole of ['owner', 'admin', 'hr_manager', 'staff', 'recruiter', 'interviewer']) {
+    const roles = DEFAULT_ACCESS_ROLES.filter((entry) => (entry.sourceOrganizationRoles || []).includes(sourceRole))
+    assert.ok(!roles.some((entry) => entry.key === PAYROLL_FINANCE_ROLE_KEY), `${sourceRole} implies payroll_finance`)
+  }
+})
+
+test('existing global policies gain the finance preset without touching other roles', () => {
+  const custom = {
+    key: 'project_coordinator', name: 'Project Coordinator', locked: false,
+    sourceOrganizationRoles: [], sourceTeamRoles: [],
+    grants: [{ appId: 'messaging', permissions: ['messages.read'] }], denies: []
+  }
+  const editedEmployee = {
+    ...DEFAULT_ACCESS_ROLES.find((role) => role.key === 'employee'),
+    grants: [{ appId: 'identity', permissions: ['organization.view'] }]
+  }
+  const before = [editedEmployee, custom, ...DEFAULT_ACCESS_ROLES.filter((role) => !['employee', PAYROLL_FINANCE_ROLE_KEY].includes(role.key))]
+  const merged = mergeDefaultRoles(before)
+  // A new role changes the length, which is what persists it (getOrCreateGlobalAccessPolicy).
+  assert.equal(merged.length, before.length + 1)
+  assert.deepEqual(merged.find((role) => role.key === PAYROLL_FINANCE_ROLE_KEY).grants, DEFAULT_ACCESS_ROLES.find((role) => role.key === PAYROLL_FINANCE_ROLE_KEY).grants)
+  assert.deepEqual(merged.find((role) => role.key === 'employee').grants, editedEmployee.grants)
+  assert.deepEqual(merged.find((role) => role.key === 'project_coordinator').grants, custom.grants)
+})
+
+async function financeAuthorization({ role = 'staff', roleKeys = [PAYROLL_FINANCE_ROLE_KEY], appAccess, denies = [] } = {}) {
+  const member = {
+    account: 'account-finance',
+    status: 'active',
+    role,
+    ...(appAccess ? { appAccess } : {}),
+    accessControl: { roleKeys, grants: [], denies }
+  }
+  return resolveOrganizationAuthorization({
+    account: { _id: 'account-finance', teams: [] },
+    organization: { _id: 'organization-finance', members: [member], departments: [], accessControl: { revision: 2, roleOverrides: [] } },
+    member,
+    policy
+  })
+}
+
+test('a staff member with the finance preset: role claim payroll_finance, approve and view, never pay changes', async () => {
+  const authorization = await financeAuthorization()
+  assert.ok(authorization.roleKeys.includes('employee'))
+  assert.ok(authorization.roleKeys.includes(PAYROLL_FINANCE_ROLE_KEY))
+  const payroll = authorization.permissionsByApp['payroll-management']
+  for (const permissionId of PAYROLL_FINANCE_PERMISSIONS) assert.ok(payroll.includes(permissionId), `missing ${permissionId}`)
+  for (const permissionId of PAYROLL_FINANCE_FORBIDDEN) assert.ok(!payroll.includes(permissionId), `finance received ${permissionId}`)
+  for (const permissionId of ['salary:view:all', 'salary:approve:team']) assert.ok(!payroll.includes(permissionId), `finance received ${permissionId}`)
+  assert.equal(authorization.permissionScopesByApp['payroll-management']['payrollrun:approve'], 'organization')
+  // Nothing outside payroll changes compared with a plain staff member.
+  const plain = await financeAuthorization({ roleKeys: [] })
+  assert.ok(!plain.roleKeys.includes(PAYROLL_FINANCE_ROLE_KEY))
+  assert.ok(!plain.permissionsByApp['payroll-management'].includes('payrollrun:approve'))
+  for (const appId of Object.keys(plain.permissionsByApp)) {
+    if (appId === 'payroll-management') continue
+    assert.deepEqual(authorization.permissionsByApp[appId], plain.permissionsByApp[appId], `${appId} changed`)
+  }
+})
+
+test('the finance preset follows payroll product access and member denies', async () => {
+  const noPayroll = await financeAuthorization({ appAccess: { mode: 'selected', appIds: ['smarthr'] } })
+  assert.ok(!Object.prototype.hasOwnProperty.call(noPayroll.permissionsByApp, 'payroll-management'))
+  const denied = await financeAuthorization({ denies: [{ appId: 'payroll-management', permissions: ['payrollrun:approve'] }] })
+  assert.ok(denied.roleKeys.includes(PAYROLL_FINANCE_ROLE_KEY)) // the key stays; payroll also requires payrollrun:approve
+  assert.ok(!denied.permissionsByApp['payroll-management'].includes('payrollrun:approve'))
 })
