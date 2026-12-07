@@ -2,6 +2,7 @@
   <% const showInvitations = typeof canManageInvitations !== 'undefined' ? (canManageInvitations || canInviteMembers) : ['owner', 'admin', 'hr_manager'].includes(yourRole); %>
   <% const showAccessControl = typeof canViewAccessControl !== 'undefined' ? canViewAccessControl : ['owner', 'admin', 'hr_manager'].includes(yourRole); %>
   <% const showMembers = typeof canViewMembers !== 'undefined' ? canViewMembers : true; %>
+  <a href="/organizations/<%= organization._id %>/people" class="org-section-tab<%= activeSection === 'people' ? ' active' : '' %>">People</a>
   <% if (showMembers) { %>
     <a href="/organizations/<%= organization._id %>/members?view=structure" class="org-section-tab<%= activeSection === 'structure' ? ' active' : '' %>">Structure</a>
     <a href="/organizations/<%= organization._id %>/members?view=members" class="org-section-tab<%= activeSection === 'members' ? ' active' : '' %>">Members</a>

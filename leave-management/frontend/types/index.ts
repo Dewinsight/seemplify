@@ -47,6 +47,8 @@ export interface LeaveRequest {
   endDate: string;
   numberOfDays: number;
   reason?: string;
+  reliever?: { userId: string; userName?: string; userEmail?: string };
+  handoverNote?: string;
   timezone: string;
   status: LeaveStatus;
   assignedApprover?: {
@@ -57,6 +59,8 @@ export interface LeaveRequest {
     assignedAt: string;
     assignmentType: string;
   };
+  /** SS-6: how the approver was chosen. Absent on requests created before SS-6. */
+  approvalRoute?: ApprovalRoute;
   approvedBy?: {
     userId: string;
     userName: string;
@@ -81,6 +85,36 @@ export interface LeaveRequest {
   auditLog: AuditLogEntry[];
   createdAt: string;
   updatedAt: string;
+}
+
+export type ApprovalRouteRule = 'line_manager' | 'parent_team_manager' | 'department_head' | 'hr';
+
+export interface ApprovalRoute {
+  rule: ApprovalRouteRule;
+  approverId?: string | null;
+  approverName?: string | null;
+  approverEmail?: string | null;
+  teamId?: string | null;
+  teamName?: string | null;
+  departmentId?: string | null;
+  departmentName?: string | null;
+  startTeamId?: string | null;
+  startTeamName?: string | null;
+  levelsUp?: number;
+  noLineManagerReason?: 'no_team' | 'team_has_no_line_manager' | 'manages_own_team' | null;
+  label?: string | null;
+  resolvedAt?: string;
+}
+
+export interface EmployeeWithoutLineManager {
+  userId: string;
+  accountId?: string | null;
+  name: string;
+  email: string;
+  teams: Array<{ id: string; name: string | null }>;
+  reason: 'no_team' | 'team_has_no_line_manager' | 'manages_own_team';
+  fixInstruction: string;
+  currentRoute: ApprovalRoute;
 }
 
 export interface AuditLogEntry {
@@ -154,6 +188,7 @@ export interface LeaveTypeDefinition {
 
 export interface LeavePolicy {
   _id: string;
+  relieverRequirement?: 'off' | 'optional' | 'required';
   organizationId: string;
   organizationName?: string;
   annualLeaveDays: number;
@@ -253,9 +288,48 @@ export interface TeamCalendarCoverage extends CalendarCoverageSummary {
 }
 
 export interface Holiday {
+  id?: string;
   date: string;
+  /** The date as saved (YYYY-MM-DD). For a yearly holiday `date` is moved into the year asked for. */
+  storedDate?: string;
   name: string;
   isRecurring: boolean;
+  needsConfirmation?: boolean;
+}
+
+/** A holiday as the admin screen edits it: date is a UTC calendar date (YYYY-MM-DD). */
+export interface PublicHoliday {
+  id: string;
+  date: string;
+  /** The date as saved, when it differs from `date` (a yearly holiday shown in another year). */
+  storedDate?: string;
+  name: string;
+  isRecurring: boolean;
+  needsConfirmation: boolean;
+}
+
+export interface PublicHolidayInput {
+  name: string;
+  date: string;
+  isRecurring: boolean;
+}
+
+export interface HolidayImportRow {
+  line: number;
+  date: string;
+  name: string;
+  errors: string[];
+}
+
+export interface HolidayPresetResult {
+  year: number;
+  calendar: string;
+  added: PublicHoliday[];
+  /** Fixed holidays added for this year only, because one-off holidays on the same day exist in other years. */
+  addedThisYearOnly: Array<{ holiday: PublicHoliday; conflicts: PublicHoliday[] }>;
+  skipped: Array<{ name: string; date: string; isRecurring: boolean; existingHoliday: PublicHoliday }>;
+  /** Holidays the preset has no date for; HR enters them by hand. */
+  manualEntryRequired: string[];
 }
 
 export interface ApiResponse<T> {

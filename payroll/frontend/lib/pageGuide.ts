@@ -170,6 +170,63 @@ const guides: RouteGuideMatcher[] = [
     },
   },
   {
+    // Before /admin/employees/[id]: the first matching pattern wins.
+    pattern: /^\/admin\/employees\/pay-import$/,
+    guide: {
+      id: 'admin-pay-setup-import',
+      title: 'Import Pay Setup Guide',
+      audience: 'HR admins',
+      summary: 'Give many employees a pay template and their pay inputs at once, from a CSV file. Every row is imported, or none are.',
+      steps: [
+        'Choose the pay template and which employees to include, then download the CSV file.',
+        'Fill in each employee’s inputs in a spreadsheet and save it as CSV. Leave a cell blank to keep what is saved.',
+        'Choose the file. Nothing is saved yet: check each row, and download the problem list if any row needs fixing.',
+        'When every row is right, import. If someone changed an employee meanwhile, check the file again first.',
+      ],
+      checks: [
+        'Each row shows the employee you expect, and the changes you meant to make.',
+        'No row needs fixing before you import.',
+      ],
+      tips: [
+        'Keep the template_id column from the downloaded file: it still matches if your spreadsheet changes how the template name is written.',
+        'To move employees to another template, change the template_id column too, or clear it. A row whose template and template_id name different templates is not imported.',
+        'Tax IDs and other sensitive inputs are left blank in downloads. Blank cells keep what is saved.',
+        'Importing the same file twice changes nothing.',
+      ],
+      related: [
+        { href: '/admin/employees', label: 'Employees' },
+        { href: '/admin/settings/pay-templates', label: 'Pay Templates' },
+      ],
+    },
+  },
+  {
+    pattern: /^\/admin\/employees\/[^/]+\/pay-setup$/,
+    guide: {
+      id: 'admin-employee-pay-setup',
+      title: 'Employee Pay Setup Guide',
+      audience: 'HR admins',
+      summary: 'Choose this employee’s pay template and fill in their pay inputs. The preview shows a month’s pay as the form stands, before you save.',
+      steps: [
+        'Choose a pay template. Its inputs appear below; those marked * are required.',
+        'Fill in the inputs. Bonus and other run inputs are entered on each payroll run, not here.',
+        'Only for someone who joined this tax year from another employer: add their opening year-to-date figures.',
+        'Check the preview, then save.',
+      ],
+      checks: [
+        'The preview shows no problems and the net pay looks right.',
+        'The status at the top says Ready after saving.',
+      ],
+      tips: [
+        'Moving an employee to another template keeps the inputs the new one does not use, so moving back restores them.',
+        'Review inputs means the template changed since this employee was checked: look over the inputs and save again.',
+      ],
+      related: [
+        { href: '/admin/employees', label: 'Employees' },
+        { href: '/admin/employees/pay-import', label: 'Import Pay Setup' },
+      ],
+    },
+  },
+  {
     pattern: /^\/admin\/employees\/configure\/[^/]+$/,
     guide: {
       id: 'admin-employee-payroll-configure',
@@ -250,23 +307,24 @@ const guides: RouteGuideMatcher[] = [
       id: 'admin-run-payroll',
       title: 'Run Payroll Guide',
       audience: 'HR admins',
-      summary: 'This page starts a payroll calculation for a pay period. It creates draft payslips for review; it does not execute bank payouts.',
+      summary: 'Start a payroll run for a month from your pay templates. The run is a draft until you calculate it, check it and send it for approval; nobody is paid from this page.',
       steps: [
-        'Choose the correct payroll month, year, and payment date.',
-        'Review the calculation options so you are clear about whether allowances, overtime, bonus items, tax, leave, and proration are included.',
-        'Set a reporting currency if you need a single roll-up total across multiple employee currencies.',
-        'Start the run only after employee setup blockers and approval queues are already resolved.',
+        'Choose the month, the year and the payment date.',
+        'Tick the pay templates to run. Everyone assigned to a ticked template is in the run.',
+        'Create the run, then calculate it on the next page.',
       ],
       checks: [
-        'Employees are payroll-ready before you calculate.',
-        'The option toggles match what should be included in this cycle.',
+        'Every employee who should be paid is assigned to one of the ticked templates (Pay setup).',
+        'There is not already a run for this month with the same templates.',
       ],
       tips: [
-        'If you are unsure, calculate first and review the draft run details before approving anything.',
+        'Templates in one run must pay in the same currency. Run other currencies separately.',
+        'Payroll from salary profiles (legal employers) is still under “Salary-profile payroll”.',
       ],
       related: [
-        { href: '/admin/employees?setup=pending', label: 'Setup Queue' },
-        { href: '/admin/approvals', label: 'Approvals' },
+        { href: '/admin/settings/pay-templates', label: 'Pay Templates' },
+        { href: '/admin/runs', label: 'Payroll History' },
+        { href: '/admin/run/legacy', label: 'Salary-profile payroll' },
       ],
     },
   },
@@ -295,27 +353,48 @@ const guides: RouteGuideMatcher[] = [
     pattern: /^\/admin\/runs\/[^/]+$/,
     guide: {
       id: 'admin-run-detail',
-      title: 'Payroll Run Detail Guide',
-      audience: 'HR admins',
-      summary: 'This page is the control room for one payroll run. Review totals, fix exceptions, and move the run through approval and export.',
+      title: 'Payroll Run Guide',
+      audience: 'HR admins and payroll approvers',
+      summary: 'One payroll run: every employee’s pay line by line, the change since their last approved payslip, and the approval steps. Approval locks the payslips exactly as shown.',
       steps: [
-        'Review the run summary and currency breakdown first so you know the payroll result before acting.',
-        'Check the Exceptions section and resolve skipped or errored employees before relying on the run.',
-        'Use Recalculate if profile data or approved requests changed after the draft was created.',
-        'Submit for approval, approve, and finalize in order based on the current run status.',
-        'Download CSV or payslip PDFs when finance or employees need outputs.',
+        'Calculate the run. Each row shows the pay lines, gross, deductions, tax, net and employer cost.',
+        'Read the “Why” tags: new starter, leaver, input changed or one-off line explain each change since last month.',
+        'Open a row’s arrow to enter this month’s bonus, arrears or one-off deduction, then Recalculate.',
+        'Fix blocked employees (for example no approved bank account), or untick them under “In run” and recalculate.',
+        'Submit for approval. Approvers approve or send it back with a comment at their level.',
       ],
       checks: [
-        'No unresolved exceptions remain when you are approving the run.',
-        'You understand that approval makes payslips visible to employees.',
-        'Retraction is used only for genuine corrections and always with an audit reason.',
+        'No included employee has a blocking error.',
+        'The totals and changes look right before you submit or approve.',
+        'You understand that the final approval locks the payslips; corrections then go in next month’s arrears or one-off deduction.',
       ],
       tips: [
-        'This page reflects the run snapshot. If employee setup is wrong, fix the employee and then recalculate.',
+        'If pay setup or a template changes after calculating, submit asks you to recalculate first.',
+        'Who approves each level is set under Payroll workflow settings.',
       ],
       related: [
-        { href: '/admin/runs', label: 'Back to Run History' },
-        { href: '/admin/employees', label: 'Employee Management' },
+        { href: '/admin/payroll-approvals', label: 'Payroll approvals' },
+        { href: '/admin/settings/payroll-workflow', label: 'Approval settings' },
+      ],
+    },
+  },
+  {
+    pattern: /^\/admin\/payroll-approvals$/,
+    guide: {
+      id: 'admin-payroll-approvals',
+      title: 'Payroll Approvals Guide',
+      audience: 'HR admins and Payroll finance approvers',
+      summary: 'Payroll runs waiting for approval. Runs marked “Waiting for you” are at a level you can approve.',
+      steps: [
+        'Open a run marked “Waiting for you”.',
+        'Check the totals, each employee’s net pay and the change since last month.',
+        'Approve, or send it back to HR with a comment saying what to change.',
+      ],
+      checks: [
+        'You are not approving a run you submitted when separation of duties is on (the page will not let you).',
+      ],
+      related: [
+        { href: '/admin/runs', label: 'Payroll History' },
       ],
     },
   },
@@ -338,6 +417,58 @@ const guides: RouteGuideMatcher[] = [
       ],
       related: [
         { href: '/admin/employees', label: 'Employees' },
+      ],
+    },
+  },
+  {
+    pattern: /^\/admin\/settings\/pay-templates$/,
+    guide: {
+      id: 'admin-pay-templates',
+      title: 'Pay Templates Guide',
+      audience: 'HR admins',
+      summary: 'Seemplify calculates payroll and prepares bank and remittance files. Payments are made from your bank. A pay template says what employees earn, what is deducted and how tax is worked out.',
+      steps: [
+        'Choose New from Nigeria starter. It comes with PAYE, pension, NHF, NSITF and ITF already set up.',
+        'Open the template, check every rate with your tax adviser, and change anything your company does differently.',
+        'Use Copy to make a variant, for example for contract staff.',
+        'Delete removes a template that was never used. If approved payslips used it, it is archived instead so those records stay the same.',
+      ],
+      checks: [
+        'Rates match what your tax adviser confirmed for this year.',
+        'Each template you keep is one you will give to employees.',
+      ],
+      tips: [
+        'A template with employees on it cannot be deleted. Move the employees first.',
+      ],
+      related: [
+        { href: '/admin/employees', label: 'Employees' },
+      ],
+    },
+  },
+  {
+    pattern: /^\/admin\/settings\/pay-templates\/[^/]+$/,
+    guide: {
+      id: 'admin-pay-template-editor',
+      title: 'Pay Template Editor Guide',
+      audience: 'HR admins',
+      summary: 'Seemplify calculates payroll and prepares bank and remittance files. Payments are made from your bank. Edit the pay lines, tax bands and inputs here, and check the result in Preview pay before you save.',
+      steps: [
+        'Pay lines are shown on payslips in the order listed. Use the up and down buttons to move a line.',
+        'Write each formula with input keys and other line codes, for example (basic + housing + transport) * 0.08.',
+        'Set up tax in the tax section: taxable pay, yearly bands, method and who is exempt.',
+        'Watch Preview pay on the right. It uses a sample employee earning NGN 1,000,000 a month and includes unsaved edits.',
+        'Save the template. Each save makes a new version, and payslips keep the version they were paid with.',
+      ],
+      checks: [
+        'Preview shows no errors, and net pay looks right for the sample employee.',
+        'For the sample employee in January: PAYE 142,250.00, net pay 765,250.00, employer cost 1,120,000.00 with the starter rates.',
+      ],
+      tips: [
+        'If a formula has a problem, the line turns red and the message says what to fix.',
+        'If someone else saved first, reload the template and make your edit again.',
+      ],
+      related: [
+        { href: '/admin/settings/pay-templates', label: 'All pay templates' },
       ],
     },
   },

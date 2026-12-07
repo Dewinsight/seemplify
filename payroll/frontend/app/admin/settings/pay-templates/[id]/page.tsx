@@ -1,0 +1,294 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
+import { AlertTriangle, ArrowLeft, Copy, Loader2, RefreshCw, Save } from 'lucide-react';
+
+import ComponentsTable from '@/components/payTemplates/ComponentsTable';
+import InputsTable from '@/components/payTemplates/InputsTable';
+import PreviewPanel from '@/components/payTemplates/PreviewPanel';
+import { clientProblems, Draft, draftFromTemplate, draftToPayload, fieldClass, groupErrors, hasInvalidBandText } from '@/components/payTemplates/draft';
+import { useLeaveGuard } from '@/lib/leaveGuard';
+import { clonePayTemplate, FieldError, getPayTemplate, PayTemplate, toApiError, updatePayTemplate } from '@/lib/payTemplates';
+
+const TEMPLATE_GONE_MESSAGE = 'This pay template was deleted while you were editing it, so your changes were not saved.';
+const LEAVE_WARNING = 'You have unsaved changes to this pay template. Leave without saving?';
+// "Make an editable copy" leaves the copy's id here, so the copy's editor can say where HR is and move focus.
+const COPY_ARRIVAL_KEY = 'payTemplates.copyArrival';
+
+// How HR got to this editor, when it is worth announcing: "Reload template" or "Make an editable copy".
+type Arrival = 'reloaded' | 'copied' | null;
+
+const STARTER_DISCLAIMER = 'Starter template based on the Nigeria Tax Act 2025 and common statutory rates. Your organisation is responsible for confirming rates with its tax adviser.';
+
+type SaveState =
+  | { kind: 'idle' }
+  | { kind: 'saving' }
+  | { kind: 'saved'; message: string }
+  | { kind: 'invalid'; message: string }
+  | { kind: 'conflict'; message: string }
+  | { kind: 'failed'; message: string }
+  | { kind: 'gone'; message: string };
+
+function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate; arrival: Arrival; onReload: () => void }) {
+  const router = useRouter();
+  const [draft, setDraft] = useState<Draft>(() => draftFromTemplate(template));
+  const [baseline, setBaseline] = useState(() => JSON.stringify(draftToPayload(draftFromTemplate(template))));
+  const [version, setVersion] = useState(template.version);
+  const [fieldErrors, setFieldErrors] = useState<FieldError[]>([]);
+  const [saveState, setSaveState] = useState<SaveState>(() => {
+    if (arrival === 'reloaded') return { kind: 'saved', message: `Reloaded. You’re now editing version ${template.version}.` };
+    if (arrival === 'copied') return { kind: 'saved', message: `Copy made. You’re now editing “${template.name}”.` };
+    return { kind: 'idle' };
+  });
+  const [copying, setCopying] = useState(false);
+  const [problemsShownAt, setProblemsShownAt] = useState(0);
+  const summaryRef = useRef<HTMLDivElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const saving = saveState.kind === 'saving';
+
+  const payload = useMemo(() => draftToPayload(draft), [draft]);
+  const dirty = JSON.stringify(payload) !== baseline || hasInvalidBandText(draft);
+  const grouped = useMemo(() => groupErrors(fieldErrors), [fieldErrors]);
+  const inputKeys = useMemo(() => draft.inputs.map((input) => input.key), [draft.inputs]);
+  const archived = template.status === 'archived';
+  const nameError = grouped.general.find((error) => error.path === 'name');
+  const currencyError = grouped.general.find((error) => error.path === 'currency');
+
+  // Tab close, in-app links, Back and the header's Personal View switch all ask first.
+  // Not once the template is gone: there is nothing left to save to.
+  useLeaveGuard(dirty && !archived && saveState.kind !== 'gone', LEAVE_WARNING);
+
+  // "Reload template" remounts this editor and "Make an editable copy" opens
+  // a new one. Put focus somewhere visible and useful (the name field)
+  // instead of letting it fall to the page body.
+  useEffect(() => {
+    if (arrival) nameRef.current?.focus();
+  }, [arrival]);
+
+  // Name the pay line, input or field HR sees, not the API path.
+  const errorLabel = (error: FieldError) => {
+    if (error.component) return `Pay line “${draft.components.find((item) => item.code === error.component)?.name || error.component}”`;
+    if (error.input) return `Input “${draft.inputs.find((item) => item.key === error.input)?.label || error.input}”`;
+    if (error.path === 'name') return 'Template name';
+    if (error.path === 'currency') return 'Currency';
+    return 'Template';
+  };
+
+  const showProblems = (problems: FieldError[]) => {
+    setFieldErrors(problems);
+    setSaveState({ kind: 'invalid', message: `Not saved. Fix ${problems.length === 1 ? 'the problem' : `the ${problems.length} problems`} below, then save again.` });
+    setProblemsShownAt((count) => count + 1);
+  };
+
+  // Focus the error summary once it is on the page: after the render that
+  // shows it, however slow that render is (a requestAnimationFrame could run
+  // first under CPU load, before the summary existed).
+  useEffect(() => {
+    if (problemsShownAt > 0) summaryRef.current?.focus();
+  }, [problemsShownAt]);
+
+  const makeCopy = async () => {
+    if (copying) return;
+    setCopying(true);
+    try {
+      const copy = await clonePayTemplate(template.id);
+      window.sessionStorage.setItem(COPY_ARRIVAL_KEY, copy.id);
+      router.push(`/admin/settings/pay-templates/${copy.id}`);
+    } catch (copyError) {
+      setSaveState({ kind: 'failed', message: toApiError(copyError, 'The template could not be copied.').message });
+      setCopying(false);
+    }
+  };
+
+  const save = async () => {
+    // aria-disabled (not disabled) while saving, so focus stays on the button.
+    if (saving || archived) return;
+    const problems = clientProblems(draft);
+    if (problems.length > 0) {
+      showProblems(problems);
+      return;
+    }
+    setSaveState({ kind: 'saving' });
+    try {
+      const result = await updatePayTemplate(template.id, version, payload);
+      setVersion(result.template.version);
+      setBaseline(JSON.stringify(payload));
+      setFieldErrors([]);
+      setSaveState({ kind: 'saved', message: result.changed ? `Saved as version ${result.template.version}.` : 'No changes to save.' });
+    } catch (error) {
+      const apiError = toApiError(error, 'The template could not be saved.');
+      if (apiError.code === 'PAY_TEMPLATE_INVALID') {
+        showProblems(apiError.fieldErrors);
+      } else if (apiError.status === 409) {
+        setSaveState({ kind: 'conflict', message: apiError.code === 'PAY_TEMPLATE_ARCHIVED'
+          ? apiError.message
+          : 'Someone else saved this template while you were editing. Reload it to see their changes, then make your edit again.' });
+      } else if (apiError.status === 404) {
+        // Deleted before or during the save: same message either way.
+        setSaveState({ kind: 'gone', message: TEMPLATE_GONE_MESSAGE });
+      } else {
+        setSaveState({ kind: 'failed', message: apiError.message });
+      }
+    }
+  };
+
+  return (
+    <>
+      <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0 flex-1">
+          <Link href="/admin/settings/pay-templates" className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-zinc-400 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Pay templates
+          </Link>
+          <label htmlFor="template-name" className="block text-xs font-medium uppercase tracking-wide text-zinc-400">Template name</label>
+          <input
+            id="template-name"
+            ref={nameRef}
+            value={draft.name}
+            onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+            disabled={archived}
+            aria-invalid={Boolean(nameError)}
+            aria-describedby={nameError ? 'template-name-error' : undefined}
+            className="pt-field mt-1 aria-[invalid=true]:border-red-400 w-full max-w-xl rounded-none border-0 border-b border-zinc-500 bg-transparent px-0 text-2xl font-semibold text-zinc-100 hover:border-zinc-300 focus-visible:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+          />
+          {nameError ? <p id="template-name-error" className="mt-1 text-sm text-red-300">{nameError.message}</p> : null}
+          <p className="mt-1 text-sm text-zinc-400">
+            <span className="font-mono tabular-nums">v{version}</span> · {draft.countryCode || 'No country'} · paid monthly in {draft.currency} · {template.employeesAssigned} {template.employeesAssigned === 1 ? 'employee' : 'employees'}
+            {dirty ? <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300">Unsaved changes</span> : null}
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <label className="text-xs text-zinc-400">
+            Currency
+            <input value={draft.currency} onChange={(event) => setDraft({ ...draft, currency: event.target.value.toUpperCase().slice(0, 3) })} disabled={archived} className={`${fieldClass} mt-1 w-20 font-mono uppercase`} aria-invalid={Boolean(currencyError)} aria-describedby={currencyError ? 'currency-hint currency-error' : 'currency-hint'} />
+            <span id="currency-hint" className="sr-only">Three-letter currency code, for example NGN</span>
+            {currencyError ? <span id="currency-error" className="sr-only">{currencyError.message}</span> : null}
+          </label>
+          <button
+            type="button"
+            onClick={() => void save()}
+            disabled={archived}
+            aria-disabled={saving}
+            className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-amber-500 px-5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-60 aria-disabled:cursor-progress aria-disabled:opacity-80"
+          >
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
+            Save template
+          </button>
+        </div>
+      </div>
+
+      {draft.countryCode === 'NG' ? (
+        <p className="mb-5 rounded-lg border border-zinc-800 bg-zinc-900/60 px-4 py-3 text-sm text-zinc-300">{STARTER_DISCLAIMER}</p>
+      ) : null}
+      {archived ? (
+        <div className="mb-5 flex flex-col gap-3 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm text-zinc-300 sm:flex-row sm:items-center sm:justify-between">
+          <p>This template is archived because approved payslips used it, so it can’t be edited. To make changes, make a copy and edit that.</p>
+          <button type="button" onClick={() => void makeCopy()} aria-disabled={copying} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-zinc-500 px-3 font-medium text-zinc-100 hover:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 aria-disabled:opacity-60">
+            {copying ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />} Make an editable copy
+          </button>
+        </div>
+      ) : null}
+
+      <div role="status" aria-live="polite" className={saveState.kind === 'saved' ? 'mb-5 rounded-lg border border-emerald-500/40 pt-tone-success bg-emerald-950/30 px-4 py-3 text-sm text-emerald-200' : 'sr-only'}>
+        {saveState.kind === 'saved' ? saveState.message : ''}
+      </div>
+      {saveState.kind === 'conflict' ? (
+        <div role="alert" className="mb-5 flex flex-col gap-3 rounded-lg border border-amber-500/50 pt-tone-warning bg-amber-950/30 px-4 py-3 text-sm text-amber-100 sm:flex-row sm:items-center sm:justify-between">
+          <p className="flex items-start gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{saveState.message}</p>
+          <button type="button" onClick={onReload} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-amber-400/60 px-3 font-medium text-amber-100 hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300">
+            <RefreshCw className="h-4 w-4" aria-hidden="true" /> Reload template
+          </button>
+        </div>
+      ) : null}
+      {saveState.kind === 'failed' ? <div role="alert" className="mb-5 rounded-lg border border-red-500/40 pt-tone-error bg-red-950/30 px-4 py-3 text-sm text-red-200">{saveState.message}</div> : null}
+      {saveState.kind === 'gone' ? (
+        <div role="alert" className="mb-5 flex flex-col gap-2 rounded-lg border border-red-500/40 pt-tone-error bg-red-950/30 px-4 py-3 text-sm text-red-200 sm:flex-row sm:items-center sm:justify-between">
+          <p>{saveState.message}</p>
+          <Link href="/admin/settings/pay-templates" className="inline-flex min-h-10 shrink-0 items-center rounded-md px-2 font-medium text-red-100 underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300">Back to Pay templates</Link>
+        </div>
+      ) : null}
+      {saveState.kind === 'invalid' ? (
+        <div ref={summaryRef} tabIndex={-1} role="alert" aria-labelledby="error-summary-title" className="mb-5 rounded-lg border border-red-500/50 pt-tone-error bg-red-950/30 px-4 py-3 text-sm text-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300">
+          <p id="error-summary-title" className="font-medium">{saveState.message}</p>
+          <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs">
+            {fieldErrors.map((error) => <li key={`${error.path}-${error.message}`}><span className="font-medium">{errorLabel(error)}</span>: {error.message}</li>)}
+          </ul>
+        </div>
+      ) : null}
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <fieldset className="min-w-0 space-y-6">
+          <legend className="sr-only">Template details</legend>
+          <ComponentsTable
+            components={draft.components}
+            inputKeys={inputKeys}
+            errorsByComponent={grouped.byComponent}
+            onChange={(components) => setDraft((current) => ({ ...current, components }))}
+            readOnly={archived}
+          />
+          <InputsTable
+            inputs={draft.inputs}
+            errorsByInput={grouped.byInput}
+            onChange={(inputs) => setDraft((current) => ({ ...current, inputs }))}
+            readOnly={archived}
+          />
+        </fieldset>
+        <PreviewPanel templateId={template.id} payload={payload} />
+      </div>
+    </>
+  );
+}
+
+export default function PayTemplateEditorPage() {
+  const params = useParams<{ id: string }>();
+  const id = params?.id;
+  const [template, setTemplate] = useState<PayTemplate | null>(null);
+  const [loadCount, setLoadCount] = useState(0);
+  // Set only by "Reload template" or on arriving from "Make an editable copy",
+  // never cleared by a plain load (which React may run twice in development),
+  // so the editor knows to announce and move focus.
+  const [arrival, setArrival] = useState<Arrival>(null);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async ({ reload = false } = {}) => {
+    if (!id) return;
+    setError('');
+    try {
+      setTemplate(await getPayTemplate(id));
+      if (reload) {
+        setArrival('reloaded');
+      } else if (window.sessionStorage.getItem(COPY_ARRIVAL_KEY) === id) {
+        window.sessionStorage.removeItem(COPY_ARRIVAL_KEY);
+        setArrival('copied');
+      }
+      setLoadCount((count) => count + 1);
+    } catch (loadError) {
+      const apiError = toApiError(loadError, 'This pay template could not be loaded.');
+      setError(apiError.status === 404 ? 'This pay template doesn’t exist, or it was deleted.' : apiError.message);
+    }
+  }, [id]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  return (
+    <main className="min-h-screen bg-zinc-950 px-6 py-8 text-zinc-200">
+      <div className="mx-auto max-w-[1440px]">
+        {error ? (
+          <div>
+            <Link href="/admin/settings/pay-templates" className="mb-4 inline-flex min-h-11 items-center gap-2 text-sm text-zinc-400 hover:text-amber-300"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> Pay templates</Link>
+            <div role="alert" className="rounded-lg border border-red-500/40 pt-tone-error bg-red-950/30 p-4 text-sm text-red-200">{error}</div>
+          </div>
+        ) : !template ? (
+          <div className="flex min-h-64 items-center justify-center" role="status">
+            <Loader2 className="h-6 w-6 animate-spin text-amber-400" aria-hidden="true" />
+            <span className="sr-only">Loading pay template</span>
+          </div>
+        ) : (
+          // A reload remounts the editor, so local edits reset to the server copy.
+          <TemplateEditor key={`${template.id}:${loadCount}`} template={template} arrival={arrival} onReload={() => void load({ reload: true })} />
+        )}
+      </div>
+    </main>
+  );
+}

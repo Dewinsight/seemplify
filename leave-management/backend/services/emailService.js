@@ -139,8 +139,47 @@ async function sendLeaveEntitlementAdjusted(adjustment) {
   return sendEmail(adjustment.userEmail, `Your ${adjustment.leaveTypeName} entitlement changed`, html);
 }
 
+// Reliever emails (SS-5) share the employee's name, dates and handover note,
+// but never the leave type or reason.
+async function sendRelieverAssigned(request) {
+  const reliever = request.reliever;
+  if (!reliever?.userEmail) return { success: false, reason: 'Reliever email unavailable' };
+  const note = request.handoverNote
+    ? `<p>Handover note:</p><blockquote style="margin:0;padding:8px 12px;border-left:3px solid #ccc;">${escapeHtml(request.handoverNote)}</blockquote>`
+    : '<p>No handover note was added.</p>';
+  const html = `<html><body style="font-family: Arial, sans-serif; line-height: 1.5;">
+    <h2>You have been named as a reliever</h2>
+    <p>Hello ${escapeHtml(reliever.userName || 'there')},</p>
+    <p><strong>${escapeHtml(request.userName || 'A colleague')}</strong> has named you to cover their work while they are on leave.</p>
+    <p>Dates: <strong>${leaveRange(request)}</strong><br />Status: <strong>${escapeHtml(request.status)}</strong></p>
+    ${note}
+  </body></html>`;
+  return sendEmail(reliever.userEmail, `${request.userName || 'A colleague'} named you as their reliever`, html);
+}
+
+const RELIEVER_UPDATES = {
+  approved: 'has been approved, so please plan to cover these dates',
+  rejected: 'was not approved, so you do not need to cover these dates',
+  cancelled: 'was cancelled, so you do not need to cover these dates',
+};
+
+async function sendRelieverUpdate(request, outcome) {
+  const reliever = request.reliever;
+  if (!reliever?.userEmail) return { success: false, reason: 'Reliever email unavailable' };
+  const update = RELIEVER_UPDATES[outcome];
+  if (!update) return { success: false, reason: `No reliever update for ${outcome}` };
+  const html = `<html><body style="font-family: Arial, sans-serif; line-height: 1.5;">
+    <h2>Update on the leave you are covering</h2>
+    <p>Hello ${escapeHtml(reliever.userName || 'there')},</p>
+    <p>The leave you are covering for <strong>${escapeHtml(request.userName || 'a colleague')}</strong> (${leaveRange(request)}) ${update}.</p>
+  </body></html>`;
+  return sendEmail(reliever.userEmail, `Leave you are covering was ${outcome}`, html);
+}
+
 module.exports = {
   initializeEmailService,
+  sendRelieverAssigned,
+  sendRelieverUpdate,
   sendLeaveRequestSubmittedToApprover,
   sendLeaveRequestSubmittedToRecipient,
   sendLeaveRequestCreatedConfirmation,

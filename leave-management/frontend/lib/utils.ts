@@ -85,3 +85,58 @@ export function getEntitlementAdjustmentLabel(adjustment: {
   if (operation === 'reset') return 'Reset to organization default';
   return 'Set exact total';
 }
+
+/** SS-6: plain-language description of how a leave request was routed. */
+export function describeApprovalRoute(route?: {
+  rule: string;
+  approverName?: string | null;
+  teamName?: string | null;
+  departmentName?: string | null;
+  label?: string | null;
+  noLineManagerReason?: string | null;
+} | null, perspective: 'self' | 'other' = 'self'): { approver: string; how: string } | null {
+  if (!route) return null;
+  const approver = route.rule === 'hr' ? 'HR' : (route.label || route.approverName || 'your manager');
+  // Why the request skipped a line manager, worded for the person it describes.
+  const self = perspective === 'self';
+  const skipped = route.noLineManagerReason === 'manages_own_team'
+    ? (self ? 'You are the line manager of your team' : 'They are the line manager of their team')
+    : route.noLineManagerReason === 'no_team'
+      ? (self ? 'You are not in a team' : 'They are not in a team')
+      : (self ? 'Your team has no line manager' : 'Their team has no line manager');
+  if (route.rule === 'line_manager') {
+    return { approver, how: route.teamName ? `Line manager of ${route.teamName}` : 'Line manager' };
+  }
+  if (route.rule === 'parent_team_manager') {
+    return {
+      approver,
+      how: route.teamName
+        ? `${skipped}, so it goes to the manager of ${route.teamName}`
+        : `${skipped}, so it goes to the manager of the team above`,
+    };
+  }
+  if (route.rule === 'department_head') {
+    return {
+      approver,
+      how: route.departmentName
+        ? `${skipped} and no manager above it, so it goes to the head of ${route.departmentName}`
+        : `${skipped} and no manager above it, so it goes to the department head`,
+    };
+  }
+  return { approver: 'HR', how: 'No manager or department head was found in the reporting line, so HR will approve' };
+}
+
+/**
+ * SS-6: may this person open Leave's HR views (e.g. the no-line-manager list)?
+ * Mirrors the backend's isOrganizationHr: Seemplify Identity members.manage in
+ * the active organization (legacy tokens: owner/admin/hr_manager). The API
+ * remains the authority and refuses everyone else.
+ */
+export function hasLeaveHrAccess(organization?: {
+  role?: string;
+  permissions?: string[];
+} | null): boolean {
+  if (!organization) return false;
+  if ((organization.permissions || []).includes('members.manage')) return true;
+  return ['owner', 'admin', 'hr_manager'].includes(organization.role || '');
+}

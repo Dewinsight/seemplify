@@ -4,8 +4,20 @@ const { requireAuth, requireOrganization, isHRAdmin, isLineManager, isDepartment
 const { TimeEntry, Timesheet, AttendancePolicy, EmployeeRoster, LeaveSnapshot } = require('../models');
 const emailService = require('../services/emailService');
 const { generateTeamAttendanceTableExcel } = require('../services/teamAttendanceTableExportService');
-const { startOfWeek, endOfWeek, subDays, format } = require('date-fns');
-const { localDayBounds } = require('../services/timeCalculationService');
+const { subDays } = require('date-fns');
+const {
+    SESSION_PAIRING_WINDOW_MS,
+    buildSessions,
+    getPeriodBounds,
+    localDayBounds,
+} = require('../services/timeCalculationService');
+const {
+    DEFAULT_TIMEZONE,
+    classifyCurrentOpenSession,
+    listRecentMissedClockOuts,
+    localDateKey,
+    policyTimeZone,
+} = require('../services/missedClockOutService');
 
 const MANAGER_ROLES = ['line_manager', 'team_lead'];
 
@@ -21,7 +33,7 @@ router.get('/dashboard', async (req, res) => {
         const now = new Date();
 
         const policy = await AttendancePolicy.findOne({ organizationId }).lean();
-        const todayBounds = localDayBounds(now, policy?.timezone || 'UTC');
+        const todayBounds = localDayBounds(now, policyTimeZone(policy));
         const currentLeave = await LeaveSnapshot.findOne({
             organizationId,
             userId,
@@ -33,22 +45,43 @@ router.get('/dashboard', async (req, res) => {
         // Get clock status
         const clockStatus = await TimeEntry.getCurrentStatus(userId, organizationId);
         const breakStatus = await TimeEntry.isOnBreak(userId, organizationId);
+        // A clock-in left open from an earlier day is a missed clock-out, not
+        // a session that is still running today.
+        if (clockStatus.isClockedIn) {
+            const classification = await classifyCurrentOpenSession(clockStatus.lastEntry, policy || {}, userId, organizationId, now);
+            if (classification.requiresResolution) {
+                clockStatus.isClockedIn = false;
+                breakStatus.onBreak = false;
+            }
+        }
 
-        // Get today's work time
-        const todayEntries = await TimeEntry.getTodayEntries(userId, organizationId);
-        const todayStats = calculateDayStats(todayEntries);
+        // Only the employee's current live session accrues time until now. A
+        // clock-in left open from an earlier day, or flagged as a missed
+        // clock-out, counts zero hours until the real end time is reported.
+        const timezone = policyTimeZone(policy);
+        const liveOptions = {
+            activeClockInId: clockStatus.isClockedIn ? String(clockStatus.lastEntry._id) : null,
+            now,
+            timezone,
+        };
 
-        // Get current week stats
-        const weekStart = startOfWeek(new Date(), { weekStartsOn: 1 });
-        const weekEnd = endOfWeek(new Date(), { weekStartsOn: 1 });
-
+        // Current week in the organisation's timezone (Monday start). Entries
+        // are loaded with a pairing window either side so a session crossing
+        // local midnight or the week boundary is paired first, then assigned
+        // to the org-local day (and week) of its clock-in.
+        const { start: weekStart, end: weekEnd } = getPeriodBounds(now, 'weekly', timezone);
         const weekEntries = await TimeEntry.find({
             userId,
             organizationId,
-            timestamp: { $gte: weekStart, $lte: weekEnd },
-        }).sort({ timestamp: 1 });
+            timestamp: {
+                $gte: new Date(weekStart.getTime() - SESSION_PAIRING_WINDOW_MS),
+                $lte: new Date(weekEnd.getTime() + SESSION_PAIRING_WINDOW_MS),
+            },
+        }).sort({ timestamp: 1 }).lean();
 
-        const weekStats = calculateWeekStats(weekEntries);
+        const weekStats = calculateWeekStats(weekEntries, { ...liveOptions, weekStart, weekEnd });
+        // Today = sessions whose clock-in falls on today's org-local date.
+        const todayStats = calculateDayStats(weekEntries, { ...liveOptions, dateKey: localDateKey(now, timezone) });
 
         // Get current timesheet
         const currentTimesheet = await Timesheet.findOne({
@@ -245,7 +278,7 @@ router.get('/team/:userId', async (req, res) => {
         }
 
         const policy = await AttendancePolicy.findOne({ organizationId }).lean();
-        const todayBounds = localDayBounds(new Date(), policy?.timezone || 'UTC');
+        const todayBounds = localDayBounds(new Date(), policyTimeZone(policy));
         const [todayEntries, recentEntries, latestTimesheet, currentLeave] = await Promise.all([
             TimeEntry.find({
                 organizationId,
@@ -273,7 +306,18 @@ router.get('/team/:userId', async (req, res) => {
             Array.isArray(team.directReports) && team.directReports.includes(targetUserId)
         );
 
+        const missedClockOutMap = await getMissedClockOutMap(
+            organizationId,
+            [targetUserId],
+            new Map([[targetUserId, recentEntries[0] || null]]),
+            policy,
+        );
+        const recentMissedClockOuts = await listRecentMissedClockOuts(organizationId, [targetUserId], {
+            timezone: policyTimeZone(policy),
+        });
         const member = buildTeamMemberRow({
+            missedClockOut: missedClockOutMap.get(targetUserId) || null,
+            missedClockOuts: recentMissedClockOuts.get(String(targetUserId)) || [],
             userId: targetUserId,
             seed: managerTeam
                 ? {
@@ -515,7 +559,7 @@ async function getTeamAttendanceRows(req, selectedTeamId = null) {
     let targetUserIds = Array.from(memberSeed.keys());
 
     const policy = await AttendancePolicy.findOne({ organizationId }).lean();
-    const todayBounds = localDayBounds(new Date(), policy?.timezone || 'UTC');
+    const todayBounds = localDayBounds(new Date(), policyTimeZone(policy));
     const todayStart = todayBounds.start;
     const todayEnd = todayBounds.end;
     const todayQuery = {
@@ -569,6 +613,10 @@ async function getTeamAttendanceRows(req, selectedTeamId = null) {
         getCurrentLeaveMap(organizationId, targetUserIds, todayStart, todayEnd),
     ]);
 
+    const [missedClockOutMap, recentMissedClockOutMap] = await Promise.all([
+        getMissedClockOutMap(organizationId, targetUserIds, latestEntryMap, policy),
+        listRecentMissedClockOuts(organizationId, targetUserIds, { timezone: policyTimeZone(policy) }),
+    ]);
     const entriesByUser = getEntriesByUser(todayEntries);
     const rows = buildTeamRows({
         targetUserIds,
@@ -577,6 +625,8 @@ async function getTeamAttendanceRows(req, selectedTeamId = null) {
         latestEntryMap,
         latestTimesheetMap,
         currentLeaveMap,
+        missedClockOutMap,
+        recentMissedClockOutMap,
     });
 
     return {
@@ -712,7 +762,32 @@ async function getLatestTimesheetMap(organizationId, userIds) {
     return new Map(latestTimesheets.map(item => [item._id, item.timesheet]));
 }
 
-function buildTeamRows({ targetUserIds, memberSeed, entriesByUser, latestEntryMap, latestTimesheetMap, currentLeaveMap }) {
+// Employees whose only open session is from an earlier day (a missed
+// clock-out) are not working today. Only users whose latest entry looks live
+// are checked, so this costs one lookup per apparently working employee.
+async function getMissedClockOutMap(organizationId, userIds, latestEntryMap, policy, now = new Date()) {
+    const result = new Map();
+    for (const userId of userIds) {
+        const latest = latestEntryMap.get(userId);
+        if (!['working', 'on_break'].includes(deriveStatusFromEntry(latest))) continue;
+        const openClockIn = latest.entryType === 'clock_in'
+            ? latest
+            : await TimeEntry.findOne({
+                organizationId,
+                userId,
+                entryType: { $in: ['clock_in', 'clock_out'] },
+                timestamp: { $lte: latest.timestamp },
+            }).sort({ timestamp: -1 }).lean();
+        if (openClockIn?.entryType !== 'clock_in' || openClockIn.missedClockOut) continue;
+        const classification = await classifyCurrentOpenSession(openClockIn, policy || {}, userId, organizationId, now);
+        if (classification.requiresResolution) {
+            result.set(userId, { clockInAt: openClockIn.timestamp, localDate: classification.clockInDate });
+        }
+    }
+    return result;
+}
+
+function buildTeamRows({ targetUserIds, memberSeed, entriesByUser, latestEntryMap, latestTimesheetMap, currentLeaveMap, missedClockOutMap, recentMissedClockOutMap }) {
     const rows = targetUserIds.map(userId => {
         const todayEntries = entriesByUser.get(userId) || [];
         return buildTeamMemberRow({
@@ -722,6 +797,8 @@ function buildTeamRows({ targetUserIds, memberSeed, entriesByUser, latestEntryMa
             latestEntry: latestEntryMap.get(userId) || null,
             latestTimesheet: latestTimesheetMap.get(userId) || null,
             currentLeave: currentLeaveMap?.get(userId) || null,
+            missedClockOut: missedClockOutMap?.get(userId) || null,
+            missedClockOuts: recentMissedClockOutMap?.get(String(userId)) || [],
         });
     });
 
@@ -741,7 +818,7 @@ function buildTeamRows({ targetUserIds, memberSeed, entriesByUser, latestEntryMa
     });
 }
 
-function buildTeamMemberRow({ userId, seed, todayEntries, latestEntry, latestTimesheet, currentLeave = null }) {
+function buildTeamMemberRow({ userId, seed, todayEntries, latestEntry, latestTimesheet, currentLeave = null, missedClockOut = null, missedClockOuts = [] }) {
     const todayStats = calculateTodayMemberStats(todayEntries || []);
     const latestReference = latestEntry || todayStats.lastEntryToday || null;
 
@@ -769,7 +846,8 @@ function buildTeamMemberRow({ userId, seed, todayEntries, latestEntry, latestTim
         latestTimesheet?.teamName ||
         null;
 
-    const liveStatus = deriveStatusFromEntry(latestReference);
+    // A session left open from an earlier day is a missed clock-out, not work today.
+    const liveStatus = missedClockOut ? 'not_clocked_in' : deriveStatusFromEntry(latestReference);
     const hasLiveAttendance = liveStatus === 'working' || liveStatus === 'on_break';
 
     return {
@@ -788,7 +866,15 @@ function buildTeamMemberRow({ userId, seed, todayEntries, latestEntry, latestTim
         workedMinutesToday: todayStats.workedMinutes,
         workedHoursToday: todayStats.workedHours,
         breakMinutesToday: todayStats.breakMinutes,
-        hasActiveSession: Boolean(todayStats.activeClockIn),
+        hasActiveSession: !missedClockOut && Boolean(todayStats.activeClockIn),
+        // The session still open from an earlier day (drives the status above).
+        missedClockOut: missedClockOut || null,
+        // Every recent missed clock-out for manager review: still open,
+        // flagged and awaiting an end time, or employee-reported.
+        missedClockOuts: [
+            ...(missedClockOuts || []),
+            ...(missedClockOut ? [{ ...missedClockOut, state: 'open' }] : []),
+        ],
         lastActivity: latestReference?.timestamp || null,
         lastActivityType: latestReference?.entryType || null,
     };
@@ -906,49 +992,51 @@ function deriveStatusFromEntry(entry) {
     return 'clocked_out';
 }
 
-// Helper function to calculate day stats from entries
-function calculateDayStats(entries) {
-    let clockInTime = null;
-    let totalMinutes = 0;
-    let breakMinutes = 0;
-    let breakStartTime = null;
-
-    for (const entry of entries) {
-        switch (entry.entryType) {
-            case 'clock_in':
-                clockInTime = entry.timestamp;
-                break;
-            case 'clock_out':
-                if (clockInTime) {
-                    totalMinutes += (entry.timestamp - clockInTime) / (1000 * 60);
-                    clockInTime = null;
-                }
-                break;
-            case 'break_start':
-                breakStartTime = entry.timestamp;
-                break;
-            case 'break_end':
-                if (breakStartTime) {
-                    breakMinutes += (entry.timestamp - breakStartTime) / (1000 * 60);
-                    breakStartTime = null;
-                }
-                break;
-            default:
-                break;
+// Day and week totals for the dashboard.
+//
+// Clock-ins are paired with clock-outs across the whole loaded range first
+// (buildSessions, the same pairing the timesheet calculation uses), and each
+// session is then assigned to the org-local day of its clock-in. A session
+// crossing local midnight therefore counts in full on its clock-in day.
+//
+// An unclosed session only accrues time until now when it is the employee's
+// current live session (activeClockInId). Sessions left open from an earlier
+// day, or flagged as missed clock-outs, count zero until an end time is
+// recorded; a reported end time counts like any other clock-out.
+function summarizeSessions(entries, { activeClockInId = null, now = new Date(), timezone = DEFAULT_TIMEZONE } = {}) {
+    const nowMs = new Date(now).getTime();
+    const { sessions } = buildSessions(entries || []);
+    return sessions.map(session => {
+        const clockInAt = new Date(session.clockIn.timestamp);
+        const isLive = !session.clockOut
+            && !session.clockIn.missedClockOut
+            && Boolean(activeClockInId)
+            && session.clockIn._id !== undefined
+            && String(session.clockIn._id) === String(activeClockInId);
+        let workMinutes = 0;
+        let breakMinutes = 0;
+        if (session.clockOut || isLive) {
+            const endMs = session.clockOut ? new Date(session.clockOut.timestamp).getTime() : nowMs;
+            for (const pause of session.breaks) {
+                breakMinutes += Math.max(0, (new Date(pause.end.timestamp) - new Date(pause.start.timestamp)) / 60000);
+            }
+            if (isLive && session.openBreak) {
+                breakMinutes += Math.max(0, (nowMs - new Date(session.openBreak.timestamp).getTime()) / 60000);
+            }
+            workMinutes = Math.max(0, (endMs - clockInAt.getTime()) / 60000 - breakMinutes);
         }
-    }
+        return { clockInAt, dateKey: localDateKey(clockInAt, timezone), workMinutes, breakMinutes };
+    });
+}
 
-    // If still clocked in, add time until now
-    if (clockInTime) {
-        totalMinutes += (Date.now() - clockInTime) / (1000 * 60);
+function calculateDayStats(entries, { activeClockInId = null, now = new Date(), timezone = DEFAULT_TIMEZONE, dateKey = null } = {}) {
+    let workMinutes = 0;
+    let breakMinutes = 0;
+    for (const session of summarizeSessions(entries, { activeClockInId, now, timezone })) {
+        if (dateKey && session.dateKey !== dateKey) continue;
+        workMinutes += session.workMinutes;
+        breakMinutes += session.breakMinutes;
     }
-
-    // If still on break, add break time until now
-    if (breakStartTime) {
-        breakMinutes += (Date.now() - breakStartTime) / (1000 * 60);
-    }
-
-    const workMinutes = Math.max(0, totalMinutes - breakMinutes);
 
     return {
         hoursWorked: parseFloat((workMinutes / 60).toFixed(2)),
@@ -958,25 +1046,27 @@ function calculateDayStats(entries) {
     };
 }
 
-// Helper function to calculate week stats
-function calculateWeekStats(entries) {
-    const dayStats = {};
-
-    for (const entry of entries) {
-        const dateKey = format(entry.timestamp, 'yyyy-MM-dd');
-        if (!dayStats[dateKey]) {
-            dayStats[dateKey] = [];
-        }
-        dayStats[dateKey].push(entry);
+function calculateWeekStats(entries, {
+    activeClockInId = null,
+    now = new Date(),
+    timezone = DEFAULT_TIMEZONE,
+    weekStart = null,
+    weekEnd = null,
+} = {}) {
+    const minutesByDay = new Map();
+    for (const session of summarizeSessions(entries, { activeClockInId, now, timezone })) {
+        // A session belongs to the week its clock-in falls in.
+        if (weekStart && session.clockInAt < new Date(weekStart)) continue;
+        if (weekEnd && session.clockInAt > new Date(weekEnd)) continue;
+        minutesByDay.set(session.dateKey, (minutesByDay.get(session.dateKey) || 0) + session.workMinutes);
     }
 
     let totalHours = 0;
     let daysWorked = 0;
-
-    for (const [, dayEntries] of Object.entries(dayStats)) {
-        const stats = calculateDayStats(dayEntries);
-        totalHours += stats.hoursWorked;
-        if (stats.hoursWorked > 0) daysWorked++;
+    for (const minutes of minutesByDay.values()) {
+        const hours = parseFloat((minutes / 60).toFixed(2));
+        totalHours += hours;
+        if (hours > 0) daysWorked++;
     }
 
     return {
@@ -994,4 +1084,4 @@ function formatDuration(minutes) {
 }
 
 module.exports = router;
-module.exports._test = { buildLeaveWindow, buildTeamMemberRow, buildTeamSummary };
+module.exports._test = { buildLeaveWindow, buildTeamMemberRow, buildTeamSummary, getMissedClockOutMap, calculateDayStats, calculateWeekStats };

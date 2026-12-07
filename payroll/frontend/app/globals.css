@@ -233,6 +233,19 @@ html.light .payroll-app-shell :is(.text-zinc-400, .text-zinc-500) {
   color: #625e57 !important;
 }
 
+/* Placeholders: zinc-400/500/600 are tuned for dark fields and drop to about
+ * 2.5:1 on the light canvas. Use the light muted text colour (5.9:1 on
+ * #fffdfa) so hints like "No limit" stay readable (WCAG 1.4.3). Dark is
+ * unchanged. */
+html.light .payroll-app-shell :is(
+  [class~="placeholder:text-zinc-400"],
+  [class~="placeholder:text-zinc-500"],
+  [class~="placeholder:text-zinc-600"]
+)::placeholder {
+  color: #625e57 !important;
+  opacity: 1;
+}
+
 html.light .payroll-app-shell :is(
   .border-zinc-600,
   [class~="border-zinc-600/50"],
@@ -305,6 +318,36 @@ html.light .payroll-app-shell :is(
   .text-red-500
 ) {
   color: #b42318 !important;
+}
+
+/* Tinted alert surfaces (pay templates first). A dark semi-transparent tint
+ * over a light page turns muddy and drops text contrast below 4.5:1, so the
+ * light theme swaps these opt-in tone classes for pale solid surfaces. The
+ * text inside keeps the semantic remaps above (all >= 5.4:1 on these). Opt-in
+ * by class, so no other page changes. */
+html.light .payroll-app-shell .pt-tone-error {
+  background-color: #fdf0ee !important;
+  border-color: #e2a79f !important;
+}
+
+html.light .payroll-app-shell .pt-tone-warning {
+  background-color: #fdf6e7 !important;
+  border-color: #dcb672 !important;
+}
+
+html.light .payroll-app-shell .pt-tone-success {
+  background-color: #ecf7f3 !important;
+  border-color: #8cc7b5 !important;
+}
+
+/* Invalid pay template fields: red-400 is 2.8:1 on the light canvas; the
+ * border must reach 3:1 (WCAG 1.4.11). */
+html.light .payroll-app-shell .pt-field[aria-invalid="true"] {
+  border-color: #b42318 !important;
+}
+
+html.light .payroll-app-shell .pt-tone-warning :is(button, a):hover {
+  background-color: #f6e6c4 !important;
 }
 
 html.light .payroll-app-shell :is(.text-blue-300, .text-blue-400, .text-blue-500, .text-cyan-400) {

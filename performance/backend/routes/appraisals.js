@@ -61,6 +61,7 @@ const {
   validateDesign,
   templateSnapshot
 } = require('../services/appraisalCycleDesignService');
+const { validateCycleDates } = require('../services/appraisalCycleDateRules');
 const {
   getCustomQuestionMap,
   validateCycleResponseValue,
@@ -831,59 +832,29 @@ const CALIBRATION_PENDING_STATUSES = ['calibration_pending', 'calibration_in_pro
 const FINAL_REVIEW_ALLOWED_STATUSES = ['final_review_pending', 'calibration_completed'];
 const FINAL_REVIEW_PENDING_STATUSES = ['final_review_pending', 'calibration_completed'];
 
+// Returns every configuration problem at once as { field, code, message, dates }.
+// Date rules live in services/appraisalCycleDateRules.js (mirrored in the frontend).
 function validateCycleConfiguration(input = {}) {
-  const errors = [];
-  if (input.responseDeadlines) {
-    const selfDue = Date.parse(input.responseDeadlines.selfAssessmentDue);
-    const managerDue = Date.parse(input.responseDeadlines.managerReviewDue);
-    if (!Number.isFinite(selfDue) || !Number.isFinite(managerDue) || managerDue <= selfDue) {
-      errors.push('Employee and manager response deadlines must be valid, with the manager deadline after the employee deadline');
-    }
-  }
-  const periodStart = new Date(input.periodStart);
-  const periodEnd = new Date(input.periodEnd);
-  if (Number.isNaN(periodStart.getTime()) || Number.isNaN(periodEnd.getTime()) || periodEnd < periodStart) {
-    errors.push('Evaluation period start and end dates are invalid');
-    return errors;
-  }
-
-  const orderedPhases = ['goalSetting', 'selfAssessment', 'managerReview', 'calibration', 'finalReview'];
-  let previousEnd = null;
-  let previousPhase = null;
-  for (const phaseName of orderedPhases) {
-    const phase = input.phases?.[phaseName];
-    if (!phase?.startDate && !phase?.endDate) continue;
-    const start = new Date(phase.startDate);
-    const end = new Date(phase.endDate);
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
-      errors.push(`${phaseName} requires a valid start date before its end date`);
-      continue;
-    }
-    // Explicit response deadlines let reviewers work on early submissions.
-    // Submission authorization still requires the employee response first.
-    const parallelResponseWindows = phaseName === 'managerReview' && previousPhase === 'selfAssessment'
-      && input.responseDeadlines && start >= new Date(input.phases.selfAssessment.startDate);
-    if (previousEnd && start < previousEnd && !parallelResponseWindows) {
-      errors.push(`${phaseName} cannot overlap the preceding phase`);
-    }
-    previousEnd = end;
-    previousPhase = phaseName;
-  }
-
-  const selfStartsAt = input.phases?.selfAssessment?.startDate
-    ? new Date(input.phases.selfAssessment.startDate)
-    : null;
-  if (selfStartsAt && !Number.isNaN(selfStartsAt.getTime()) && periodEnd > selfStartsAt) {
-    errors.push('The evaluation period must end before self-assessment opens so goal evidence has a stable cutoff');
-  }
-
+  const errors = validateCycleDates(input);
   const okrWeight = Number(input.okrWeight ?? 40);
   if (!Number.isFinite(okrWeight) || okrWeight < 0 || okrWeight > 100) {
-    errors.push('OKR weight must be between 0 and 100');
+    errors.push({ field: 'okrWeight', code: 'OKR_WEIGHT_RANGE', message: 'Goals weight must be between 0 and 100.', dates: {} });
   }
   const designResult = validateDesign(input.workflowDefinition || cloneBuiltInTemplate().design);
-  errors.push(...designResult.errors);
+  errors.push(...designResult.errors.map((message) => ({ field: 'workflowDefinition', code: 'DESIGN_INVALID', message, dates: {} })));
   return errors;
+}
+
+// Keeps the legacy `error` (first message) and `errors` (strings) fields so
+// older clients still work, and adds `fieldErrors` for inline display.
+function cycleConfigurationErrorResponse(errors) {
+  return {
+    success: false,
+    code: 'CYCLE_CONFIGURATION_INVALID',
+    error: errors[0].message,
+    errors: errors.map((item) => item.message),
+    fieldErrors: errors
+  };
 }
 
 function getCycleDesign(cycle) {
@@ -1826,7 +1797,7 @@ router.post('/cycles', requireAuth, requireLaunchAccess, validateCvLaunchPolicy,
     const designResult = validateDesign(req.body?.workflowDefinition || cloneBuiltInTemplate().design);
     const configurationErrors = validateCycleConfiguration({ ...req.body, workflowDefinition: designResult.design });
     if (configurationErrors.length > 0) {
-      return res.status(400).json({ success: false, error: configurationErrors[0], errors: configurationErrors });
+      return res.status(400).json(cycleConfigurationErrorResponse(configurationErrors));
     }
 
     // SCOPE VALIDATION
@@ -1994,7 +1965,7 @@ router.put('/cycles/:cycleId', requireAuth, requireManager, async (req, res) => 
     };
     const configurationErrors = validateCycleConfiguration(proposedConfiguration);
     if (configurationErrors.length > 0) {
-      return res.status(400).json({ success: false, error: configurationErrors[0], errors: configurationErrors });
+      return res.status(400).json(cycleConfigurationErrorResponse(configurationErrors));
     }
 
     // Update fields

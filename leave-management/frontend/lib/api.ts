@@ -1,4 +1,5 @@
 import axios, { AxiosError, AxiosInstance } from 'axios';
+import type { Holiday, HolidayImportRow, HolidayPresetResult, PublicHoliday, PublicHolidayInput } from '@/types';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5002/api';
 
@@ -89,6 +90,52 @@ export const leaveRequestsApi = {
     return response.data;
   },
 
+  preview: async (params: { startDate: string; endDate: string }): Promise<{
+    numberOfDays: number;
+    excludedHolidays: { name: string; date: string }[];
+  }> => {
+    const response = await api.get('/leave-requests/preview', { params });
+    return response.data;
+  },
+
+  getHolidayOvercharges: async (year?: number): Promise<{
+    year: number;
+    overcharges: Array<{
+      requestId: string;
+      userId: string;
+      userName?: string;
+      userEmail?: string;
+      leaveTypeName?: string;
+      leaveType: string;
+      startDate: string;
+      endDate: string;
+      status: string;
+      chargedDays: number;
+      correctDays: number;
+      overchargedDays: number;
+      excludedHolidays: { name: string; date: string }[];
+    }>;
+    totalOverchargedDays: number;
+  }> => {
+    const response = await api.get('/leave-requests/holiday-overcharges', { params: year ? { year } : undefined });
+    return response.data;
+  },
+
+  correctHolidayCharge: async (id: string): Promise<{ requestId: string; previousDays: number; numberOfDays: number; daysReturned: number }> => {
+    const response = await api.post(`/leave-requests/${encodeURIComponent(id)}/holiday-correction`);
+    return response.data;
+  },
+
+  getRelievers: async (): Promise<{ requirement: 'off' | 'optional' | 'required'; colleagues: { userId: string; name: string }[]; unavailable?: boolean }> => {
+    const response = await api.get('/leave-requests/relievers');
+    return response.data;
+  },
+
+  getRelieverLeave: async (userId: string, params: { startDate: string; endDate: string }): Promise<{ onLeave: boolean }> => {
+    const response = await api.get(`/leave-requests/relievers/${encodeURIComponent(userId)}/leave`, { params });
+    return response.data;
+  },
+
   getApprovals: async (params?: Record<string, string | number>) => {
     const response = await api.get('/leave-requests/approvals', { params });
     return response.data;
@@ -118,6 +165,18 @@ export const leaveRequestsApi = {
     return response.data;
   },
 
+  getApprovalRoute: async (teamId?: string) => {
+    const response = await api.get('/leave-requests/approval-route', {
+      params: teamId ? { teamId } : undefined,
+    });
+    return response.data;
+  },
+
+  getEmployeesWithoutLineManager: async () => {
+    const response = await api.get('/leave-requests/reporting-lines/no-line-manager');
+    return response.data;
+  },
+
   getById: async (id: string) => {
     const response = await api.get(`/leave-requests/${id}`);
     return response.data;
@@ -129,6 +188,8 @@ export const leaveRequestsApi = {
     endDate: string;
     reason?: string;
     teamId?: string;
+    relieverUserId?: string;
+    handoverNote?: string;
   }) => {
     const response = await api.post('/leave-requests', data);
     return response.data;
@@ -271,24 +332,51 @@ export const leavePoliciesApi = {
     return response.data;
   },
 
-  getHolidays: async (year?: number) => {
+  getHolidays: async (year?: number): Promise<{ year: number; holidayCalendar: string | null; holidays: Holiday[] }> => {
     const response = await api.get('/leave-policies/holidays', { params: { year } });
     return response.data;
   },
 
-  addHoliday: async (date: string, name: string, isRecurring?: boolean) => {
+  /** replaceOneOffs: a yearly holiday replaces one-off holidays on the same day (after a 409 ONE_OFF_CONFLICT). */
+  addHoliday: async (date: string, name: string, isRecurring?: boolean, options: { replaceOneOffs?: boolean } = {}): Promise<{ success: boolean; holiday: PublicHoliday; replaced: PublicHoliday[] }> => {
     const response = await api.post('/leave-policies/holidays', {
       date,
       name,
       isRecurring,
+      ...(options.replaceOneOffs ? { replaceOneOffs: true } : {}),
     });
     return response.data;
   },
 
+  updateHoliday: async (holidayId: string, updates: Partial<PublicHolidayInput> & { replaceOneOffs?: boolean }): Promise<{ success: boolean; holiday: PublicHoliday; replaced: PublicHoliday[] }> => {
+    const response = await api.put(`/leave-policies/holidays/${encodeURIComponent(holidayId)}`, updates);
+    return response.data;
+  },
+
+  deleteHoliday: async (holidayId: string): Promise<{ success: boolean }> => {
+    const response = await api.delete(`/leave-policies/holidays/${encodeURIComponent(holidayId)}`);
+    return response.data;
+  },
+
+  /** @deprecated For older clients: deletes the first holiday saved on exactly that date (a yearly holiday only matches its saved year). Use deleteHoliday(id). */
   removeHoliday: async (date: string) => {
     const response = await api.delete('/leave-policies/holidays', {
       data: { date },
     });
+    return response.data;
+  },
+
+  previewHolidayImport: async (year: number, csv: string): Promise<{ rows: HolidayImportRow[] }> => {
+    const response = await api.post('/leave-policies/holidays/import/preview', { year, csv });
+    return response.data;
+  },
+  importHolidays: async (year: number, csv: string): Promise<{ added: PublicHoliday[] }> => {
+    const response = await api.post('/leave-policies/holidays/import', { year, csv });
+    return response.data;
+  },
+  /** Adds Nigeria's federal public holidays for a year. Safe to repeat: existing dates are skipped. */
+  applyNigeriaPreset: async (year: number): Promise<HolidayPresetResult> => {
+    const response = await api.post('/leave-policies/holidays/presets/ng', { year });
     return response.data;
   },
 

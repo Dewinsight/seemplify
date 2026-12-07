@@ -26,7 +26,47 @@ function normalizeMembership(membership) {
   };
 }
 
-async function fetchOrganizationRoster(organizationId) {
+function normalizeDirectoryTeam(team) {
+  const id = String(team.id || team.teamId || team._id || '');
+  return {
+    id,
+    name: String(team.name || 'Team'),
+    // parentTeamId and managerId come straight from Seemplify Identity's
+    // reconciliation payload (Team.parentTeam / Team.manager). managerId is an
+    // Identity account id; memberSubjects are OIDC subjects.
+    parentTeamId: team.parentTeamId ? String(team.parentTeamId) : null,
+    managerId: team.managerId ? String(team.managerId) : null,
+    departmentId: team.departmentId ? String(team.departmentId) : null,
+    memberSubjects: Array.isArray(team.members)
+      ? team.members
+        .filter((member) => !member.status || member.status === 'active')
+        .map((member) => String(member.idpSubject || member.subjectId || ''))
+        .filter(Boolean)
+      : [],
+    // Active members holding an approval role in this team (Identity
+    // Team.members[].role), keyed by OIDC subject.
+    approverRoles: Array.isArray(team.members)
+      ? team.members
+        .filter((member) => (!member.status || member.status === 'active') &&
+          ['line_manager', 'team_lead'].includes(member.role))
+        .map((member) => ({ subject: String(member.idpSubject || member.subjectId || ''), role: member.role }))
+        .filter((member) => member.subject)
+      : [],
+  };
+}
+
+function normalizeDirectoryDepartment(department) {
+  const id = String(department.id || department._id || '');
+  return {
+    id,
+    name: String(department.name || 'Department'),
+    parentDepartmentId: department.parentDepartmentId ? String(department.parentDepartmentId) : null,
+    // Identity account id of Organization.departments[].headAccount.
+    headAccountId: department.headAccountId ? String(department.headAccountId) : null,
+  };
+}
+
+async function fetchOrganizationDirectory(organizationId) {
   const body = { organizationId };
   const serialized = JSON.stringify(body);
   const timestamp = new Date().toISOString();
@@ -58,9 +98,23 @@ async function fetchOrganizationRoster(organizationId) {
     throw new Error('Identity Provider roster response did not contain memberships');
   }
 
-  return snapshot.memberships
-    .map(normalizeMembership)
-    .filter((membership) => membership.userId && ['active', 'scheduled_exit'].includes(membership.status));
+  return {
+    memberships: snapshot.memberships
+      .map(normalizeMembership)
+      .filter((membership) => membership.userId && ['active', 'scheduled_exit'].includes(membership.status)),
+    teams: Array.isArray(snapshot.teams)
+      ? snapshot.teams.map(normalizeDirectoryTeam).filter((team) => team.id)
+      : [],
+    // Present only once Identity's reconcile payload includes departments.
+    departments: Array.isArray(snapshot.departments)
+      ? snapshot.departments.map(normalizeDirectoryDepartment).filter((department) => department.id)
+      : null,
+  };
+}
+
+async function fetchOrganizationRoster(organizationId) {
+  const directory = await fetchOrganizationDirectory(organizationId);
+  return directory.memberships;
 }
 
 async function findRosterMember(organizationId, userId) {
@@ -69,7 +123,10 @@ async function findRosterMember(organizationId, userId) {
 }
 
 module.exports = {
+  fetchOrganizationDirectory,
   fetchOrganizationRoster,
+  normalizeDirectoryTeam,
+  normalizeDirectoryDepartment,
   findRosterMember,
   normalizeMembership,
 };

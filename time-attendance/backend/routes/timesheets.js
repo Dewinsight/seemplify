@@ -4,7 +4,7 @@ const { requireAuth, requireOrganization, isHRAdmin, isDepartmentHead, getDepart
 const { Timesheet, TimeEntry, AttendancePolicy, EmployeeRoster, LeaveSnapshot, PublicHolidaySnapshot, Shift, SchedulePublication } = require('../models');
 const { startOfWeek, endOfWeek, getISOWeek, getYear, format, parseISO, eachDayOfInterval } = require('date-fns');
 const { generateTimesheetExcelReport } = require('../services/timesheetExportService');
-const { calculatePeriod, canRecalculateTimesheet } = require('../services/timeCalculationService');
+const { SESSION_PAIRING_WINDOW_MS, calculatePeriod, canRecalculateTimesheet } = require('../services/timeCalculationService');
 const { createNotification } = require('../services/notificationService');
 const { syncTimesheetExceptions } = require('../services/exceptionService');
 const { resolveCalculationPolicy } = require('../services/rulePackService');
@@ -400,7 +400,12 @@ async function refreshTimesheetEntries(timesheet, suppliedPolicy = null, options
         TimeEntry.find({
             userId: timesheet.userId,
             organizationId: timesheet.organizationId,
-            timestamp: { $gte: timesheet.startDate, $lte: timesheet.endDate },
+            // Pair sessions that cross the period boundary; calculatePeriod
+            // only counts sessions whose clock-in falls inside the period.
+            timestamp: {
+                $gte: new Date(new Date(timesheet.startDate).getTime() - SESSION_PAIRING_WINDOW_MS),
+                $lte: new Date(new Date(timesheet.endDate).getTime() + SESSION_PAIRING_WINDOW_MS),
+            },
         }).sort({ timestamp: 1 }).lean(),
         EmployeeRoster.findOne({ organizationId: timesheet.organizationId, userId: timesheet.userId }).lean(),
     ]);

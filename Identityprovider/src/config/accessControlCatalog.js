@@ -572,6 +572,11 @@ const hrManagerGrants = PRODUCT_PERMISSION_CATALOG.map((entry) => allExcept(
   HR_MANAGER_TOP_LEVEL_EXCLUSIONS[entry.appId] || []
 ))
 
+export const PAYROLL_FINANCE_ROLE_KEY = 'payroll_finance'
+export const PAYROLL_FINANCE_PERMISSIONS = Object.freeze([
+  'payrollrun:view', 'payrollrun:approve', 'payslip:view:all', 'report:view:all', 'report:export'
+])
+
 export const DEFAULT_ACCESS_ROLES = Object.freeze([
   {
     key: 'organization_owner',
@@ -668,6 +673,20 @@ export const DEFAULT_ACCESS_ROLES = Object.freeze([
       grant('performance-management', ['okr:view:department', 'goal:assign:department']),
       grant('approver', ['projects.review.coe', 'dashboard.review', 'scoring.manage'])
     ],
+    denies: [],
+    locked: true
+  },
+  {
+    // SS-16 phase 4: the finance level of a payroll approval policy ("HR
+    // reviews, Finance approves"). Assigned to a member explicitly (no source
+    // role); payroll reads the `payroll_finance` role key. It reviews and
+    // approves runs and reads payroll reports, and nothing that changes pay.
+    key: PAYROLL_FINANCE_ROLE_KEY,
+    name: 'Payroll finance approver',
+    description: 'Reviews and approves payroll runs and reads payroll reports. Cannot change salaries, pay inputs, pay templates, tax or payroll settings.',
+    sourceOrganizationRoles: [],
+    sourceTeamRoles: [],
+    grants: [grant('payroll-management', PAYROLL_FINANCE_PERMISSIONS)],
     denies: [],
     locked: true
   }

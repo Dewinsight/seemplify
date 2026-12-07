@@ -480,6 +480,37 @@ const PayrollProfileSchema = new Schema({
     reviewReason: String
   },
 
+  // ===== PAY TEMPLATE (SS-16 phase 3, build spec section 4.3) =====
+  // Written only by services/PaySetupService.js, which validates payInputs
+  // against the template's employee-scope InputDefs and, on a replica set,
+  // writes the template's assignment guard in the same transaction (so an
+  // assignment and a template delete can never both commit).
+  payTemplate: {
+    templateId: { type: Schema.Types.ObjectId, ref: 'PayTemplate', default: undefined },
+    // The template version whose InputDefs the stored payInputs were checked against.
+    version: { type: Number, default: undefined },
+    assignedAt: { type: Date, default: undefined },
+    assignedBy: { type: String, default: undefined },
+  },
+  // Employee-scope template input values, keyed by InputDef key. Money is an
+  // exact decimal string ("500000.00"), never a float.
+  payInputs: { type: Schema.Types.Mixed, default: undefined },
+  // Prior-employer figures for this tax year (spec 4.3 / 5.3), decimal strings.
+  openingYtd: {
+    type: new Schema({
+      taxYear: { type: Number, required: true },
+      periods: { type: Number, required: true, min: 0, max: 11 },
+      taxable: { type: String, required: true },
+      tax: { type: String, required: true },
+    }, { _id: false }),
+    default: undefined,
+  },
+  // Bumped by every pay setup write; the editor sends the one it loaded so a
+  // stale form is a 409 instead of a silent overwrite.
+  paySetupRevision: { type: Number, default: 0 },
+  paySetupUpdatedAt: { type: Date, default: undefined },
+  paySetupUpdatedBy: { type: String, default: undefined },
+
   // ===== METADATA =====
   notes: String, // Internal notes (HR only)
   tags: [String], // For filtering/grouping
@@ -498,6 +529,7 @@ const PayrollProfileSchema = new Schema({
 PayrollProfileSchema.index({ userId: 1, organizationId: 1 }, { unique: true });
 PayrollProfileSchema.index({ organizationId: 1, status: 1 });
 PayrollProfileSchema.index({ organizationId: 1, employerEntityId: 1, status: 1 });
+PayrollProfileSchema.index({ organizationId: 1, 'payTemplate.templateId': 1 });
 PayrollProfileSchema.index({ 'employeeInfo.teamId': 1 });
 PayrollProfileSchema.index({ 'salaryGrade.gradeId': 1 });
 

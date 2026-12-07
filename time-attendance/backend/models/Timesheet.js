@@ -78,7 +78,7 @@ const DailyEntrySchema = new Schema({
                 'late_arrival', 'early_departure', 'long_break', 'no_clock_out', 'manual_entry',
                 'missed_break', 'missed_break_end', 'orphan_break_end', 'orphan_event',
                 'duplicate_session', 'overtime', 'insufficient_rest', 'geofence_failure',
-                'absence', 'leave_conflict',
+                'absence', 'leave_conflict', 'missed_clock_out',
             ],
         },
         description: String,
@@ -411,10 +411,12 @@ TimesheetSchema.methods.calculateSummary = function () {
 };
 
 // Static method to find or create current week timesheet
-TimesheetSchema.statics.findOrCreateCurrentPeriod = async function (userId, organizationId, userInfo, policy = {}) {
+// `date` picks the period to find or create; it defaults to today so existing
+// callers keep their behaviour. A missed clock-out can fall in an earlier period.
+TimesheetSchema.statics.findOrCreateCurrentPeriod = async function (userId, organizationId, userInfo, policy = {}, date = new Date()) {
     const { getPeriodBounds, enumerateLocalDates } = require('../services/timeCalculationService');
     const period = getPeriodBounds(
-        new Date(),
+        date,
         policy.timesheetSettings?.periodType || 'weekly',
         policy.timezone || userInfo.timezone || 'UTC'
     );

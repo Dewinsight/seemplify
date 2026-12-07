@@ -12,7 +12,7 @@ function signingSecret() {
 }
 
 async function queuePayrollReadyEvent(run, actorId) {
-  if (!hubUrl()) return null;
+  if (!hubUrl() || run?.engine === 'templates') return null;
   const eventId = `payroll-ready:${String(run.organizationId)}:${String(run._id)}:${revision(run)}`;
   const envelope = {
     id: eventId, name: 'payroll.run_ready_for_review.v1', schemaVersion: 1,
@@ -35,7 +35,8 @@ async function queuePayrollReadyEvent(run, actorId) {
 
 async function reconcilePendingPayrollEvents(limit = 100) {
   if (!hubUrl()) return 0;
-  const runs = await PayrollRun.find({ status: 'pending_approval' }).sort({ updatedAt: 1 }).limit(limit);
+  // Pay template runs are approved in Payroll approvals, never by the hub (SS-16 phase 4, review N-B).
+  const runs = await PayrollRun.find({ status: 'pending_approval', engine: { $ne: 'templates' } }).sort({ updatedAt: 1 }).limit(limit);
   for (const run of runs) {
     const submitted = [...(run.approvals || [])].reverse().find(item => item.status === 'submitted');
     await queuePayrollReadyEvent(run, String(submitted?.actionBy || run.createdBy || 'payroll'));

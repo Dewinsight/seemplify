@@ -29,6 +29,8 @@ export type PayrollEmployerEntity = {
     payrollRunnable: boolean;
     mode: 'runnable' | 'preview_only' | 'blocked';
     blockingIssues: string[];
+    blockers?: { message: string; action: 'employer' | 'tax' }[];
+    warnings?: string[];
     taxPack?: {
       label?: string;
       calculationStatus?: string;

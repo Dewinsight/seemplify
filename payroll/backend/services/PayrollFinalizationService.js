@@ -98,7 +98,8 @@ class PayrollFinalizationService {
   }) {
     const finalizedAt = this.now();
     const claimedRun = await this.PayrollRun.findOneAndUpdate(
-      { _id: runId, organizationId, status: 'approved' },
+      // Pay template runs never finalize here (SS-16 phase 4, review N-A).
+      { _id: runId, organizationId, status: 'approved', engine: { $ne: 'templates' } },
       {
         $set: {
           status: 'finalizing',

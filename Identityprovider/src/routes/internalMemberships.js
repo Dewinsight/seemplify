@@ -87,9 +87,30 @@ router.post('/reconcile', async (req, res) => {
     organization: { id: organization._id.toString(), name: organization.name },
     generatedAt: new Date(),
     memberships,
-    teams: serializeReconciliationTeams(teams, organization)
+    teams: serializeReconciliationTeams(teams, organization),
+    departments: serializeReconciliationDepartments(organization)
   })
 })
+
+// Department hierarchy for downstream approval routing (SS-6). Additive.
+// headAccountId is null when there is no head or the head is no longer an
+// active member, so consumers never route to someone who has left.
+// <reconcile-departments>
+function serializeReconciliationDepartments(organization) {
+  const activeAccountIds = new Set((organization.members || [])
+    .filter(member => member.status === 'active')
+    .map(member => String(member.account?._id || member.account)))
+  return (organization.departments || []).map(department => {
+    const head = department.headAccount ? String(department.headAccount._id || department.headAccount) : null
+    return {
+      id: String(department._id),
+      name: department.name,
+      parentDepartmentId: department.parentDepartment ? String(department.parentDepartment) : null,
+      headAccountId: head && activeAccountIds.has(head) ? head : null,
+    }
+  })
+}
+// </reconcile-departments>
 
 function memberData(account, organization, member, extra = {}) {
   return {

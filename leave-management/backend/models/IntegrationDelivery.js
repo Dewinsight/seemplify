@@ -11,9 +11,8 @@ const IntegrationDeliverySchema = new mongoose.Schema({
   },
   endpoint: { type: String, required: true },
   payload: { type: mongoose.Schema.Types.Mixed, required: true },
-  // Time Attendance uses the stable leave signature stored here. Performance
-  // is signed immediately before each attempt because its timestamp is part of
-  // the signature and must stay inside the receiver's replay window.
+  // Preserve the queued signature for older readers. Delivery signs the
+  // serialized body using the current integration secret on each attempt.
   signature: { type: String, default: '' },
   status: { type: String, enum: ['pending', 'delivering', 'delivered', 'failed', 'dead'], default: 'pending', index: true },
   attempts: { type: Number, default: 0 },

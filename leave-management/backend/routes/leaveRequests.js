@@ -16,10 +16,19 @@ const {
 } = require('../middleware');
 const {
   calculateLeaveDays,
+  isRangeTooLong,
+  MAX_RANGE_DAYS,
+  calculateLeaveDayBreakdown,
   validateLeaveDates,
   findApprover,
 } = require('../services/leaveCalculations');
 const {
+  toApprovalRouteRecord,
+  listEmployeesWithoutLineManager,
+} = require('../services/approvalRouting');
+const { isOrganizationHr, subjectsUnderAuthority } = require('../services/leaveDecisionAuthority');
+const {
+  logAudit,
   logLeaveRequestCreated,
   logLeaveRequestApproved,
   logLeaveRequestRejected,
@@ -28,7 +37,9 @@ const {
 const emailService = require('../services/emailService');
 const { queueLeaveEvent } = require('../services/attendanceIntegrationService');
 const { normalizeLeaveTypeKey } = require('../services/leaveEntitlementService');
-const { fetchOrganizationRoster } = require('../services/rosterService');
+const { fetchOrganizationDirectory, fetchOrganizationRoster } = require('../services/rosterService');
+const { findHolidayOvercharges, CHARGED_STATUSES } = require('../services/holidayOverchargeService');
+const { findRelieverLeave, listColleagues, relieverRequirement, resolveReliever } = require('../services/relieverService');
 const { buildCalendarAnalytics, daysInRange } = require('../services/calendarAnalyticsService');
 const {
   persistLeaveRequestAndBalance,
@@ -38,6 +49,24 @@ const {
 // Apply auth and org middleware to all routes
 router.use(requireAuth);
 router.use(requireOrganization);
+
+// Employees the signed-in user manages (teams and teams below them, plus
+// departments they head), from the Identity directory; falls back to the
+// direct reports in their own signed team claims if Identity is unavailable.
+async function decisionScope(req, userinfo) {
+  try {
+    const directory = await fetchOrganizationDirectory(req.organizationId);
+    return subjectsUnderAuthority({ actorId: req.user.id, userinfo, organizationId: req.organizationId, directory });
+  } catch (error) {
+    console.warn('Approval queue: Identity directory unavailable, using signed team claims only:', error.message);
+    const subjects = new Set();
+    for (const team of userinfo?.teams || []) {
+      if (team.organizationId !== req.organizationId || !['line_manager', 'team_lead'].includes(team.role)) continue;
+      (team.directReports || []).forEach((id) => { if (String(id) !== String(req.user.id)) subjects.add(String(id)); });
+    }
+    return subjects;
+  }
+}
 
 function collectLineManagerRecipients(userinfo, organizationId, teamId, requesterId) {
   const teams = (userinfo?.teams || []).filter(team => {
@@ -69,6 +98,15 @@ function collectLineManagerRecipients(userinfo, organizationId, teamId, requeste
   }
 
   return Array.from(recipientsByEmail.values());
+}
+
+async function runPostSaveEffect(label, leaveRequest, effect) {
+  try {
+    await effect();
+  } catch (error) {
+    // Request id, message and stack only: no requester name or email in logs.
+    console.error(`Leave request ${leaveRequest._id} saved but ${label} failed:`, error?.stack || error?.message);
+  }
 }
 
 // Get all leave requests for current user
@@ -112,49 +150,23 @@ router.get('/approvals',
   asyncHandler(async (req, res) => {
     const { page = 1, limit = 20 } = req.query;
 
-    // Build query based on user's approval capabilities
     const userinfo = req.user?.userinfo || req.user;
     const query = {
       organizationId: req.organizationId,
       status: 'pending',
     };
 
-    // If user has full org permissions, show all pending
-    if (req.hasFullAccess || (!req.hasCentralAuthorization && (req.organizationRole === 'admin' || req.organizationRole === 'hr_manager'))) {
-      // Show all pending requests for org
-    } else if (req.hasDepartmentHeadAccess) {
-      query.userId = { $in: req.scopedEmployeeIds || [] };
-    } else if (req.hasTeamPermission) {
-      // Show only requests from team members (direct reports + sub-team members)
-      const userTeams = (userinfo.teams || []).filter(
-        t => t.organizationId === req.organizationId && 
-             (t.role === 'line_manager' || t.role === 'team_lead')
-      );
-      
-      // Collect all direct reports from teams where user is manager
-      const directReports = new Set();
-      
-      for (const team of userTeams) {
-        // Add direct reports from this team
-        if (team.directReports && Array.isArray(team.directReports)) {
-          team.directReports.forEach(id => directReports.add(id));
-        }
-        
-        // Also check if user is manager of this team (even if directReports not populated)
-        if (team.isManager && team.managerId === req.user.id) {
-          // Get all members of this team and sub-teams
-          // We'll need to query the IdP API or use team claims
-          // For now, use directReports if available
-        }
-      }
-
-      if (directReports.size > 0) {
-        query.userId = { $in: Array.from(directReports) };
-      } else {
-        // Also check by assigned approver (for cases where directReports might not be in claims)
-        // If user is assigned as approver, show those requests
-        query['assignedApprover.userId'] = req.user.id;
-      }
+    // SS-6: the queue follows the same rule as approve/reject
+    // (services/leaveDecisionAuthority.js), so nobody sees a request they
+    // cannot act on, and never their own.
+    query.userId = { $ne: req.user.id };
+    if (!isOrganizationHr(userinfo, req.organizationId)) {
+      const scope = await decisionScope(req, userinfo);
+      query.$or = [
+        { 'approvalRoute.approverId': req.user.id },
+        { 'assignedApprover.userId': req.user.id },
+      ];
+      if (scope.size > 0) query.$or.push({ userId: { $in: Array.from(scope) } });
     }
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -207,11 +219,13 @@ router.get('/team',
         }
       }
 
+      for (const subject of await decisionScope(req, userinfo)) directReports.add(subject);
+      query.$or = [
+        { 'approvalRoute.approverId': req.user.id },
+        { 'assignedApprover.userId': req.user.id },
+      ];
       if (directReports.size > 0) {
-        query.userId = { $in: Array.from(directReports) };
-      } else {
-        // Fallback: check by assigned approver
-        query['assignedApprover.userId'] = req.user.id;
+        query.$or.push({ userId: { $in: Array.from(directReports) } });
       }
       }
     }
@@ -350,6 +364,202 @@ router.get('/calendar', asyncHandler(async (req, res) => {
   res.json({ requests });
 }));
 
+// SS-6: who will approve the signed-in employee's next request.
+// Uses exactly the same resolver as POST / so the preview cannot disagree
+// with the routing stored on submission.
+router.get('/approval-route', asyncHandler(async (req, res) => {
+  const userinfo = req.user?.userinfo || req.user;
+  const teamId = req.query.teamId ? String(req.query.teamId) : null;
+  const assignment = await findApprover(req.user.id, req.organizationId, userinfo, teamId);
+  res.json({ route: toApprovalRouteRecord(assignment.route) });
+}));
+
+// HR: Seemplify Identity members.manage in this organization (legacy tokens
+// without the central permission matrix: owner/admin/hr_manager). Same
+// definition as approval decisions (services/leaveDecisionAuthority.js).
+function hasOrganizationHrAccess(req) {
+  return isOrganizationHr(req.user?.userinfo || req.user, req.organizationId);
+}
+
+// SS-6: HR-only list of employees whose requests do not reach a line manager.
+router.get('/reporting-lines/no-line-manager',
+  requireLeavePermission('view_all_leaves'),
+  asyncHandler(async (req, res) => {
+    if (!hasOrganizationHrAccess(req)) {
+      return res.status(403).json({
+        error: 'HR or organization administrator access required',
+        code: 'PERMISSION_DENIED',
+      });
+    }
+
+    let directory;
+    try {
+      directory = await fetchOrganizationDirectory(req.organizationId);
+    } catch (error) {
+      throw new AppError('Seemplify Identity is unavailable. Try again shortly.', 503, 'IDP_UNAVAILABLE');
+    }
+
+    const employees = listEmployeesWithoutLineManager(directory);
+    res.json({
+      organizationId: req.organizationId,
+      totalMembers: directory.memberships.length,
+      employees,
+    });
+  })
+);
+// Preview how many days a request would deduct, using the organization's
+// working days, timezone and holidays (SS-3).
+router.get('/preview', asyncHandler(async (req, res) => {
+  const { startDate, endDate } = req.query;
+
+  if (!startDate || !endDate) {
+    throw new AppError('startDate and endDate are required', 400, 'INVALID_PARAMS');
+  }
+  if (Number.isNaN(new Date(startDate).getTime()) || Number.isNaN(new Date(endDate).getTime())) {
+    throw new AppError('startDate and endDate must be valid dates', 400, 'INVALID_PARAMS');
+  }
+  if (new Date(startDate) > new Date(endDate)) {
+    throw new AppError('Start date must be before or equal to end date', 400, 'INVALID_PARAMS');
+  }
+  if (isRangeTooLong(startDate, endDate)) {
+    throw new AppError(`Leave dates can span at most ${MAX_RANGE_DAYS} days`, 400, 'RANGE_TOO_LONG');
+  }
+
+  const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
+  const { numberOfDays, excludedHolidays } = calculateLeaveDayBreakdown(startDate, endDate, policy);
+
+  res.json({ numberOfDays, excludedHolidays });
+}));
+
+// List charged requests that included a holiday and were deducted too many
+// days, so HR can correct balances (SS-3).
+router.get('/holiday-overcharges', requireLeavePermission('manage_leaves'), asyncHandler(async (req, res) => {
+  const year = req.query.year ? Number(req.query.year) : new Date().getUTCFullYear();
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+    throw new AppError('year must be between 2000 and 2100', 400, 'INVALID_PARAMS');
+  }
+  const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
+  const requests = await LeaveRequest.find({
+    organizationId: req.organizationId,
+    status: { $in: CHARGED_STATUSES },
+    startDate: { $gte: new Date(Date.UTC(year, 0, 1)), $lt: new Date(Date.UTC(year + 1, 0, 1)) },
+  })
+    .select('userId userName userEmail leaveType leaveTypeName startDate endDate numberOfDays status')
+    .sort({ startDate: -1 })
+    .lean();
+
+  const overcharges = findHolidayOvercharges(requests, policy);
+  res.json({
+    year,
+    overcharges,
+    totalOverchargedDays: overcharges.reduce((sum, item) => sum + item.overchargedDays, 0),
+  });
+}));
+
+// HR corrects one request charged for a holiday: the request's day count and the
+// balance change together, once, with an audit entry, and the request drops off
+// the Holiday corrections list (SS-3 review).
+router.post('/:id/holiday-correction', requireLeavePermission('manage_leaves'), asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new AppError('Leave request not found', 404, 'REQUEST_NOT_FOUND');
+  const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
+
+  const { result } = await runWithTransactionFallback(async (session) => {
+    let requestQuery = LeaveRequest.findOne({ _id: req.params.id, organizationId: req.organizationId });
+    if (session) requestQuery = requestQuery.session(session);
+    const leaveRequest = await requestQuery;
+    if (!leaveRequest) throw new AppError('Leave request not found', 404, 'REQUEST_NOT_FOUND');
+    if (!CHARGED_STATUSES.includes(leaveRequest.status)) {
+      throw new AppError('Only pending or approved requests can be corrected', 409, 'NOTHING_TO_CORRECT');
+    }
+
+    const [correction] = findHolidayOvercharges([leaveRequest], policy);
+    if (!correction) throw new AppError('This request is already charged correctly', 409, 'NOTHING_TO_CORRECT');
+
+    let balanceQuery = LeaveBalance.findOne({
+      userId: leaveRequest.userId,
+      organizationId: leaveRequest.organizationId,
+      year: new Date(leaveRequest.startDate).getFullYear(),
+    });
+    if (session) balanceQuery = balanceQuery.session(session);
+    const balance = await balanceQuery;
+    if (!balance) throw new AppError('Leave balance not found', 404, 'BALANCE_NOT_FOUND');
+
+    if (leaveRequest.status === 'approved') balance.restoreBalance(leaveRequest.leaveType, correction.overchargedDays);
+    else balance.releaseReservation(leaveRequest.leaveType, correction.overchargedDays);
+
+    const details = `Holiday correction: ${correction.chargedDays} to ${correction.correctDays} days `
+      + `(${correction.excludedHolidays.map((holiday) => holiday.name || holiday.date).join(', ')})`;
+    const previousDays = leaveRequest.numberOfDays;
+    leaveRequest.numberOfDays = correction.correctDays;
+    leaveRequest.addAuditLog('updated', req.user.id, req.user.name, details);
+    await leaveRequest.save({ session });
+    try {
+      await balance.save({ session });
+    } catch (error) {
+      // Without a transaction, undo the request change so it is never corrected
+      // without its balance. A transaction rolls both back on its own.
+      if (!session) {
+        leaveRequest.numberOfDays = previousDays;
+        leaveRequest.auditLog.pop();
+        await leaveRequest.save();
+      }
+      throw error;
+    }
+    return { leaveRequest, correction, details };
+  }).catch((error) => {
+    // Two people correcting the same request at once: the second one loses.
+    if (error?.code === 112 || error?.codeName === 'WriteConflict' || error?.errorLabels?.includes?.('TransientTransactionError')) {
+      throw new AppError('This request was just corrected by someone else', 409, 'NOTHING_TO_CORRECT');
+    }
+    throw error;
+  });
+
+  await logAudit({
+    action: 'leave_request_updated',
+    resourceType: 'LeaveRequest',
+    resourceId: String(result.leaveRequest._id),
+    organizationId: req.organizationId,
+    performedBy: req.user.id,
+    performedByName: req.user.name,
+    performedByEmail: req.user.email,
+    details: `${result.details} for ${result.leaveRequest.userName || result.leaveRequest.userEmail}`,
+    req,
+  });
+
+  res.json({
+    requestId: String(result.leaveRequest._id),
+    previousDays: result.correction.chargedDays,
+    numberOfDays: result.correction.correctDays,
+    daysReturned: result.correction.overchargedDays,
+  });
+}));
+
+// Colleagues an employee can name as their reliever, and whether HR has made
+// it off, optional or required (SS-5). Only ids and names are shared.
+router.get('/relievers', asyncHandler(async (req, res) => {
+  const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
+  const requirement = relieverRequirement(policy);
+  if (requirement === 'off') return res.json({ requirement, colleagues: [] });
+  try {
+    const roster = await fetchOrganizationRoster(req.organizationId);
+    res.json({ requirement, colleagues: listColleagues(roster, req.user.id) });
+  } catch (error) {
+    // Identity unavailable: say so, so the form can explain instead of hiding the picker.
+    res.json({ requirement, colleagues: [], unavailable: true });
+  }
+}));
+
+// Whether a chosen reliever is already on leave during the dates (SS-5).
+router.get('/relievers/:userId/leave', asyncHandler(async (req, res) => {
+  const { startDate, endDate } = req.query;
+  if (!startDate || !endDate || Number.isNaN(new Date(startDate).getTime()) || Number.isNaN(new Date(endDate).getTime())) {
+    throw new AppError('startDate and endDate must be valid dates', 400, 'INVALID_PARAMS');
+  }
+  const periods = await findRelieverLeave(LeaveRequest, req.organizationId, req.params.userId, startDate, endDate);
+  // Only yes or no: a colleague's leave dates are not shared.
+  res.json({ onLeave: periods.length > 0 });
+}));
+
 // Get single leave request
 router.get('/:id', asyncHandler(async (req, res) => {
   const request = await LeaveRequest.findById(req.params.id);
@@ -363,8 +573,21 @@ router.get('/:id', asyncHandler(async (req, res) => {
     throw new AppError('Access denied', 403, 'ACCESS_DENIED');
   }
 
-  // Verify access (own request or has view permission)
-  if (request.userId !== req.user.id) {
+  const userinfo = req.user?.userinfo || req.user;
+  let directory = null;
+  try {
+    directory = await fetchOrganizationDirectory(req.organizationId);
+  } catch (error) {
+    console.warn('Leave request view: Identity directory unavailable, using signed claims only:', error.message);
+  }
+  // SS-6: one rule for approve, reject and the buttons shown here.
+  const decision = await canApproveLeaveForUser(req.user.id, request.userId, request.organizationId, userinfo, {
+    request,
+    directory,
+  });
+
+  // Verify access (own request, view permission, or someone who may decide it)
+  if (request.userId !== req.user.id && !decision.canApprove) {
     // Check if user has permission to view others' requests
     const centrallyScopedIds = new Set((req.teamPermissionRows || [])
       .flatMap((row) => row.directReports || row.directReportAccountIds || [])
@@ -379,8 +602,11 @@ router.get('/:id', asyncHandler(async (req, res) => {
       (!req.hasCentralAuthorization && (
         req.organizationRole === 'admin' ||
         req.organizationRole === 'hr_manager' ||
-        req.hasDepartmentHeadAccess ||
-        req.teamPermissions?.includes('view_team_leaves')
+        // Team/department viewers only see people they manage (previously
+        // any team permission exposed every request in the organization).
+        ((req.hasDepartmentHeadAccess || req.teamPermissions?.includes('view_team_leaves')) &&
+          (centrallyScopedIds.has(String(request.userId)) ||
+            (req.departmentHeadScope?.directReports || []).map(String).includes(String(request.userId))))
       ));
 
     if (!hasPermission) {
@@ -388,16 +614,12 @@ router.get('/:id', asyncHandler(async (req, res) => {
     }
   }
 
-  const userinfo = req.user?.userinfo || req.user;
-  const approvalCheck = request.status === 'pending'
-    ? await canApproveLeaveForUser(req.user.id, request.userId, request.organizationId, userinfo)
-    : { canApprove: false };
-
+  const canDecide = request.status === 'pending' && Boolean(decision.canApprove);
   res.json({
     request,
     permissions: {
-      canApprove: Boolean(approvalCheck.canApprove),
-      canReject: Boolean(approvalCheck.canApprove),
+      canApprove: canDecide,
+      canReject: canDecide,
     },
   });
 }));
@@ -419,6 +641,10 @@ router.post('/',
     const leaveTypeDefinition = policy.getLeaveType(leaveType);
     if (!leaveTypeDefinition) {
       throw new AppError('This leave type is not available for requests', 400, 'LEAVE_TYPE_NOT_AVAILABLE');
+    }
+
+    if (isRangeTooLong(startDate, endDate)) {
+      throw new AppError(`Leave dates can span at most ${MAX_RANGE_DAYS} days`, 400, 'RANGE_TOO_LONG');
     }
 
     // Validate dates
@@ -463,7 +689,30 @@ router.post('/',
       );
     }
 
-    // Find approver based on team hierarchy
+    // Reliever (SS-5): checked against the policy and the organization roster
+    const needsRoster = relieverRequirement(policy) !== 'off'
+      && (req.body.relieverUserId || relieverRequirement(policy) === 'required');
+    let relieverRoster = [];
+    if (needsRoster) {
+      try {
+        relieverRoster = await fetchOrganizationRoster(req.organizationId);
+      } catch (error) {
+        throw new AppError('We could not check your colleagues right now. Try again shortly.', 503, 'IDP_UNAVAILABLE');
+      }
+    }
+    const relieverCheck = resolveReliever({
+      policy,
+      roster: relieverRoster,
+      relieverUserId: req.body.relieverUserId,
+      requesterId: req.user.id,
+    });
+    if (relieverCheck.error) {
+      throw new AppError(relieverCheck.error, 400, relieverCheck.code);
+    }
+
+
+    // Find approver: line manager → manager of the team above → HR (SS-6).
+    // The preview endpoint (GET /approval-route) uses the same resolver.
     const userinfo = req.user?.userinfo || req.user;
     const approverAssignment = await findApprover(
       req.user.id,
@@ -471,12 +720,15 @@ router.post('/',
       userinfo,
       teamId
     );
+    const approvalRoute = toApprovalRouteRecord(approverAssignment.route);
 
     // Get user's team info
     const userTeam = (userinfo.teams || []).find(
       t => t.organizationId === req.organizationId &&
            (teamId ? t.id === teamId : true)
-    );
+    ) || (approverAssignment.route.startTeam
+      ? { id: approverAssignment.route.startTeam.id, name: approverAssignment.route.startTeam.name }
+      : null);
 
     // Create leave request
     const leaveRequest = new LeaveRequest({
@@ -494,6 +746,8 @@ router.post('/',
       endDate: new Date(endDate),
       numberOfDays,
       reason,
+      reliever: relieverCheck.reliever || undefined,
+      handoverNote: relieverCheck.reliever ? String(req.body.handoverNote || '').trim().slice(0, 1000) || undefined : undefined,
       timezone: policy.timezone,
       status: policy.requiresApprovalForType(leaveType) ? 'pending' : 'approved',
       assignedApprover: approverAssignment.approverId ? {
@@ -504,6 +758,7 @@ router.post('/',
         assignedAt: new Date(),
         assignmentType: approverAssignment.assignmentType,
       } : null,
+      approvalRoute,
     });
 
     // Add audit log
@@ -511,7 +766,7 @@ router.post('/',
       'created',
       req.user.id,
       req.user.name,
-      `Leave request created, assigned to ${approverAssignment.approverName || 'organization approver'}`
+      `Leave request created, assigned to ${approvalRoute.label} (${approvalRoute.rule})`
     );
 
     // Reserve balance for pending request
@@ -522,9 +777,11 @@ router.post('/',
     // standalone MongoDB topology used by the production core stack.
     await persistLeaveRequestAndBalance(leaveRequest, balance);
 
-    // Log audit
-    await logLeaveRequestCreated(leaveRequest, req.user, req);
-    if (leaveRequest.status === 'approved') await queueLeaveEvent(leaveRequest, 'leave.approved');
+    // The request is stored from here on: side effects are logged, never surfaced as a failure.
+    await runPostSaveEffect('audit log', leaveRequest, () => logLeaveRequestCreated(leaveRequest, req.user, req));
+    if (leaveRequest.status === 'approved') {
+      await runPostSaveEffect('attendance event', leaveRequest, () => queueLeaveEvent(leaveRequest, 'leave.approved'));
+    }
 
     // Email notifications
     if (policy.notifyApproversOnRequest && leaveRequest.status === 'pending') {
@@ -565,7 +822,8 @@ router.post('/',
         );
       }
     }
-    await emailService.sendLeaveRequestCreatedConfirmation(leaveRequest);
+    await runPostSaveEffect('confirmation email', leaveRequest, () => emailService.sendLeaveRequestCreatedConfirmation(leaveRequest));
+    if (leaveRequest.reliever?.userEmail) await runPostSaveEffect('reliever email', leaveRequest, () => emailService.sendRelieverAssigned(leaveRequest));
 
     res.status(201).json({
       success: true,
@@ -603,6 +861,7 @@ router.post('/:id/approve',
       }
     }
 
+    const approvalPolicy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
     const { result: approvedRequest } = await runWithTransactionFallback(async (session) => {
       // A failed transaction can leave the in-memory document dirty. Reload it
       // before the standalone retry so the operation starts from persisted state.
@@ -634,8 +893,20 @@ router.post('/:id/approve',
         throw new AppError('Leave balance not found', 404, 'BALANCE_NOT_FOUND');
       }
 
+      // Same rule as the Correct action: lower the charge only when a holiday
+      // caused the difference (SS-3 review). Other differences, such as a change of
+      // working days, are left for HR to decide.
+      const [holidayCorrection] = findHolidayOvercharges([requestToApprove], approvalPolicy);
+      if (holidayCorrection) {
+        balance.releaseReservation(requestToApprove.leaveType, holidayCorrection.overchargedDays);
+        requestToApprove.addAuditLog('updated', req.user.id, req.user.name,
+          `Holiday correction at approval: ${holidayCorrection.chargedDays} to ${holidayCorrection.correctDays} days `
+          + `(${holidayCorrection.excludedHolidays.map((holiday) => holiday.name || holiday.date).join(', ')})`);
+        requestToApprove.numberOfDays = holidayCorrection.correctDays;
+      }
+
       // Move from pending to used
-      balance.useBalance(leaveRequest.leaveType, leaveRequest.numberOfDays);
+      balance.useBalance(requestToApprove.leaveType, requestToApprove.numberOfDays);
 
       // Update request
       requestToApprove.status = 'approved';
@@ -645,11 +916,11 @@ router.post('/:id/approve',
         userEmail: req.user.email,
         approvedAt: new Date(),
         comment,
-        approvalType: approvalContext.reason === 'direct_report' || 
-                      approvalContext.reason === 'team_manager' || 
-                      approvalContext.reason === 'parent_team_manager' 
-                      ? (approvalContext.roleType === 'team_lead' ? 'team_lead' : 'line_manager') 
-                      : 'organization_role',
+        approvalType: approvalContext.reason === 'department_head' || approvalContext.roleType === 'department_head'
+          ? 'department_head'
+          : ['direct_report', 'team_manager', 'parent_team_manager', 'assigned_approver'].includes(approvalContext.reason)
+            ? (approvalContext.roleType === 'team_lead' ? 'team_lead' : 'line_manager')
+            : 'organization_role',
       };
 
       if (idempotencyKey) {
@@ -696,6 +967,7 @@ router.post('/:id/approve',
     if (policy.notifyRequesterOnDecision) {
       await emailService.sendLeaveRequestApproved(approvedRequest);
     }
+    if (approvedRequest.reliever?.userEmail) await emailService.sendRelieverUpdate(approvedRequest, 'approved');
 
     res.json({
       success: true,
@@ -774,6 +1046,7 @@ router.post('/:id/reject',
     if (policy.notifyRequesterOnDecision) {
       await emailService.sendLeaveRequestRejected(leaveRequest);
     }
+    if (leaveRequest.reliever?.userEmail) await emailService.sendRelieverUpdate(leaveRequest, 'rejected');
 
     res.json({
       success: true,
@@ -860,6 +1133,7 @@ router.delete('/:id', asyncHandler(async (req, res) => {
   if (policy.notifyApproversOnRequest && leaveRequest.assignedApprover?.userEmail) {
     await emailService.sendLeaveRequestCancelled(leaveRequest);
   }
+  if (leaveRequest.reliever?.userEmail) await emailService.sendRelieverUpdate(leaveRequest, 'cancelled');
 
   res.json({
     success: true,

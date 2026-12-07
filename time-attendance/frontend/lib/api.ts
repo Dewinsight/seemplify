@@ -92,6 +92,12 @@ export const clockApi = {
         const response = await api.post('/clock/out', { note, location });
         return response.data;
     },
+    // Records when the employee actually stopped working on a session they
+    // forgot to clock out of (open from an earlier day, or already flagged).
+    reportMissedClockOut: async (entryId: string, endTime: string, note?: string) => {
+        const response = await api.post(`/clock/missed-clock-out/${encodeURIComponent(entryId)}`, { endTime, note });
+        return response.data;
+    },
     startBreak: async (note?: string) => {
         const response = await api.post('/clock/break/start', { note });
         return response.data;

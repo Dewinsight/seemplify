@@ -64,6 +64,25 @@ async function logLeaveTypeChanged({ action, policy, leaveType, user, req, previ
   });
 }
 
+async function logPublicHolidayChanged({ action, policy, holiday, user, req, previousState, details, metadata, session }) {
+  return logAudit({
+    action,
+    resourceType: 'PublicHoliday',
+    resourceId: holiday?._id ? holiday._id.toString() : policy._id.toString(),
+    organizationId: policy.organizationId,
+    performedBy: user.id,
+    performedByName: user.name,
+    performedByEmail: user.email,
+    details,
+    metadata,
+    req,
+    previousState,
+    newState: holiday?.toObject ? holiday.toObject() : holiday,
+    required: true,
+    session,
+  });
+}
+
 async function logLeaveEntitlementAdjusted({ balance, adjustment, user, req, previousState, session }) {
   const operationLabels = {
     add: `Added ${adjustment.delta} day(s) to`,
@@ -295,6 +314,7 @@ module.exports = {
   logUserLogin,
   logHubLaunch,
   logLeaveTypeChanged,
+  logPublicHolidayChanged,
   logLeaveEntitlementAdjusted,
   logLeaveBalancesInitialized,
 };

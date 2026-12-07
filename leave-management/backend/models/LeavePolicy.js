@@ -73,6 +73,9 @@ const leavePolicySchema = new mongoose.Schema({
     date: { type: Date, required: true },
     name: { type: String },
     isRecurring: { type: Boolean, default: false }, // Repeats yearly
+    // Set for preset dates that depend on a government declaration (for
+    // example Eid dates). HR clears it by editing the holiday.
+    needsConfirmation: { type: Boolean, default: false },
   }],
 
   // Holiday calendar reference (e.g., 'US', 'UK', 'NG')
@@ -89,6 +92,9 @@ const leavePolicySchema = new mongoose.Schema({
   // Notification settings
   notifyApproversOnRequest: { type: Boolean, default: true },
   notifyRequesterOnDecision: { type: Boolean, default: true },
+
+  // Whether employees name a colleague to cover for them (SS-5): set by HR per organization
+  relieverRequirement: { type: String, enum: ['off', 'optional', 'required'], default: 'optional' },
   reminderDaysBeforeLeave: { type: Number, default: 1 },
 
   // Custom fields (for extensibility)
@@ -123,21 +129,10 @@ leavePolicySchema.methods.isWorkingDay = function(date) {
   return this.workingDays.includes(dayOfWeek);
 };
 
+// Same rule as leave day counts: yearly holidays match by month and day in UTC.
 leavePolicySchema.methods.isHoliday = function(date) {
-  const dateStr = date.toISOString().split('T')[0];
-
-  return this.holidays.some(holiday => {
-    const holidayDate = new Date(holiday.date);
-    const holidayStr = holidayDate.toISOString().split('T')[0];
-
-    if (holiday.isRecurring) {
-      // Compare month and day only
-      return holidayDate.getMonth() === date.getMonth() &&
-             holidayDate.getDate() === date.getDate();
-    }
-
-    return holidayStr === dateStr;
-  });
+  const { createHolidayMatcher } = require('../services/leaveCalculations');
+  return Boolean(createHolidayMatcher(this.holidays)(new Date(date).toISOString().slice(0, 10)));
 };
 
 leavePolicySchema.methods.getLeaveEntitlement = function(leaveType) {
