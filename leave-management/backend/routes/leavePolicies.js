@@ -71,8 +71,6 @@ router.put('/',
       'carryOverExpiryMonths',
       'timezone',
       'workingDays',
-      'holidays',
-      'holidayCalendar',
       'accrualMethod',
       'accrualDay',
       'notifyApproversOnRequest',
@@ -81,6 +79,18 @@ router.put('/',
       'reminderDaysBeforeLeave',
       'customSettings',
     ];
+
+    // Holidays change only through the /holidays routes, which apply the clash
+    // rules, write an audit entry per change and refuse a lost race with 409.
+    // Replacing the whole list here would skip all of that and could drop a
+    // holiday another admin just added.
+    if (updates.holidays !== undefined || updates.holidayCalendar !== undefined) {
+      throw new AppError(
+        'Public holidays can’t be changed here. Use the /leave-policies/holidays routes.',
+        400,
+        'USE_HOLIDAY_ROUTES'
+      );
+    }
 
     const policy = await LeavePolicy.findOne({ organizationId: req.organizationId });
 
@@ -111,15 +121,6 @@ router.put('/',
 
     policy.updatedBy = req.user.id;
     await policy.save();
-    if (updates.holidays !== undefined || updates.holidayCalendar !== undefined) {
-      await queueAttendanceEvent('holiday.calendar.updated', {
-        organizationId: req.organizationId,
-        holidayId: 'calendar',
-        calendar: policy.holidayCalendar,
-        holidays: policy.holidays.map(holiday => ({ holidayId: holiday._id, name: holiday.name, date: holiday.date, isRecurring: holiday.isRecurring })),
-        updatedAt: policy.updatedAt,
-      });
-    }
 
     // Log audit
     await logLeavePolicyUpdated(policy, req.user, req, previousPolicy);
@@ -298,8 +299,8 @@ const plainHoliday = (holiday) => ({ ...holiday.toObject(), _id: holiday._id });
 // Two admins can change holidays at the same time. Each change reads the
 // policy, checks for clashes, then saves. Without a guard both saves would
 // pass and the second could add a duplicate. Every holiday save below:
-//  - runs in a transaction, so the policy change and its audit entry are
-//    saved together or not at all, and
+//  - runs in a transaction, so the policy change, its audit entry and its
+//    Time & Attendance outbox rows are saved together or not at all, and
 //  - calls increment(), so the save matches only the policy version it read.
 // If the policy changed in between, the save fails and the request gets a 409
 // POLICY_CHANGED. Nothing is saved, so the client can reload and try again.
@@ -312,9 +313,13 @@ function isConcurrentPolicyChange(error) {
 }
 
 // Loads the policy in a transaction and runs change(policy, session). change
-// saves with savePolicy and writes its audit entry with the same session.
-// When change returns null (it already sent a refusal) nothing is committed.
-// Returns { policy, result } after a commit, or null.
+// saves with savePolicy and writes its audit entry and outbox rows with the
+// same session. When change returns null (it already sent a refusal) nothing
+// is committed. Returns { policy, result } after a commit, or null. After a
+// commit the outbox rows are sent in the background.
+//
+// Transactions need MongoDB to run as a replica set (production does; see
+// .env.example). On a standalone server every holiday change fails.
 async function changeHolidays(req, change) {
   const session = await mongoose.startSession();
   try {
@@ -327,6 +332,7 @@ async function changeHolidays(req, change) {
       return null;
     }
     await session.commitTransaction();
+    deliverPendingAttendanceEvents().catch((error) => console.error('Holiday delivery error:', error));
     return { policy, result };
   } catch (error) {
     if (session.inTransaction()) {
@@ -368,10 +374,16 @@ function resolveClash(res, policy, candidate, excludeId, replaceOneOffs) {
   return replaced;
 }
 
-async function announceReplacedHolidays(req, policy, replaced) {
+// Queues outbox rows inside the transaction (after savePolicy, so updatedAt is set).
+async function queueHolidayEvent(req, policy, session, event, holiday) {
+  const status = event === 'holiday.cancelled' ? 'cancelled' : 'active';
+  await queueAttendanceEvent(event,
+    attendanceHolidayPayload(req.organizationId, holiday, status, policy.updatedAt), undefined, { session });
+}
+
+async function announceReplacedHolidays(req, policy, session, replaced) {
   for (const holiday of replaced) {
-    await queueAttendanceEvent('holiday.cancelled',
-      attendanceHolidayPayload(req.organizationId, holiday, 'cancelled', policy.updatedAt));
+    await queueHolidayEvent(req, policy, session, 'holiday.cancelled', holiday);
   }
 }
 
@@ -403,6 +415,8 @@ router.post('/holidays',
       await savePolicy(req, policy, session);
 
       const addedHoliday = policy.holidays[policy.holidays.length - 1];
+      await announceReplacedHolidays(req, policy, session, replaced);
+      await queueHolidayEvent(req, policy, session, 'holiday.updated', addedHoliday);
       await logPublicHolidayChanged({
         action: 'public_holiday_created',
         policy,
@@ -419,9 +433,6 @@ router.post('/holidays',
     if (!saved) return;
 
     const { policy, result: { addedHoliday, replaced } } = saved;
-    await announceReplacedHolidays(req, policy, replaced);
-    await queueAttendanceEvent('holiday.updated',
-      attendanceHolidayPayload(req.organizationId, addedHoliday, 'active', policy.updatedAt));
 
     res.status(201).json({
       success: true,
@@ -466,6 +477,8 @@ router.put('/holidays/:holidayId',
       holiday.isRecurring = nextRecurring;
       holiday.needsConfirmation = needsConfirmation === undefined ? false : needsConfirmation;
       await savePolicy(req, policy, session);
+      await announceReplacedHolidays(req, policy, session, replaced);
+      await queueHolidayEvent(req, policy, session, 'holiday.updated', holiday);
 
       await logPublicHolidayChanged({
         action: 'public_holiday_updated',
@@ -484,9 +497,6 @@ router.put('/holidays/:holidayId',
     if (!saved) return;
 
     const { policy, result: { holiday, replaced } } = saved;
-    await announceReplacedHolidays(req, policy, replaced);
-    await queueAttendanceEvent('holiday.updated',
-      attendanceHolidayPayload(req.organizationId, holiday, 'active', policy.updatedAt));
 
     res.json({
       success: true,
@@ -499,31 +509,28 @@ router.put('/holidays/:holidayId',
 
 // Removes the holiday that findHoliday(policy) returns, if any, and responds.
 async function removeHolidayAndRespond(req, res, findHoliday) {
-  const { policy, result: { removed: removedHoliday } } = await changeHolidays(req, async (policy, session) => {
+  const { policy } = await changeHolidays(req, async (policy, session) => {
     const match = findHoliday(policy);
     // Keep a plain copy: the subdocument is detached once pulled.
     const removed = match ? plainHoliday(match) : null;
-    if (removed) policy.holidays.pull(removed._id);
+    // An older client's delete by date that matches nothing changes nothing:
+    // no save, so no version bump that could make another admin's save fail.
+    if (!removed) return { removed };
+    policy.holidays.pull(removed._id);
     await savePolicy(req, policy, session);
-    if (removed) {
-      await logPublicHolidayChanged({
-        action: 'public_holiday_deleted',
-        policy,
-        holiday: removed,
-        user: req.user,
-        req,
-        session,
-        previousState: removed,
-        details: `Deleted public holiday ${removed.name} (${holidayDateKey(removed.date)})`,
-      });
-    }
+    await queueHolidayEvent(req, policy, session, 'holiday.cancelled', removed);
+    await logPublicHolidayChanged({
+      action: 'public_holiday_deleted',
+      policy,
+      holiday: removed,
+      user: req.user,
+      req,
+      session,
+      previousState: removed,
+      details: `Deleted public holiday ${removed.name} (${holidayDateKey(removed.date)})`,
+    });
     return { removed };
   });
-
-  if (removedHoliday) {
-    await queueAttendanceEvent('holiday.cancelled',
-      attendanceHolidayPayload(req.organizationId, removedHoliday, 'cancelled', policy.updatedAt));
-  }
 
   res.json({
     success: true,
@@ -651,8 +658,7 @@ router.post('/holidays/import',
       await savePolicy(req, policy, session);
 
       for (const holiday of added) {
-        await queueAttendanceEvent('holiday.updated',
-          attendanceHolidayPayload(req.organizationId, holiday, 'active', policy.updatedAt), undefined, { session });
+        await queueHolidayEvent(req, policy, session, 'holiday.updated', holiday);
       }
       await logPublicHolidayChanged({
         action: 'public_holidays_imported',
@@ -671,16 +677,17 @@ router.post('/holidays/import',
       return res.status(422).json({ error: 'Correct the highlighted rows before saving', rows: result.rows });
     }
     const { added } = result;
-    deliverPendingAttendanceEvents().catch(error => console.error('Holiday import delivery error:', error));
     res.status(201).json({ added: added.map(serializeHoliday) });
   })
 );
 
 // Load the Nigeria federal public holidays for a year. Safe to run again.
-// A preset date is skipped only when that exact date is already a holiday
-// (a yearly holiday on that month and day, or a one-off on that date). It
-// never changes HR's own holidays: a fixed holiday that would clash with
-// one-off holidays in other years is added for this year only.
+// A preset date is skipped when that exact date is already a holiday (a
+// yearly holiday on that month and day, or a one-off on that date). An
+// estimated Eid is also skipped when a holiday with its name is already in
+// that year: HR has usually moved it to the announced day. It never changes
+// HR's own holidays: a fixed holiday that would clash with one-off holidays in
+// other years is added for this year only.
 router.post('/holidays/presets/ng',
   requireLeavePermission('manage_policies'),
   asyncHandler(async (req, res) => {
@@ -695,8 +702,12 @@ router.post('/holidays/presets/ng',
       const added = [];
       const addedThisYearOnly = [];
       const skipped = [];
+      const inYear = (holiday) => holiday.isRecurring || holidayDateKey(holiday.date)?.startsWith(`${year}-`);
+      const existingByName = new Map(policy.holidays.filter(inYear)
+        .map((holiday) => [normalizeName(holiday.name), holiday]));
       for (const candidate of presetHolidays) {
-        const covering = findCoveringHoliday(policy.holidays, candidate.date);
+        const covering = findCoveringHoliday(policy.holidays, candidate.date)
+          || (candidate.needsConfirmation ? existingByName.get(normalizeName(candidate.name)) : null);
         if (covering) {
           skipped.push({
             name: candidate.name,
@@ -727,9 +738,7 @@ router.post('/holidays/presets/ng',
 
       // Eid holidays without a known date stay on the to-do list until HR has
       // added a holiday with that name in this year.
-      const namesThisYear = new Set(policy.holidays
-        .filter((holiday) => holiday.isRecurring || holidayDateKey(holiday.date)?.startsWith(`${year}-`))
-        .map((holiday) => normalizeName(holiday.name)));
+      const namesThisYear = new Set(policy.holidays.filter(inYear).map((holiday) => normalizeName(holiday.name)));
       const manualEntryRequired = missingEid.filter((name) => !namesThisYear.has(normalizeName(name)));
 
       const calendarWasEmpty = !policy.holidayCalendar;
@@ -737,6 +746,9 @@ router.post('/holidays/presets/ng',
 
       if (added.length > 0 || calendarWasEmpty) {
         await savePolicy(req, policy, session);
+      }
+      for (const holiday of added) {
+        await queueHolidayEvent(req, policy, session, 'holiday.updated', holiday);
       }
       if (added.length > 0) {
         await logPublicHolidayChanged({
@@ -759,11 +771,6 @@ router.post('/holidays/presets/ng',
       }
       return { added, addedThisYearOnly, skipped, manualEntryRequired };
     });
-
-    for (const holiday of added) {
-      await queueAttendanceEvent('holiday.updated',
-        attendanceHolidayPayload(req.organizationId, holiday, 'active', policy.updatedAt));
-    }
 
     res.json({
       success: true,

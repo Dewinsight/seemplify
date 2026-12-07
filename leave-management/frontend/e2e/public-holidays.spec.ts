@@ -60,8 +60,23 @@ async function openPanel(page: Page, posts: HolidayPost[], conflict = oneOffChri
     }
     return json(route, {});
   });
+  const firstList = page.waitForResponse((response) => response.request().method() === 'GET'
+    && new URL(response.url()).pathname.endsWith('/leave-policies/holidays'));
   await page.goto('/admin?tab=public-holidays');
   await expect(page.getByRole('heading', { name: 'Public holidays' })).toBeVisible();
+  // Wait for the first list load (and a second one from React's dev double
+  // effect, if any) so tests that count reloads start from a quiet page.
+  await firstList;
+  await page.waitForLoadState('networkidle');
+}
+
+// Counts list loads that finish from now on.
+function countListLoads(page: Page) {
+  const counter = { loads: 0 };
+  page.on('requestfinished', (request) => {
+    if (request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/leave-policies/holidays')) counter.loads += 1;
+  });
+  return counter;
 }
 
 async function fillYearlyChristmas(page: Page) {
@@ -416,10 +431,7 @@ test.describe('double click on Add holiday', () => {
 test.describe('review follow-ups', () => {
   test('a change that lost a race says so and reloads the list', async ({ page }) => {
     await openPanel(page, []);
-    let listLoads = 0;
-    page.on('request', (request) => {
-      if (request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/leave-policies/holidays')) listLoads += 1;
-    });
+    const list = countListLoads(page);
     await page.route('**/api/leave-policies/holidays', async (route) => {
       if (route.request().method() !== 'POST') return route.fallback();
       return json(route, { error: 'Someone else changed the public holidays while you were saving.', code: 'POLICY_CHANGED' }, 409);
@@ -433,23 +445,29 @@ test.describe('review follow-ups', () => {
 
     await expect(dialog.getByRole('alert')).toHaveText(/Someone else changed the public holidays at the same time, so this wasn’t saved\. We’ve reloaded the list\./);
     await expect(dialog).toBeVisible();
-    await expect.poll(() => listLoads).toBeGreaterThan(0);
+    await expect.poll(() => list.loads).toBeGreaterThan(0);
   });
 
   test('a preset that lost a race keeps its message after the list reloads', async ({ page }) => {
     await openPanel(page, []);
-    let listLoads = 0;
-    page.on('requestfinished', (request) => {
-      if (request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/leave-policies/holidays')) listLoads += 1;
+    const list = countListLoads(page);
+    let presetCalls = 0;
+    await page.route('**/api/leave-policies/holidays/presets/ng', (route) => {
+      presetCalls += 1;
+      if (presetCalls === 1) {
+        return json(route, { error: 'Someone else changed the public holidays while you were saving.', code: 'POLICY_CHANGED' }, 409);
+      }
+      return json(route, {
+        success: true, year, calendar: 'NG', skipped: [], manualEntryRequired: [], addedThisYearOnly: [],
+        added: [{ id: 'h-ny', name: 'New Year’s Day', date: `${year}-01-01`, isRecurring: true, needsConfirmation: false }],
+      });
     });
-    await page.route('**/api/leave-policies/holidays/presets/ng', (route) =>
-      json(route, { error: 'Someone else changed the public holidays while you were saving.', code: 'POLICY_CHANGED' }, 409));
 
     const preset = page.getByRole('button', { name: `Add Nigeria public holidays for ${year}` });
     await preset.click();
 
     // The reload starts after the 409. Wait for it to finish, then the message must still be there.
-    await expect.poll(() => listLoads).toBeGreaterThan(0);
+    await expect.poll(() => list.loads).toBeGreaterThan(0);
     await expect(preset).not.toHaveAttribute('aria-disabled', 'true');
     const alert = page.getByRole('alert').filter({ hasText: 'Someone else changed the public holidays' });
     await expect(alert).toHaveText('Someone else changed the public holidays at the same time, so this wasn’t saved. We’ve reloaded the list. Check it, then try again.');
@@ -457,6 +475,33 @@ test.describe('review follow-ups', () => {
     await expect(alert).toBeVisible();
     // The reloaded list stays on screen with the message.
     await expect(page.getByRole('list').or(page.getByRole('table')).first()).toBeVisible();
+
+    // A later run that works clears the message and shows its summary.
+    await preset.click();
+    await expect(page.getByText(`Added 1 Nigeria public holiday for ${year}.`)).toBeVisible();
+    await expect(alert).toHaveCount(0);
+  });
+
+  test('an edit that lost a race closes, shows the message over the reloaded list and keeps nothing stale', async ({ page }) => {
+    await openPanel(page, []);
+    const list = countListLoads(page);
+    const puts: unknown[] = [];
+    await page.route('**/api/leave-policies/holidays/*', (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      puts.push(route.request().postDataJSON());
+      return json(route, { error: 'Someone else changed the public holidays while you were saving.', code: 'POLICY_CHANGED' }, 409);
+    });
+
+    await page.getByRole('button', { name: `Edit ${LONG_SPACED_NAME}` }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Name').fill('Renamed by me');
+    await dialog.getByRole('button', { name: /^Save/ }).click();
+
+    await expect(dialog).toBeHidden();
+    const alert = page.getByRole('alert').filter({ hasText: 'Someone else changed the public holidays' });
+    await expect(alert).toHaveText(/so this wasn’t saved. We’ve reloaded the list./);
+    await expect.poll(() => list.loads).toBeGreaterThan(0);
+    expect(puts).toHaveLength(1);
   });
 
   test('renaming a yearly holiday from another year sends the date it was saved with', async ({ page }) => {

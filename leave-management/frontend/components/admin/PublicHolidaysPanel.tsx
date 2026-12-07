@@ -177,7 +177,8 @@ function HolidayFormDialog({
   year: number;
   onClose: () => void;
   onSaved: (message: string) => void;
-  onPolicyChanged: () => void;
+  // Called after a 409 POLICY_CHANGED with the message to show.
+  onPolicyChanged: (message: string) => void;
 }) {
   const [name, setName] = useState(holiday?.name || '');
   const [date, setDate] = useState(holiday?.date || '');
@@ -285,7 +286,14 @@ function HolidayFormDialog({
         return;
       }
       setConflicts(null);
-      if (code === 'POLICY_CHANGED') onPolicyChanged();
+      if (code === 'POLICY_CHANGED') {
+        // An edit holds a copy of the holiday from before the reload. Saving it
+        // again could undo the other admin's change, so the parent closes the
+        // dialog and shows the message over the reloaded list. A new holiday
+        // has no old copy, so Add stays open with the message.
+        onPolicyChanged(message);
+        if (holiday) return;
+      }
       if (code === 'DUPLICATE_HOLIDAY' || code === 'LEAP_DAY_NOT_YEARLY') {
         setErrors({ date: `${message}. Choose another date, or edit that holiday instead.` });
         dateRef.current?.focus();
@@ -546,6 +554,8 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
   const [message, setMessage] = useState('');
   const [presetResult, setPresetResult] = useState<HolidayPresetResult | null>(null);
   const [applyingPreset, setApplyingPreset] = useState(false);
+  // Blocks a second click before React re-renders, like savingRef and deletingRef.
+  const applyingRef = useRef(false);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [showImport, setShowImport] = useState(false);
@@ -599,7 +609,8 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
 
   async function applyNigeriaPreset() {
     // aria-disabled, not disabled: a disabled button loses keyboard focus.
-    if (presetBusy) return;
+    if (presetBusy || applyingRef.current) return;
+    applyingRef.current = true;
     setApplyingPreset(true);
     setActionError('');
     setMessage('');
@@ -613,6 +624,7 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
       if (code === 'POLICY_CHANGED') reloadHolidays();
       setActionError(failure);
     } finally {
+      applyingRef.current = false;
       setApplyingPreset(false);
     }
   }
@@ -674,8 +686,8 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
         {message && <p className="rounded-md border border-border bg-muted/30 px-4 py-3 text-sm">{message}</p>}
         {presetResult && <PresetSummary result={presetResult} onDismiss={() => { setPresetResult(null); presetButtonRef.current?.focus(); }} />}
       </div>
-      {[loadError, actionError].filter(Boolean).map((text) => (
-        <p key={text} role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{text}</p>
+      {([['load', loadError], ['action', actionError]] as const).filter(([, text]) => text).map(([kind, text]) => (
+        <p key={kind} role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">{text}</p>
       ))}
 
       {/* relative: keeps the sr-only header inside this scroll box on narrow screens */}
@@ -742,7 +754,14 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
           year={year}
           onClose={() => setDialog(null)}
           onSaved={finishDialog}
-          onPolicyChanged={reloadHolidays}
+          onPolicyChanged={(policyMessage) => {
+            if (dialog.kind === 'edit') {
+              setDialog(null);
+              setMessage('');
+              setActionError(policyMessage);
+            }
+            reloadHolidays();
+          }}
         />
       )}
       {dialog?.kind === 'delete' && (

@@ -710,6 +710,30 @@ describe('public holidays administration API', () => {
       });
     };
 
+    // Holds the next `count` policy reads until all of them have read, so the
+    // requests overlap for certain: both read the same version, then both save.
+    const overlapNextReads = (count = 2) => {
+      const originalFindOne = LeavePolicy.findOne;
+      let calls = 0;
+      let reads = 0;
+      let releaseAll;
+      const allRead = new Promise((resolve) => { releaseAll = resolve; });
+      jest.spyOn(LeavePolicy, 'findOne').mockImplementation(function holdUntilAllRead(...args) {
+        const query = originalFindOne.apply(this, args);
+        calls += 1;
+        if (calls > count) return query;
+        const exec = query.exec.bind(query);
+        query.exec = async (...execArgs) => {
+          const policy = await exec(...execArgs);
+          reads += 1;
+          if (reads === count) releaseAll();
+          await allRead;
+          return policy;
+        };
+        return query;
+      });
+    };
+
     describe('concurrent changes', () => {
       test('a change that lost a race is refused with POLICY_CHANGED and saves nothing', async () => {
         changePolicyAfterNextRead({ date: new Date('2026-06-12T00:00:00.000Z'), name: 'Democracy Day' });
@@ -745,6 +769,7 @@ describe('public holidays administration API', () => {
         quietErrors();
         for (let run = 0; run < 5; run += 1) {
           await LeavePolicy.updateOne({ organizationId: 'org-a' }, { $set: { holidays: [] } });
+          overlapNextReads(2);
           const responses = await Promise.all([
             api('post', '/holidays/presets/ng').send({ year: 2026 }),
             api('post', '/holidays/presets/ng').send({ year: 2026 }),
@@ -754,7 +779,10 @@ describe('public holidays administration API', () => {
             expect([200, 409]).toContain(response.status);
             if (response.status === 409) expect(response.body.code).toBe('POLICY_CHANGED');
           }
-          expect(responses.some((response) => response.status === 200)).toBe(true);
+          // Both read the empty list, so exactly one must lose the race.
+          expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
+          jest.restoreAllMocks();
+          quietErrors();
           const keys = dateKeys(await storedHolidays());
           expect(keys.length).toBeGreaterThan(0);
           expect(new Set(keys).size).toBe(keys.length);
@@ -765,14 +793,17 @@ describe('public holidays administration API', () => {
         quietErrors();
         for (let run = 0; run < 5; run += 1) {
           await LeavePolicy.updateOne({ organizationId: 'org-a' }, { $set: { holidays: [] } });
+          overlapNextReads(2);
           const responses = await Promise.all([
             addHoliday({ date: '2026-06-12', name: 'Democracy Day' }),
             addHoliday({ date: '2026-06-12', name: 'Democracy Day' }),
           ]);
 
-          const statuses = responses.map((response) => response.status).sort();
-          expect(statuses[0]).toBe(201);
-          expect([400, 409]).toContain(statuses[1]);
+          // Both read before either saved, so the second save must be refused
+          // as a lost race (not as a duplicate it could not have seen).
+          expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
+          jest.restoreAllMocks();
+          quietErrors();
           expect(dateKeys(await storedHolidays())).toEqual(['2026-06-12']);
         }
       });
@@ -886,6 +917,195 @@ describe('public holidays administration API', () => {
       const withOffset = await addHoliday({ date: '2026-10-01T23:30:00+01:00', name: 'Independence Day' });
       expect(withOffset.status).toBe(201);
       expect(withOffset.body.holiday.date).toBe('2026-10-01');
+    });
+  });
+
+  describe('code review follow-ups (05e76941)', () => {
+    const dateKeys = (holidays) => holidays.map((holiday) => holiday.date.toISOString().slice(0, 10)).sort();
+    const quietErrors = () => jest.spyOn(console, 'error').mockImplementation(() => {});
+    const policyVersion = async () => (await LeavePolicy.findOne({ organizationId: 'org-a' }).lean()).__v;
+    const counts = async () => ({
+      audit: await AuditLog.countDocuments({ resourceType: 'PublicHoliday' }),
+      outbox: await IntegrationDelivery.countDocuments({ event: /^holiday\./ }),
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    const changePolicyAfterNextRead = (holiday) => {
+      const originalFindOne = LeavePolicy.findOne;
+      jest.spyOn(LeavePolicy, 'findOne').mockImplementationOnce(function findThenChange(...args) {
+        const query = originalFindOne.apply(this, args);
+        const exec = query.exec.bind(query);
+        query.exec = async (...execArgs) => {
+          const policy = await exec(...execArgs);
+          await LeavePolicy.collection.updateOne(
+            { _id: policy._id },
+            {
+              $push: { holidays: { _id: new mongoose.Types.ObjectId(), isRecurring: false, needsConfirmation: false, ...holiday } },
+              $inc: { __v: 1 },
+            }
+          );
+          return policy;
+        };
+        return query;
+      });
+    };
+
+    describe('every holiday change refuses a lost race with POLICY_CHANGED', () => {
+      const setupDemocracyDay = async () => (await addHoliday({ date: '2026-06-12', name: 'Democracy Day' })).body.holiday.id;
+      const cases = [
+        ['edit', setupDemocracyDay, (id) => api('put', `/holidays/${id}`).send({ name: 'June 12' })],
+        ['delete by id', setupDemocracyDay, (id) => api('delete', `/holidays/${id}`)],
+        ['legacy delete by date', setupDemocracyDay, () => api('delete', '/holidays').send({ date: '2026-06-12' })],
+        ['replace with a yearly holiday',
+          async () => (await addHoliday({ date: '2025-12-25', name: 'Christmas 2025' })).body.holiday.id,
+          () => addHoliday({ date: '2026-12-25', name: 'Christmas Day', isRecurring: true, replaceOneOffs: true })],
+        ['CSV import', async () => null,
+          () => api('post', '/holidays/import').send({ year: 2026, csv: 'date,name\n2026-10-02,Company Holiday' })],
+      ];
+
+      test.each(cases)('%s', async (_label, setup, change) => {
+        const id = await setup();
+        const before = await storedHolidays();
+        const beforeCounts = await counts();
+        changePolicyAfterNextRead({ date: new Date('2026-11-11T00:00:00.000Z'), name: 'Other admin’s holiday' });
+        quietErrors();
+
+        const lost = await change(id);
+
+        expect(lost.status).toBe(409);
+        expect(lost.body.code).toBe('POLICY_CHANGED');
+        // Only the other admin's holiday was added; this request changed nothing.
+        const after = await storedHolidays();
+        expect(dateKeys(after)).toEqual([...dateKeys(before), '2026-11-11'].sort());
+        expect(after.map((holiday) => holiday.name).sort())
+          .toEqual([...before.map((holiday) => holiday.name), 'Other admin’s holiday'].sort());
+        expect(await counts()).toEqual(beforeCounts);
+      });
+    });
+
+    describe('Time & Attendance outbox rows are saved with the change', () => {
+      test('a failed outbox write saves nothing and the retry succeeds, for add, replace, edit, delete and the preset', async () => {
+        quietErrors();
+        // Fails the nth outbox insert (an upsert with $setOnInsert) from now.
+        // Other findOneAndUpdate calls, such as the delivery worker claiming
+        // rows in the background, pass through.
+        const realFindOneAndUpdate = IntegrationDelivery.findOneAndUpdate.bind(IntegrationDelivery);
+        const failOutboxInsert = (nth = 1) => {
+          jest.restoreAllMocks();
+          quietErrors();
+          let inserts = 0;
+          jest.spyOn(IntegrationDelivery, 'findOneAndUpdate').mockImplementation((filter, update, ...rest) => {
+            if (update?.$setOnInsert) {
+              inserts += 1;
+              if (inserts === nth) return Promise.reject(new Error('outbox unavailable'));
+            }
+            return realFindOneAndUpdate(filter, update, ...rest);
+          });
+        };
+        const failOutboxOnce = () => failOutboxInsert(1);
+
+        failOutboxOnce();
+        expect((await addHoliday({ date: '2025-12-25', name: 'Christmas 2025' })).status).toBe(500);
+        expect(await storedHolidays()).toEqual([]);
+        expect(await counts()).toEqual({ audit: 0, outbox: 0 });
+        expect((await addHoliday({ date: '2025-12-25', name: 'Christmas 2025' })).status).toBe(201);
+
+        // Replacing a one-off writes two rows (cancelled, then updated); fail the second.
+        failOutboxInsert(2);
+        const replaceBody = { date: '2026-12-25', name: 'Christmas Day', isRecurring: true, replaceOneOffs: true };
+        expect((await addHoliday(replaceBody)).status).toBe(500);
+        expect(dateKeys(await storedHolidays())).toEqual(['2025-12-25']);
+        expect(await counts()).toEqual({ audit: 1, outbox: 1 });
+        jest.restoreAllMocks();
+        quietErrors();
+        const replaced = await addHoliday(replaceBody);
+        expect(replaced.status).toBe(201);
+        const { id } = replaced.body.holiday;
+
+        failOutboxOnce();
+        expect((await api('put', `/holidays/${id}`).send({ name: 'Xmas' })).status).toBe(500);
+        expect((await storedHolidays())[0].name).toBe('Christmas Day');
+        expect((await api('put', `/holidays/${id}`).send({ name: 'Xmas' })).status).toBe(200);
+
+        failOutboxOnce();
+        expect((await api('delete', `/holidays/${id}`)).status).toBe(500);
+        expect(await storedHolidays()).toHaveLength(1);
+        expect((await api('delete', `/holidays/${id}`)).status).toBe(200);
+
+        failOutboxOnce();
+        expect((await api('post', '/holidays/presets/ng').send({ year: 2026 })).status).toBe(500);
+        expect(await storedHolidays()).toEqual([]);
+        const preset = await api('post', '/holidays/presets/ng').send({ year: 2026 });
+        expect(preset.status).toBe(200);
+
+        // Every saved change has its audit entry and its outbox rows; no failed one does.
+        expect(await AuditLog.countDocuments({ resourceType: 'PublicHoliday' })).toBe(5);
+        expect(await IntegrationDelivery.countDocuments({ event: 'holiday.cancelled' })).toBe(2);
+        expect(await IntegrationDelivery.countDocuments({ event: 'holiday.updated' }))
+          .toBe(1 + 1 + 1 + preset.body.added.length);
+      });
+    });
+
+    describe('PUT /leave-policies', () => {
+      test('refuses holidays and holidayCalendar, which only the /holidays routes change', async () => {
+        await addHoliday({ date: '2026-06-12', name: 'Democracy Day' });
+        const version = await policyVersion();
+
+        const withHolidays = await api('put', '').send({ holidays: [] });
+        expect(withHolidays.status).toBe(400);
+        expect(withHolidays.body.code).toBe('USE_HOLIDAY_ROUTES');
+        const withCalendar = await api('put', '').send({ holidayCalendar: 'GB', relieverRequirement: 'required' });
+        expect(withCalendar.status).toBe(400);
+
+        const stored = await LeavePolicy.findOne({ organizationId: 'org-a' }).lean();
+        expect(dateKeys(stored.holidays)).toEqual(['2026-06-12']);
+        expect(stored.holidayCalendar).not.toBe('GB');
+        expect(stored.relieverRequirement).not.toBe('required');
+        expect(stored.__v).toBe(version);
+
+        // Other settings still save.
+        expect((await api('put', '').send({ relieverRequirement: 'required' })).status).toBe(200);
+      });
+    });
+
+    describe('re-applying the preset after HR moved an estimated Eid', () => {
+      test('does not add the estimated date again', async () => {
+        const first = await api('post', '/holidays/presets/ng').send({ year: 2027 });
+        const eid = first.body.added.find((holiday) => holiday.name === 'Eid-el-Fitr');
+        expect(eid.date).toBe('2027-03-10');
+        expect((await api('put', `/holidays/${eid.id}`).send({ date: '2027-03-09' })).status).toBe(200);
+
+        const again = await api('post', '/holidays/presets/ng').send({ year: 2027 });
+
+        expect(again.status).toBe(200);
+        expect(again.body.added).toEqual([]);
+        expect(again.body.skipped).toContainEqual(expect.objectContaining({
+          name: 'Eid-el-Fitr',
+          date: '2027-03-10',
+          existingHoliday: expect.objectContaining({ id: eid.id, date: '2027-03-09' }),
+        }));
+        const fitr = (await storedHolidays()).filter((holiday) => holiday.name === 'Eid-el-Fitr');
+        expect(dateKeys(fitr)).toEqual(['2027-03-09']);
+      });
+
+      test('a holiday with the name in another year does not stop the Eid', async () => {
+        await addHoliday({ date: '2026-03-20', name: 'Eid-el-Fitr' });
+        const preset = await api('post', '/holidays/presets/ng').send({ year: 2027 });
+        expect(preset.body.added.map((holiday) => holiday.name)).toContain('Eid-el-Fitr');
+      });
+    });
+
+    test('a legacy delete that matches nothing saves nothing', async () => {
+      await addHoliday({ date: '2026-06-12', name: 'Democracy Day' });
+      const version = await policyVersion();
+      const before = await counts();
+
+      const response = await api('delete', '/holidays').send({ date: '2026-07-01' });
+
+      expect(response.status).toBe(200);
+      expect(await policyVersion()).toBe(version);
+      expect(await counts()).toEqual(before);
     });
   });
 });
