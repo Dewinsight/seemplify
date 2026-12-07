@@ -247,7 +247,7 @@ class PayrollRetractionService {
           },
           internalNotes,
         },
-        $unset: { activePeriodKey: '' },
+        $unset: { activePeriodKey: '', templatePeriodKeys: '' },
         $push: { approvals: approval },
       },
       { new: true, runValidators: true, session }

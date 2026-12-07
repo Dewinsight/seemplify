@@ -18,6 +18,11 @@ const PayrollApprovalPolicySchema = new mongoose.Schema({
   automaticRelease: { type: Boolean, default: true },
   deliverAccountingOnRelease: { type: Boolean, default: true },
   levels: { type: [ApprovalLevelSchema], default: () => [{ name: 'Payroll approval', roles: ['owner', 'admin', 'hr_manager'], minimumApprovals: 1 }] },
+  // 'cycles' (legacy engine) or 'template_runs' (SS-16 pay template runs).
+  // Template runs use their own policy so the legacy cycle default is untouched.
+  appliesTo: { type: String, enum: ['cycles', 'template_runs'], default: 'cycles' },
+  preset: { type: String, enum: ['hr_approves', 'hr_reviews_finance_approves', 'custom', null], default: null },
+  revision: { type: Number, min: 0, default: 0 },
   createdBy: String,
   updatedBy: String,
 }, { timestamps: true });
@@ -26,6 +31,11 @@ PayrollApprovalPolicySchema.index({ organizationId: 1, employerEntityId: 1, name
 PayrollApprovalPolicySchema.index(
   { organizationId: 1, isDefault: 1 },
   { unique: true, partialFilterExpression: { isDefault: true, active: true } }
+);
+
+PayrollApprovalPolicySchema.index(
+  { organizationId: 1, appliesTo: 1 },
+  { unique: true, partialFilterExpression: { appliesTo: 'template_runs' }, name: 'template_runs_policy_unique' }
 );
 
 module.exports = mongoose.model('PayrollApprovalPolicy', PayrollApprovalPolicySchema);

@@ -1154,5 +1154,9 @@ module.exports = {
   employeeHistory,
   PaySetupError,
   MAX_BULK_EMPLOYEES,
-  _internal: { planImport, planHashOf, fileHashOf, assignmentStatus, inTransaction, unavailable },
+  _internal: {
+    planImport, planHashOf, fileHashOf, assignmentStatus, inTransaction, unavailable,
+    // Shared with PayRunService (SS-16 phase 4): one write contract.
+    readBefore, isUnavailable, writeDeadline, toObjectId, touchGuards, templateInputs, plainInputs, plainOpening,
+  },
 };

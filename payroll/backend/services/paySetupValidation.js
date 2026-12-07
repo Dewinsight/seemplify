@@ -173,6 +173,45 @@ function validatePayInputs(template, rawValues, { unknown = 'error' } = {}) {
   return { values, errors };
 }
 
+/**
+ * SS-16 phase 4: run-scope inputs (bonus, arrears, one-off deduction) for one
+ * employee in one payroll run. Same value rules as employee inputs. A blank
+ * value means "none this run"; a required run input left blank is reported
+ * by the engine as a blocking error on the grid, not here.
+ */
+function runInputDefs(template) {
+  return (template?.inputs || []).filter((def) => def.scope === 'run');
+}
+
+function validateRunInputs(template, rawValues) {
+  const defs = runInputDefs(template);
+  const errors = [];
+  const values = {};
+  if (rawValues === undefined || rawValues === null) return { values, errors };
+  if (typeof rawValues !== 'object' || Array.isArray(rawValues)) {
+    return { values, errors: [{ path: 'runInputs', code: 'NOT_AN_OBJECT', message: 'Send the run inputs as an object of input keys and values.' }] };
+  }
+  const known = new Set(defs.map((def) => def.key));
+  const employeeScope = new Set(employeeInputDefs(template).map((def) => def.key));
+  for (const key of Object.keys(rawValues)) {
+    if (known.has(key)) continue;
+    errors.push({
+      path: `runInputs.${key}`,
+      input: key,
+      code: employeeScope.has(key) ? 'EMPLOYEE_SCOPE_INPUT' : 'UNKNOWN_INPUT',
+      message: employeeScope.has(key)
+        ? `“${key}” is set on the employee’s pay setup, not on a payroll run.`
+        : `“${String(key).slice(0, 60)}” is not a run input of this pay template.`,
+    });
+  }
+  for (const def of defs) {
+    const result = checkValue({ ...def, required: false }, rawValues[def.key]);
+    if (result.error) errors.push({ ...result.error, path: `runInputs.${def.key}` });
+    else if (result.value !== undefined) values[def.key] = result.value;
+  }
+  return { values, errors };
+}
+
 /** Required inputs with no value and no default: what the employee list flags as "incomplete". */
 function missingRequiredInputs(template, values) {
   return employeeInputDefs(template)
@@ -241,6 +280,8 @@ function maskValue(value) {
 
 module.exports = {
   validatePayInputs,
+  validateRunInputs,
+  runInputDefs,
   validateOpeningYtd,
   missingRequiredInputs,
   employeeInputDefs,

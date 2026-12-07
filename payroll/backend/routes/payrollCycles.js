@@ -179,15 +179,16 @@ router.post('/accounting-deliveries/:id/revoke', requireHRAdmin, requireOrganiza
 });
 
 router.get('/approval-policies', requireHRAdmin, async (req, res) => {
-  try { res.json(await PayrollApprovalPolicy.find({ organizationId: actor(req).organizationId }).sort({ isDefault: -1, name: 1 }).lean()); }
+  // The pay template run policy (appliesTo 'template_runs') is managed by /pay-runs/approval-policy.
+  try { res.json(await PayrollApprovalPolicy.find({ organizationId: actor(req).organizationId, appliesTo: { $ne: 'template_runs' } }).sort({ isDefault: -1, name: 1 }).lean()); }
   catch (error) { errorResponse(res, error); }
 });
 
 router.post('/approval-policies', requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
   try {
     const currentActor = actor(req);
-    if (req.body?.isDefault) await PayrollApprovalPolicy.updateMany({ organizationId: currentActor.organizationId }, { $set: { isDefault: false } });
-    const policy = await PayrollApprovalPolicy.create({ ...req.body, organizationId: currentActor.organizationId, createdBy: currentActor.userId, updatedBy: currentActor.userId });
+    if (req.body?.isDefault) await PayrollApprovalPolicy.updateMany({ organizationId: currentActor.organizationId, appliesTo: { $ne: 'template_runs' } }, { $set: { isDefault: false } });
+    const policy = await PayrollApprovalPolicy.create({ ...req.body, appliesTo: 'cycles', organizationId: currentActor.organizationId, createdBy: currentActor.userId, updatedBy: currentActor.userId });
     res.status(201).json(policy);
   } catch (error) { errorResponse(res, error); }
 });
@@ -195,10 +196,10 @@ router.post('/approval-policies', requireHRAdmin, requireOrganizationAdmin, asyn
 router.put('/approval-policies/:id', requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
   try {
     const currentActor = actor(req);
-    if (req.body?.isDefault) await PayrollApprovalPolicy.updateMany({ organizationId: currentActor.organizationId, _id: { $ne: req.params.id } }, { $set: { isDefault: false } });
+    if (req.body?.isDefault) await PayrollApprovalPolicy.updateMany({ organizationId: currentActor.organizationId, _id: { $ne: req.params.id }, appliesTo: { $ne: 'template_runs' } }, { $set: { isDefault: false } });
     const policy = await PayrollApprovalPolicy.findOneAndUpdate(
-      { _id: req.params.id, organizationId: currentActor.organizationId },
-      { $set: { ...req.body, organizationId: currentActor.organizationId, updatedBy: currentActor.userId } },
+      { _id: req.params.id, organizationId: currentActor.organizationId, appliesTo: { $ne: 'template_runs' } },
+      { $set: { ...req.body, appliesTo: 'cycles', organizationId: currentActor.organizationId, updatedBy: currentActor.userId } },
       { new: true, runValidators: true }
     );
     if (!policy) return res.status(404).json({ error: 'Approval policy not found.' });
@@ -209,7 +210,7 @@ router.put('/approval-policies/:id', requireHRAdmin, requireOrganizationAdmin, a
 router.delete('/approval-policies/:id', requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
   try {
     const policy = await PayrollApprovalPolicy.findOneAndUpdate(
-      { _id: req.params.id, organizationId: actor(req).organizationId, isDefault: false },
+      { _id: req.params.id, organizationId: actor(req).organizationId, isDefault: false, appliesTo: { $ne: 'template_runs' } },
       { $set: { active: false } }, { new: true }
     );
     if (!policy) return res.status(409).json({ error: 'The default policy cannot be removed.' });

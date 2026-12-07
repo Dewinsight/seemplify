@@ -1,0 +1,1323 @@
+'use strict';
+
+/**
+ * Pay template runs (SS-16 phase 4, build spec sections 4.4, 7.1 and 8).
+ *
+ *   create (draft) -> calculate (calculated) -> submit (pending_approval)
+ *   -> approve per level -> approved (locked)
+ *   reject at any level -> calculated (comment required)
+ *   cancel (draft / calculated) -> cancelled
+ *   retract (approved / exported, not paid) -> cancelled (PayrollRetractionService)
+ *
+ * Employees: active payroll profiles assigned to the run's templates. Each
+ * calculation pins the templates' current versions and stores, per employee,
+ * the engine's lines, totals, blocking errors and the change against the last
+ * locked payslip (the grid). Approval locks exactly those lines: payslips are
+ * written with the pinned template version and the year-to-date figures used,
+ * so later template edits or deletes never change them (D4).
+ *
+ * Writes follow the phase 2/3 write contract (PaySetupService inTransaction):
+ * one deadline per request, one transaction on a replica set committed only
+ * before the deadline, nothing written after a "not saved" 503, and on a
+ * standalone server each write re-checks the deadline first.
+ *
+ * Every state change is a conditional update on { status, revision }: two
+ * approvals, an approval and a rejection, or a double submit can never both
+ * apply. The client sends the revision it saw (expectedRevision); a stale one
+ * is a 409 with the current revision.
+ */
+
+const crypto = require('crypto');
+const PayrollRun = require('../models/PayrollRun');
+const Payslip = require('../models/Payslip');
+const PayrollProfile = require('../models/PayrollProfile');
+const PayrollSequence = require('../models/PayrollSequence');
+const PayTemplate = require('../models/PayTemplate');
+const PayTemplateVersion = require('../models/PayTemplateVersion');
+const { calculate, analyzeFormula, _internal: engineInternal } = require('./PayTemplateEngine');
+const { validateRunInputs, runInputDefs, isBlank } = require('./paySetupValidation');
+const paySetupService = require('./PaySetupService');
+const policyService = require('./PayRunApprovalPolicyService');
+const retractionService = require('./PayrollRetractionService');
+
+const { minorToString } = engineInternal;
+const {
+  inTransaction, readBefore, writeDeadline, toObjectId, touchGuards, templateInputs, plainInputs, plainOpening,
+} = paySetupService._internal;
+
+const LOCKED_PAYSLIP_STATUSES = Object.freeze(['approved', 'exported', 'processing', 'paid', 'disputed', 'revised']);
+const LOCKED_RUN_STATUSES = Object.freeze(['approved', 'exported', 'processing_payment', 'paid', 'partially_paid']);
+const ACTIVE_PROFILE_STATUSES = Object.freeze(['active', 'on_notice', 'on_leave']);
+const EDITABLE_STATUSES = Object.freeze(['draft', 'calculated']);
+const RETRACTABLE_STATUSES = Object.freeze(['approved', 'exported']);
+const MAX_TEMPLATES = 10;
+const MAX_COMMENT = 1000;
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+const PROFILE_FIELDS = 'userId organizationId employeeInfo status isActive payTemplate payInputs openingYtd paySetupRevision bankAccounts';
+
+class PayRunError extends Error {
+  constructor(statusCode, code, message, details = {}) {
+    super(message);
+    this.name = 'PayRunError';
+    this.statusCode = statusCode;
+    this.code = code;
+    Object.assign(this, details);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+
+function money(minor) {
+  if (minor === null || minor === undefined) return null;
+  return minorToString(BigInt(Math.round(Number(minor))));
+}
+
+function toMinor(amount) {
+  if (amount === null || amount === undefined) return null;
+  return Math.round(Number(amount) * 100);
+}
+
+function sha256(value) {
+  return crypto.createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex');
+}
+
+function sortedObject(value) {
+  return Object.fromEntries(Object.entries(value || {}).sort(([left], [right]) => left.localeCompare(right)));
+}
+
+function periodKey(year, month) {
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+function periodLabel(year, month) {
+  return `${MONTHS[month - 1]} ${year}`;
+}
+
+function parseRevision(value) {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value;
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) return Number(value.trim());
+  return null;
+}
+
+function invalid(fieldErrors, message = 'Some details need attention. Fix the highlighted fields and try again.') {
+  return new PayRunError(400, 'PAY_RUN_INVALID', message, { fieldErrors });
+}
+
+function requireRevision(body) {
+  const revision = parseRevision(body?.expectedRevision);
+  if (revision === null) {
+    throw invalid([{ path: 'expectedRevision', field: 'expectedRevision', code: 'REQUIRED', message: 'expectedRevision is required. Reload the run and try again.' }]);
+  }
+  return revision;
+}
+
+function readComment(body, { required = false } = {}) {
+  const comment = typeof body?.comment === 'string' ? body.comment.trim() : '';
+  if (required && !comment) {
+    throw invalid([{ path: 'comment', field: 'comment', code: 'REQUIRED', message: 'Say why, so HR knows what to fix.' }], 'A comment is required.');
+  }
+  if (comment.length > MAX_COMMENT) {
+    throw invalid([{ path: 'comment', field: 'comment', code: 'TOO_LONG', message: `Keep the comment to ${MAX_COMMENT} characters or fewer.` }]);
+  }
+  return comment;
+}
+
+function notFound() {
+  return new PayRunError(404, 'PAY_RUN_NOT_FOUND', 'Payroll run not found.');
+}
+
+function conflict(run) {
+  return new PayRunError(409, 'PAY_RUN_CONFLICT', 'This payroll run was changed by someone else. Reload it and try again.', {
+    currentRevision: run?.revision ?? null,
+    status: run?.status ?? null,
+  });
+}
+
+const STATUS_MESSAGES = {
+  approved: 'This payroll run is approved and locked, so it can no longer be changed.',
+  exported: 'This payroll run is exported and locked, so it can no longer be changed.',
+  paid: 'This payroll run is paid and locked, so it can no longer be changed.',
+  pending_approval: 'This payroll run is waiting for approval. Reject it first to make changes.',
+  cancelled: 'This payroll run was cancelled.',
+  draft: 'Calculate this payroll run first.',
+  calculated: 'This payroll run has not been submitted for approval.',
+};
+
+function wrongStatus(run) {
+  const locked = LOCKED_RUN_STATUSES.includes(run.status);
+  return new PayRunError(409, locked ? 'PAY_RUN_LOCKED' : 'PAY_RUN_STATUS', STATUS_MESSAGES[run.status] || `This payroll run is ${run.status}.`, {
+    currentRevision: run.revision ?? 0,
+    status: run.status,
+  });
+}
+
+function assertRevision(run, expectedRevision) {
+  if ((run.revision || 0) !== expectedRevision) throw conflict(run);
+}
+
+async function loadRun(organizationId, runId, session = null, { fields = null } = {}) {
+  const id = toObjectId(runId);
+  if (!id) throw notFound();
+  let query = PayrollRun.findOne({ _id: id, organizationId }).session(session);
+  if (fields) query = query.select(fields);
+  const run = await query.lean();
+  if (!run) throw notFound();
+  if (run.engine !== 'templates') {
+    throw new PayRunError(404, 'PAY_RUN_LEGACY', 'This run was made by the earlier payroll engine. Open it from the legacy run history.');
+  }
+  return run;
+}
+
+/** One state change, applied only if nobody changed the run since it was read. */
+async function transition(run, update, session) {
+  const updated = await PayrollRun.findOneAndUpdate(
+    { _id: run._id, organizationId: run.organizationId, engine: 'templates', status: run.status, revision: run.revision || 0 },
+    { ...update, $inc: { ...(update.$inc || {}), revision: 1 } },
+    { new: true, session },
+  ).lean();
+  if (!updated) {
+    const current = await PayrollRun.findOne({ _id: run._id }).select('status revision').session(session).lean();
+    throw conflict(current || run);
+  }
+  return updated;
+}
+
+async function reserveSequence(key, count, session) {
+  const row = await PayrollSequence.findOneAndUpdate(
+    { _id: key },
+    { $inc: { value: count } },
+    { upsert: true, new: true, setDefaultsOnInsert: true, session },
+  ).lean();
+  return Number(row.value) - count + 1;
+}
+
+// ---------------------------------------------------------------------------
+// Create
+// ---------------------------------------------------------------------------
+
+function readPeriod(body) {
+  const errors = [];
+  const year = Number(body?.year);
+  const month = Number(body?.month);
+  if (!Number.isInteger(year) || year < 2000 || year > 2200) errors.push({ path: 'year', field: 'year', code: 'INVALID', message: 'Enter a year between 2000 and 2200.' });
+  if (!Number.isInteger(month) || month < 1 || month > 12) errors.push({ path: 'month', field: 'month', code: 'INVALID', message: 'Choose a month.' });
+  let paymentDate = null;
+  if (errors.length === 0) {
+    const endDate = new Date(Date.UTC(year, month, 0));
+    if (isBlank(body.paymentDate)) paymentDate = endDate;
+    else if (typeof body.paymentDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.paymentDate.trim())) {
+      paymentDate = new Date(`${body.paymentDate.trim()}T00:00:00.000Z`);
+      if (Number.isNaN(paymentDate.getTime())) paymentDate = null;
+    }
+    if (!paymentDate) errors.push({ path: 'paymentDate', field: 'paymentDate', code: 'INVALID', message: 'Enter the payment date as YYYY-MM-DD.' });
+  }
+  const templateIds = Array.isArray(body?.templateIds) ? [...new Set(body.templateIds.map(String))] : [];
+  const objectIds = templateIds.map(toObjectId);
+  if (templateIds.length === 0 || templateIds.length > MAX_TEMPLATES || objectIds.some((id) => !id)) {
+    errors.push({ path: 'templateIds', field: 'templateIds', code: 'REQUIRED', message: `Choose between 1 and ${MAX_TEMPLATES} pay templates.` });
+  }
+  if (errors.length > 0) throw invalid(errors);
+  return {
+    year,
+    month,
+    startDate: new Date(Date.UTC(year, month - 1, 1)),
+    endDate: new Date(Date.UTC(year, month, 0, 23, 59, 59, 999)),
+    paymentDate,
+    templateIds: objectIds,
+  };
+}
+
+/**
+ * POST / { year, month, paymentDate?, templateIds }: a draft run. One live
+ * run per template and period (409 PAY_RUN_EXISTS names the existing run).
+ */
+async function createRun(organizationId, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
+  deadline.kind = deadline.kind || 'payRun';
+  const period = readPeriod(body);
+  const keys = period.templateIds.map((id) => `${id}:${periodKey(period.year, period.month)}`);
+  try {
+    return await inTransaction(deadline, 'payRun', async (session, beforeWrite) => {
+      const templates = await PayTemplate.find({ _id: { $in: period.templateIds }, organizationId }).session(session).lean();
+      if (templates.length !== period.templateIds.length) {
+        throw new PayRunError(404, 'PAY_TEMPLATE_NOT_FOUND', 'One of the chosen pay templates no longer exists. Reload and choose again.');
+      }
+      const archived = templates.find((template) => template.status !== 'active');
+      if (archived) throw new PayRunError(409, 'PAY_TEMPLATE_ARCHIVED', `“${archived.name}” is archived, so it can’t be run.`);
+      const currencies = [...new Set(templates.map((template) => template.currency))];
+      if (currencies.length > 1) {
+        throw invalid([{ path: 'templateIds', field: 'templateIds', code: 'MIXED_CURRENCY', message: 'Choose pay templates that pay in the same currency, or run them separately.' }]);
+      }
+      const ordered = period.templateIds.map((id) => templates.find((template) => String(template._id) === String(id)));
+      const sequence = await reserveSequence(`payroll-run:${organizationId}:${periodKey(period.year, period.month)}`, 1, session);
+      beforeWrite();
+      const [run] = await PayrollRun.create([{
+        runNumber: `PR-${periodKey(period.year, period.month)}-${String(sequence).padStart(3, '0')}`,
+        organizationId,
+        engine: 'templates',
+        payPeriod: { type: 'monthly', month: period.month, year: period.year, startDate: period.startDate, endDate: period.endDate, paymentDate: period.paymentDate },
+        status: 'draft',
+        payTemplateRefs: ordered.map((template) => ({
+          templateId: template._id, version: template.version, contentHash: template.contentHash, name: template.name, currency: template.currency,
+        })),
+        templatePeriodKeys: keys,
+        runInputs: [],
+        excludedUserIds: [],
+        templateResults: [],
+        revision: 0,
+        submission: 0,
+        summary: { totalEmployees: 0, currency: currencies[0] || 'NGN', currencies },
+        createdBy: actor.userId,
+        createdByName: actor.name || '',
+      }], { session });
+      return serializeRun(run.toObject(), actor);
+    });
+  } catch (error) {
+    if (error?.code === 11000 && /template_period_unique|templatePeriodKeys/.test(String(error.message))) {
+      const existing = await PayrollRun.findOne({ organizationId, templatePeriodKeys: { $in: keys } }).select('_id runNumber status').lean();
+      throw new PayRunError(409, 'PAY_RUN_EXISTS', `There is already a payroll run for ${periodLabel(period.year, period.month)} with one of these templates${existing ? ` (${existing.runNumber})` : ''}. Open it, or cancel it first.`, {
+        runId: existing ? String(existing._id) : null,
+      });
+    }
+    throw error;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Calculate
+// ---------------------------------------------------------------------------
+
+function readRunInputsBody(body) {
+  if (body?.runInputs === undefined) return null;
+  const value = body.runInputs;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw invalid([{ path: 'runInputs', field: 'runInputs', code: 'NOT_AN_OBJECT', message: 'Send run inputs as { employeeId: { input: value } }.' }]);
+  }
+  return value;
+}
+
+function readExcludedBody(body) {
+  if (body?.excludedUserIds === undefined) return null;
+  const value = body.excludedUserIds;
+  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string' && item.trim())) {
+    throw invalid([{ path: 'excludedUserIds', field: 'excludedUserIds', code: 'INVALID', message: 'Send the excluded employees as a list of employee ids.' }]);
+  }
+  return [...new Set(value.map((item) => item.trim()))];
+}
+
+function approvedAccountOf(profile) {
+  const accounts = profile.bankAccounts || [];
+  const account = accounts.find((item) => item.isPrimary) || accounts[0];
+  return account && account.isVerified && String(account.accountNumber || '').trim() ? account : null;
+}
+
+function taxYearOf(year, month, startMonth) {
+  return month >= startMonth ? year : year - 1;
+}
+
+function isBefore(slip, year, month) {
+  return slip.payPeriod.year < year || (slip.payPeriod.year === year && slip.payPeriod.month < month);
+}
+
+/** Locked pay template payslips for these employees from the year before this period on. */
+async function historyFor(organizationId, userIds, { year, month }, session) {
+  if (userIds.length === 0) return [];
+  const slips = await Payslip.find({
+    organizationId,
+    userId: { $in: userIds },
+    'templateRef.templateId': { $exists: true },
+    status: { $in: LOCKED_PAYSLIP_STATUSES },
+    'payPeriod.year': { $gte: year - 1, $lte: year },
+  }).select('_id userId payrollRunId payPeriod netPay lines templateRef templateInputsHash earningsSummary deductionsSummary totalEmployerContributions')
+    .session(session).lean();
+  return slips
+    .filter((slip) => isBefore(slip, year, month))
+    .sort((left, right) => (right.payPeriod.year - left.payPeriod.year) || (right.payPeriod.month - left.payPeriod.month));
+}
+
+/**
+ * Which locked payslips the YTD figures could come from. Final approval
+ * refuses when this changed since the calculation (a run approved or
+ * retracted meanwhile would make cumulative tax wrong).
+ */
+function ytdBasisHashOf(history) {
+  return sha256(history.map((slip) => String(slip._id)).sort());
+}
+
+const ISSUE_MESSAGES = {
+  MISSING_REQUIRED_INPUT: (input, scope) => (scope === 'run'
+    ? `${input} is required for this run. Enter it in the grid.`
+    : `${input} is missing from the employee’s pay setup.`),
+};
+
+function blockerFrom(issue, template) {
+  const def = (template.inputs || []).find((item) => item.key === issue.input);
+  const label = def?.label || issue.input;
+  const message = ISSUE_MESSAGES[issue.code] && label
+    ? ISSUE_MESSAGES[issue.code](label, def?.scope || 'employee')
+    : issue.message;
+  return { code: issue.code, message, ...(issue.input ? { input: issue.input } : {}), ...(issue.component ? { component: issue.component } : {}) };
+}
+
+function lineFromEngine(line) {
+  return {
+    code: line.code,
+    name: line.name,
+    kind: line.kind,
+    amountMinor: line.amountMinor,
+    baseMinor: line.baseMinor ?? null,
+    formula: line.formula || null,
+    ...(line.taxable !== undefined ? { taxable: line.taxable } : {}),
+    showOnPayslip: line.showOnPayslip !== false,
+    ...(line.refundOf ? { refundOf: line.refundOf } : {}),
+    sortOrder: line.sortOrder,
+    remittancePayee: line.remittancePayee ?? null,
+    remittanceEmployeeId: line.remittanceEmployeeId ?? null,
+    ...(line.ytd ? { ytdTaxableMinor: toMinor(line.ytd.taxable), ytdTaxMinor: toMinor(line.ytd.tax) } : {}),
+  };
+}
+
+/** YTD in the engine's shape, plus the period totals before this run, from locked payslips. */
+function ytdFrom(slips) {
+  const components = new Map();
+  const taxable = new Map();
+  const add = (map, code, value) => map.set(code, (map.get(code) || 0n) + BigInt(Math.round(Number(value || 0))));
+  const before = { gross: 0n, tax: 0n, deductions: 0n, net: 0n, employerContributions: 0n, periods: slips.length };
+  for (const slip of slips) {
+    for (const line of slip.lines || []) {
+      if (line.kind === 'tax') {
+        add(components, line.code, line.ytdTaxMinor ?? line.amountMinor);
+        add(taxable, line.code, line.ytdTaxableMinor ?? line.baseMinor ?? 0);
+        before.tax += BigInt(Math.round(line.ytdTaxMinor ?? line.amountMinor ?? 0));
+      } else {
+        add(components, line.code, line.amountMinor ?? toMinor(line.amount));
+        if (line.kind === 'earning') before.gross += BigInt(Math.round(line.amountMinor ?? 0));
+        if (line.kind === 'deduction') before.deductions += BigInt(Math.round(line.amountMinor ?? 0));
+        if (line.kind === 'employer_cost') before.employerContributions += BigInt(Math.round(line.amountMinor ?? 0));
+      }
+    }
+    before.net += BigInt(toMinor(slip.netPay) || 0);
+  }
+  const strings = (map) => Object.fromEntries([...map.entries()].map(([code, minor]) => [code, minorToString(minor)]));
+  return {
+    ytd: { components: strings(components), taxable: strings(taxable) },
+    beforeMinor: Object.fromEntries(Object.entries(before).map(([key, value]) => [key, Number(value)])),
+  };
+}
+
+function hasValue(value) {
+  if (isBlank(value)) return false;
+  const number = Number(value);
+  return Number.isNaN(number) ? true : number !== 0;
+}
+
+/**
+ * Work out every employee's row for this run. Reads only. Throws 400 for run
+ * inputs that do not fit the templates, 409 when a template is gone.
+ */
+async function computeRun(organizationId, run, { runInputs, excluded }, session) {
+  const { year, month } = run.payPeriod;
+  const templateIds = run.payTemplateRefs.map((ref) => ref.templateId);
+  const templates = await PayTemplate.find({ _id: { $in: templateIds }, organizationId }).session(session).lean();
+  if (templates.length !== templateIds.length) {
+    throw new PayRunError(409, 'PAY_TEMPLATE_GONE', 'A pay template of this run was deleted. Cancel this run and create a new one.');
+  }
+  const templatesById = new Map(templates.map((template) => [String(template._id), template]));
+  const profiles = await PayrollProfile.find({
+    organizationId,
+    'payTemplate.templateId': { $in: templateIds },
+    status: { $in: ACTIVE_PROFILE_STATUSES },
+    isActive: { $ne: false },
+  }).select(PROFILE_FIELDS).session(session).lean();
+  profiles.sort((left, right) => String(left.employeeInfo?.name || left.userId).localeCompare(String(right.employeeInfo?.name || right.userId)));
+  const userIds = profiles.map((profile) => profile.userId);
+  const known = new Set(userIds);
+
+  // Run inputs: only for employees in this run, only the templates' run inputs.
+  const fieldErrors = [];
+  const cleanedInputs = new Map();
+  for (const [userId, values] of runInputs.entries()) {
+    if (!known.has(userId)) {
+      // Someone who left the run since: their one-off values are dropped.
+      continue;
+    }
+    const profile = profiles.find((item) => item.userId === userId);
+    const template = templatesById.get(String(profile.payTemplate.templateId));
+    const checked = validateRunInputs(template, values);
+    for (const error of checked.errors) fieldErrors.push({ ...error, path: `runInputs.${userId}.${error.input || ''}`, userId });
+    if (Object.keys(checked.values).length > 0) cleanedInputs.set(userId, checked.values);
+  }
+  if (fieldErrors.length > 0) throw invalid(fieldErrors, 'Some run inputs need attention. Fix them and recalculate.');
+
+  const history = await historyFor(organizationId, userIds, { year, month }, session);
+  const historyByUser = new Map();
+  for (const slip of history) {
+    if (!historyByUser.has(slip.userId)) historyByUser.set(slip.userId, []);
+    historyByUser.get(slip.userId).push(slip);
+  }
+
+  // Already paid, or included, in another run for this period.
+  const samePeriodSlips = userIds.length === 0 ? [] : await Payslip.find({
+    organizationId, userId: { $in: userIds }, 'payPeriod.year': year, 'payPeriod.month': month,
+    status: { $ne: 'cancelled' }, payrollRunId: { $ne: run._id },
+  }).select('userId payrollRunId').session(session).lean();
+  const otherRuns = await PayrollRun.find({
+    organizationId, engine: 'templates', _id: { $ne: run._id }, status: { $in: ['draft', 'calculated', 'pending_approval'] },
+    'payPeriod.year': year, 'payPeriod.month': month,
+  }).select('runNumber excludedUserIds templateResults.userId templateResults.status').session(session).lean();
+  const elsewhere = new Map();
+  for (const slip of samePeriodSlips) elsewhere.set(slip.userId, 'already has a payslip for this month from another run');
+  for (const other of otherRuns) {
+    const otherExcluded = new Set(other.excludedUserIds || []);
+    for (const row of other.templateResults || []) {
+      if (row.status === 'ok' && !otherExcluded.has(row.userId) && !elsewhere.has(row.userId)) elsewhere.set(row.userId, `is included in run ${other.runNumber} for this month`);
+    }
+  }
+
+  const results = [];
+  for (const profile of profiles) {
+    const template = templatesById.get(String(profile.payTemplate.templateId));
+    const startMonth = template.taxYear?.startMonth || 1;
+    const taxYear = taxYearOf(year, month, startMonth);
+    const earlier = historyByUser.get(profile.userId) || [];
+    const ytdSlips = earlier.filter((slip) => taxYearOf(slip.payPeriod.year, slip.payPeriod.month, startMonth) === taxYear);
+    const { ytd, beforeMinor } = ytdFrom(ytdSlips);
+    const employeeInputs = templateInputs(template, plainInputs(profile.payInputs));
+    const opening = plainOpening(profile.openingYtd);
+    const values = cleanedInputs.get(profile.userId) || {};
+    const outcome = calculate({
+      template,
+      employeeInputs,
+      runInputs: values,
+      ytd,
+      period: { year, month },
+      employment: { startDate: profile.employeeInfo?.dateOfJoining || null },
+      openingYtd: opening || undefined,
+    });
+    const blockers = outcome.errors.map((issue) => blockerFrom(issue, template));
+    if (!approvedAccountOf(profile)) {
+      blockers.push({ code: 'NO_APPROVED_BANK_ACCOUNT', message: 'No approved bank account. The employee adds one under Banking, then HR approves it under Bank changes.' });
+    }
+    if (elsewhere.has(profile.userId)) {
+      blockers.push({ code: 'ALREADY_IN_RUN', message: `This employee ${elsewhere.get(profile.userId)}.` });
+    }
+    const totalsMinor = outcome.totals ? { ...outcome.totals.minor } : null;
+    const inputsHash = sha256({ inputs: sortedObject(employeeInputs), opening });
+
+    // Change against the last locked payslip (spec 7.1.2).
+    const previous = earlier[0] || null;
+    const reasons = [];
+    const joined = profile.employeeInfo?.dateOfJoining ? new Date(profile.employeeInfo.dateOfJoining) : null;
+    const joinedThisPeriod = joined && joined.getUTCFullYear() === year && joined.getUTCMonth() + 1 === month;
+    if (!previous) reasons.push(joinedThisPeriod ? 'new_starter' : 'no_previous_run');
+    else {
+      if (previous.templateInputsHash !== inputsHash) reasons.push('input_changed');
+      if (String(previous.templateRef?.templateId) !== String(template._id) || previous.templateRef?.version !== template.version) reasons.push('template_changed');
+    }
+    const runKeys = new Set(runInputDefs(template).map((def) => def.key));
+    const oneOffNow = Object.entries(values).some(([key, value]) => runKeys.has(key) && hasValue(value));
+    const oneOffBefore = (previous?.lines || []).some((line) => runKeys.has(line.code) && Number(line.amountMinor || 0) !== 0);
+    if (oneOffNow || oneOffBefore) reasons.push('one_off_line');
+    const previousNetMinor = previous ? toMinor(previous.netPay) : null;
+
+    results.push({
+      userId: profile.userId,
+      employeeName: profile.employeeInfo?.name || profile.employeeInfo?.email || profile.userId,
+      employeeId: profile.employeeInfo?.employeeId || '',
+      templateId: template._id,
+      templateVersion: template.version,
+      currency: template.currency,
+      paySetupRevision: profile.paySetupRevision || 0,
+      inputsHash,
+      status: blockers.length > 0 ? 'blocked' : 'ok',
+      blockers,
+      warnings: outcome.warnings.map((issue) => ({ code: issue.code, message: issue.message, ...(issue.component ? { component: issue.component } : {}) })),
+      lines: outcome.lines.map(lineFromEngine),
+      totalsMinor,
+      ytdBeforeMinor: beforeMinor,
+      runInputs: values,
+      delta: {
+        previousRunId: previous?.payrollRunId || null,
+        previousPayslipId: previous?._id || null,
+        previousNetMinor,
+        netDeltaMinor: totalsMinor && previousNetMinor !== null ? totalsMinor.net - previousNetMinor : null,
+        reasons,
+      },
+    });
+  }
+
+  // Leavers: on the last locked run of these templates, not on this one.
+  const previousRun = await PayrollRun.findOne({
+    organizationId, engine: 'templates', status: { $in: LOCKED_RUN_STATUSES },
+    'payTemplateRefs.templateId': { $in: templateIds },
+    $or: [{ 'payPeriod.year': { $lt: year } }, { 'payPeriod.year': year, 'payPeriod.month': { $lt: month } }],
+  }).sort({ 'payPeriod.year': -1, 'payPeriod.month': -1 }).select('_id').session(session).lean();
+  if (previousRun) {
+    const leavers = await Payslip.find({ organizationId, payrollRunId: previousRun._id, userId: { $nin: userIds } })
+      .select('_id userId netPay currency employeeSnapshot templateRef').session(session).lean();
+    for (const slip of leavers) {
+      results.push({
+        userId: slip.userId,
+        employeeName: slip.employeeSnapshot?.name || slip.userId,
+        employeeId: slip.employeeSnapshot?.employeeId || '',
+        templateId: slip.templateRef?.templateId || null,
+        templateVersion: slip.templateRef?.version || null,
+        currency: slip.currency,
+        status: 'leaver',
+        blockers: [],
+        warnings: [],
+        lines: [],
+        totalsMinor: null,
+        runInputs: {},
+        delta: { previousRunId: previousRun._id, previousPayslipId: slip._id, previousNetMinor: toMinor(slip.netPay), netDeltaMinor: -toMinor(slip.netPay), reasons: ['leaver'] },
+      });
+    }
+  }
+
+  const refs = run.payTemplateRefs.map((ref) => {
+    const template = templatesById.get(String(ref.templateId));
+    return { templateId: template._id, version: template.version, contentHash: template.contentHash, name: template.name, currency: template.currency };
+  });
+  const excludedIds = [...excluded].filter((userId) => known.has(userId));
+  return { results, refs, excludedIds, ytdBasisHash: ytdBasisHashOf(history), runInputs: cleanedInputs };
+}
+
+function summaryOf(results, excludedIds, currency) {
+  const excluded = new Set(excludedIds);
+  const paid = results.filter((row) => row.status !== 'leaver');
+  const included = paid.filter((row) => row.status === 'ok' && !excluded.has(row.userId));
+  const sum = (key) => included.reduce((total, row) => total + BigInt(row.totalsMinor?.[key] || 0), 0n);
+  const major = (minor) => Number(minorToString(minor));
+  const tax = sum('tax');
+  const deductions = sum('deductions');
+  return {
+    totalEmployees: paid.length,
+    processedCount: included.length,
+    skippedCount: paid.filter((row) => excluded.has(row.userId)).length,
+    errorCount: paid.filter((row) => row.status === 'blocked' && !excluded.has(row.userId)).length,
+    totalGrossPayroll: major(sum('gross')),
+    totalDeductions: major(deductions + tax),
+    totalNetPayroll: major(sum('net')),
+    totalTaxWithheld: major(tax),
+    totalEmployerContributions: major(sum('employerContributions')),
+    totalEmployerCost: major(sum('employerCost')),
+    currency,
+    currencies: [currency],
+    hasAggregateTotals: true,
+    isMultiCurrency: false,
+  };
+}
+
+/**
+ * POST /:id/calculate { expectedRevision, runInputs?, excludedUserIds? }
+ * Saves run inputs (per employee, replacing that employee's values) and the
+ * exclusion list, then recalculates every employee. Draft or calculated only.
+ */
+async function calculateRun(organizationId, runId, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
+  deadline.kind = deadline.kind || 'payRun';
+  const expectedRevision = requireRevision(body);
+  const inputBody = readRunInputsBody(body);
+  const excludedBody = readExcludedBody(body);
+  return inTransaction(deadline, 'payRun', async (session, beforeWrite) => {
+    const run = await loadRun(organizationId, runId, session);
+    assertRevision(run, expectedRevision);
+    if (!EDITABLE_STATUSES.includes(run.status)) throw wrongStatus(run);
+    const runInputs = new Map((run.runInputs || []).map((entry) => [entry.userId, entry.values || {}]));
+    if (inputBody) for (const [userId, values] of Object.entries(inputBody)) runInputs.set(userId, values);
+    const excluded = new Set(excludedBody || run.excludedUserIds || []);
+    const computed = await computeRun(organizationId, run, { runInputs, excluded }, session);
+    const now = new Date();
+    const previousInputs = new Map((run.runInputs || []).map((entry) => [entry.userId, entry]));
+    const storedInputs = [...computed.runInputs.entries()].map(([userId, values]) => {
+      const before = previousInputs.get(userId);
+      const same = before && JSON.stringify(sortedObject(before.values)) === JSON.stringify(sortedObject(values));
+      return { userId, values, updatedBy: same ? before.updatedBy : actor.userId, updatedAt: same ? before.updatedAt : now };
+    });
+    const currency = computed.refs[0]?.currency || run.summary?.currency || 'NGN';
+    beforeWrite();
+    const updated = await transition(run, {
+      $set: {
+        status: 'calculated',
+        payTemplateRefs: computed.refs,
+        templateResults: computed.results,
+        runInputs: storedInputs,
+        excludedUserIds: computed.excludedIds,
+        ytdBasisHash: computed.ytdBasisHash,
+        summary: summaryOf(computed.results, computed.excludedIds, currency),
+        calculatedAt: now,
+        processedBy: actor.userId,
+        processedByName: actor.name || '',
+      },
+      $inc: { calculationRevision: 1 },
+    }, session);
+    return serializeRun(updated, actor);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Submit
+// ---------------------------------------------------------------------------
+
+function includedRows(run) {
+  const excluded = new Set(run.excludedUserIds || []);
+  return (run.templateResults || []).filter((row) => row.status !== 'leaver' && !excluded.has(row.userId));
+}
+
+/**
+ * POST /:id/submit { expectedRevision, comment? }: calculated -> pending_approval.
+ * Only when no included employee has a blocking error (exclude them first),
+ * and nothing the calculation used has changed since (else recalculate).
+ */
+async function submitRun(organizationId, runId, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
+  deadline.kind = deadline.kind || 'payRun';
+  const expectedRevision = requireRevision(body);
+  const comment = readComment(body);
+  return inTransaction(deadline, 'payRun', async (session, beforeWrite) => {
+    const run = await loadRun(organizationId, runId, session);
+    assertRevision(run, expectedRevision);
+    if (run.status !== 'calculated') throw wrongStatus(run);
+    const rows = includedRows(run);
+    const blocked = rows.filter((row) => row.status === 'blocked');
+    if (blocked.length > 0) {
+      throw new PayRunError(409, 'PAY_RUN_BLOCKED', `${blocked.length} ${blocked.length === 1 ? 'employee has' : 'employees have'} blocking errors. Fix them and recalculate, or exclude them from this run.`, {
+        employees: blocked.map((row) => ({ userId: row.userId, name: row.employeeName, blockers: row.blockers })),
+      });
+    }
+    if (rows.length === 0) throw new PayRunError(409, 'PAY_RUN_EMPTY', 'Nobody is included in this run, so there is nothing to submit.');
+
+    // Stale: an input, assignment or template changed after the calculation.
+    const profiles = await PayrollProfile.find({ organizationId, userId: { $in: rows.map((row) => row.userId) } })
+      .select('userId paySetupRevision payTemplate status').session(session).lean();
+    const byUser = new Map(profiles.map((profile) => [profile.userId, profile]));
+    const changedPeople = rows.filter((row) => {
+      const profile = byUser.get(row.userId);
+      return !profile || (profile.paySetupRevision || 0) !== (row.paySetupRevision || 0)
+        || String(profile.payTemplate?.templateId) !== String(row.templateId) || !ACTIVE_PROFILE_STATUSES.includes(profile.status);
+    });
+    const templates = await PayTemplate.find({ _id: { $in: run.payTemplateRefs.map((ref) => ref.templateId) }, organizationId }).select('_id version').session(session).lean();
+    const changedTemplates = run.payTemplateRefs.filter((ref) => templates.find((template) => String(template._id) === String(ref.templateId))?.version !== ref.version);
+    const history = await historyFor(organizationId, (run.templateResults || []).filter((row) => row.status !== 'leaver').map((row) => row.userId), run.payPeriod, session);
+    if (changedPeople.length > 0 || changedTemplates.length > 0 || ytdBasisHashOf(history) !== run.ytdBasisHash) {
+      throw new PayRunError(409, 'PAY_RUN_STALE', 'Pay setup, a pay template or earlier payslips changed since this run was calculated. Recalculate it, check the grid, then submit.', {
+        employees: changedPeople.map((row) => ({ userId: row.userId, name: row.employeeName })),
+        templates: changedTemplates.map((ref) => ({ id: String(ref.templateId), name: ref.name })),
+      });
+    }
+
+    const policy = await policyService.getPolicy(organizationId, session);
+    const submission = (run.submission || 0) + 1;
+    beforeWrite();
+    const updated = await transition(run, {
+      $set: {
+        status: 'pending_approval',
+        approvalPolicySnapshot: policyService.snapshotOf(policy),
+        requiredApprovalLevels: policy.levels.length,
+        currentApprovalLevel: 0,
+        submission,
+        submittedBy: actor.userId,
+        submittedByName: actor.name || '',
+        submittedAt: new Date(),
+        submittedRevision: run.calculationRevision,
+      },
+      $push: { approvals: { action: 'submitted', actionBy: actor.userId, actionByName: actor.name || '', actionByRole: actor.orgRole || 'hr_manager', comments: comment, level: 0, submission } },
+    }, session);
+    return serializeRun(updated, actor);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Approve / reject
+// ---------------------------------------------------------------------------
+
+function approvalsOf(run, level) {
+  return (run.approvals || []).filter((entry) => entry.action === 'approved' && entry.submission === run.submission && entry.level === level);
+}
+
+/**
+ * Can `actor` act on the run's current level? { allowed, statusCode, code, message }.
+ * `forReject` skips the rules that only stop an approval (separation of
+ * duties, approving twice): anyone who can approve this level can send it back.
+ */
+function decisionFor(run, actor, { forReject = false } = {}) {
+  if (run.status !== 'pending_approval') return { allowed: false, statusCode: 409, code: 'PAY_RUN_STATUS', message: STATUS_MESSAGES[run.status] || 'This run is not waiting for approval.' };
+  const snapshot = run.approvalPolicySnapshot || { levels: [] };
+  const index = run.currentApprovalLevel || 0;
+  const level = snapshot.levels[index];
+  if (!level) return { allowed: false, statusCode: 409, code: 'PAY_RUN_STATUS', message: 'This run has no approval level waiting.' };
+  if (!actor.canApprove) return { allowed: false, statusCode: 403, code: 'PAY_RUN_APPROVER_REQUIRED', message: 'You do not have permission to approve payroll runs.' };
+  const roles = new Set(actor.roles || []);
+  if (!level.roles.some((role) => roles.has(role))) {
+    const names = level.roles.map((role) => policyService.ROLE_LABELS[role] || role).join(' or ');
+    return { allowed: false, statusCode: 403, code: 'PAY_RUN_LEVEL_ROLE_REQUIRED', message: `“${level.name}” is approved by ${names}.` };
+  }
+  if (forReject) return { allowed: true, level, index };
+  if (snapshot.requireSeparationOfDuties) {
+    if (String(run.submittedBy) === String(actor.userId)) {
+      return { allowed: false, statusCode: 403, code: 'PAY_RUN_SEPARATION_OF_DUTIES', message: 'You submitted this run, so someone else must approve it.' };
+    }
+    const earlier = (run.approvals || []).some((entry) => entry.action === 'approved' && entry.submission === run.submission
+      && entry.level <= index && String(entry.actionBy) === String(actor.userId));
+    if (earlier) {
+      return { allowed: false, statusCode: 403, code: 'PAY_RUN_SEPARATION_OF_DUTIES', message: 'You approved an earlier level of this run, so someone else must approve this one.' };
+    }
+  }
+  if (approvalsOf(run, index + 1).some((entry) => String(entry.actionBy) === String(actor.userId))) {
+    return { allowed: false, statusCode: 409, code: 'PAY_RUN_ALREADY_APPROVED', message: 'You already approved this level. It needs another approver.' };
+  }
+  return { allowed: true, level, index };
+}
+
+function refuse(decision, run) {
+  return new PayRunError(decision.statusCode, decision.code, decision.message, { currentRevision: run.revision || 0, status: run.status });
+}
+
+/**
+ * POST /:id/approve { expectedRevision, comment? }. Records this approver on
+ * the current level; when the level has its minimum, moves to the next; on
+ * the last level locks the run (approved) and writes the payslips.
+ */
+async function approveRun(organizationId, runId, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
+  deadline.kind = deadline.kind || 'payRun';
+  const expectedRevision = requireRevision(body);
+  const comment = readComment(body);
+  return inTransaction(deadline, 'payRun', async (session, beforeWrite) => {
+    const run = await loadRun(organizationId, runId, session);
+    assertRevision(run, expectedRevision);
+    const decision = decisionFor(run, actor);
+    if (!decision.allowed) throw refuse(decision, run);
+    const { level, index } = decision;
+    const entry = {
+      action: 'approved', actionBy: actor.userId, actionByName: actor.name || '', actionByRole: (actor.roles || []).filter((role) => level.roles.includes(role)).join(','),
+      comments: comment, level: index + 1, levelName: level.name, submission: run.submission, actionAt: new Date(),
+    };
+    const count = approvalsOf(run, index + 1).length + 1;
+    const levelDone = count >= (level.minimumApprovals || 1);
+    const final = levelDone && index + 1 >= run.approvalPolicySnapshot.levels.length;
+    if (!final) {
+      beforeWrite();
+      const updated = await transition(run, {
+        $push: { approvals: entry },
+        ...(levelDone ? { $set: { currentApprovalLevel: index + 1 } } : {}),
+      }, session);
+      return serializeRun(updated, actor);
+    }
+    const locked = await lockRun(run, entry, session, beforeWrite);
+    return serializeRun(locked, actor);
+  });
+}
+
+/** POST /:id/reject { expectedRevision, comment }: back to calculated, at any level. */
+async function rejectRun(organizationId, runId, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
+  deadline.kind = deadline.kind || 'payRun';
+  const expectedRevision = requireRevision(body);
+  const comment = readComment(body, { required: true });
+  return inTransaction(deadline, 'payRun', async (session, beforeWrite) => {
+    const run = await loadRun(organizationId, runId, session);
+    assertRevision(run, expectedRevision);
+    const decision = decisionFor(run, actor, { forReject: true });
+    if (!decision.allowed) throw refuse(decision, run);
+    beforeWrite();
+    const updated = await transition(run, {
+      $set: { status: 'calculated', currentApprovalLevel: 0 },
+      $push: {
+        approvals: {
+          action: 'rejected', actionBy: actor.userId, actionByName: actor.name || '', actionByRole: (actor.roles || []).filter((role) => decision.level.roles.includes(role)).join(','),
+          comments: comment, level: decision.index + 1, levelName: decision.level.name, submission: run.submission, actionAt: new Date(),
+        },
+      },
+    }, session);
+    return serializeRun(updated, actor);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Lock (final approval): payslips with the exact lines and template version
+// ---------------------------------------------------------------------------
+
+const EARNING_TYPES = { basic: 'basic', housing: 'hra', transport: 'transport', bonus: 'bonus', arrears: 'arrears', overtime: 'overtime', commission: 'commission' };
+
+function earningType(code) {
+  return EARNING_TYPES[code] || 'other';
+}
+
+function deductionType(code, kind) {
+  if (kind === 'tax') return 'income_tax';
+  if (/pension/.test(code)) return 'pension';
+  if (/loan/.test(code)) return 'loan_repayment';
+  return 'other';
+}
+
+function employerType(code) {
+  if (/pension/.test(code)) return 'pension_match';
+  if (/nsitf|social/.test(code)) return 'social_security';
+  if (/itf|training/.test(code)) return 'training_allowance';
+  return 'other';
+}
+
+/** Deductions the tax component's taxable formula subtracts: shown as pre-tax (spec 4.4). */
+function preTaxCodes(snapshot) {
+  const codes = new Set();
+  for (const component of snapshot?.components || []) {
+    if (component.kind !== 'tax' || !component.tax?.taxableFormula) continue;
+    try {
+      for (const identifier of analyzeFormula(component.tax.taxableFormula).identifiers) codes.add(String(identifier).split('.')[0]);
+    } catch (error) { /* validated at save time */ }
+  }
+  return codes;
+}
+
+function major(minor) {
+  return Number(minorToString(BigInt(Math.round(Number(minor || 0)))));
+}
+
+function payslipFor(run, row, { number, profile, version, entry, runInputKeys }) {
+  const pre = preTaxCodes(version.snapshot);
+  const lines = row.lines.map((line) => ({
+    code: line.code,
+    name: line.name,
+    kind: line.kind,
+    amount: major(line.amountMinor),
+    amountMinor: line.amountMinor,
+    base: line.baseMinor === null || line.baseMinor === undefined ? null : major(line.baseMinor),
+    baseMinor: line.baseMinor ?? null,
+    formula: line.formula || null,
+    ...(line.taxable !== undefined ? { taxable: line.taxable } : {}),
+    showOnPayslip: line.showOnPayslip !== false,
+    ...(line.refundOf ? { refundOf: line.refundOf } : {}),
+    remittancePayee: line.remittancePayee || null,
+    remittanceEmployeeId: line.remittanceEmployeeId || null,
+    ...(line.ytdTaxMinor !== undefined && line.ytdTaxMinor !== null ? { ytdTaxableMinor: line.ytdTaxableMinor, ytdTaxMinor: line.ytdTaxMinor } : {}),
+  }));
+  const totals = row.totalsMinor;
+  const earnings = lines.filter((line) => line.kind === 'earning').map((line) => ({
+    type: line.refundOf ? 'other' : earningType(line.code),
+    name: line.name,
+    amount: line.amount,
+    taxable: line.taxable !== false,
+    isRecurring: !runInputKeys.has(line.code),
+    metadata: { code: line.code },
+  }));
+  const deductions = lines.filter((line) => line.kind === 'deduction' || line.kind === 'tax').map((line) => ({
+    type: deductionType(line.code, line.kind),
+    name: line.name,
+    amount: line.amount,
+    isPreTax: line.kind === 'deduction' && pre.has(line.code),
+    isRecurring: !runInputKeys.has(line.code),
+    metadata: { code: line.code },
+  }));
+  const employerContributions = lines.filter((line) => line.kind === 'employer_cost').map((line) => ({
+    type: employerType(line.code),
+    name: line.name,
+    amount: line.amount,
+    liabilityCode: line.code,
+    remittanceAuthority: line.remittancePayee || '',
+    metadata: { code: line.code },
+  }));
+  const taxLine = lines.find((line) => line.kind === 'tax');
+  const sumOf = (kind, predicate = () => true) => lines.filter((line) => line.kind === kind && predicate(line)).reduce((total, line) => total + BigInt(line.amountMinor), 0n);
+  const before = row.ytdBeforeMinor || {};
+  const info = profile?.employeeInfo || {};
+  const { year, month } = run.payPeriod;
+  return {
+    payslipNumber: `PS-${periodKey(year, month)}-${String(number).padStart(4, '0')}`,
+    payrollRunId: run._id,
+    userId: row.userId,
+    organizationId: run.organizationId,
+    employerEntityId: null,
+    payPeriod: { ...run.payPeriod },
+    employeeSnapshot: {
+      name: row.employeeName || info.name || row.userId,
+      email: info.email || '',
+      employeeId: row.employeeId || info.employeeId || '',
+      designation: info.designation || '',
+      department: info.department || '',
+      dateOfJoining: info.dateOfJoining || undefined,
+    },
+    earnings,
+    earningsSummary: {
+      basicSalary: major(sumOf('earning', (line) => line.code === 'basic')),
+      totalAllowances: major(sumOf('earning', (line) => ['hra', 'transport'].includes(earningType(line.code)))),
+      totalBonuses: major(sumOf('earning', (line) => line.code === 'bonus')),
+      otherEarnings: major(sumOf('earning', (line) => earningType(line.code) === 'other' || line.refundOf)),
+      taxableGrossPay: major(totals.grossTaxable),
+      cashGrossPay: major(totals.gross + (totals.refunds || 0)),
+      grossPay: major(totals.gross + (totals.refunds || 0)),
+    },
+    deductions,
+    deductionsSummary: {
+      taxDeductions: major(totals.tax),
+      statutoryDeductions: major(sumOf('deduction', (line) => pre.has(line.code))),
+      otherDeductions: major(sumOf('deduction', (line) => !pre.has(line.code))),
+      totalDeductions: major(totals.deductions + totals.tax),
+    },
+    taxBreakdown: {
+      grossTaxableIncome: major(totals.grossTaxable),
+      deductionsBeforeTax: major(sumOf('deduction', (line) => pre.has(line.code))),
+      netTaxableIncome: taxLine?.base ?? 0,
+      taxAmount: major(totals.tax),
+      taxRate: totals.gross > 0 ? Math.round((totals.tax / totals.gross) * 10000) / 100 : 0,
+      calculationMode: 'pay_template',
+      method: (version.snapshot?.components || []).find((component) => component.kind === 'tax')?.tax?.method || null,
+      yearToDateTax: major((before.tax || 0) + totals.tax),
+      details: { templateId: String(row.templateId), version: row.templateVersion },
+    },
+    employerContributions,
+    totalEmployerContributions: major(totals.employerContributions),
+    netPay: major(totals.net),
+    currency: row.currency || run.summary?.currency || 'NGN',
+    ytdSummary: {
+      grossEarnings: major((before.gross || 0) + totals.gross + (totals.refunds || 0)),
+      totalDeductions: major((before.deductions || 0) + totals.deductions + (before.tax || 0) + totals.tax),
+      totalTax: major((before.tax || 0) + totals.tax),
+      netPay: major((before.net || 0) + totals.net),
+      employerContributions: major((before.employerContributions || 0) + totals.employerContributions),
+      periods: (before.periods || 0) + 1,
+    },
+    status: 'approved',
+    approvals: [{ action: 'approved', actionBy: entry.actionBy, actionByName: entry.actionByName, actionAt: entry.actionAt, comments: entry.comments || '' }],
+    createdBy: run.submittedBy,
+    lastModifiedBy: entry.actionBy,
+    templateRef: { templateId: row.templateId, version: row.templateVersion, contentHash: version.contentHash },
+    lines,
+    templateInputsHash: row.inputsHash,
+  };
+}
+
+async function lockRun(run, entry, session, beforeWrite) {
+  const { organizationId } = run;
+  const refs = run.payTemplateRefs || [];
+  // N2: write each template's guard first, so a concurrent hard delete of a
+  // template conflicts with this lock; one of them retries and sees the other.
+  await touchGuards(organizationId, refs.map((ref) => ref.templateId), session, 'run-lock');
+  const versions = refs.length === 0 ? [] : await PayTemplateVersion.find({
+    organizationId,
+    $or: refs.map((ref) => ({ templateId: ref.templateId, version: ref.version })),
+  }).session(session).lean();
+  const versionOf = (templateId, version) => versions.find((item) => String(item.templateId) === String(templateId) && item.version === version);
+  const missing = refs.filter((ref) => !versionOf(ref.templateId, ref.version));
+  if (missing.length > 0) {
+    throw new PayRunError(409, 'PAY_TEMPLATE_VERSION_GONE', `The version of “${missing[0].name}” this run was calculated with no longer exists. Reject the run so HR can recalculate it.`);
+  }
+  const rows = includedRows(run);
+  const paidRows = rows.filter((row) => row.status === 'ok');
+  if (paidRows.length !== rows.length || paidRows.length === 0) {
+    throw new PayRunError(409, 'PAY_RUN_BLOCKED', 'This run has employees with blocking errors. Reject it so HR can fix or exclude them.');
+  }
+  const history = await historyFor(organizationId, (run.templateResults || []).filter((row) => row.status !== 'leaver').map((row) => row.userId), run.payPeriod, session);
+  if (ytdBasisHashOf(history) !== run.ytdBasisHash) {
+    throw new PayRunError(409, 'PAY_RUN_YTD_CHANGED', 'Earlier payslips this tax year changed since this run was calculated (another run was approved or retracted), so its tax may be wrong. Reject it so HR can recalculate.', {
+      currentRevision: run.revision || 0, status: run.status,
+    });
+  }
+  const profiles = await PayrollProfile.find({ organizationId, userId: { $in: paidRows.map((row) => row.userId) } }).select('userId employeeInfo').session(session).lean();
+  const profileOf = new Map(profiles.map((profile) => [profile.userId, profile]));
+  const templateRunKeys = new Map();
+  for (const ref of refs) {
+    const version = versionOf(ref.templateId, ref.version);
+    templateRunKeys.set(String(ref.templateId), new Set((version.snapshot?.inputs || []).filter((def) => def.scope === 'run').map((def) => def.key)));
+  }
+  const { year, month } = run.payPeriod;
+  const first = await reserveSequence(`payslip:${organizationId}:${periodKey(year, month)}`, paidRows.length, session);
+  const docs = paidRows.map((row, offset) => payslipFor(run, row, {
+    number: first + offset,
+    profile: profileOf.get(row.userId),
+    version: versionOf(row.templateId, row.templateVersion),
+    entry,
+    runInputKeys: templateRunKeys.get(String(row.templateId)) || new Set(),
+  }));
+  beforeWrite();
+  let inserted;
+  try {
+    inserted = await Payslip.insertMany(docs, { session, ordered: true });
+  } catch (error) {
+    if (!session) await cleanUpStandalone(run, beforeWrite);
+    if (error?.code === 11000 && /template_payslip_period_unique/.test(String(error.message))) {
+      throw new PayRunError(409, 'PAY_RUN_EMPLOYEE_ALREADY_PAID', 'Someone in this run already has a payslip for this month from another run. Reject this run so HR can recalculate it.');
+    }
+    throw error;
+  }
+  const slipOf = new Map(inserted.map((slip) => [slip.userId, slip]));
+  const excluded = new Set(run.excludedUserIds || []);
+  const employees = (run.templateResults || []).filter((row) => row.status !== 'leaver').map((row) => ({
+    userId: row.userId,
+    employeeName: row.employeeName,
+    currency: row.currency,
+    grossPay: row.totalsMinor ? major(row.totalsMinor.gross) : 0,
+    deductions: row.totalsMinor ? major(row.totalsMinor.deductions + row.totalsMinor.tax) : 0,
+    netPay: row.totalsMinor ? major(row.totalsMinor.net) : 0,
+    status: slipOf.has(row.userId) ? 'processed' : 'skipped',
+    ...(slipOf.has(row.userId) ? { payslipId: slipOf.get(row.userId)._id } : {}),
+    ...(excluded.has(row.userId) ? { errorMessage: 'Excluded from this run' } : {}),
+  }));
+  beforeWrite();
+  try {
+    return await transition(run, {
+      $set: {
+        status: 'approved',
+        approvedAt: entry.actionAt,
+        currentApprovalLevel: run.approvalPolicySnapshot.levels.length,
+        employees,
+      },
+      $push: { approvals: entry },
+    }, session);
+  } catch (error) {
+    if (!session) await cleanUpStandalone(run, beforeWrite);
+    throw error;
+  }
+}
+
+/** Standalone server only (local development): undo payslips of a lock that did not complete. */
+async function cleanUpStandalone(run, beforeWrite) {
+  try {
+    beforeWrite();
+    const current = await PayrollRun.findOne({ _id: run._id }).select('status').lean();
+    if (current && !LOCKED_RUN_STATUSES.includes(current.status)) {
+      await Payslip.deleteMany({ organizationId: run.organizationId, payrollRunId: run._id });
+    }
+  } catch (error) { /* past the deadline: leave it, the 503 already says "not saved" may be wrong locally */ }
+}
+
+// ---------------------------------------------------------------------------
+// Cancel, retract
+// ---------------------------------------------------------------------------
+
+/** POST /:id/cancel { expectedRevision, comment? }: a draft or calculated run. */
+async function cancelRun(organizationId, runId, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
+  deadline.kind = deadline.kind || 'payRun';
+  const expectedRevision = requireRevision(body);
+  const comment = readComment(body);
+  return inTransaction(deadline, 'payRun', async (session, beforeWrite) => {
+    const run = await loadRun(organizationId, runId, session);
+    assertRevision(run, expectedRevision);
+    if (!EDITABLE_STATUSES.includes(run.status)) throw wrongStatus(run);
+    beforeWrite();
+    const updated = await transition(run, {
+      $set: { status: 'cancelled' },
+      $unset: { templatePeriodKeys: '' },
+      $push: { approvals: { action: 'cancelled', actionBy: actor.userId, actionByName: actor.name || '', actionByRole: actor.orgRole || 'hr_manager', comments: comment || 'Cancelled', level: 0, submission: run.submission || 0 } },
+    }, session);
+    return serializeRun(updated, actor);
+  });
+}
+
+/**
+ * POST /:id/retract { comment }: an approved or exported run that is not
+ * paid, by an organization owner or admin. Keeps the existing
+ * PayrollRetractionService semantics (payslips removed, run cancelled).
+ * Corrections then go into the next run's arrears / one-off deduction.
+ */
+async function retractRun(organizationId, runId, body = {}, actor = {}) {
+  const comment = readComment(body, { required: true });
+  const run = await loadRun(organizationId, runId, null, { fields: 'engine status revision organizationId' });
+  if (run.status === 'paid') {
+    throw new PayRunError(409, 'PAY_RUN_PAID', 'A paid run cannot be retracted. Put corrections in next month’s arrears or one-off deduction.');
+  }
+  if (!RETRACTABLE_STATUSES.includes(run.status) && run.status !== 'cancelled') throw wrongStatus(run);
+  const result = await retractionService.retractRun({ runId: run._id, organizationId, adminId: actor.userId, adminName: actor.name || '', comments: comment });
+  const fresh = await loadRun(organizationId, runId);
+  // session.withTransaction does not always hand back the callback's value
+  // (MongoDB driver 6): read the outcome from the run's retraction summary.
+  return {
+    ...serializeRun(fresh, actor),
+    retraction: {
+      deletedPayslips: Number(result?.deletedPayslips ?? fresh.retractionSummary?.deletedPayslips ?? 0),
+      alreadyRetracted: Boolean(result?.alreadyRetracted ?? run.status === 'cancelled'),
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Reading
+// ---------------------------------------------------------------------------
+
+const DELTA_REASON_LABELS = Object.freeze({
+  new_starter: 'New starter',
+  leaver: 'Leaver',
+  input_changed: 'Input changed',
+  one_off_line: 'One-off line',
+  template_changed: 'Template changed',
+  no_previous_run: 'No earlier run',
+});
+
+function serializeLevelState(run, actor) {
+  const snapshot = run.approvalPolicySnapshot;
+  if (!snapshot) return null;
+  const current = run.currentApprovalLevel || 0;
+  return {
+    name: snapshot.name,
+    preset: snapshot.preset,
+    requireSeparationOfDuties: snapshot.requireSeparationOfDuties,
+    currentLevel: run.status === 'pending_approval' ? current : null,
+    levels: snapshot.levels.map((level, index) => ({
+      name: level.name,
+      roles: level.roles,
+      roleLabels: level.roles.map((role) => policyService.ROLE_LABELS[role] || role),
+      minimumApprovals: level.minimumApprovals,
+      approvals: approvalsOf(run, index + 1).map((entry) => ({ by: entry.actionBy, name: entry.actionByName, at: entry.actionAt, comment: entry.comments || '' })),
+      state: run.status === 'approved' || LOCKED_RUN_STATUSES.includes(run.status) || index < current
+        ? 'approved' : (run.status === 'pending_approval' && index === current ? 'current' : 'waiting'),
+    })),
+  };
+}
+
+function actionsFor(run, actor) {
+  const approve = run.status === 'pending_approval' ? decisionFor(run, actor) : null;
+  const reject = run.status === 'pending_approval' ? decisionFor(run, actor, { forReject: true }) : null;
+  return {
+    canEdit: actor.isHRAdmin && EDITABLE_STATUSES.includes(run.status),
+    canSubmit: actor.isHRAdmin && run.status === 'calculated',
+    canCancel: actor.isHRAdmin && EDITABLE_STATUSES.includes(run.status),
+    canApprove: Boolean(approve?.allowed),
+    canReject: Boolean(reject?.allowed),
+    approveBlockedReason: approve && !approve.allowed ? approve.message : null,
+    canRetract: Boolean(actor.isOrganizationAdmin) && RETRACTABLE_STATUSES.includes(run.status),
+  };
+}
+
+function serializeSummary(run) {
+  const summary = run.summary || {};
+  const toMoney = (value) => (value === undefined || value === null ? '0.00' : money(toMinor(value)));
+  return {
+    currency: summary.currency || run.payTemplateRefs?.[0]?.currency || 'NGN',
+    employees: summary.totalEmployees || 0,
+    included: summary.processedCount || 0,
+    excluded: summary.skippedCount || 0,
+    blocked: summary.errorCount || 0,
+    gross: toMoney(summary.totalGrossPayroll),
+    deductions: toMoney(summary.totalDeductions),
+    tax: toMoney(summary.totalTaxWithheld),
+    net: toMoney(summary.totalNetPayroll),
+    employerCost: toMoney(summary.totalEmployerCost),
+  };
+}
+
+function serializeRunHeader(run, actor) {
+  return {
+    id: String(run._id),
+    runNumber: run.runNumber,
+    status: run.status,
+    revision: run.revision || 0,
+    period: {
+      year: run.payPeriod.year,
+      month: run.payPeriod.month,
+      label: periodLabel(run.payPeriod.year, run.payPeriod.month),
+      startDate: run.payPeriod.startDate,
+      endDate: run.payPeriod.endDate,
+      paymentDate: run.payPeriod.paymentDate,
+    },
+    templates: (run.payTemplateRefs || []).map((ref) => ({ id: String(ref.templateId), name: ref.name, version: ref.version, currency: ref.currency })),
+    totals: serializeSummary(run),
+    createdBy: run.createdByName || run.createdBy,
+    createdAt: run.createdAt,
+    calculatedAt: run.calculatedAt || null,
+    submittedBy: run.submittedBy || null,
+    submittedByName: run.submittedByName || null,
+    submittedAt: run.submittedAt || null,
+    approvedAt: run.approvedAt || null,
+    approval: serializeLevelState(run, actor),
+    actions: actionsFor(run, actor),
+  };
+}
+
+function serializeRun(run, actor, { inputDefs = null } = {}) {
+  const excluded = new Set(run.excludedUserIds || []);
+  // One column per component shown on payslips, in template order.
+  const columns = [];
+  const seen = new Set();
+  const rows = run.templateResults || [];
+  for (const row of rows) {
+    for (const line of [...(row.lines || [])].sort((left, right) => (left.sortOrder ?? 0) - (right.sortOrder ?? 0))) {
+      if (line.showOnPayslip === false || line.kind === 'info' || seen.has(line.code)) continue;
+      seen.add(line.code);
+      columns.push({ code: line.code, name: line.name, kind: line.kind });
+    }
+  }
+  return {
+    ...serializeRunHeader(run, actor),
+    columns,
+    runInputDefs: inputDefs || [],
+    rows: rows.map((row) => ({
+      userId: row.userId,
+      name: row.employeeName,
+      employeeId: row.employeeId || '',
+      templateId: row.templateId ? String(row.templateId) : null,
+      templateVersion: row.templateVersion ?? null,
+      status: row.status,
+      excluded: excluded.has(row.userId),
+      blockers: row.blockers || [],
+      warnings: row.warnings || [],
+      amounts: Object.fromEntries((row.lines || []).map((line) => [line.code, money(line.amountMinor)])),
+      totals: row.totalsMinor ? {
+        gross: money(row.totalsMinor.gross + (row.totalsMinor.refunds || 0)),
+        deductions: money(row.totalsMinor.deductions),
+        tax: money(row.totalsMinor.tax),
+        net: money(row.totalsMinor.net),
+        employerCost: money(row.totalsMinor.employerCost),
+      } : null,
+      runInputs: row.runInputs || {},
+      delta: row.delta ? {
+        previousNet: money(row.delta.previousNetMinor),
+        netChange: money(row.delta.netDeltaMinor),
+        reasons: (row.delta.reasons || []).map((reason) => ({ code: reason, label: DELTA_REASON_LABELS[reason] || reason })),
+      } : null,
+    })),
+    history: (run.approvals || []).map((entry) => ({
+      action: entry.action,
+      by: entry.actionBy,
+      name: entry.actionByName || '',
+      role: entry.actionByRole || '',
+      level: entry.level || 0,
+      levelName: entry.levelName || '',
+      comment: entry.comments || '',
+      at: entry.actionAt,
+      submission: entry.submission ?? null,
+    })),
+  };
+}
+
+/** GET /:id: the run with its grid. */
+async function getRun(organizationId, runId, actor = {}) {
+  const run = await loadRun(organizationId, runId);
+  const templates = await PayTemplate.find({ _id: { $in: (run.payTemplateRefs || []).map((ref) => ref.templateId) }, organizationId }).select('inputs name').lean();
+  const inputDefs = templates.map((template) => ({
+    templateId: String(template._id),
+    templateName: template.name,
+    inputs: runInputDefs(template).map((def) => ({ key: def.key, label: def.label || def.key, type: def.type, required: Boolean(def.required) })),
+  }));
+  return serializeRun(run, actor, { inputDefs });
+}
+
+/**
+ * GET /: pay template runs, newest first. `awaitingYou` marks the runs whose
+ * current approval level this actor can approve (the approvals queue).
+ */
+async function listRuns(organizationId, actor = {}, { status = null, limit = 50 } = {}) {
+  const query = { organizationId, engine: 'templates' };
+  if (status) query.status = { $in: String(status).split(',').map((item) => item.trim()).filter(Boolean) };
+  const size = Math.min(Math.max(Number.parseInt(limit, 10) || 50, 1), 200);
+  const runs = await PayrollRun.find(query)
+    .select('-templateResults -runInputs -employees')
+    .sort({ 'payPeriod.year': -1, 'payPeriod.month': -1, createdAt: -1 })
+    .limit(size)
+    .lean();
+  return runs.map((run) => {
+    const header = serializeRunHeader(run, actor);
+    return { ...header, awaitingYou: header.actions.canApprove };
+  });
+}
+
+module.exports = {
+  createRun,
+  calculateRun,
+  submitRun,
+  approveRun,
+  rejectRun,
+  cancelRun,
+  retractRun,
+  getRun,
+  listRuns,
+  PayRunError,
+  _internal: { decisionFor, computeRun, ytdFrom, payslipFor, summaryOf, readPeriod, preTaxCodes, DELTA_REASON_LABELS, readBefore },
+};

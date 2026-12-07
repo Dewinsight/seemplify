@@ -46,13 +46,21 @@ function isPaySetup(req) {
   return /\/pay-setup$/.test(req.baseUrl || '');
 }
 
+function isPayRun(req) {
+  return /\/pay-runs$/.test(req.baseUrl || '');
+}
+
 function isWrite(req) {
   if (!WRITE_METHODS.has(req.method) || /\/preview\/?$/.test(req.path)) return false;
+  // A run retraction keeps the existing PayrollRetractionService semantics
+  // (its own transaction, admin only), as on the legacy run route.
+  if (isPayRun(req) && /\/retract\/?$/.test(req.path)) return false;
   return !(isPaySetup(req) && /^\/import\/errors\/?$/.test(req.path));
 }
 
 /** Which "not saved" wording a timeout uses (PayTemplateService UNAVAILABLE_MESSAGES). */
 function kindOf(req) {
+  if (isPayRun(req)) return /^\/approval-policy\/?$/.test(req.path) ? 'payRunPolicy' : 'payRun';
   if (isPaySetup(req)) {
     if (/^\/import\/commit\/?$/.test(req.path)) return 'import';
     if (req.method === 'DELETE' || /^\/bulk-unassign\/?$/.test(req.path)) return 'unassign';

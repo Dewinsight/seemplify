@@ -395,6 +395,42 @@ const PayslipSchema = new Schema({
   createdBy: String,       // userId of creator
   lastModifiedBy: String,
   
+  // ===== PAY TEMPLATES (SS-16 phase 4, spec 4.4) =====
+  // The exact template version and lines this payslip was locked with (D4).
+  // earnings / deductions / employerContributions / taxBreakdown are still
+  // filled from these lines so existing readers keep working.
+  templateRef: {
+    type: new Schema({
+      templateId: { type: Schema.Types.ObjectId, required: true },
+      version: { type: Number, required: true },
+      contentHash: String,
+    }, { _id: false }),
+    default: undefined,
+  },
+  lines: {
+    type: [new Schema({
+      code: { type: String, required: true },
+      name: String,
+      kind: { type: String, enum: ['earning', 'deduction', 'tax', 'employer_cost', 'info'], required: true },
+      amount: { type: Number, required: true },
+      amountMinor: Number,
+      base: Number,
+      baseMinor: Number,
+      formula: String,
+      taxable: Boolean,
+      showOnPayslip: Boolean,
+      refundOf: String,
+      remittancePayee: String,
+      remittanceEmployeeId: String,
+      // Tax lines: what this payslip adds to year-to-date (minor units, tax signed).
+      ytdTaxableMinor: Number,
+      ytdTaxMinor: Number,
+    }, { _id: false })],
+    default: undefined,
+  },
+  // Hash of the employee-scope inputs used (no values): "input changed" on the next run.
+  templateInputsHash: String,
+
   // Flags
   isReissued: { type: Boolean, default: false },
   originalPayslipId: { type: Schema.Types.ObjectId, ref: 'Payslip' }, // If reissued
@@ -412,6 +448,24 @@ PayslipSchema.index({ organizationId: 1, status: 1, 'payPeriod.paymentDate': -1 
 PayslipSchema.index({ payrollRunId: 1 });
 PayslipSchema.index({ 'payPeriod.paymentDate': -1 });
 PayslipSchema.index({ organizationId: 1, payslipNumber: 1 }, { unique: true });
+// SS-16 phase 4: a pay template payslip exists only once a run is approved
+// (retraction deletes it), so at most one per employee and month. Two runs
+// that both include someone can never both lock.
+PayslipSchema.index(
+  { organizationId: 1, userId: 1, 'payPeriod.year': 1, 'payPeriod.month': 1 },
+  {
+    unique: true,
+    // Only an employee's payslip from a template run (it always has the
+    // employee and the period). Legacy payslips have no templateRef.
+    partialFilterExpression: {
+      'templateRef.templateId': { $exists: true },
+      userId: { $type: 'string' },
+      'payPeriod.year': { $type: 'number' },
+      'payPeriod.month': { $type: 'number' },
+    },
+    name: 'template_payslip_period_unique',
+  }
+);
 
 // ===== VIRTUALS =====
 

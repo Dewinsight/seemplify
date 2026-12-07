@@ -67,7 +67,7 @@ const EmployeeBreakdownSchema = new Schema({
 const ApprovalEntrySchema = new Schema({
   action: {
     type: String,
-    enum: ['submitted', 'approved', 'rejected', 'revised', 'finalized', 'retracted'],
+    enum: ['submitted', 'approved', 'rejected', 'revised', 'finalized', 'retracted', 'cancelled'],
     required: true
   },
   actionBy: { type: String, required: true },
@@ -75,7 +75,117 @@ const ApprovalEntrySchema = new Schema({
   actionByRole: String,
   actionAt: { type: Date, default: Date.now },
   comments: String,
-  level: { type: Number, default: 1 } // For multi-level approvals
+  level: { type: Number, default: 1 }, // For multi-level approvals
+  // Pay template runs (SS-16 phase 4): which submission this entry belongs to.
+  // A rejection returns the run to `calculated`; approvals of an earlier
+  // submission never count towards a later one.
+  submission: Number,
+  levelName: String,
+}, { _id: false });
+
+// ---------------------------------------------------------------------------
+// Pay template runs (SS-16 phase 4, build spec sections 4.4 and 7.1)
+// ---------------------------------------------------------------------------
+
+const TemplateRefSchema = new Schema({
+  templateId: { type: Schema.Types.ObjectId, required: true },
+  version: { type: Number, required: true, min: 1 },
+  contentHash: String,
+  name: String,
+  currency: String,
+}, { _id: false });
+
+// One calculated line. Amounts are exact integer minor units (kobo).
+const RunLineSchema = new Schema({
+  code: { type: String, required: true },
+  name: String,
+  kind: { type: String, enum: ['earning', 'deduction', 'tax', 'employer_cost', 'info'], required: true },
+  amountMinor: { type: Number, required: true },
+  baseMinor: { type: Number, default: null },
+  formula: String,
+  taxable: Boolean,
+  showOnPayslip: Boolean,
+  refundOf: String,
+  sortOrder: Number,
+  remittancePayee: String,
+  remittanceEmployeeId: String,
+  ytdTaxableMinor: Number,
+  ytdTaxMinor: Number,
+}, { _id: false });
+
+const RunIssueSchema = new Schema({
+  code: { type: String, required: true },
+  message: String,
+  input: String,
+  component: String,
+}, { _id: false });
+
+const RunTotalsSchema = new Schema({
+  gross: Number,
+  grossTaxable: Number,
+  refunds: Number,
+  deductions: Number,
+  tax: Number,
+  net: Number,
+  employerContributions: Number,
+  employerCost: Number,
+}, { _id: false });
+
+// Per employee: what the engine produced for this run, the grid row.
+const TemplateResultSchema = new Schema({
+  userId: { type: String, required: true },
+  employeeName: String,
+  employeeId: String,
+  templateId: Schema.Types.ObjectId,
+  templateVersion: Number,
+  currency: String,
+  paySetupRevision: Number,
+  inputsHash: String,
+  status: { type: String, enum: ['ok', 'blocked', 'leaver'], required: true },
+  blockers: [RunIssueSchema],
+  warnings: [RunIssueSchema],
+  lines: [RunLineSchema],
+  totalsMinor: RunTotalsSchema,
+  runInputs: Schema.Types.Mixed,
+  // Year-to-date before this run ({ components, taxable } in minor units), frozen at approval into the payslip lines.
+  ytdBeforeMinor: Schema.Types.Mixed,
+  delta: {
+    previousRunId: Schema.Types.ObjectId,
+    previousPayslipId: Schema.Types.ObjectId,
+    previousNetMinor: Number,
+    netDeltaMinor: Number,
+    reasons: [String],
+  },
+}, { _id: false });
+
+const RunInputSchema = new Schema({
+  userId: { type: String, required: true },
+  values: { type: Schema.Types.Mixed, default: {} },
+  updatedBy: String,
+  updatedAt: Date,
+}, { _id: false });
+
+const BankExportSchema = new Schema({
+  exportId: String,
+  format: String,
+  fileSha256: String,
+  rowCount: Number,
+  total: Number,
+  createdBy: String,
+  createdAt: Date,
+}, { _id: false });
+
+const ApprovalPolicySnapshotSchema = new Schema({
+  policyId: Schema.Types.ObjectId,
+  name: String,
+  preset: String,
+  requireSeparationOfDuties: Boolean,
+  levels: [{
+    _id: false,
+    name: String,
+    roles: [String],
+    minimumApprovals: Number,
+  }],
 }, { _id: false });
 
 // Processing settings
@@ -266,6 +376,34 @@ const PayrollRunSchema = new Schema({
     generatedAt: Date
   }],
   
+  // ===== Pay template runs (SS-16 phase 4) =====
+  // 'templates' marks a run made from pay templates (routes/payRuns.js).
+  // Legacy runs leave it unset.
+  engine: { type: String, enum: ['legacy', 'templates'], default: undefined },
+  payTemplateRefs: { type: [TemplateRefSchema], default: undefined },
+  // `${templateId}:${YYYY-MM}` while the run is not cancelled: one live run
+  // per template and period (unique index below; $unset on cancel/retract).
+  templatePeriodKeys: { type: [String], default: undefined },
+  // Run-scope inputs (bonus, arrears, one-off deduction) per employee. Spec
+  // 4.4 describes { [userId]: {...} }; an array keeps user ids out of field names.
+  runInputs: { type: [RunInputSchema], default: undefined },
+  excludedUserIds: { type: [String], default: undefined },
+  templateResults: { type: [TemplateResultSchema], default: undefined },
+  // Locked payslips the YTD figures came from (sha256 of their ids): final
+  // approval refuses if it changed since the calculation.
+  ytdBasisHash: String,
+  // Optimistic concurrency for every pay template run transition.
+  revision: { type: Number, min: 0, default: undefined },
+  submission: { type: Number, min: 0, default: undefined },
+  submittedBy: String,
+  submittedByName: String,
+  submittedAt: Date,
+  approvalPolicySnapshot: { type: ApprovalPolicySnapshotSchema, default: undefined },
+  // Phase 5 (bank file, mark paid); declared now so later phases need no migration.
+  bankExports: { type: [BankExportSchema], default: undefined },
+  paidBy: String,
+  paymentReference: String,
+
   // Payment batch reference
   paymentBatch: {
     batchId: String,
@@ -295,7 +433,20 @@ PayrollRunSchema.index(
   }
 );
 
+PayrollRunSchema.index(
+  { organizationId: 1, templatePeriodKeys: 1 },
+  { unique: true, partialFilterExpression: { templatePeriodKeys: { $exists: true } }, name: 'template_period_unique' }
+);
+PayrollRunSchema.index({ organizationId: 1, engine: 1, 'payPeriod.year': -1, 'payPeriod.month': -1 });
+
 PayrollRunSchema.pre('validate', function setActivePeriodKey(next) {
+  // Pay template runs are one per template and period (templatePeriodKeys);
+  // several templates can each have a run in the same month.
+  if (this.engine === 'templates') {
+    this.activePeriodKey = undefined;
+    if (this.status === 'cancelled') this.templatePeriodKeys = undefined;
+    return next();
+  }
   if (this.status === 'cancelled') {
     this.activePeriodKey = undefined;
     return next();
