@@ -1,0 +1,184 @@
+/**
+ * SS-16 phase 4 review S2 and S6: pay runs on a STANDALONE mongod (no replica
+ * set, so no transactions: the local development path).
+ *
+ * - S2: two final approvals at once: exactly one wins, and the loser never
+ *   deletes the winner's payslips (the run is claimed before any payslip is
+ *   written; a cleanup removes only its own attempt's).
+ * - S6: once the deadline has passed, nothing is written, the run and
+ *   payslip number sequences included.
+ *
+ * Synthetic data only. Binary version follows MONGOMS_VERSION (default 8.0.28).
+ */
+const express = require('express');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+
+const PayTemplate = require('../../models/PayTemplate');
+const PayTemplateVersion = require('../../models/PayTemplateVersion');
+const PayrollProfile = require('../../models/PayrollProfile');
+const PayrollRun = require('../../models/PayrollRun');
+const Payslip = require('../../models/Payslip');
+const PayrollApprovalPolicy = require('../../models/PayrollApprovalPolicy');
+const PayTemplateAssignmentGuard = require('../../models/PayTemplateAssignmentGuard');
+const payTemplatesRouter = require('../../routes/payTemplates');
+const paySetupRouter = require('../../routes/paySetup');
+const payRunsRouter = require('../../routes/payRuns');
+const payTemplateWriteDeadline = require('../../middleware/payTemplateWriteDeadline');
+const payRunService = require('../PayRunService');
+
+jest.setTimeout(300000);
+
+const ORG = 'org-standalone-pay-runs';
+const USERS = {
+  hr: { id: 'hr-s', sub: 'hr-s', name: 'HR', currentOrganization: { id: ORG, role: 'hr_manager' } },
+  hr2: { id: 'hr-s2', sub: 'hr-s2', name: 'HR Two', currentOrganization: { id: ORG, role: 'hr_manager' } },
+  owner: { id: 'owner-s', sub: 'owner-s', name: 'Owner', currentOrganization: { id: ORG, role: 'owner' } },
+};
+const INPUTS = (basic) => ({
+  basic, housing: '300000.00', transport: '200000.00', annual_rent: '1200000.00',
+  state_of_residence: 'LA', tax_id: 'TEST-TIN-0001', pfa: 'Example PFA One', rsa_pin: 'PEN000000000001',
+});
+const EMPLOYEES = [
+  { userId: 'syn-user-01', employeeId: 'SYN-001', name: 'Ada Fixture', inputs: INPUTS('500000.00') },
+  { userId: 'syn-user-02', employeeId: 'SYN-002', name: 'Bayo Sample', inputs: INPUTS('400000.00') },
+];
+
+let mongod;
+let server;
+let baseUrl;
+
+beforeAll(async () => {
+  mongod = await MongoMemoryServer.create({ binary: { version: process.env.MONGOMS_VERSION || '8.0.28' } });
+  await mongoose.connect(mongod.getUri('payroll_pay_runs_standalone_test'));
+  await Promise.all([PayTemplate.init(), PayTemplateVersion.init(), PayrollProfile.init(), PayTemplateAssignmentGuard.init(),
+    PayrollRun.init(), Payslip.init(), PayrollApprovalPolicy.init()]);
+  expect(await PayTemplate.supportsTransactions(PayTemplate.db)).toBe(false);
+
+  const app = express();
+  app.use(express.json());
+  app.use(['/api/payroll/pay-templates', '/api/payroll/pay-setup', '/api/payroll/pay-runs'], payTemplateWriteDeadline);
+  app.use((req, _res, next) => { req.session = { user: JSON.parse(JSON.stringify(USERS[req.headers['x-test-user'] || 'hr'])) }; next(); });
+  app.use('/api/payroll/pay-templates', payTemplatesRouter);
+  app.use('/api/payroll/pay-setup', paySetupRouter);
+  app.use('/api/payroll/pay-runs', payRunsRouter);
+  await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
+  baseUrl = `http://127.0.0.1:${server.address().port}/api/payroll`;
+});
+
+afterAll(async () => {
+  if (server) await new Promise((resolve) => server.close(resolve));
+  await mongoose.disconnect();
+  if (mongod) await mongod.stop();
+});
+
+beforeEach(async () => {
+  const { db } = mongoose.connection;
+  for (const name of ['paytemplates', 'paytemplateversions', 'payrollprofiles', 'paytemplateassignmentguards', 'payslips',
+    'paysetupchanges', 'payrollruns', 'payrollapprovalpolicies', 'payrollsequences']) {
+    await db.collection(name).deleteMany({});
+  }
+});
+afterEach(() => jest.restoreAllMocks());
+
+async function call(method, route, { user = 'hr', body } = {}) {
+  const headers = { 'x-test-user': user };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const response = await fetch(`${baseUrl}${route}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await response.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch (error) { json = null; }
+  return { status: response.status, body: json };
+}
+
+/** Two employees on the standard template, a January run submitted ("HR approves"). */
+async function submittedJanuary() {
+  await PayrollProfile.insertMany(EMPLOYEES.map((employee) => ({
+    userId: employee.userId, organizationId: ORG, basicSalary: 0, status: 'active',
+    employeeInfo: { name: employee.name, email: `${employee.userId}@example.test`, employeeId: employee.employeeId, dateOfJoining: new Date('2024-03-01') },
+    bankAccounts: [{ isPrimary: true, accountName: 'Synthetic Account', accountNumber: `00000000${employee.employeeId.slice(-2)}`, bankName: 'Example Test Bank', isVerified: true }],
+  })));
+  const template = (await call('POST', '/pay-templates', { body: { starter: 'ng-standard' } })).body.template;
+  for (const employee of EMPLOYEES) {
+    expect((await call('PUT', `/pay-setup/employees/${employee.userId}`, { body: { templateId: template.id, payInputs: employee.inputs, expectedRevision: 0 } })).status).toBe(200);
+  }
+  const created = await call('POST', '/pay-runs', { body: { year: 2026, month: 1, templateIds: [template.id] } });
+  expect(created.status).toBe(201);
+  const calculated = await call('POST', `/pay-runs/${created.body.id}/calculate`, { body: { expectedRevision: 0 } });
+  expect(calculated.status).toBe(200);
+  const submitted = await call('POST', `/pay-runs/${created.body.id}/submit`, { body: { expectedRevision: calculated.body.revision } });
+  expect(submitted.status).toBe(200);
+  return { template, run: submitted.body };
+}
+
+/** A deadline that passes the moment `trigger` reads, as if the database stalled there. */
+function deadlineThatExpiresOn(model, method) {
+  const deadline = PayTemplate.createWriteDeadline(PayTemplate.db);
+  let expired = false;
+  const original = deadline.expired.bind(deadline);
+  deadline.expired = () => expired || original();
+  const real = model[method];
+  jest.spyOn(model, method).mockImplementation(function stalled(...args) { expired = true; return real.apply(this, args); });
+  return deadline;
+}
+
+describe('pay runs on a standalone server', () => {
+  test('S2: two final approvals at once, five times over: one wins, payslips written once and never removed by the loser', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      await mongoose.connection.db.collection('payrollruns').deleteMany({});
+      await mongoose.connection.db.collection('payslips').deleteMany({});
+      if (round === 0) await submittedJanuary();
+      else {
+        const template = await PayTemplate.findOne({ organizationId: ORG }).lean();
+        const created = await call('POST', '/pay-runs', { body: { year: 2026, month: 1, templateIds: [String(template._id)] } });
+        const calculated = await call('POST', `/pay-runs/${created.body.id}/calculate`, { body: { expectedRevision: 0 } });
+        expect((await call('POST', `/pay-runs/${created.body.id}/submit`, { body: { expectedRevision: calculated.body.revision } })).status).toBe(200);
+      }
+      const run = await PayrollRun.findOne({ organizationId: ORG }).lean();
+      const results = await Promise.all(['hr2', 'owner'].map((user) => call('POST', `/pay-runs/${run._id}/approve`, { user, body: { expectedRevision: run.revision } })));
+      expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+      const after = await PayrollRun.findById(run._id).lean();
+      expect(after.status).toBe('approved');
+      expect(await Payslip.countDocuments({ payrollRunId: run._id })).toBe(2);
+      expect(after.employees.every((employee) => employee.payslipId)).toBe(true);
+    }
+  });
+
+  test('S2: a lock that fails after claiming the run removes only its own payslips and leaves the run waiting', async () => {
+    const { run } = await submittedJanuary();
+    jest.spyOn(Payslip, 'insertMany').mockImplementationOnce(async function partial(docs, options) {
+      await Payslip.collection.insertOne(Payslip.hydrate(docs[0]).toObject());
+      throw Object.assign(new Error('synthetic failure after the first payslip'), { code: 'SYNTHETIC' });
+    });
+    const failed = await call('POST', `/pay-runs/${run.id}/approve`, { user: 'hr2', body: { expectedRevision: run.revision } });
+    expect(failed.status).toBe(500);
+    expect(await Payslip.countDocuments({ payrollRunId: run.id })).toBe(0);
+    const after = await PayrollRun.findById(run.id).lean();
+    expect(after.status).toBe('pending_approval');
+    // The claim moved the revision on: the next approval reloads and succeeds.
+    const retried = await call('POST', `/pay-runs/${run.id}/approve`, { user: 'hr2', body: { expectedRevision: after.revision } });
+    expect(retried.status).toBe(200);
+    expect(await Payslip.countDocuments({ payrollRunId: run.id })).toBe(2);
+  });
+
+  test('S6: a deadline passed during the reads of a new run writes nothing, not even the run number', async () => {
+    const { template } = await submittedJanuary();
+    const sequencesBefore = await mongoose.connection.db.collection('payrollsequences').find().toArray();
+    const deadline = deadlineThatExpiresOn(PayTemplate, 'find');
+    await expect(payRunService.createRun(ORG, { year: 2026, month: 2, templateIds: [template.id] }, { userId: 'hr-s', name: 'HR' }, { deadline })).rejects.toBeTruthy();
+    expect(await mongoose.connection.db.collection('payrollsequences').find().toArray()).toEqual(sequencesBefore);
+    expect(await PayrollRun.countDocuments({ 'payPeriod.month': 2 })).toBe(0);
+  });
+
+  test('S6: a deadline passed during the reads of the final approval writes nothing: no claim, no payslip number, no payslip', async () => {
+    const { run } = await submittedJanuary();
+    const before = await PayrollRun.findById(run.id).lean();
+    const sequencesBefore = await mongoose.connection.db.collection('payrollsequences').find().toArray();
+    const deadline = deadlineThatExpiresOn(PayTemplateVersion, 'find');
+    await expect(payRunService.approveRun(ORG, run.id, { expectedRevision: run.revision }, { userId: 'hr-s2', name: 'HR Two', roles: ['hr_manager'], orgRole: 'hr_manager' }, { deadline })).rejects.toBeTruthy();
+    expect(await mongoose.connection.db.collection('payrollsequences').find().toArray()).toEqual(sequencesBefore);
+    const after = await PayrollRun.findById(run.id).lean();
+    expect({ status: after.status, revision: after.revision, lockAttempt: after.lockAttempt }).toEqual({ status: before.status, revision: before.revision, lockAttempt: before.lockAttempt });
+    expect(await Payslip.countDocuments({ payrollRunId: run.id })).toBe(0);
+  });
+});

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import useSWR from 'swr';
 
 import {
@@ -18,6 +18,9 @@ export type RunNotice =
   | { kind: 'invalid'; message: string };
 
 type Drafts = Record<string, Record<string, string>>;
+
+/** Refusals that name the employees concerned: shown as a list under the message. */
+const LISTS_EMPLOYEES = new Set(['PAY_RUN_BLOCKED', 'PAY_RUN_STALE', 'PAY_RUN_EMPLOYEE_ALREADY_PAID', 'PAY_RUN_EARLIER_PERIOD_OPEN', 'PAY_RUN_LATER_PERIOD_LOCKED']);
 
 const sameSet = (left: string[], right: string[]) => left.length === right.length && left.every((item) => right.includes(item));
 
@@ -67,8 +70,13 @@ export function usePayRun(id: string) {
     setFieldErrors({});
   }
 
+  // One action at a time, decided synchronously: a second click (or Enter)
+  // before React re-renders must not send a second request (review N2).
+  const inFlight = useRef(false);
+
   async function perform(kind: Exclude<RunBusy, null>, work: (current: PayRun) => Promise<PayRun>, success: (next: PayRun) => string) {
-    if (!run || busy) return false;
+    if (!run || inFlight.current) return false;
+    inFlight.current = true;
     setBusy(kind);
     setNotice(null);
     try {
@@ -81,8 +89,15 @@ export function usePayRun(id: string) {
       const failure = toPayRunError(caught, 'That did not work. Try again.');
       if (failure.code === 'PAY_RUN_CONFLICT') {
         setNotice({ kind: 'conflict', message: 'Someone else changed this run while you had it open. Reload it to see the latest version.' });
-      } else if (failure.code === 'PAY_RUN_BLOCKED' && failure.employees?.length) {
-        setNotice({ kind: 'blocked', message: failure.message, employees: failure.employees });
+      } else if (failure.employees?.length && LISTS_EMPLOYEES.has(failure.code || '')) {
+        setNotice({
+          kind: 'blocked',
+          message: failure.message,
+          employees: failure.employees.map((employee) => ({
+            ...employee,
+            blockers: employee.blockers ?? (employee.message ? [{ code: employee.code || failure.code || '', message: employee.message }] : []),
+          })),
+        });
       } else if (failure.status === 400 && failure.fieldErrors.length > 0) {
         setFieldErrors(Object.fromEntries(failure.fieldErrors.map((item) => [item.path, item.message])));
         setNotice({ kind: 'invalid', message: failure.message });
@@ -91,6 +106,7 @@ export function usePayRun(id: string) {
       }
       return false;
     } finally {
+      inFlight.current = false;
       setBusy(null);
     }
   }

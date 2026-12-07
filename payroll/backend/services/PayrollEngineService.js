@@ -524,6 +524,9 @@ class PayrollEngineService {
   async calculateRun(runId, organizationId) {
     const run = await PayrollRun.findById(runId);
     if (!run) throw new Error('Payroll Run not found');
+    if (run.engine === 'templates') {
+      throw Object.assign(new Error('Pay template runs are calculated by PayRunService.'), { statusCode: 409, code: 'PAY_RUN_TEMPLATE_ENGINE' });
+    }
     if (String(run.organizationId) !== String(organizationId)) {
       throw new Error('Organization mismatch for payroll run');
     }

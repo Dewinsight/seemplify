@@ -40,6 +40,8 @@ export type PayRunTotals = {
   blocked: number;
   gross: string;
   deductions: string;
+  /** Deductions other than tax (the grid's Deductions column). */
+  deductionsExTax: string;
   tax: string;
   net: string;
   employerCost: string;
@@ -137,7 +139,7 @@ export type ApprovalPolicyResponse = {
 };
 
 export type PayRunApiError = ReturnType<typeof toApiError> & {
-  employees?: Array<{ userId: string; name?: string; blockers?: RunIssue[] }>;
+  employees?: Array<{ userId: string; name?: string; blockers?: RunIssue[]; code?: string; message?: string }>;
   currentRevision?: number;
   runId?: string | null;
   runStatus?: string;

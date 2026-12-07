@@ -228,9 +228,13 @@ describe('a Payroll finance approver cannot change pay: 403 on every salary, inp
     expect(response.status).toBe(403);
   });
 
-  test('the same finance user can still read their own payslips route (not a blanket lockout)', async () => {
-    const response = await call('GET', '/api/payroll/payslips', 'finance_approver', null, { base: financeBase });
+  test('the same finance user still reads their own payslips (not a blanket lockout)', async () => {
+    const Payslip = require('../../models/Payslip');
+    const find = jest.spyOn(Payslip, 'find').mockReturnValue({ populate: () => ({ sort: () => ({ limit: async () => [] }) }) });
+    const response = await call('GET', '/api/payroll/my-payslips', 'finance_approver', null, { base: financeBase });
+    expect(response.status).toBe(200);
+    expect(find).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u-finance', organizationId: ORG }));
     // /payslips (all employees) is an HR screen: finance reviews runs through /pay-runs instead.
-    expect(response.status).toBe(403);
+    expect((await call('GET', '/api/payroll/payslips', 'finance_approver', null, { base: financeBase })).status).toBe(403);
   });
 });

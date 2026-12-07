@@ -2070,13 +2070,38 @@ router.post('/runs', requireHRAdmin, async (req, res) => {
 });
 
 /**
+ * Pay template runs (SS-16 phase 4) have their own lifecycle under
+ * /api/payroll/pay-runs: level roles, separation of duties, payslips written
+ * at the final approval. The salary-profile run routes below must never move
+ * one, or a template run could be approved without its approval levels and
+ * without payslips. Runs after the role check, so only HR learns the run
+ * exists.
+ */
+async function refuseTemplateRun(req, res, next) {
+  try {
+    const { organizationId } = getUserInfo(req);
+    if (!require('mongoose').isValidObjectId(req.params.id)) return next();
+    const run = await PayrollRun.findOne({ _id: req.params.id, organizationId }).select('engine').lean();
+    if (run?.engine === 'templates') {
+      return res.status(409).json({
+        error: 'This run uses pay templates. Open it from Payroll runs or Payroll approvals.',
+        code: 'PAY_RUN_TEMPLATE_ENGINE',
+      });
+    }
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
  * POST /api/payroll/runs/:id/recalculate
  * Recalculate a payroll run (HR Admin only)
  *
  * This exists because payroll profiles/requests often change after an initial calculation.
  * Allowed only before submission for approval.
  */
-router.post('/runs/:id/recalculate', requireHRAdmin, async (req, res) => {
+router.post('/runs/:id/recalculate', requireHRAdmin, refuseTemplateRun, async (req, res) => {
   let run = null;
   try {
     const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
@@ -2125,7 +2150,7 @@ router.post('/runs/:id/recalculate', requireHRAdmin, async (req, res) => {
  * PUT /api/payroll/runs/:id/work-inputs
  * Revise period work records and immediately recalculate draft payroll.
  */
-router.put('/runs/:id/work-inputs', requireHRAdmin, async (req, res) => {
+router.put('/runs/:id/work-inputs', requireHRAdmin, refuseTemplateRun, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
     const run = await PayrollRun.findOne({ _id: req.params.id, organizationId });
@@ -2167,7 +2192,7 @@ router.put('/runs/:id/work-inputs', requireHRAdmin, async (req, res) => {
  * POST /api/payroll/runs/:id/submit-for-approval
  * Submit payroll run for approval
  */
-router.post('/runs/:id/submit-for-approval', requireHRAdmin, async (req, res) => {
+router.post('/runs/:id/submit-for-approval', requireHRAdmin, refuseTemplateRun, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
 
@@ -2226,7 +2251,7 @@ router.post('/runs/:id/submit-for-approval', requireHRAdmin, async (req, res) =>
  * POST /api/payroll/runs/:id/approve
  * Approve payroll run
  */
-router.post('/runs/:id/approve', requireHRAdmin, async (req, res) => {
+router.post('/runs/:id/approve', requireHRAdmin, refuseTemplateRun, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
 
@@ -2415,7 +2440,7 @@ async function finalizePayrollRun(runId, organizationId, adminId, adminName, com
  * POST /api/payroll/runs/:id/finalize
  * Finalize/export payroll run (HR Admin only)
  */
-router.post('/runs/:id/finalize', requireHRAdmin, async (req, res) => {
+router.post('/runs/:id/finalize', requireHRAdmin, refuseTemplateRun, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName } = getUserInfo(req);
     const run = await finalizePayrollRun(req.params.id, organizationId, adminId, adminName, req.body?.comments);
@@ -2434,7 +2459,7 @@ router.post('/runs/:id/finalize', requireHRAdmin, async (req, res) => {
  * POST /api/payroll/runs/:id/process-payment
  * Legacy alias for finalize (no actual payout processing)
  */
-router.post('/runs/:id/process-payment', requireHRAdmin, async (req, res) => {
+router.post('/runs/:id/process-payment', requireHRAdmin, refuseTemplateRun, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName } = getUserInfo(req);
     const run = await finalizePayrollRun(req.params.id, organizationId, adminId, adminName, req.body?.comments);

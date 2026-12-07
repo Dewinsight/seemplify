@@ -93,6 +93,7 @@ beforeAll(async () => {
   app.use('/api/payroll/pay-templates', payTemplatesRouter);
   app.use('/api/payroll/pay-setup', paySetupRouter);
   app.use('/api/payroll/pay-runs', payRunsRouter);
+  app.use('/api/payroll', require('../../routes/payroll')); // the salary-profile run routes (B1)
   await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
   baseUrl = `http://127.0.0.1:${server.address().port}/api/payroll`;
 });
@@ -616,6 +617,161 @@ describe('pay runs on a replica set: concurrent actions never both apply', () =>
 // ---------------------------------------------------------------------------
 // Scope, and the phase 2 write deadline
 // ---------------------------------------------------------------------------
+
+describe('pay runs on a replica set: the salary-profile run routes refuse template runs', () => {
+  const LEGACY = [
+    ['POST', 'recalculate', {}],
+    ['PUT', 'work-inputs', { employees: [] }],
+    ['POST', 'submit-for-approval', {}],
+    ['POST', 'approve', { comments: 'legacy approve' }],
+    ['POST', 'finalize', {}],
+    ['POST', 'process-payment', {}],
+  ];
+
+  test('every legacy write answers 409 PAY_RUN_TEMPLATE_ENGINE and changes nothing, in every state', async () => {
+    const template = await setUp();
+    await usePolicy({ preset: 'hr_reviews_finance_approves' });
+    const calculated = await calculatedRun(template);
+    const check = async (id, user) => {
+      const before = await PayrollRun.findById(id).lean();
+      for (const [method, action, body] of LEGACY) {
+        const response = await call(method, `/runs/${id}/${action}`, { user, body });
+        expect({ action, status: response.status, code: response.body?.code }).toEqual({ action, status: 409, code: 'PAY_RUN_TEMPLATE_ENGINE' });
+      }
+      const after = await PayrollRun.findById(id).lean();
+      expect({ status: after.status, revision: after.revision, approvals: after.approval?.approvals?.length ?? 0 })
+        .toEqual({ status: before.status, revision: before.revision, approvals: before.approval?.approvals?.length ?? 0 });
+    };
+    await check(calculated.id, 'hrA');
+    await check(calculated.id, 'ownerA'); // the org admin override of the legacy approve does not apply
+    const submitted = await act(calculated.id, 'submit', { expectedRevision: calculated.revision });
+    expect(submitted.status).toBe(200);
+    await check(calculated.id, 'ownerA');
+    expect(await Payslip.countDocuments({ payrollRunId: calculated.id })).toBe(0);
+
+    // The pay run API still works on it afterwards.
+    expect((await approve(calculated.id, 'hrA2')).status).toBe(200);
+    expect((await approve(calculated.id, 'finA')).body.status).toBe('approved');
+    await check(calculated.id, 'ownerA');
+    expect(await Payslip.countDocuments({ payrollRunId: calculated.id })).toBe(2);
+  });
+
+  test('finance approvers cannot use the legacy routes at all (403 before the engine check)', async () => {
+    const template = await setUp();
+    const calculated = await calculatedRun(template);
+    for (const [method, action, body] of LEGACY) {
+      expect((await call(method, `/runs/${calculated.id}/${action}`, { user: 'finA', body })).status).toBe(403);
+    }
+  });
+});
+
+describe('pay runs on a replica set: lock-time checks (review S1, S3, S4)', () => {
+  const blockerCodes = (body, userId) => rowOf(body, userId).blockers.map((blocker) => blocker.code);
+
+  test('S1: a later month is blocked while an earlier month of the tax year is open, and refused at submit and at final approval', async () => {
+    const template = await setUp();
+    // January calculated (open): February's employees are blocked.
+    const january = await calculatedRun(template, { month: 1 });
+    const february = await createRun(template, { month: 2 });
+    const calculated = await act(february.id, 'calculate', { expectedRevision: 0, excludedUserIds: ['syn-user-03'] });
+    expect(calculated.status).toBe(200);
+    expect(blockerCodes(calculated.body, 'syn-user-01')).toContain('EARLIER_PERIOD_OPEN');
+    expect(rowOf(calculated.body, 'syn-user-01').blockers.find((blocker) => blocker.code === 'EARLIER_PERIOD_OPEN').message).toMatch(/January 2026/);
+    expect((await act(february.id, 'submit', { expectedRevision: calculated.body.revision })).body.code).toBe('PAY_RUN_BLOCKED');
+
+    // January approved: February recalculates clean, with January in its YTD.
+    expect((await act(january.id, 'submit', { expectedRevision: january.revision })).status).toBe(200);
+    expect((await approve(january.id, 'hrA2')).body.status).toBe('approved');
+    const again = await act(february.id, 'calculate', { expectedRevision: calculated.body.revision });
+    expect(blockerCodes(again.body, 'syn-user-01')).toEqual([]);
+  });
+
+  test('S1: an earlier month opened after the later one was calculated stops its submit and its final approval', async () => {
+    const template = await setUp();
+    const january = await createRun(template, { month: 1 }); // draft: not open yet
+    const february = await calculatedRun(template, { month: 2 });
+    expect(rowOf(february, 'syn-user-01').status).toBe('ok');
+    const janCalculated = await act(january.id, 'calculate', { expectedRevision: 0, excludedUserIds: ['syn-user-03'] });
+    expect(janCalculated.status).toBe(200);
+    const refused = await act(february.id, 'submit', { expectedRevision: february.revision });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('PAY_RUN_EARLIER_PERIOD_OPEN');
+    expect(refused.body.employees.map((employee) => employee.userId).sort()).toEqual(['syn-user-01', 'syn-user-02']);
+
+    // Cancel January, submit February; reopen January meanwhile: the final approval refuses.
+    expect((await act(january.id, 'cancel', { expectedRevision: janCalculated.body.revision })).status).toBe(200);
+    expect((await act(february.id, 'submit', { expectedRevision: february.revision })).status).toBe(200);
+    const january2 = await calculatedRun(template, { month: 1 });
+    expect(january2.status).toBe('calculated');
+    const locked = await approve(february.id, 'hrA2');
+    expect(locked.status).toBe(409);
+    expect(locked.body.code).toBe('PAY_RUN_EARLIER_PERIOD_OPEN');
+    expect(await Payslip.countDocuments({ payrollRunId: february.id })).toBe(0);
+    expect((await run(february.id)).body.status).toBe('pending_approval');
+  });
+
+  test('S1: an earlier month cannot be calculated clean or approved once a later month is locked', async () => {
+    const template = await setUp();
+    const january = await createRun(template, { month: 1 });
+    const february = await submittedRun(template, { month: 2 });
+    expect((await approve(february.id, 'hrA2')).body.status).toBe('approved');
+    const calculated = await act(january.id, 'calculate', { expectedRevision: 0, excludedUserIds: ['syn-user-03'] });
+    expect(blockerCodes(calculated.body, 'syn-user-01')).toContain('LATER_PERIOD_LOCKED');
+    expect((await act(january.id, 'submit', { expectedRevision: calculated.body.revision })).body.code).toBe('PAY_RUN_BLOCKED');
+  });
+
+  test('S3: a payslip for the same month from another run (a legacy one) stops the submit and the final approval', async () => {
+    const template = await setUp();
+    const calculated = await calculatedRun(template);
+    const legacy = { organizationId: ORG_A, userId: 'syn-user-02', payPeriod: { year: 2026, month: 1 }, status: 'approved', payrollRunId: new mongoose.Types.ObjectId() };
+    const { insertedId } = await mongoose.connection.db.collection('payslips').insertOne({ ...legacy });
+    const refused = await act(calculated.id, 'submit', { expectedRevision: calculated.revision });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('PAY_RUN_EMPLOYEE_ALREADY_PAID');
+    expect(refused.body.employees).toEqual([{ userId: 'syn-user-02', name: 'Bayo Sample' }]);
+
+    await mongoose.connection.db.collection('payslips').deleteOne({ _id: insertedId });
+    expect((await act(calculated.id, 'submit', { expectedRevision: calculated.revision })).status).toBe(200);
+    await mongoose.connection.db.collection('payslips').insertOne({ ...legacy });
+    const locked = await approve(calculated.id, 'hrA2');
+    expect(locked.status).toBe(409);
+    expect(locked.body.code).toBe('PAY_RUN_EMPLOYEE_ALREADY_PAID');
+    expect(await Payslip.countDocuments({ payrollRunId: calculated.id })).toBe(0);
+  });
+
+  test('S4: a bank account or joining date change after the calculation makes the run stale at submit and at final approval', async () => {
+    const template = await setUp();
+    const calculated = await calculatedRun(template);
+    await PayrollProfile.updateOne({ organizationId: ORG_A, userId: 'syn-user-01' }, { $set: { 'employeeInfo.dateOfJoining': new Date('2026-01-15') } });
+    const stale = await act(calculated.id, 'submit', { expectedRevision: calculated.revision });
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe('PAY_RUN_STALE');
+    expect(stale.body.employees.map((employee) => employee.userId)).toEqual(['syn-user-01']);
+
+    await PayrollProfile.updateOne({ organizationId: ORG_A, userId: 'syn-user-01' }, { $set: { 'employeeInfo.dateOfJoining': new Date('2024-03-01') } });
+    expect((await act(calculated.id, 'submit', { expectedRevision: calculated.revision })).status).toBe(200);
+    await PayrollProfile.updateOne({ organizationId: ORG_A, userId: 'syn-user-02' }, { $set: { 'bankAccounts.0.isVerified': false } });
+    const locked = await approve(calculated.id, 'hrA2');
+    expect(locked.status).toBe(409);
+    expect(locked.body.code).toBe('PAY_RUN_STALE');
+    expect(locked.body.employees.map((employee) => employee.userId)).toEqual(['syn-user-02']);
+    expect(await Payslip.countDocuments({ payrollRunId: calculated.id })).toBe(0);
+  });
+  test('N3: an employee who moved to another template is not a leaver; one who left is', async () => {
+    const template = await setUp();
+    const other = await createTemplate('Synthetic Contractors');
+    const january = await submittedRun(template, { month: 1 });
+    expect((await approve(january.id, 'hrA2')).body.status).toBe('approved');
+    const moved = await call('PUT', '/pay-setup/employees/syn-user-02', { body: { templateId: other.id, payInputs: EMPLOYEES[1].inputs, expectedRevision: 1 } });
+    expect(moved.status).toBe(200);
+    await PayrollProfile.updateOne({ organizationId: ORG_A, userId: 'syn-user-01' }, { $set: { status: 'terminated' } });
+    const february = await createRun(template, { month: 2 });
+    const calculated = await act(february.id, 'calculate', { expectedRevision: 0 });
+    expect(calculated.status).toBe(200);
+    const leavers = calculated.body.rows.filter((row) => row.status === 'leaver').map((row) => row.userId);
+    expect(leavers).toEqual(['syn-user-01']);
+  });
+});
 
 describe('pay runs on a replica set: organization scope', () => {
   test('another organization cannot read or act on the run', async () => {

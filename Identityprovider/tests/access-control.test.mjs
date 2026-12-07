@@ -604,3 +604,40 @@ test('the finance preset follows payroll product access and member denies', asyn
   assert.ok(denied.roleKeys.includes(PAYROLL_FINANCE_ROLE_KEY)) // the key stays; payroll also requires payrollrun:approve
   assert.ok(!denied.permissionsByApp['payroll-management'].includes('payrollrun:approve'))
 })
+
+// Review S7 (SS-16 phase 4): the contract between the claim Identity signs and
+// the actor payroll derives from it. A real resolveOrganizationAuthorization
+// result is put in the userinfo shape src/index.js builds (currentOrganization
+// and organizations[] carry `authorization`; `roles` is the top-level alias)
+// and handed to payroll's own describeActor. Skipped when the payroll backend
+// is not installed next to this package.
+test('payroll reads the finance preset from the real claim shape: payroll_finance, never HR', async (t) => {
+  const { createRequire } = await import('node:module')
+  const path = await import('node:path')
+  const require = createRequire(import.meta.url)
+  const accessPath = path.resolve(import.meta.dirname || path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', 'payroll', 'backend', 'services', 'payRunAccess.js')
+  let payroll
+  try { payroll = require(accessPath) } catch (error) { t.skip(`payroll backend not available: ${error.code || error.message}`); return }
+
+  const claimsFor = (authorization, role) => {
+    const organization = { id: 'org-contract', name: 'Synthetic Org', role, isCurrent: true, authorization }
+    return {
+      sub: 'synthetic-finance', name: 'Synthetic Finance',
+      organizations: [organization], currentOrganization: organization, current_organization: organization,
+      authorization, roles: authorization.roleKeys, product_permissions: authorization.permissionsByApp
+    }
+  }
+  const actorOf = (claims) => payroll.describeActor({ session: { user: claims }, user: claims })
+
+  const finance = actorOf(claimsFor(await financeAuthorization(), 'staff'))
+  assert.ok(finance.roles.includes('payroll_finance'), `roles were ${JSON.stringify(finance.roles)}`)
+  assert.ok(!finance.roles.includes('hr_manager') && !finance.roles.includes('admin') && !finance.roles.includes('owner'))
+
+  // The preset without the approve permission (denied at the member) is not a finance approver.
+  const denied = actorOf(claimsFor(await financeAuthorization({ denies: [{ appId: 'payroll-management', permissions: ['payrollrun:approve'] }] }), 'staff'))
+  assert.ok(!denied.roles.includes('payroll_finance'))
+
+  // A plain staff member is neither.
+  const staff = actorOf(claimsFor(await financeAuthorization({ roleKeys: [] }), 'staff'))
+  assert.deepEqual(staff.roles.filter((role) => ['payroll_finance', 'hr_manager', 'admin', 'owner'].includes(role)), [])
+})

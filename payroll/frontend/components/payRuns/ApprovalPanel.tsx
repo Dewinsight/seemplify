@@ -18,6 +18,9 @@ const ACTION_LABELS: Record<string, string> = {
   approved: 'Approved',
   rejected: 'Sent back',
   cancelled: 'Cancelled',
+  retracted: 'Retracted',
+  revised: 'Revised',
+  finalized: 'Finalized',
 };
 
 function when(value: string | null | undefined) {

@@ -37,7 +37,8 @@
   "jest": {
     "testPathIgnorePatterns": [
       "/node_modules/",
-      "ReplicaSet\\.test\\.js$"
+      "ReplicaSet\\.test\\.js$",
+      "Standalone\\.test\\.js$"
     ]
   },
   "devDependencies": {

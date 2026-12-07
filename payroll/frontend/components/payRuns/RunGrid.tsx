@@ -185,7 +185,7 @@ export default function RunGrid({ run, controller }: { run: PayRun; controller: 
             </th>
             {run.columns.map((column) => <td key={column.code} />)}
             <td className={`${cell} border-l border-zinc-800 font-semibold`}>{money(run.totals.gross)}</td>
-            <td className={`${cell} font-semibold`}>{money((Number(run.totals.deductions) - Number(run.totals.tax)).toFixed(2))}</td>
+            <td className={`${cell} font-semibold`}>{money(run.totals.deductionsExTax)}</td>
             <td className={`${cell} font-semibold`} data-testid="run-total-tax">{money(run.totals.tax)}</td>
             <td className={`${cell} font-semibold`} data-testid="run-total-net">{money(run.totals.net)}</td>
             <td className={`${cell} font-semibold`} data-testid="run-total-cost">{money(run.totals.employerCost)}</td>

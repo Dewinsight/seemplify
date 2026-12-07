@@ -149,6 +149,8 @@ const TemplateResultSchema = new Schema({
   runInputs: Schema.Types.Mixed,
   // Year-to-date before this run ({ components, taxable } in minor units), frozen at approval into the payslip lines.
   ytdBeforeMinor: Schema.Types.Mixed,
+  // Approved bank account and joining date the row was calculated with (review S4).
+  payoutHash: String,
   delta: {
     previousRunId: Schema.Types.ObjectId,
     previousPayslipId: Schema.Types.ObjectId,
@@ -392,6 +394,8 @@ const PayrollRunSchema = new Schema({
   // Locked payslips the YTD figures came from (sha256 of their ids): final
   // approval refuses if it changed since the calculation.
   ytdBasisHash: String,
+  // Standalone servers only: which final approval attempt holds the run (review S2).
+  lockAttempt: String,
   // Optimistic concurrency for every pay template run transition.
   revision: { type: Number, min: 0, default: undefined },
   submission: { type: Number, min: 0, default: undefined },

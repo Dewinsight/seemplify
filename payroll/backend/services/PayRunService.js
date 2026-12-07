@@ -251,8 +251,8 @@ async function createRun(organizationId, body = {}, actor = {}, { deadline = wri
         throw invalid([{ path: 'templateIds', field: 'templateIds', code: 'MIXED_CURRENCY', message: 'Choose pay templates that pay in the same currency, or run them separately.' }]);
       }
       const ordered = period.templateIds.map((id) => templates.find((template) => String(template._id) === String(id)));
+      beforeWrite(); // review S6: the sequence is a write too
       const sequence = await reserveSequence(`payroll-run:${organizationId}:${periodKey(period.year, period.month)}`, 1, session);
-      beforeWrite();
       const [run] = await PayrollRun.create([{
         runNumber: `PR-${periodKey(period.year, period.month)}-${String(sequence).padStart(3, '0')}`,
         organizationId,
@@ -313,12 +313,99 @@ function approvedAccountOf(profile) {
   return account && account.isVerified && String(account.accountNumber || '').trim() ? account : null;
 }
 
+/**
+ * Review S4: what pays the employee and dates their tax (the approved primary
+ * account and the joining date). Neither bumps paySetupRevision, so submit and
+ * final approval compare this instead.
+ */
+function payoutHashOf(profile) {
+  const account = approvedAccountOf(profile || {});
+  const joined = profile?.employeeInfo?.dateOfJoining ? new Date(profile.employeeInfo.dateOfJoining).toISOString().slice(0, 10) : null;
+  return sha256({
+    account: account ? { id: String(account._id || ''), number: String(account.accountNumber || '').trim(), bank: String(account.bankCode || account.bankName || '') } : null,
+    joined,
+  });
+}
+
 function taxYearOf(year, month, startMonth) {
   return month >= startMonth ? year : year - 1;
 }
 
 function isBefore(slip, year, month) {
   return slip.payPeriod.year < year || (slip.payPeriod.year === year && slip.payPeriod.month < month);
+}
+
+const OPEN_RUN_STATUSES = Object.freeze(['calculated', 'pending_approval']);
+const comparePeriods = (left, right) => (left.year - right.year) || (left.month - right.month);
+
+/**
+ * Review S1: months lock in order within a tax year, or cumulative PAYE and
+ * YTD would ignore a month approved later. Per employee in `rows`:
+ * - EARLIER_PERIOD_OPEN: an earlier month of the same tax year is in another
+ *   calculated or pending template run that includes them;
+ * - LATER_PERIOD_LOCKED: a later month of the same tax year is already locked.
+ *
+ * Two final approvals of different months for one employee cannot both pass:
+ * while January is being locked it is pending, so February sees it open; once
+ * January has committed, February's YTD basis changed (PAY_RUN_YTD_CHANGED).
+ */
+async function periodOrderIssues(organizationId, run, rows, session) {
+  const issues = new Map();
+  if (rows.length === 0) return issues;
+  const { year, month } = run.payPeriod;
+  const here = { year, month };
+  const templateIds = [...new Set(rows.map((row) => String(row.templateId)))];
+  const templates = await PayTemplate.find({ _id: { $in: templateIds }, organizationId }).select('_id taxYear').session(session).lean();
+  const startOf = new Map(templates.map((template) => [String(template._id), template.taxYear?.startMonth || 1]));
+  const taxYearByUser = new Map(rows.map((row) => {
+    const startMonth = startOf.get(String(row.templateId)) || 1;
+    return [row.userId, { startMonth, taxYear: taxYearOf(year, month, startMonth) }];
+  }));
+  const sameTaxYear = (userId, period) => {
+    const { startMonth, taxYear } = taxYearByUser.get(userId);
+    return taxYearOf(period.year, period.month, startMonth) === taxYear;
+  };
+  const userIds = rows.map((row) => row.userId);
+  const window = { 'payPeriod.year': { $gte: year - 1, $lte: year + 1 } };
+
+  const openRuns = await PayrollRun.find({
+    organizationId, engine: 'templates', _id: { $ne: run._id }, status: { $in: OPEN_RUN_STATUSES }, ...window,
+    'templateResults.userId': { $in: userIds },
+  }).select('runNumber payPeriod excludedUserIds templateResults.userId templateResults.status').session(session).lean();
+  for (const other of openRuns) {
+    if (comparePeriods(other.payPeriod, here) >= 0) continue;
+    const excluded = new Set(other.excludedUserIds || []);
+    for (const row of other.templateResults || []) {
+      if (row.status === 'leaver' || excluded.has(row.userId) || !taxYearByUser.has(row.userId) || issues.has(row.userId)) continue;
+      if (!sameTaxYear(row.userId, other.payPeriod)) continue;
+      issues.set(row.userId, {
+        code: 'EARLIER_PERIOD_OPEN',
+        message: `${periodLabel(other.payPeriod.year, other.payPeriod.month)} (run ${other.runNumber}) is not approved yet. Approve or cancel it first, or exclude this employee from it, so this month’s tax counts it.`,
+      });
+    }
+  }
+
+  const later = await Payslip.find({
+    organizationId, userId: { $in: userIds }, 'templateRef.templateId': { $exists: true }, status: { $in: LOCKED_PAYSLIP_STATUSES }, ...window,
+  }).select('userId payPeriod').session(session).lean();
+  for (const slip of later) {
+    if (comparePeriods(slip.payPeriod, here) <= 0 || issues.has(slip.userId) || !sameTaxYear(slip.userId, slip.payPeriod)) continue;
+    issues.set(slip.userId, {
+      code: 'LATER_PERIOD_LOCKED',
+      message: `${periodLabel(slip.payPeriod.year, slip.payPeriod.month)} is already approved for this employee, so this earlier month would not be in its tax. Retract the later month first.`,
+    });
+  }
+  return issues;
+}
+
+/** Review S3: payslips for this month from any other run (legacy ones too). */
+async function samePeriodPayslips(organizationId, run, userIds, session) {
+  if (userIds.length === 0) return [];
+  const { year, month } = run.payPeriod;
+  return Payslip.find({
+    organizationId, userId: { $in: userIds }, 'payPeriod.year': year, 'payPeriod.month': month,
+    status: { $ne: 'cancelled' }, payrollRunId: { $ne: run._id },
+  }).select('userId payrollRunId').session(session).lean();
 }
 
 /** Locked pay template payslips for these employees from the year before this period on. */
@@ -459,10 +546,8 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
   }
 
   // Already paid, or included, in another run for this period.
-  const samePeriodSlips = userIds.length === 0 ? [] : await Payslip.find({
-    organizationId, userId: { $in: userIds }, 'payPeriod.year': year, 'payPeriod.month': month,
-    status: { $ne: 'cancelled' }, payrollRunId: { $ne: run._id },
-  }).select('userId payrollRunId').session(session).lean();
+  const samePeriodSlips = await samePeriodPayslips(organizationId, run, userIds, session);
+  const orderIssues = await periodOrderIssues(organizationId, run, profiles.map((profile) => ({ userId: profile.userId, templateId: profile.payTemplate.templateId })), session);
   const otherRuns = await PayrollRun.find({
     organizationId, engine: 'templates', _id: { $ne: run._id }, status: { $in: ['draft', 'calculated', 'pending_approval'] },
     'payPeriod.year': year, 'payPeriod.month': month,
@@ -498,8 +583,9 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
     });
     const blockers = outcome.errors.map((issue) => blockerFrom(issue, template));
     if (!approvedAccountOf(profile)) {
-      blockers.push({ code: 'NO_APPROVED_BANK_ACCOUNT', message: 'No approved bank account. The employee adds one under Banking, then HR approves it under Bank changes.' });
+      blockers.push({ code: 'NO_APPROVED_BANK_ACCOUNT', message: 'No approved primary bank account. The employee adds one under Banking, then HR approves it under Bank changes.' });
     }
+    if (orderIssues.has(profile.userId)) blockers.push(orderIssues.get(profile.userId));
     if (elsewhere.has(profile.userId)) {
       blockers.push({ code: 'ALREADY_IN_RUN', message: `This employee ${elsewhere.get(profile.userId)}.` });
     }
@@ -530,6 +616,7 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
       templateVersion: template.version,
       currency: template.currency,
       paySetupRevision: profile.paySetupRevision || 0,
+      payoutHash: payoutHashOf(profile),
       inputsHash,
       status: blockers.length > 0 ? 'blocked' : 'ok',
       blockers,
@@ -555,8 +642,17 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
     $or: [{ 'payPeriod.year': { $lt: year } }, { 'payPeriod.year': year, 'payPeriod.month': { $lt: month } }],
   }).sort({ 'payPeriod.year': -1, 'payPeriod.month': -1 }).select('_id').session(session).lean();
   if (previousRun) {
-    const leavers = await Payslip.find({ organizationId, payrollRunId: previousRun._id, userId: { $nin: userIds } })
-      .select('_id userId netPay currency employeeSnapshot templateRef').session(session).lean();
+    const candidates = await Payslip.find({
+      organizationId, payrollRunId: previousRun._id, userId: { $nin: userIds }, 'templateRef.templateId': { $in: templateIds },
+    }).select('_id userId netPay currency employeeSnapshot templateRef').session(session).lean();
+    // Review N3: someone still employed and now on a template outside this run
+    // moved, they did not leave; their new template's run pays them.
+    const stillHere = candidates.length === 0 ? [] : await PayrollProfile.find({
+      organizationId, userId: { $in: candidates.map((slip) => slip.userId) }, status: { $in: ACTIVE_PROFILE_STATUSES }, isActive: { $ne: false },
+      'payTemplate.templateId': { $exists: true, $nin: templateIds },
+    }).select('userId').session(session).lean();
+    const moved = new Set(stillHere.map((profile) => profile.userId));
+    const leavers = candidates.filter((slip) => !moved.has(slip.userId));
     for (const slip of leavers) {
       results.push({
         userId: slip.userId,
@@ -689,12 +785,13 @@ async function submitRun(organizationId, runId, body = {}, actor = {}, { deadlin
 
     // Stale: an input, assignment or template changed after the calculation.
     const profiles = await PayrollProfile.find({ organizationId, userId: { $in: rows.map((row) => row.userId) } })
-      .select('userId paySetupRevision payTemplate status').session(session).lean();
+      .select('userId paySetupRevision payTemplate status bankAccounts employeeInfo').session(session).lean();
     const byUser = new Map(profiles.map((profile) => [profile.userId, profile]));
     const changedPeople = rows.filter((row) => {
       const profile = byUser.get(row.userId);
       return !profile || (profile.paySetupRevision || 0) !== (row.paySetupRevision || 0)
-        || String(profile.payTemplate?.templateId) !== String(row.templateId) || !ACTIVE_PROFILE_STATUSES.includes(profile.status);
+        || String(profile.payTemplate?.templateId) !== String(row.templateId) || !ACTIVE_PROFILE_STATUSES.includes(profile.status)
+        || payoutHashOf(profile) !== row.payoutHash;
     });
     const templates = await PayTemplate.find({ _id: { $in: run.payTemplateRefs.map((ref) => ref.templateId) }, organizationId }).select('_id version').session(session).lean();
     const changedTemplates = run.payTemplateRefs.filter((ref) => templates.find((template) => String(template._id) === String(ref.templateId))?.version !== ref.version);
@@ -705,6 +802,8 @@ async function submitRun(organizationId, runId, body = {}, actor = {}, { deadlin
         templates: changedTemplates.map((ref) => ({ id: String(ref.templateId), name: ref.name })),
       });
     }
+
+    await assertStillPayable(run, rows, session);
 
     const policy = await policyService.getPolicy(organizationId, session);
     const submission = (run.submission || 0) + 1;
@@ -730,6 +829,28 @@ async function submitRun(organizationId, runId, body = {}, actor = {}, { deadlin
 // ---------------------------------------------------------------------------
 // Approve / reject
 // ---------------------------------------------------------------------------
+
+/**
+ * At submit and at final approval: nobody in the run was paid for this month
+ * elsewhere since the calculation (S3), and months still lock in order (S1).
+ */
+async function assertStillPayable(run, rows, session) {
+  const userIds = rows.map((row) => row.userId);
+  const nameOf = new Map(rows.map((row) => [row.userId, row.employeeName]));
+  const paid = await samePeriodPayslips(run.organizationId, run, userIds, session);
+  if (paid.length > 0) {
+    throw new PayRunError(409, 'PAY_RUN_EMPLOYEE_ALREADY_PAID', 'Someone in this run already has a payslip for this month from another run. Reject this run so HR can recalculate it.', {
+      employees: [...new Set(paid.map((slip) => slip.userId))].map((userId) => ({ userId, name: nameOf.get(userId) })),
+    });
+  }
+  const order = await periodOrderIssues(run.organizationId, run, rows, session);
+  if (order.size > 0) {
+    const [first] = order.values();
+    throw new PayRunError(409, first.code === 'LATER_PERIOD_LOCKED' ? 'PAY_RUN_LATER_PERIOD_LOCKED' : 'PAY_RUN_EARLIER_PERIOD_OPEN', first.message, {
+      employees: [...order.entries()].map(([userId, issue]) => ({ userId, name: nameOf.get(userId), code: issue.code, message: issue.message })),
+    });
+  }
+}
 
 function approvalsOf(run, level) {
   return (run.approvals || []).filter((entry) => entry.action === 'approved' && entry.submission === run.submission && entry.level === level);
@@ -1011,14 +1132,29 @@ async function lockRun(run, entry, session, beforeWrite) {
       currentRevision: run.revision || 0, status: run.status,
     });
   }
-  const profiles = await PayrollProfile.find({ organizationId, userId: { $in: paidRows.map((row) => row.userId) } }).select('userId employeeInfo').session(session).lean();
+  const profiles = await PayrollProfile.find({ organizationId, userId: { $in: paidRows.map((row) => row.userId) } }).select('userId employeeInfo bankAccounts').session(session).lean();
   const profileOf = new Map(profiles.map((profile) => [profile.userId, profile]));
+  const payoutChanged = paidRows.filter((row) => payoutHashOf(profileOf.get(row.userId)) !== row.payoutHash);
+  if (payoutChanged.length > 0) {
+    throw new PayRunError(409, 'PAY_RUN_STALE', 'A bank account or joining date changed since this run was calculated. Reject it so HR can recalculate.', {
+      employees: payoutChanged.map((row) => ({ userId: row.userId, name: row.employeeName })),
+      currentRevision: run.revision || 0, status: run.status,
+    });
+  }
+  await assertStillPayable(run, paidRows, session);
   const templateRunKeys = new Map();
   for (const ref of refs) {
     const version = versionOf(ref.templateId, ref.version);
     templateRunKeys.set(String(ref.templateId), new Set((version.snapshot?.inputs || []).filter((def) => def.scope === 'run').map((def) => def.key)));
   }
   const { year, month } = run.payPeriod;
+  beforeWrite(); // review S6: the sequence is a write too
+  // Review S2: on a standalone server (no transaction) claim the run first, so
+  // a concurrent final approval loses here, before writing any payslip, and a
+  // cleanup only ever removes this attempt's payslips.
+  let holder = run;
+  const attempt = session ? null : crypto.randomUUID();
+  if (!session) holder = await transition(run, { $set: { lockAttempt: attempt } }, null);
   const first = await reserveSequence(`payslip:${organizationId}:${periodKey(year, month)}`, paidRows.length, session);
   const docs = paidRows.map((row, offset) => payslipFor(run, row, {
     number: first + offset,
@@ -1032,7 +1168,7 @@ async function lockRun(run, entry, session, beforeWrite) {
   try {
     inserted = await Payslip.insertMany(docs, { session, ordered: true });
   } catch (error) {
-    if (!session) await cleanUpStandalone(run, beforeWrite);
+    if (!session) await cleanUpStandalone(holder, attempt, beforeWrite);
     if (error?.code === 11000 && /template_payslip_period_unique/.test(String(error.message))) {
       throw new PayRunError(409, 'PAY_RUN_EMPLOYEE_ALREADY_PAID', 'Someone in this run already has a payslip for this month from another run. Reject this run so HR can recalculate it.');
     }
@@ -1053,7 +1189,7 @@ async function lockRun(run, entry, session, beforeWrite) {
   }));
   beforeWrite();
   try {
-    return await transition(run, {
+    return await transition(holder, {
       $set: {
         status: 'approved',
         approvedAt: entry.actionAt,
@@ -1063,20 +1199,25 @@ async function lockRun(run, entry, session, beforeWrite) {
       $push: { approvals: entry },
     }, session);
   } catch (error) {
-    if (!session) await cleanUpStandalone(run, beforeWrite);
+    if (!session) await cleanUpStandalone(holder, attempt, beforeWrite);
     throw error;
   }
 }
 
-/** Standalone server only (local development): undo payslips of a lock that did not complete. */
-async function cleanUpStandalone(run, beforeWrite) {
+/**
+ * Standalone server only (local development): undo the payslips of a lock that
+ * did not complete. Only while this attempt still holds the run, so it never
+ * removes payslips another approval wrote (review S2), and only before the
+ * deadline (no write after a 503).
+ */
+async function cleanUpStandalone(holder, attempt, beforeWrite) {
   try {
     beforeWrite();
-    const current = await PayrollRun.findOne({ _id: run._id }).select('status').lean();
-    if (current && !LOCKED_RUN_STATUSES.includes(current.status)) {
-      await Payslip.deleteMany({ organizationId: run.organizationId, payrollRunId: run._id });
+    const current = await PayrollRun.findOne({ _id: holder._id }).select('status lockAttempt').lean();
+    if (current && current.lockAttempt === attempt && !LOCKED_RUN_STATUSES.includes(current.status)) {
+      await Payslip.deleteMany({ organizationId: holder.organizationId, payrollRunId: holder._id });
     }
-  } catch (error) { /* past the deadline: leave it, the 503 already says "not saved" may be wrong locally */ }
+  } catch (error) { /* past the deadline: leave it; the run is still waiting and the 503 says so */ }
 }
 
 // ---------------------------------------------------------------------------
@@ -1187,6 +1328,8 @@ function serializeSummary(run) {
     blocked: summary.errorCount || 0,
     gross: toMoney(summary.totalGrossPayroll),
     deductions: toMoney(summary.totalDeductions),
+    // Deductions other than tax, in minor units (review N5: no float maths in the page).
+    deductionsExTax: money(toMinor(summary.totalDeductions || 0) - toMinor(summary.totalTaxWithheld || 0)),
     tax: toMoney(summary.totalTaxWithheld),
     net: toMoney(summary.totalNetPayroll),
     employerCost: toMoney(summary.totalEmployerCost),
