@@ -102,6 +102,57 @@ class PayrollRetractionService {
     }
   }
 
+  /**
+   * SS-16 phase 4 review D3: a later month of the same tax year, already
+   * locked for someone in this pay template run, took this month into its
+   * cumulative PAYE and YTD. Retracting this month first would leave those
+   * figures wrong with nothing to show it: retract the later month first.
+   * Both retract routes (pay runs and the salary-profile one) come here.
+   */
+  async assertNoLaterTemplateMonth(run, session) {
+    const { year, month } = run.payPeriod || {};
+    const own = await this.Payslip.find(
+      { payrollRunId: run._id, organizationId: run.organizationId, 'templateRef.templateId': { $exists: true } },
+      'userId templateRef',
+      { session }
+    ).lean();
+    if (own.length === 0 || !year || !month) return;
+    const PayTemplate = require('../models/PayTemplate');
+    const templateIds = [...new Set(own.map((slip) => String(slip.templateRef.templateId)))];
+    const templates = await PayTemplate.find({ _id: { $in: templateIds }, organizationId: run.organizationId }, '_id taxYear', { session }).lean();
+    const startOf = new Map(templates.map((template) => [String(template._id), template.taxYear?.startMonth || 1]));
+    const taxYearOf = (y, m, start) => (m >= start ? y : y - 1);
+    const startByUser = new Map(own.map((slip) => [slip.userId, startOf.get(String(slip.templateRef.templateId)) || 1]));
+    const later = await this.Payslip.find(
+      {
+        organizationId: run.organizationId,
+        userId: { $in: [...startByUser.keys()] },
+        payrollRunId: { $ne: run._id },
+        'templateRef.templateId': { $exists: true },
+        status: { $in: ['approved', 'exported', 'processing', 'paid', 'disputed', 'revised'] },
+        'payPeriod.year': { $gte: year, $lte: year + 1 },
+      },
+      'userId payPeriod',
+      { session }
+    ).lean();
+    const blocking = later.filter((slip) => {
+      const start = startByUser.get(slip.userId);
+      const isLater = slip.payPeriod.year > year || (slip.payPeriod.year === year && slip.payPeriod.month > month);
+      return isLater && taxYearOf(slip.payPeriod.year, slip.payPeriod.month, start) === taxYearOf(year, month, start);
+    });
+    if (blocking.length > 0) {
+      const first = blocking.sort((a, b) => (a.payPeriod.year - b.payPeriod.year) || (a.payPeriod.month - b.payPeriod.month))[0];
+      const label = new Date(Date.UTC(first.payPeriod.year, first.payPeriod.month - 1, 1)).toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+      const error = payrollRetractionError(
+        `${label} is already approved for ${new Set(blocking.map((slip) => slip.userId)).size === 1 ? 'someone' : 'people'} in this run, and its tax counts this month. Retract the later month first.`,
+        409,
+        'PAY_RUN_LATER_PERIOD_LOCKED'
+      );
+      error.employees = [...new Set(blocking.map((slip) => slip.userId))].map((userId) => ({ userId }));
+      throw error;
+    }
+  }
+
   async retractRunInTransaction({
     runId,
     organizationId,
@@ -146,6 +197,8 @@ class PayrollRetractionService {
       if (currentRun.status === 'retracting') error.retryable = true;
       throw error;
     }
+
+    if (currentRun.engine === 'templates') await this.assertNoLaterTemplateMonth(currentRun, session);
 
     const originalStatus = currentRun.status;
     const retractedAt = this.now();

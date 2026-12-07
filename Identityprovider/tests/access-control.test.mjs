@@ -609,15 +609,20 @@ test('the finance preset follows payroll product access and member denies', asyn
 // the actor payroll derives from it. A real resolveOrganizationAuthorization
 // result is put in the userinfo shape src/index.js builds (currentOrganization
 // and organizations[] carry `authorization`; `roles` is the top-level alias)
-// and handed to payroll's own describeActor. Skipped when the payroll backend
-// is not installed next to this package.
+// and handed to payroll's own describeActor. Skipped locally when the payroll
+// backend is not installed next to this package; a failure under CI=true.
 test('payroll reads the finance preset from the real claim shape: payroll_finance, never HR', async (t) => {
   const { createRequire } = await import('node:module')
   const path = await import('node:path')
   const require = createRequire(import.meta.url)
   const accessPath = path.resolve(import.meta.dirname || path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', 'payroll', 'backend', 'services', 'payRunAccess.js')
   let payroll
-  try { payroll = require(accessPath) } catch (error) { t.skip(`payroll backend not available: ${error.code || error.message}`); return }
+  try { payroll = require(accessPath) } catch (error) {
+    // In CI this contract must run (review N-D): fail loudly rather than pass by skipping.
+    if (process.env.CI) throw new Error(`payroll backend is required for this contract test in CI: ${error.code || error.message}`)
+    t.skip(`payroll backend not available: ${error.code || error.message}`)
+    return
+  }
 
   const claimsFor = (authorization, role) => {
     const organization = { id: 'org-contract', name: 'Synthetic Org', role, isCurrent: true, authorization }

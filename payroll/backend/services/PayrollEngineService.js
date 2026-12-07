@@ -561,6 +561,9 @@ class PayrollEngineService {
       employerEntityId: run.employerEntityId,
       isActive: true,
       'payrollFlags.includeInNextRun': true,
+      // Pay template employees are paid by pay template runs (SS-16 phase 4,
+      // review D2): a salary-profile run must never pay them as well.
+      'payTemplate.templateId': null,
       $or: [
         { basicSalary: { $gt: 0 } },
         { 'workTerms.payBasis': { $in: ['hourly', 'daily'] }, 'workTerms.rate': { $gt: 0 } },
@@ -599,6 +602,18 @@ class PayrollEngineService {
       { reportingCurrency: run.settings?.reportingCurrency || null }
     );
 
+    // Review D2: someone already paid for this month by another run (a pay
+    // template run, or an employee taken off a template after their month
+    // locked) is an error here, never a second payslip.
+    const paidElsewhere = new Set((await Payslip.find({
+      organizationId,
+      userId: { $in: profiles.map((profile) => profile.userId) },
+      'payPeriod.year': payPeriod.year,
+      'payPeriod.month': payPeriod.month,
+      status: { $ne: 'cancelled' },
+      payrollRunId: { $ne: run._id },
+    }).select('userId').lean()).map((slip) => slip.userId));
+
     const payslips = [];
     const errors = [];
     let skippedCount = 0;
@@ -613,6 +628,9 @@ class PayrollEngineService {
       const employeeName = profile.employeeInfo?.name || 'Employee';
       const employeeCurrency = normalizeCurrencyCode(profile.currency);
       try {
+        if (paidElsewhere.has(profile.userId)) {
+          throw Object.assign(new Error('This employee already has a payslip for this month from another payroll run.'), { code: 'ALREADY_PAID_THIS_PERIOD' });
+        }
         employerEntityService.assertProfileAssignment(profile, employerContext.entity);
         await organizationCurrencyService.assertPaymentCurrency(organizationId, employeeCurrency);
         // Skip on hold

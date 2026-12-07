@@ -28,6 +28,7 @@
  */
 
 const crypto = require('crypto');
+const mongoose = require('mongoose');
 const PayrollRun = require('../models/PayrollRun');
 const Payslip = require('../models/Payslip');
 const PayrollProfile = require('../models/PayrollProfile');
@@ -251,8 +252,10 @@ async function createRun(organizationId, body = {}, actor = {}, { deadline = wri
         throw invalid([{ path: 'templateIds', field: 'templateIds', code: 'MIXED_CURRENCY', message: 'Choose pay templates that pay in the same currency, or run them separately.' }]);
       }
       const ordered = period.templateIds.map((id) => templates.find((template) => String(template._id) === String(id)));
-      beforeWrite(); // review S6: the sequence is a write too
+      // Right before each write, never once for several (reviews S6, D1).
+      beforeWrite();
       const sequence = await reserveSequence(`payroll-run:${organizationId}:${periodKey(period.year, period.month)}`, 1, session);
+      beforeWrite();
       const [run] = await PayrollRun.create([{
         runNumber: `PR-${periodKey(period.year, period.month)}-${String(sequence).padStart(3, '0')}`,
         organizationId,
@@ -322,7 +325,8 @@ function payoutHashOf(profile) {
   const account = approvedAccountOf(profile || {});
   const joined = profile?.employeeInfo?.dateOfJoining ? new Date(profile.employeeInfo.dateOfJoining).toISOString().slice(0, 10) : null;
   return sha256({
-    account: account ? { id: String(account._id || ''), number: String(account.accountNumber || '').trim(), bank: String(account.bankCode || account.bankName || '') } : null,
+    // The account's content, not its subdocument _id: re-saving an unchanged account is not a change (review N-F).
+    account: account ? { number: String(account.accountNumber || '').trim(), bank: String(account.bankCode || account.bankName || ''), name: String(account.accountName || '').trim() } : null,
     joined,
   });
 }
@@ -1148,13 +1152,15 @@ async function lockRun(run, entry, session, beforeWrite) {
     templateRunKeys.set(String(ref.templateId), new Set((version.snapshot?.inputs || []).filter((def) => def.scope === 'run').map((def) => def.key)));
   }
   const { year, month } = run.payPeriod;
-  beforeWrite(); // review S6: the sequence is a write too
+  // Right before each write, never once for several (reviews S6, D1).
   // Review S2: on a standalone server (no transaction) claim the run first, so
-  // a concurrent final approval loses here, before writing any payslip, and a
-  // cleanup only ever removes this attempt's payslips.
+  // a concurrent final approval loses here, before writing any payslip.
   let holder = run;
-  const attempt = session ? null : crypto.randomUUID();
-  if (!session) holder = await transition(run, { $set: { lockAttempt: attempt } }, null);
+  if (!session) {
+    beforeWrite();
+    holder = await transition(run, { $set: { lockAttempt: crypto.randomUUID() } }, null);
+  }
+  beforeWrite();
   const first = await reserveSequence(`payslip:${organizationId}:${periodKey(year, month)}`, paidRows.length, session);
   const docs = paidRows.map((row, offset) => payslipFor(run, row, {
     number: first + offset,
@@ -1162,13 +1168,13 @@ async function lockRun(run, entry, session, beforeWrite) {
     version: versionOf(row.templateId, row.templateVersion),
     entry,
     runInputKeys: templateRunKeys.get(String(row.templateId)) || new Set(),
-  }));
+  })).map((doc) => ({ _id: new mongoose.Types.ObjectId(), ...doc })); // ids known up front: a cleanup removes exactly these (review N-C)
   beforeWrite();
   let inserted;
   try {
     inserted = await Payslip.insertMany(docs, { session, ordered: true });
   } catch (error) {
-    if (!session) await cleanUpStandalone(holder, attempt, beforeWrite);
+    if (!session) await cleanUpStandalone(holder, docs, beforeWrite);
     if (error?.code === 11000 && /template_payslip_period_unique/.test(String(error.message))) {
       throw new PayRunError(409, 'PAY_RUN_EMPLOYEE_ALREADY_PAID', 'Someone in this run already has a payslip for this month from another run. Reject this run so HR can recalculate it.');
     }
@@ -1199,24 +1205,21 @@ async function lockRun(run, entry, session, beforeWrite) {
       $push: { approvals: entry },
     }, session);
   } catch (error) {
-    if (!session) await cleanUpStandalone(holder, attempt, beforeWrite);
+    if (!session) await cleanUpStandalone(holder, docs, beforeWrite);
     throw error;
   }
 }
 
 /**
  * Standalone server only (local development): undo the payslips of a lock that
- * did not complete. Only while this attempt still holds the run, so it never
- * removes payslips another approval wrote (review S2), and only before the
- * deadline (no write after a 503).
+ * did not complete: exactly the documents this attempt tried to insert, so it
+ * never removes payslips another approval wrote (reviews S2, N-C). Only before
+ * the deadline: no write after a 503.
  */
-async function cleanUpStandalone(holder, attempt, beforeWrite) {
+async function cleanUpStandalone(holder, docs, beforeWrite) {
   try {
     beforeWrite();
-    const current = await PayrollRun.findOne({ _id: holder._id }).select('status lockAttempt').lean();
-    if (current && current.lockAttempt === attempt && !LOCKED_RUN_STATUSES.includes(current.status)) {
-      await Payslip.deleteMany({ organizationId: holder.organizationId, payrollRunId: holder._id });
-    }
+    await Payslip.deleteMany({ organizationId: holder.organizationId, _id: { $in: docs.map((doc) => doc._id) } });
   } catch (error) { /* past the deadline: leave it; the run is still waiting and the 503 says so */ }
 }
 

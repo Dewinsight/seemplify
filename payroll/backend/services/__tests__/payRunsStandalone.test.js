@@ -5,8 +5,8 @@
  * - S2: two final approvals at once: exactly one wins, and the loser never
  *   deletes the winner's payslips (the run is claimed before any payslip is
  *   written; a cleanup removes only its own attempt's).
- * - S6: once the deadline has passed, nothing is written, the run and
- *   payslip number sequences included.
+ * - S6 / D1: once the deadline has passed, nothing more is written: every
+ *   write (sequence, run, claim, payslips) checks it right before it is sent.
  *
  * Synthetic data only. Binary version follows MONGOMS_VERSION (default 8.0.28).
  */
@@ -21,6 +21,7 @@ const PayrollRun = require('../../models/PayrollRun');
 const Payslip = require('../../models/Payslip');
 const PayrollApprovalPolicy = require('../../models/PayrollApprovalPolicy');
 const PayTemplateAssignmentGuard = require('../../models/PayTemplateAssignmentGuard');
+const PayrollSequence = require('../../models/PayrollSequence');
 const payTemplatesRouter = require('../../routes/payTemplates');
 const paySetupRouter = require('../../routes/paySetup');
 const payRunsRouter = require('../../routes/payRuns');
@@ -180,5 +181,50 @@ describe('pay runs on a standalone server', () => {
     const after = await PayrollRun.findById(run.id).lean();
     expect({ status: after.status, revision: after.revision, lockAttempt: after.lockAttempt }).toEqual({ status: before.status, revision: before.revision, lockAttempt: before.lockAttempt });
     expect(await Payslip.countDocuments({ payrollRunId: run.id })).toBe(0);
+  });
+
+  const hr2 = { userId: 'hr-s2', name: 'HR Two', roles: ['hr_manager'], orgRole: 'hr_manager' };
+
+  test('D1: a deadline that passes during the run number write: the run itself is not created', async () => {
+    const { template } = await submittedJanuary();
+    const deadline = deadlineThatExpiresOn(PayrollSequence, 'findOneAndUpdate');
+    await expect(payRunService.createRun(ORG, { year: 2026, month: 2, templateIds: [template.id] }, { userId: 'hr-s', name: 'HR' }, { deadline })).rejects.toBeTruthy();
+    expect(await PayrollRun.countDocuments({ 'payPeriod.month': 2 })).toBe(0);
+  });
+
+  test('D1: a deadline that passes during the final approval claim: no payslip number, no payslip', async () => {
+    const { run } = await submittedJanuary();
+    const sequencesBefore = await mongoose.connection.db.collection('payrollsequences').find().toArray();
+    const deadline = deadlineThatExpiresOn(PayrollRun, 'findOneAndUpdate');
+    await expect(payRunService.approveRun(ORG, run.id, { expectedRevision: run.revision }, hr2, { deadline })).rejects.toBeTruthy();
+    expect(await mongoose.connection.db.collection('payrollsequences').find().toArray()).toEqual(sequencesBefore);
+    expect(await Payslip.countDocuments({ payrollRunId: run.id })).toBe(0);
+    expect((await PayrollRun.findById(run.id).lean()).status).toBe('pending_approval');
+  });
+
+  test('D1: a deadline that passes during the payslip number write: no payslip, the run still waits', async () => {
+    const { run } = await submittedJanuary();
+    const deadline = deadlineThatExpiresOn(PayrollSequence, 'findOneAndUpdate');
+    await expect(payRunService.approveRun(ORG, run.id, { expectedRevision: run.revision }, hr2, { deadline })).rejects.toBeTruthy();
+    expect(await Payslip.countDocuments({ payrollRunId: run.id })).toBe(0);
+    expect((await PayrollRun.findById(run.id).lean()).status).toBe('pending_approval');
+  });
+
+  test('N-C: a lock whose own transition fails removes exactly its payslips, not ones another attempt wrote', async () => {
+    const { run } = await submittedJanuary();
+    const foreign = { _id: new mongoose.Types.ObjectId(), organizationId: ORG, payrollRunId: new mongoose.Types.ObjectId(run.id), userId: 'someone-else', payPeriod: { year: 2026, month: 1 }, status: 'approved' };
+    await mongoose.connection.db.collection('payslips').insertOne(foreign);
+    const realUpdate = PayrollRun.findOneAndUpdate.bind(PayrollRun);
+    let calls = 0;
+    jest.spyOn(PayrollRun, 'findOneAndUpdate').mockImplementation((...args) => {
+      calls += 1;
+      // The claim succeeds; the final transition finds the run moved on.
+      if (calls === 2) return { lean: async () => null };
+      return realUpdate(...args);
+    });
+    const failed = await call('POST', `/pay-runs/${run.id}/approve`, { user: 'hr2', body: { expectedRevision: run.revision } });
+    expect(failed.status).toBe(409);
+    const left = await mongoose.connection.db.collection('payslips').find({ payrollRunId: new mongoose.Types.ObjectId(run.id) }).toArray();
+    expect(left.map((slip) => String(slip._id))).toEqual([String(foreign._id)]);
   });
 });

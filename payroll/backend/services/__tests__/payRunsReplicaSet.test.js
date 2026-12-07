@@ -757,6 +757,65 @@ describe('pay runs on a replica set: lock-time checks (review S1, S3, S4)', () =
     expect(locked.body.employees.map((employee) => employee.userId)).toEqual(['syn-user-02']);
     expect(await Payslip.countDocuments({ payrollRunId: calculated.id })).toBe(0);
   });
+  test('D2: a salary-profile run for a locked template month pays nobody twice', async () => {
+    const employerEntityService = require('../PayrollEmployerEntityService');
+    const organizationCurrencyService = require('../OrganizationCurrencyService');
+    const PayrollEngineService = require('../PayrollEngineService');
+    const engine = new PayrollEngineService();
+    jest.spyOn(employerEntityService, 'assertRunEntity').mockResolvedValue({ entity: null, readiness: null });
+    jest.spyOn(employerEntityService, 'assertProfileAssignment').mockImplementation(() => {});
+    jest.spyOn(organizationCurrencyService, 'assertPaymentCurrency').mockResolvedValue(undefined);
+
+    const template = await setUp();
+    const january = await submittedRun(template, { month: 1 });
+    expect((await approve(january.id, 'hrA2')).body.status).toBe('approved');
+    // Bayo comes off the template after January locked; both still carry a
+    // salary-profile basic and the "include in next run" flag (migrated data).
+    expect((await call('DELETE', '/pay-setup/employees/syn-user-02/template?expectedRevision=1')).status).toBe(200);
+    const entityId = new mongoose.Types.ObjectId();
+    await PayrollProfile.updateMany({ organizationId: ORG_A, userId: { $in: ['syn-user-01', 'syn-user-02'] } }, {
+      $set: { employerEntityId: entityId, basicSalary: 400000, isActive: true, 'payrollFlags.includeInNextRun': true, payFrequency: 'monthly' },
+    });
+    const legacy = await PayrollRun.create({
+      organizationId: ORG_A, employerEntityId: entityId, runNumber: 'PR-LEGACY-D2', status: 'draft', createdBy: 'hr-a',
+      payPeriod: { type: 'monthly', year: 2026, month: 1, startDate: new Date('2026-01-01'), endDate: new Date('2026-01-31'), paymentDate: new Date('2026-01-31') },
+    });
+    await engine.calculateRun(legacy._id, ORG_A);
+    const calculated = await PayrollRun.findById(legacy._id).lean();
+    const employees = (calculated.employees || []).map((row) => ({ userId: row.userId, status: row.status }));
+    // Ada is still on the template: not in the legacy run at all.
+    expect(employees.find((row) => row.userId === 'syn-user-01')).toBeUndefined();
+    // Bayo was paid for January by the template run: an error, no payslip.
+    expect(employees.find((row) => row.userId === 'syn-user-02')).toEqual({ userId: 'syn-user-02', status: 'error' });
+    expect((calculated.errors || []).find((error) => error.userId === 'syn-user-02')?.errorType).toBe('ALREADY_PAID_THIS_PERIOD');
+    expect(await Payslip.countDocuments({ payrollRunId: legacy._id })).toBe(0);
+    expect(await Payslip.countDocuments({ organizationId: ORG_A, 'payPeriod.year': 2026, 'payPeriod.month': 1 })).toBe(2);
+  });
+
+  test('D3: an earlier month cannot be retracted while a later month of the tax year is locked, on either retract route', async () => {
+    const template = await setUp();
+    const january = await submittedRun(template, { month: 1 });
+    expect((await approve(january.id, 'hrA2')).body.status).toBe('approved');
+    const february = await submittedRun(template, { month: 2 });
+    expect((await approve(february.id, 'hrA2')).body.status).toBe('approved');
+
+    const viaPayRuns = await act(january.id, 'retract', { comment: 'Wrong January figures' }, 'ownerA');
+    expect(viaPayRuns.status).toBe(409);
+    expect(viaPayRuns.body.code).toBe('PAY_RUN_LATER_PERIOD_LOCKED');
+    expect(viaPayRuns.body.error).toMatch(/February 2026/);
+    expect(viaPayRuns.body.employees.map((employee) => employee.userId).sort()).toEqual(['syn-user-01', 'syn-user-02']);
+    const viaLegacy = await call('POST', `/runs/${january.id}/retract`, { user: 'ownerA', body: { comments: 'Wrong January figures' } });
+    expect(viaLegacy.status).toBe(409);
+    expect(viaLegacy.body.code).toBe('PAY_RUN_LATER_PERIOD_LOCKED');
+    expect((await run(january.id)).body.status).toBe('approved');
+    expect(await Payslip.countDocuments({ payrollRunId: january.id })).toBe(2);
+
+    // Later month first, then the earlier one.
+    expect((await act(february.id, 'retract', { comment: 'Redo February' }, 'ownerA')).status).toBe(200);
+    expect((await act(january.id, 'retract', { comment: 'Redo January' }, 'ownerA')).status).toBe(200);
+    expect(await Payslip.countDocuments({ payrollRunId: { $in: [january.id, february.id] } })).toBe(0);
+  });
+
   test('N3: an employee who moved to another template is not a leaver; one who left is', async () => {
     const template = await setUp();
     const other = await createTemplate('Synthetic Contractors');
