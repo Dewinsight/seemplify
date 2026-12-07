@@ -38,6 +38,7 @@ const Payslip = require('../../models/Payslip');
 const PaySetupChange = require('../../models/PaySetupChange');
 const PayTemplateAssignmentGuard = require('../../models/PayTemplateAssignmentGuard');
 const PayrollEngineSetting = require('../../models/PayrollEngineSetting');
+const PayrollCycle = require('../../models/PayrollCycle');
 const TaxJurisdictionConfig = require('../../models/TaxJurisdictionConfig');
 const taxJurisdictionService = require('../TaxJurisdictionService');
 const paySetupService = require('../PaySetupService');
@@ -667,8 +668,141 @@ test('the retired tax certification routes are gone; the tax screens that stay s
     ['POST', '/tax/jurisdictions/x/versions/y/reviews'],
     ['POST', '/tax/jurisdictions/x/versions/y/automated-review'],
     ['POST', '/tax/jurisdictions/x/publish'],
+    // Delta review NN4: new tax pack drafts could never be published.
+    ['POST', '/tax/jurisdictions'],
+    ['POST', '/tax/jurisdictions/x/versions'],
   ]) {
     expect((await call(method, route, { user: 'ownerT', body: method === 'POST' ? {} : undefined })).status).toBe(404);
   }
   expect((await call('GET', '/tax/jurisdictions', { user: 'ownerT' })).status).toBe(200);
+});
+
+describe('delta review NB1: a salary-profile change between apply and the switch is not lost', () => {
+  const basicOf = async (userId) => (await PayrollProfile.findOne({ organizationId: ORG_T, userId }).lean()).payInputs.basic;
+  const driftOf = (reconciliation, userId) => (reconciliation.results.find((row) => row.userId === userId)?.differences || [])
+    .filter((difference) => difference.field.startsWith('input.'));
+
+  test('a profile PUT after reconcile makes the switch refuse; apply again brings it over; a new legacy run then reconciles and switches', async () => {
+    await seedOrg(ORG_T);
+    expect((await step('apply')).status).toBe(200);
+    expect((await step('reconcile')).body.reconciliation.ok).toBe(true);
+
+    const put = await call('PUT', '/profiles/syn-mig-02', { user: 'hrT', body: { basicSalary: 260000 } });
+    expect([put.status, put.body?.error]).toEqual([200, undefined]);
+    // The pay setup revision did not move, yet the switch sees the change.
+    const blocked = await switchNow();
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.blockers.map((blocker) => blocker.code)).toEqual(['RECONCILIATION_STALE']);
+
+    const again = (await step('reconcile')).body.reconciliation;
+    expect(again.ok).toBe(false);
+    expect(driftOf(again, 'syn-mig-02')).toEqual([expect.objectContaining({
+      field: 'input.basic', legacy: '260000.00', template: '250000.00', message: expect.stringContaining('Apply again'),
+    })]);
+    expect((await switchNow()).status).toBe(409);
+    expect(await basicOf('syn-mig-02')).toBe('250000.00');
+
+    // Apply again: the stored input takes the new salary, recorded as a migration change.
+    const refreshed = await step('apply');
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.body.result).toMatchObject({ assigned: 0, refreshed: 1, remaining: 0 });
+    expect(await basicOf('syn-mig-02')).toBe('260000.00');
+    const record = await PaySetupChange.findOne({ organizationId: ORG_T, userId: 'syn-mig-02', source: 'legacy_migration', action: 'update' }).lean();
+    expect(record.legacySource.hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(JSON.stringify(record.legacySource)).not.toContain('260000');
+    expect((await step('apply')).body.result).toMatchObject({ refreshed: 0 });
+
+    // The last locked run predates the raise, so it no longer matches; the next legacy run does.
+    expect((await step('reconcile')).body.reconciliation).toMatchObject({ ok: false, mismatched: 1 });
+    expect((await legacy.legacyRun(ORG_T, MAR)).status).toBe('exported');
+    const reconciled = (await step('reconcile')).body.reconciliation;
+    expect(reconciled).toMatchObject({ ok: true, mismatched: 0 });
+    expect((await switchNow()).status).toBe(200);
+  });
+
+  test('an approved compensation revision after reconcile makes the switch refuse until applied again', async () => {
+    await seedOrg(ORG_T);
+    await step('apply');
+    expect((await step('reconcile')).body.reconciliation.ok).toBe(true);
+    // What routes/compensation.js does when a salary revision is approved: basicSalary only.
+    const profile = await PayrollProfile.findOne({ organizationId: ORG_T, userId: 'syn-mig-03' });
+    profile.salaryHistory = profile.salaryHistory || [];
+    profile.salaryHistory.push({ effectiveDate: new Date(), previousSalary: 70000, newSalary: 72000, changeReason: 'other', changePercentage: 2.86, approvedBy: 'owner-t', notes: 'Approved salary revision' });
+    profile.basicSalary = 72000;
+    await profile.save();
+
+    expect((await switchNow()).body.blockers.map((blocker) => blocker.code)).toEqual(['RECONCILIATION_STALE']);
+    const again = (await step('reconcile')).body.reconciliation;
+    expect(again.ok).toBe(false);
+    expect(driftOf(again, 'syn-mig-03')).toEqual([expect.objectContaining({ field: 'input.basic', legacy: '72000.00' })]);
+    expect((await switchNow()).status).toBe(409);
+    expect((await step('apply')).body.result).toMatchObject({ refreshed: 1 });
+    expect(await basicOf('syn-mig-03')).toBe('72000.00');
+    expect(driftOf((await step('reconcile')).body.reconciliation, 'syn-mig-03')).toEqual([]);
+  });
+
+  test('an input HR also changed in Pay setup is not overwritten; it stays listed for HR', async () => {
+    await seedOrg(ORG_T);
+    await step('apply');
+    await step('reconcile');
+    const profile = await PayrollProfile.findOne({ organizationId: ORG_T, userId: 'syn-mig-02' }).lean();
+    await paySetupService.saveEmployee(ORG_T, 'syn-mig-02', {
+      templateId: String(profile.payTemplate.templateId), expectedRevision: profile.paySetupRevision,
+      payInputs: { ...paySetupService._internal.plainInputs(profile.payInputs), basic: '255000.00' },
+    }, hrActor(ORG_T));
+    expect((await call('PUT', '/profiles/syn-mig-02', { user: 'hrT', body: { basicSalary: 260000 } })).status).toBe(200);
+
+    expect((await step('apply')).body.result).toMatchObject({ refreshed: 0 });
+    expect(await basicOf('syn-mig-02')).toBe('255000.00');
+    const again = (await step('reconcile')).body.reconciliation;
+    expect(driftOf(again, 'syn-mig-02')).toEqual([expect.objectContaining({ field: 'input.basic', message: expect.stringContaining('Set it in Pay setup') })]);
+    expect(again.ok).toBe(false);
+  });
+});
+
+describe('delta review NN1 and NN6: cycles', () => {
+  const cycleDoc = (organizationId, status, key) => ({
+    organizationId, cycleNumber: `PC-2026-02-${key}`, idempotencyKey: `seed-${key}`, status, createdBy: 'hr-t',
+    payPeriod: { type: 'monthly', year: 2026, month: 2, startDate: new Date('2026-02-01'), endDate: new Date('2026-02-28'), paymentDate: new Date('2026-02-25') },
+    childRuns: [],
+  });
+
+  test('NN1: after the switch, creating a cycle is refused in its own write and nothing is inserted', async () => {
+    await seedOrg(ORG_T);
+    await step('apply');
+    await step('reconcile');
+    expect((await switchNow()).status).toBe(200);
+    const cycles = require('../PayrollCycleService');
+    // Past the route's engine check, straight to the write.
+    jest.spyOn(cycles, 'preflight').mockResolvedValue({
+      ready: true, period: cycleDoc(ORG_T, 'calculating', 'x').payPeriod, reportingCurrency: 'NGN',
+      entities: [{ employerEntityId: await legacy.employerOf(ORG_T), currency: 'NGN' }],
+    });
+    jest.spyOn(cycles, 'getPolicy').mockResolvedValue({ _id: new mongoose.Types.ObjectId(), approvalRequired: false, levels: [] });
+    const calculate = jest.spyOn(cycles, 'calculatePending').mockResolvedValue(undefined);
+    await expect(cycles.create({ year: 2026, month: 3, idempotencyKey: 'nn1-after-switch' }, { organizationId: ORG_T, userId: 'hr-t', name: 'HR' }))
+      .rejects.toMatchObject({ code: 'PAYROLL_ENGINE_TEMPLATES' });
+    expect(calculate).not.toHaveBeenCalled();
+    expect(await PayrollCycle.countDocuments({ organizationId: ORG_T })).toBe(0);
+  });
+
+  test('NN6: after the switch a finished cycle cannot be retracted, and another organisation\'s cycle is 404 on every cycle action', async () => {
+    await seedOrg(ORG_T);
+    await step('apply');
+    await step('reconcile');
+    expect((await switchNow()).status).toBe(200);
+    const { insertedId: released } = await PayrollCycle.collection.insertOne(cycleDoc(ORG_T, 'released', '001'));
+    const { insertedId: foreign } = await PayrollCycle.collection.insertOne(cycleDoc(ORG_X, 'partially_failed', '002'));
+
+    const retract = await call('POST', `/cycles/${released}/retract`, { user: 'ownerT', body: { comments: 'no' } });
+    expect(retract.status).toBe(409);
+    expect(retract.body.code).toBe('PAYROLL_ENGINE_TEMPLATES');
+    expect((await PayrollCycle.findById(released).lean()).status).toBe('released');
+
+    for (const action of ['recalculate-failed', 'approve-and-release', 'submit']) {
+      const answer = await call('POST', `/cycles/${foreign}/${action}`, { user: 'hrT', body: {} });
+      expect([action, answer.status]).toEqual([action, 404]);
+    }
+    expect((await PayrollCycle.findById(foreign).lean()).status).toBe('partially_failed');
+  });
 });

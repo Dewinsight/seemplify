@@ -68,7 +68,7 @@ const { emailService } = require('../services/emailService');
 
 // Helper to get user info from session
 // SS-16 phase 6: legacy run writes are refused once the organization is on Pay Templates.
-const { requireLegacyEngine, requireRetractableAfterSwitch, createLegacyRun } = require('../services/payrollEngine');
+const { requireLegacyEngine, requireRetractableAfterSwitch, createLegacyRun, insertRun } = require('../services/payrollEngine');
 const { IN_FLIGHT_LEGACY_RUN_STATUSES } = require('../services/legacyPayrollMapping');
 
 const getUserInfo = (req) => ({
@@ -2024,7 +2024,8 @@ router.post('/runs', requireHRAdmin, requireLegacyEngine, async (req, res) => {
 
     // SS-16 phase 6 (review S1): the insert is conditional on the engine in
     // its own write, so it cannot slip in beside a switch.
-    await createLegacyRun(organizationId, (session) => run.save(session ? { session } : undefined));
+    // insertRun: a fresh insert on each transaction attempt (delta review NN3).
+    await createLegacyRun(organizationId, insertRun(run));
     createdRun = run;
 
     // =====================================================

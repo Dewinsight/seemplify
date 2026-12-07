@@ -33,7 +33,7 @@ const ALLOWED_DEDUCTION_TYPES = new Set([
   'other',
 ]);
 
-const { resolveEngine, assertLegacyEngine, createLegacyRun, legacyProfileScope } = require('./payrollEngine');
+const { resolveEngine, assertLegacyEngine, createLegacyRun, insertRun, legacyProfileScope } = require('./payrollEngine');
 
 function roundMoney(amount, precision = 2) {
   const n = Number(amount || 0);
@@ -502,7 +502,7 @@ class PayrollEngineService {
 
     try {
       // SS-16 phase 6 (review S1): the insert is conditional on the engine in its own write.
-      await createLegacyRun(organizationId, (session) => run.save(session ? { session } : undefined));
+      await createLegacyRun(organizationId, insertRun(run));
     } catch (error) {
       if (error?.code === 'PAYROLL_ENGINE_TEMPLATES') {
         return { skipped: true, reason: 'This organization runs payroll on Pay templates', code: 'PAYROLL_ENGINE_TEMPLATES' };

@@ -293,19 +293,9 @@ export async function getTaxJurisdiction(id: string) {
   return response.data?.jurisdiction as TaxJurisdictionDetail;
 }
 
-export async function createTaxJurisdiction(payload: Record<string, any>) {
-  const response = await api.post('/payroll/tax/jurisdictions', payload);
-  return response.data?.jurisdiction as TaxJurisdictionSummary;
-}
-
 export async function updateTaxJurisdiction(id: string, payload: Record<string, any>) {
   const response = await api.put(`/payroll/tax/jurisdictions/${id}`, payload);
   return response.data?.jurisdiction as TaxJurisdictionDetail;
-}
-
-export async function createTaxJurisdictionVersion(id: string, payload: Record<string, any>) {
-  const response = await api.post(`/payroll/tax/jurisdictions/${id}/versions`, payload);
-  return response.data?.version as TaxJurisdictionVersion;
 }
 
 export async function listTaxJurisdictionBacklog() {

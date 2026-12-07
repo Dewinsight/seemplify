@@ -40,24 +40,9 @@ router.get('/jurisdiction-backlog', requireHRAdmin, async (req, res) => {
   }
 });
 
-router.post('/jurisdictions', requireHRAdmin, async (req, res) => {
-  try {
-    const actor = getUserInfo(req);
-    const jurisdiction = await taxJurisdictionService.createJurisdiction(actor.organizationId, req.body || {}, actor);
-    res.status(201).json({
-      success: true,
-      jurisdiction: jurisdiction.toSummary ? jurisdiction.toSummary() : jurisdiction,
-    });
-  } catch (err) {
-    console.error('Create Tax Jurisdiction Error:', err);
-    res.status(err.statusCode || 500).json({
-      error: err.message || 'Failed to create tax jurisdiction',
-      code: err.code,
-      details: err.details,
-    });
-  }
-});
-
+// SS-16 phase 6 (delta review NN4): POST /jurisdictions and
+// POST /jurisdictions/:id/versions are retired with publishing: a new tax
+// pack draft could never be published, so nothing makes one (404).
 router.get('/jurisdictions/:id', requireHRAdmin, async (req, res) => {
   try {
     const { organizationId } = getUserInfo(req);
@@ -91,20 +76,6 @@ router.put('/jurisdictions/:id', requireHRAdmin, async (req, res) => {
   } catch (err) {
     console.error('Update Tax Jurisdiction Error:', err);
     res.status(err.statusCode || 500).json({ error: err.message || 'Failed to update tax jurisdiction', details: err.details });
-  }
-});
-
-router.post('/jurisdictions/:id/versions', requireHRAdmin, async (req, res) => {
-  try {
-    const actor = getUserInfo(req);
-    const version = await taxJurisdictionService.createVersion(req.params.id, actor.organizationId, req.body || {}, actor);
-    res.status(201).json({
-      success: true,
-      version,
-    });
-  } catch (err) {
-    console.error('Create Tax Jurisdiction Version Error:', err);
-    res.status(err.statusCode || 500).json({ error: err.message || 'Failed to create tax jurisdiction version', details: err.details });
   }
 });
 

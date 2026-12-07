@@ -159,11 +159,17 @@ async function claimLegacyWrite(organizationId, session) {
 }
 
 /**
- * Insert a new legacy run only while the organization is on legacy, in the
- * same write as the engine check (see the header). `persist(session)` saves
- * the run (with the session when there is one) and returns it.
+ * Insert a new legacy run (or cycle) only while the organization is on
+ * legacy, in the same write as the engine check (see the header).
+ * `persist(session)` inserts the document (with the session when there is
+ * one) and returns it. It may run more than once: withTransaction retries the
+ * whole callback after a transient error, so it must insert afresh each time
+ * (Model.create([doc], { session }), not doc.save(); delta review NN3).
+ * Without transactions (local development only) the check-insert-recheck
+ * fallback leaves a small window (delta review NN2, a known limitation);
+ * `cancel(created)` undoes the insert when the switch won.
  */
-async function createLegacyRun(organizationId, persist) {
+async function createLegacyRun(organizationId, persist, { cancel = cancelRun(organizationId) } = {}) {
   if (!organizationId) throw noOrganizationError();
   if (await PayTemplate.supportsTransactions(PayrollEngineSetting.db)) {
     const session = await PayrollEngineSetting.db.startSession();
@@ -183,12 +189,30 @@ async function createLegacyRun(organizationId, persist) {
   const { engine } = await resolveEngine(organizationId);
   if (engine === 'templates') {
     // The switch won the race: this run must not survive it.
-    if (created?._id) {
-      await PayrollRun.updateOne({ _id: created._id, organizationId, status: { $in: ['draft', 'calculating'] } }, { $set: { status: 'cancelled' } });
-    }
+    if (created?._id) await cancel(created);
     throw templatesError();
   }
   return created;
+}
+
+function cancelRun(organizationId) {
+  return (created) => PayrollRun.updateOne({ _id: created._id, organizationId, status: { $in: ['draft', 'calculating'] } }, { $set: { status: 'cancelled' } });
+}
+
+/**
+ * persist() for createLegacyRun from an unsaved PayrollRun document: inserts
+ * a fresh copy on every attempt, so a transaction retry is safe (NN3), then
+ * hydrates the document as saved so later run.save() calls update it.
+ */
+function insertRun(run) {
+  return async (session) => {
+    const [created] = session
+      ? await PayrollRun.create([run.toObject({ depopulate: true })], { session })
+      : [await PayrollRun.create(run.toObject({ depopulate: true }))];
+    // Hydrate the caller's document as the stored one (not new, nothing modified).
+    run.init(created.toObject({ depopulate: true }));
+    return created;
+  };
 }
 
 /** Ids of the organization's migrated templates (made by the migration, any attempt). */
@@ -215,6 +239,7 @@ module.exports = {
   requireRetractableAfterSwitch,
   requireOwnRecord,
   createLegacyRun,
+  insertRun,
   legacyProfileScope,
   migratedTemplateIds,
   organizationOf,

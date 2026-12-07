@@ -71,9 +71,14 @@ export function usePayrollMigration() {
     return `${moves}, and the result matches the last legacy run. Nothing was saved.`;
   });
 
-  const apply = () => perform('apply', applyMigration, (result) => (result.remaining > 0
-    ? `Moved ${result.assigned} employees. ${result.remaining} are left: apply again to continue.`
-    : `Templates ready and ${result.assigned} employees moved. Reconcile next.`));
+  const apply = () => perform('apply', applyMigration, (result) => {
+    const refreshed = result.refreshed > 0
+      ? ` Brought salary profile changes over for ${result.refreshed} employee${result.refreshed === 1 ? '' : 's'}.`
+      : '';
+    return result.remaining > 0
+      ? `Moved ${result.assigned} employees.${refreshed} ${result.remaining} are left: apply again to continue.`
+      : `Templates ready and ${result.assigned} employees moved.${refreshed} Reconcile next.`;
+  });
 
   const reconcile = () => perform('reconcile', reconcileMigration, (result) => {
     if (!result.ok) return `${result.mismatched} of ${result.checked} employees checked do not match. See the differences below.`;

@@ -78,6 +78,9 @@ class PayrollCycleService {
     // (unit tests) is used as it is.
     this.legacyRunGuard = dependencies.legacyRunGuard
       || (dependencies.PayrollRun ? (organizationId, persist) => persist(null) : createLegacyRun);
+    // The cycle itself goes through the same conditional write (delta review NN1).
+    this.legacyCycleGuard = dependencies.legacyRunGuard
+      || (dependencies.PayrollCycle || dependencies.PayrollRun ? (organizationId, persist) => persist(null) : createLegacyRun);
     this.PayrollApprovalPolicy = dependencies.PayrollApprovalPolicy || PayrollApprovalPolicy;
     this.PayrollProfile = dependencies.PayrollProfile || PayrollProfile;
     this.engine = dependencies.engine || new PayrollEngineService();
@@ -211,7 +214,10 @@ class PayrollCycleService {
     const sequence = await PayrollSequence.reserve(`payroll-cycle:${actor.organizationId}:${preflight.period.year}-${String(preflight.period.month).padStart(2, '0')}`, 1);
     let cycle;
     try {
-      cycle = await this.PayrollCycle.create({
+      // Inserted only while the organization is on legacy, in the same write
+      // as the engine check (delta review NN1): a switch committing meanwhile
+      // refuses the cycle with 409 instead of leaving one behind.
+      const cycleDoc = {
         organizationId: actor.organizationId,
         cycleNumber: `PC-${preflight.period.year}-${String(preflight.period.month).padStart(2, '0')}-${String(sequence).padStart(3, '0')}`,
         idempotencyKey,
@@ -229,6 +235,11 @@ class PayrollCycleService {
         childRuns: preflight.entities.map(entity => ({ ...entity, status: 'pending', blockers: undefined, blockerDetails: undefined, warnings: undefined, ready: undefined, employeeCount: undefined })),
         createdBy: actor.userId,
         createdByName: actor.name,
+      };
+      cycle = await this.legacyCycleGuard(actor.organizationId, (session) => (session
+        ? this.PayrollCycle.create([cycleDoc], { session }).then(([created]) => created)
+        : this.PayrollCycle.create(cycleDoc)), {
+        cancel: (created) => this.PayrollCycle.updateOne({ _id: created._id, organizationId: actor.organizationId, status: 'calculating' }, { $set: { status: 'cancelled' } }),
       });
     } catch (error) {
       if (error?.code === 11000) {

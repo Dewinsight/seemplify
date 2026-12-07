@@ -55,7 +55,7 @@ function profileDoc(organizationId, entityId, employee) {
     recurringDeductions: employee.deductions || [],
     taxConfig: { jurisdictionCode: 'NG', taxId: 'TEST-TIN-0001', employeeTaxInputs: { annualRentPaid: employee.rent || 0 } },
     statutoryContributions: { pensionOptIn: true, pensionAccountNumber: 'PEN000000000001' },
-    bankAccounts: [{ isPrimary: true, accountName: 'Synthetic Account', accountNumber: '0000000001', bankName: 'Example Test Bank', isVerified: true }],
+    bankAccounts: [{ isPrimary: true, accountName: 'Synthetic Account', accountNumber: '0000000001', bankName: 'Example Test Bank', branchCode: '999', isVerified: true }],
     paySetupRevision: 0,
     createdAt: new Date('2024-01-08'),
   };

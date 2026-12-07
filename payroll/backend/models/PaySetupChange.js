@@ -43,6 +43,9 @@ const PaySetupChangeSchema = new Schema({
   templateVersion: { type: Number, default: null },
   changes: { type: [ChangeSchema], default: [] },
   actorId: { type: String, default: null },
+  // legacy_migration only (SS-16 phase 6, delta review NB1): hashes of the legacy salary
+  // profile and of each input mapped from it at apply. Hashes only, never values.
+  legacySource: { type: Schema.Types.Mixed, default: undefined },
 }, {
   timestamps: { createdAt: true, updatedAt: false },
   minimize: false,
