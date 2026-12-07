@@ -778,12 +778,14 @@ describe('Pay Templates API: the write deadline counts from when the request arr
     const template = await createFromStarter();
     const writesBefore = { ...store.writes };
     const started = Date.now();
-    const response = await call('PUT', `/${template.id}`, { body: { expectedVersion: 1, name: 'Late edit' }, stallMS: LIMIT_MS * 3 });
+    // Stalled for 6x the limit; the 503 must come well before the stall ends
+    // (under 5x leaves room for a cold first run: QA r1 saw 924 ms against 900).
+    const response = await call('PUT', `/${template.id}`, { body: { expectedVersion: 1, name: 'Late edit' }, stallMS: LIMIT_MS * 6 });
     const elapsed = Date.now() - started;
     expect(response.status).toBe(503);
     expect(response.body).toEqual({ code: 'PAY_TEMPLATE_UNAVAILABLE', error: expect.stringMatching(/not saved/) });
-    expect(elapsed).toBeLessThan(LIMIT_MS * 3);
-    await settle(LIMIT_MS * 4); // the stalled request now reaches the service
+    expect(elapsed).toBeLessThan(LIMIT_MS * 5);
+    await settle(LIMIT_MS * 7); // the stalled request now reaches the service
     expect(store.writes).toEqual(writesBefore);
     expect(store.templates.get(template.id)).toMatchObject({ name: template.name, version: 1 });
   });

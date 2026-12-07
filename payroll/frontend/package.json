@@ -9,7 +9,8 @@
     "lint": "next lint",
     "test:e2e:tax": "playwright test --config=playwright.tax.config.ts",
     "test:e2e:smoke": "playwright test --config=playwright.smoke.config.ts",
-    "test:e2e:paysetup": "playwright test --config=playwright.paysetup.config.ts"
+    "test:e2e:paysetup": "playwright test --config=playwright.paysetup.config.ts",
+    "test:e2e:payruns": "playwright test --config=playwright.payruns.config.ts"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

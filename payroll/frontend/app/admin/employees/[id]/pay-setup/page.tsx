@@ -8,6 +8,7 @@ import { AlertTriangle, ArrowLeft, ChevronDown, FileUp, Loader2, RefreshCw, Save
 import ConfirmDialog from '@/components/payTemplates/ConfirmDialog';
 import { fieldClass } from '@/components/payTemplates/draft';
 import EmployeePreviewPanel from '@/components/paySetup/EmployeePreviewPanel';
+import PaySetupHistory from '@/components/paySetup/PaySetupHistory';
 import PayInputFields, { payInputId } from '@/components/paySetup/PayInputFields';
 import { useLeaveGuard } from '@/lib/leaveGuard';
 import { FieldError, getPayTemplate, listPayTemplates, PayTemplate, PayTemplateSummary } from '@/lib/payTemplates';
@@ -380,6 +381,8 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
               ) : null}
             </div>
           </section>
+
+          <PaySetupHistory userId={userId} revision={revision} />
         </div>
 
         <EmployeePreviewPanel

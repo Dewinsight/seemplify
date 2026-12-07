@@ -31,6 +31,7 @@ require('./models/AutomationEventOutbox');
 const PayrollRun = require('./models/PayrollRun');
 const PayrollCycle = require('./models/PayrollCycle');
 const PayrollApprovalPolicy = require('./models/PayrollApprovalPolicy');
+const PaySetupChange = require('./models/PaySetupChange');
 const PayrollAccountingContact = require('./models/PayrollAccountingContact');
 const PayrollArtifact = require('./models/PayrollArtifact');
 const PayrollDelivery = require('./models/PayrollDelivery');
@@ -109,7 +110,8 @@ app.set('trust proxy', 1);
 // Before the session store, claims refresh and RBAC, which also read MongoDB:
 // a pay template write answers in time even when the database stops answering.
 // Employee pay setup writes (phase 3: assignment, import) use the same deadline.
-const PAY_TEMPLATE_WRITE_PATHS = ['/api/payroll/pay-templates', '/api/payroll/pay-setup'];
+// Pay template runs (phase 4: create, calculate, submit, approve, reject) too.
+const PAY_TEMPLATE_WRITE_PATHS = ['/api/payroll/pay-templates', '/api/payroll/pay-setup', '/api/payroll/pay-runs'];
 app.use(PAY_TEMPLATE_WRITE_PATHS, require('./middleware/payTemplateWriteDeadline'));
 
 const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/payroll-management';
@@ -147,6 +149,7 @@ app.use('/api/auth', require('./routes/auth'));
 app.use('/api/payroll/employer-entities', require('./routes/employer-entities'));
 app.use('/api/payroll/pay-templates', require('./routes/payTemplates'));
 app.use('/api/payroll/pay-setup', require('./routes/paySetup'));
+app.use('/api/payroll/pay-runs', require('./routes/payRuns'));
 app.use('/api/payroll', require('./routes/payrollCycles'));
 app.use('/api/payroll', require('./routes/payroll'));
 app.use('/api/compensation', require('./routes/compensation'));
@@ -225,6 +228,9 @@ async function migratePayrollIndexes() {
     }
   );
   await PayrollSequence.init();
+  // SS-16 phase 4: one live pay template run per template and period, one
+  // template payslip per employee and month, and the pay setup history.
+  await Promise.all([PayrollRun.createIndexes(), Payslip.createIndexes(), PaySetupChange.createIndexes()]);
   // Older deployments allowed multiple provenance rows at the same instant.
   // Preserve conflicting legacy rows in an audit archive, keep the documented
   // manual/import/API precedence, and then enforce one immutable timeline.

@@ -431,6 +431,16 @@ const UNAVAILABLE_MESSAGES = {
     notSaved: 'The payroll database did not answer in time, so nobody was moved. Try again in a moment.',
     unknown: 'We could not confirm the change. Reload the employee list to check, then try again.',
   },
+  // SS-16 phase 4: payroll runs (create, calculate, submit, approve, reject, cancel).
+  payRun: {
+    notSaved: 'The payroll database did not answer in time, so the payroll run was not changed. Reload it and try again.',
+    unknown: 'We could not confirm whether the payroll run changed. Reload it to check before trying again.',
+  },
+  // The pay run approval settings.
+  payRunPolicy: {
+    notSaved: 'The payroll database did not answer in time, so the approval settings were not saved. Try again in a moment.',
+    unknown: 'We could not confirm the approval settings were saved. Reload them to check, then try again.',
+  },
 };
 
 /**

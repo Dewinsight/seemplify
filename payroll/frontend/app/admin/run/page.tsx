@@ -1,245 +1,196 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { FormEvent, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Loader2 } from 'lucide-react';
-import api, { authApi, handleAuthCallback, isAuthenticated } from '@/lib/api';
-import { listPayrollEmployerEntities, PayrollEmployerEntity } from '@/lib/payrollEmployerEntities';
+import useSWR from 'swr';
+import { AlertTriangle, ArrowRight, Calculator, FileStack, History, Loader2 } from 'lucide-react';
 
-const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-type PreflightAction = 'employer' | 'tax' | 'cycles' | 'work_inputs' | 'period';
-type PreflightEntity = { employerEntityId: string; legalName?: string; currency?: string; employeeCount?: number; ready: boolean; blockers: string[]; blockerDetails?: { message: string; action: PreflightAction }[]; warnings: string[] };
-type Preflight = { ready: boolean; entities: PreflightEntity[] };
-type VariableProfile = { userId: string; employerEntityId?: string; employeeInfo?: { name?: string }; currency?: string; workTerms?: { payBasis?: 'hourly' | 'daily' | 'fixed_contract'; rate?: number; contractAmount?: number } };
-type WorkInput = { regularHours: number; daysWorked: number; notes: string };
+import { fieldClass } from '@/components/payTemplates/draft';
+import { listPayTemplates, PayTemplateSummary } from '@/lib/payTemplates';
+import { createPayRun, MONTHS, toPayRunError } from '@/lib/payRuns';
+import { useUserContext } from '@/lib/hooks';
 
-const employerSettings = '/admin/settings/employer-entities';
+/**
+ * Run payroll (SS-16 phase 4, spec 10 item 3): choose the month and the pay
+ * templates, and a draft run is created. Calculating, run inputs and
+ * approval happen on the run page. Payroll for salary profiles (legal
+ * employers) is still at /admin/run/legacy.
+ */
 
-function employerSettingsLink(employerId: string) {
-  return `${employerSettings}?employer=${encodeURIComponent(employerId)}`;
+type Problem = { message: string; runId?: string | null; field?: string };
+
+function lastDayOf(year: number, month: number) {
+  return new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
 }
 
-function taxSettingsLink(entity: PayrollEmployerEntity) {
-  const params = new URLSearchParams({ country: entity.countryCode });
-  if (entity.taxJurisdictionConfigId) params.set('jurisdiction', entity.taxJurisdictionConfigId);
-  return `/admin/settings/tax?${params}`;
-}
-
-function preflightLink(action: PreflightAction, employerId: string, entity?: PayrollEmployerEntity) {
-  switch (action) {
-    case 'cycles': return '/admin/cycles';
-    case 'work_inputs': return '#period-work-inputs';
-    case 'period': return '#payroll-period';
-    case 'tax': return entity ? taxSettingsLink(entity) : '/admin/settings/tax';
-    default: return employerSettingsLink(employerId);
-  }
-}
-
-export default function AdminPayrollRunPage() {
+export default function RunPayrollPage() {
   const router = useRouter();
+  // Only HR creates runs (the API refuses everyone else, by the same rule as
+  // canManagePayroll). A finance approver reaching this page gets a pointer to
+  // their queue, not a form (QA r1); nothing shows until the role is known (N-1).
+  const { canManagePayroll, isPayrollFinance, isLoading: userLoading } = useUserContext();
   const today = useMemo(() => new Date(), []);
-  const [month, setMonth] = useState(today.getMonth() + 1);
   const [year, setYear] = useState(today.getFullYear());
-  const [paymentDate, setPaymentDate] = useState(new Date(today.getFullYear(), today.getMonth() + 1, 0).toISOString().slice(0, 10));
-  const [entities, setEntities] = useState<PayrollEmployerEntity[]>([]);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [reportingCurrency, setReportingCurrency] = useState('');
-  const [preflight, setPreflight] = useState<Preflight | null>(null);
-  const [variableProfiles, setVariableProfiles] = useState<VariableProfile[]>([]);
-  const [workInputs, setWorkInputs] = useState<Record<string, WorkInput>>({});
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<'preflight' | 'create' | null>(null);
-  const [error, setError] = useState('');
+  const [month, setMonth] = useState(today.getMonth() + 1);
+  const [paymentDate, setPaymentDate] = useState(() => lastDayOf(today.getFullYear(), today.getMonth() + 1));
+  const [paymentTouched, setPaymentTouched] = useState(false);
+  const [chosen, setChosen] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const problemRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    handleAuthCallback();
-    if (!isAuthenticated()) { router.push('/login'); return; }
-    (async () => {
-      try {
-        const me = await authApi.getMe();
-        const current = me.user?.organizations?.find((org: any) => org.id === me.currentOrganizationId) || me.user?.organizations?.[0];
-        if (!current || !['owner', 'admin', 'hr_manager'].includes(current.role)) throw new Error('HR administrator access is required.');
-        const rows = await listPayrollEmployerEntities();
-        setEntities(rows);
-        const runnable = rows.filter(entity => entity.status === 'active' && entity.payrollReadiness.payrollRunnable);
-        setSelected(runnable.map(entity => entity._id));
-        setReportingCurrency(runnable[0]?.defaultCurrency || 'USD');
-        const profileResponse = await api.get('/payroll/profiles', { params: { status: 'active', limit: 500 } });
-        const profiles = Array.isArray(profileResponse.data?.profiles) ? profileResponse.data.profiles : [];
-        setVariableProfiles(profiles.filter((profile: VariableProfile) => ['hourly', 'daily', 'fixed_contract'].includes(profile.workTerms?.payBasis || '')));
-      } catch (requestError: any) { setError(requestError?.message || 'Unable to load payroll setup.'); }
-      finally { setLoading(false); }
-    })();
-  }, [router]);
+  const { data: templates, error: loadError, isLoading } = useSWR<PayTemplateSummary[]>('pay-templates:active', () => listPayTemplates(false));
+  const active = useMemo(() => (templates || []).filter((template) => template.status === 'active'), [templates]);
+  // Until the user picks, every template with employees is chosen.
+  const selected = chosen ?? active.filter((template) => (template.employeesAssigned || 0) > 0).map((template) => template.id);
+  const currencies = new Set(active.filter((template) => selected.includes(template.id)).map((template) => template.currency));
 
-  useEffect(() => { setPreflight(null); }, [month, year, paymentDate, reportingCurrency, selected, workInputs]);
+  function changePeriod(nextYear: number, nextMonth: number) {
+    setYear(nextYear);
+    setMonth(nextMonth);
+    if (!paymentTouched) setPaymentDate(lastDayOf(nextYear, nextMonth));
+  }
 
-  const requestPreflight = async () => {
-    setBusy('preflight'); setError('');
-    try {
-      const workInputsByEmployer = variableProfiles.filter(profile => profile.employerEntityId && selected.includes(profile.employerEntityId)).reduce<Record<string, Array<{ userId: string; regularHours: number; daysWorked: number }>>>((result, profile) => {
-        const employerId = profile.employerEntityId!;
-        if (!result[employerId]) result[employerId] = [];
-        result[employerId].push({ userId: profile.userId, regularHours: workInputs[profile.userId]?.regularHours || 0, daysWorked: workInputs[profile.userId]?.daysWorked || 0 });
-        return result;
-      }, {});
-      const response = await api.post('/payroll/cycles/preflight', { employerEntityIds: selected, month, year, paymentDate, reportingCurrency, workInputsByEmployer });
-      setPreflight(response.data);
-    } catch (requestError: any) { setError(requestError?.response?.data?.error || 'Preflight failed.'); }
-    finally { setBusy(null); }
-  };
-
-  const createCycle = async () => {
-    if (!preflight?.ready) return;
-    const selectedWorkers = variableProfiles.filter(profile => profile.employerEntityId && selected.includes(profile.employerEntityId));
-    const missing = selectedWorkers.find(profile => {
-      const input = workInputs[profile.userId];
-      return (profile.workTerms?.payBasis === 'hourly' && !(input?.regularHours > 0)) || (profile.workTerms?.payBasis === 'daily' && !(input?.daysWorked > 0));
+  function toggle(id: string) {
+    setChosen((current) => {
+      const base = current ?? selected;
+      return base.includes(id) ? base.filter((item) => item !== id) : [...base, id];
     });
-    if (missing) { setError(`Enter ${missing.workTerms?.payBasis === 'hourly' ? 'regular hours' : 'days worked'} for ${missing.employeeInfo?.name || 'each variable-paid worker'}.`); return; }
-    setBusy('create'); setError('');
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    if (selected.length === 0) {
+      setProblem({ message: 'Choose at least one pay template.', field: 'templates' });
+      requestAnimationFrame(() => problemRef.current?.focus());
+      return;
+    }
+    setBusy(true);
+    setProblem(null);
     try {
-      const idempotencyKey = `cycle:${year}:${month}:${paymentDate}:${[...selected].sort().join(',')}`;
-      const response = await api.post('/payroll/cycles', {
-        employerEntityIds: selected, month, year, paymentDate, reportingCurrency, idempotencyKey,
-        settings: { includeAllowances: true, includeBonuses: true, includeCommissions: true, includeOvertime: true, processStatutoryDeductions: true, calculateTax: true, prorate: true },
-        workInputsByEmployer: selectedWorkers.reduce<Record<string, Array<{ userId: string; employeeName?: string; regularHours: number; daysWorked: number; notes: string }>>>((result, profile) => {
-          const employerId = profile.employerEntityId!;
-          if (!result[employerId]) result[employerId] = [];
-          result[employerId].push({ userId: profile.userId, employeeName: profile.employeeInfo?.name, regularHours: workInputs[profile.userId]?.regularHours || 0, daysWorked: workInputs[profile.userId]?.daysWorked || 0, notes: workInputs[profile.userId]?.notes || '' });
-          return result;
-        }, {}),
-      }, { headers: { 'Idempotency-Key': idempotencyKey } });
-      router.push(`/admin/cycles/${response.data.cycle._id}`);
-    } catch (requestError: any) {
-      const details = requestError?.response?.data?.details;
-      setError(requestError?.response?.data?.error || 'Payroll cycle could not be created.');
-      if (details?.entities) setPreflight(details);
-    } finally { setBusy(null); }
-  };
+      const run = await createPayRun({ year, month, paymentDate, templateIds: selected });
+      router.push(`/admin/runs/${run.id}`);
+    } catch (error) {
+      const failure = toPayRunError(error, 'The run could not be created.');
+      setProblem({ message: failure.fieldErrors[0]?.message || failure.message, runId: failure.code === 'PAY_RUN_EXISTS' ? failure.runId : null });
+      setBusy(false);
+      requestAnimationFrame(() => problemRef.current?.focus());
+    }
+  }
 
-  const toggle = (id: string) => setSelected(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]);
-  const selectedWorkers = variableProfiles.filter(profile => profile.employerEntityId && selected.includes(profile.employerEntityId));
-  if (loading) return <main className="min-h-screen bg-zinc-950 grid place-items-center"><Loader2 className="h-7 w-7 animate-spin text-amber-400" /></main>;
+  const years = [today.getFullYear() - 1, today.getFullYear(), today.getFullYear() + 1];
 
-  return <main className="min-h-screen bg-zinc-950 px-6 py-8 text-zinc-200"><div className="mx-auto max-w-5xl">
-    <Link href="/admin/cycles" className="inline-flex items-center gap-1 text-sm text-zinc-400 hover:text-zinc-100"><ArrowLeft className="h-4 w-4" /> Payroll cycles</Link>
-    <h1 className="mt-3 text-2xl font-semibold text-zinc-100">Create payroll cycle</h1>
-    <p className="mt-1 text-sm text-zinc-500">Calculate one statutory run per selected legal employer, then review and release them together.</p><Link href="/admin/settings/payroll-workflow" className="mt-2 inline-block text-sm text-amber-400">Approval and accounting settings</Link>
-    {error && <div role="alert" className="mt-6 border border-red-500/30 bg-red-950/20 px-4 py-3 text-sm text-red-200">{error}</div>}
-
-    <section className="mt-6 border border-zinc-800 bg-zinc-900/50 p-5"><h2 id="payroll-period" tabIndex={-1} className="font-medium text-zinc-100">Period</h2><div className="mt-4 grid gap-4 sm:grid-cols-4">
-      <label className="text-sm text-zinc-400">Month<select aria-label="Month" value={month} onChange={event => setMonth(Number(event.target.value))} className="mt-1 w-full border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-zinc-100">{months.map((label, index) => <option key={label} value={index + 1}>{label}</option>)}</select></label>
-      <label className="text-sm text-zinc-400">Year<input aria-label="Year" type="number" value={year} min={2000} max={2200} onChange={event => setYear(Number(event.target.value))} className="mt-1 w-full border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-zinc-100" /></label>
-      <label className="text-sm text-zinc-400">Payment date<input aria-label="Payment date" type="date" value={paymentDate} onChange={event => setPaymentDate(event.target.value)} className="mt-1 w-full border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-zinc-100" /></label>
-      <label className="text-sm text-zinc-400">Reporting currency<input aria-label="Reporting currency" maxLength={3} value={reportingCurrency} onChange={event => setReportingCurrency(event.target.value.toUpperCase())} className="mt-1 w-full border border-zinc-700 bg-zinc-950 px-3 py-2.5 uppercase text-zinc-100" /></label>
-    </div></section>
-
-    <section className="mt-5 border border-zinc-800 bg-zinc-900/50" aria-labelledby="legal-employers">
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-800 px-5 py-4">
+  return (
+    <div className="mx-auto max-w-3xl">
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 id="legal-employers" className="font-medium text-zinc-100">Legal employers</h2>
-          <p className="mt-1 text-sm text-zinc-400">Select an employer that is ready to run payroll.</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-zinc-400">Payroll</p>
+          <h1 className="mt-1 text-2xl font-semibold text-zinc-100">Run payroll</h1>
+          <p className="mt-1 text-sm text-zinc-400">Pick the month and the pay templates. You can check every employee’s pay, add bonuses and one-off deductions, and send it for approval on the next page.</p>
         </div>
-        <Link href={employerSettings} className="text-sm text-amber-400 underline-offset-4 hover:underline">Manage employers</Link>
+        <Link href="/admin/runs" className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-zinc-600 px-4 text-sm font-medium text-zinc-200 hover:border-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+          <History className="h-4 w-4" aria-hidden="true" /> Payroll history
+        </Link>
       </div>
-      <div className="divide-y divide-zinc-800">
-        {entities.map(entity => {
-          const readiness = entity.payrollReadiness;
-          const runnable = entity.status === 'active' && readiness.payrollRunnable;
-          const blockers = readiness.blockers ?? readiness.blockingIssues.map(message => ({ message, action: 'employer' }));
-          return (
-            <div key={entity._id} className="px-5 py-3">
-              <label className="flex min-h-11 items-center gap-4">
-                <input type="checkbox" checked={selected.includes(entity._id)} disabled={!runnable} onChange={() => toggle(entity._id)} />
-                <span className="min-w-0 flex-1">
-                  <span className="block break-words font-medium text-zinc-200">{entity.legalName}</span>
-                  <span className="block text-xs text-zinc-400">{entity.jurisdictionCode} · {entity.defaultCurrency}</span>
-                </span>
-                <span className={runnable ? 'text-xs text-emerald-400' : 'text-xs text-amber-300'}>
-                  {runnable ? 'Payroll ready' : readiness.mode === 'preview_only' ? 'Preview only' : 'Payroll blocked'}
-                </span>
-              </label>
-              {!runnable && (
-                <ul aria-label={`Payroll blockers for ${entity.legalName}`} className="mb-2 ml-7 space-y-2 text-sm text-zinc-200">
-                  {blockers.map(({ message, action }) => (
-                    <li key={message}>
-                      {message}{' '}
-                      <Link
-                        href={action === 'tax' ? taxSettingsLink(entity) : employerSettingsLink(entity._id)}
-                        aria-label={`Fix this: ${message}`}
-                        className="inline-block text-amber-300 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-                      >
-                        Fix this
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {readiness.warnings?.map(warning => (
-                <p key={warning} className="mb-2 ml-7 text-sm text-amber-200">{warning}</p>
-              ))}
-            </div>
-          );
-        })}
-        {!entities.length && (
-          <p className="px-5 py-8 text-sm text-zinc-400">
-            Add a legal employer before creating a payroll cycle.{' '}
-            <Link href={employerSettings} className="text-amber-300 underline underline-offset-4">Fix this</Link>
+
+      {problem ? (
+        <div ref={problemRef} tabIndex={-1} role="alert" className="mb-5 flex items-start gap-2 rounded-lg border border-red-500/40 pt-tone-error bg-red-950/30 px-4 py-3 text-sm text-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <p>
+            {problem.message}
+            {problem.runId ? <> <Link href={`/admin/runs/${problem.runId}`} className="font-medium underline underline-offset-2">Open that run</Link>.</> : null}
           </p>
-        )}
-      </div>
-    </section>
+        </div>
+      ) : null}
 
-    {selectedWorkers.length > 0 && <section className="mt-5 overflow-hidden border border-zinc-800 bg-zinc-900/50"><div className="border-b border-zinc-800 px-5 py-4"><h2 id="period-work-inputs" tabIndex={-1} className="font-medium text-zinc-100">Period work inputs</h2><p className="mt-1 text-sm text-zinc-500">Enter approved hours or days for variable-paid workers before calculation.</p></div><div className="overflow-x-auto"><table className="min-w-[720px] w-full text-sm"><thead className="text-left text-zinc-500"><tr><th className="px-5 py-3 font-medium">Worker</th><th className="px-4 py-3 font-medium">Basis</th><th className="px-4 py-3 font-medium">Units</th><th className="px-5 py-3 font-medium">Review note</th></tr></thead><tbody className="divide-y divide-zinc-800">{selectedWorkers.map(profile => { const input = workInputs[profile.userId] || { regularHours: 0, daysWorked: 0, notes: '' }; const basis = profile.workTerms?.payBasis; return <tr key={profile.userId}><td className="px-5 py-3 text-zinc-200">{profile.employeeInfo?.name || profile.userId}</td><td className="px-4 py-3 capitalize text-zinc-400">{basis?.replace('_', ' ')}</td><td className="px-4 py-3">{basis === 'fixed_contract' ? <span className="text-zinc-500">Automatic</span> : <input aria-label={`${profile.employeeInfo?.name || profile.userId} ${basis === 'hourly' ? 'regular hours' : 'days worked'}`} type="number" min="0" step={basis === 'hourly' ? '0.25' : '0.5'} value={(basis === 'hourly' ? input.regularHours : input.daysWorked) || ''} onChange={event => setWorkInputs(current => ({ ...current, [profile.userId]: { ...input, [basis === 'hourly' ? 'regularHours' : 'daysWorked']: Number(event.target.value) } }))} className="w-28 border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100" />}</td><td className="px-5 py-3"><input aria-label={`${profile.employeeInfo?.name || profile.userId} review note`} value={input.notes} onChange={event => setWorkInputs(current => ({ ...current, [profile.userId]: { ...input, notes: event.target.value } }))} className="w-full border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100" /></td></tr>; })}</tbody></table></div></section>}
+      {userLoading ? null : !canManagePayroll ? (
+        <p role="status" className="rounded-lg border border-zinc-700 bg-zinc-900/60 px-4 py-3 text-sm text-zinc-200">
+          Only HR can start a payroll run.{' '}
+          {isPayrollFinance ? <Link href="/admin/payroll-approvals" className="font-medium text-amber-300 underline underline-offset-2">Open Payroll approvals</Link> : null}
+        </p>
+      ) : (
+      <form onSubmit={submit} noValidate className="space-y-6">
+        <section aria-labelledby="period-title" className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 sm:p-5">
+          <h2 id="period-title" className="text-base font-semibold text-zinc-100">Pay period</h2>
+          <div className="mt-4 grid gap-4 sm:grid-cols-3">
+            <div>
+              <label htmlFor="run-month" className="text-sm font-medium text-zinc-200">Month</label>
+              <select id="run-month" value={month} onChange={(event) => changePeriod(year, Number(event.target.value))} className={`${fieldClass} mt-1.5 min-h-11`}>
+                {MONTHS.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="run-year" className="text-sm font-medium text-zinc-200">Year</label>
+              <select id="run-year" value={year} onChange={(event) => changePeriod(Number(event.target.value), month)} className={`${fieldClass} mt-1.5 min-h-11`}>
+                {years.map((item) => <option key={item} value={item}>{item}</option>)}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="run-payment-date" className="text-sm font-medium text-zinc-200">Payment date</label>
+              <input
+                id="run-payment-date"
+                type="date"
+                value={paymentDate}
+                onChange={(event) => { setPaymentTouched(true); setPaymentDate(event.target.value); }}
+                className={`${fieldClass} mt-1.5 min-h-11`}
+              />
+            </div>
+          </div>
+        </section>
 
-    {preflight && <section aria-label="Preflight results" className="mt-5 border border-zinc-800 bg-zinc-900/50"><div className="border-b border-zinc-800 px-5 py-4"><h2 className="font-medium text-zinc-100">Preflight</h2><p className={preflight.ready ? 'mt-1 text-sm text-emerald-400' : 'mt-1 text-sm text-red-300'}>{preflight.ready ? 'All selected employers are ready to calculate.' : 'Resolve the blockers below before creating this cycle.'}</p></div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-left text-zinc-400">
-            <tr>
-              <th scope="col" className="px-5 py-3 font-medium">Employer</th>
-              <th scope="col" className="px-4 py-3 font-medium">Employees</th>
-              <th scope="col" className="px-4 py-3 font-medium">Currency</th>
-              <th scope="col" className="px-5 py-3 font-medium">Readiness</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zinc-800">
-            {preflight.entities.map(result => {
-              const entity = entities.find(item => item._id === result.employerEntityId);
-              const blockers = result.blockerDetails ?? result.blockers.map(message => ({ message, action: 'employer' as const }));
-              return (
-                <tr key={result.employerEntityId} className="align-top">
-                  <td className="px-5 py-3 text-zinc-200">{result.legalName || entity?.legalName || result.employerEntityId}</td>
-                  <td className="px-4 py-3 text-zinc-400">{result.employeeCount ?? '—'}</td>
-                  <td className="px-4 py-3 text-zinc-400">{result.currency || '—'}</td>
-                  <td className="px-5 py-3">
-                    {result.ready ? <span className="text-emerald-400">Ready</span> : (
-                      <ul className="space-y-2 text-red-200">
-                        {blockers.map(({ message, action }) => (
-                          <li key={message}>
-                            {message}{' '}
-                            <Link
-                              href={preflightLink(action, result.employerEntityId, entity)}
-                              aria-label={`Fix this: ${message}`}
-                              className="inline-block text-amber-300 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-                            >
-                              Fix this
-                            </Link>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {result.warnings.map(warning => <p key={warning} className="mt-1 text-xs text-amber-300">{warning}</p>)}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </section>}
-    <div className="mt-6 flex justify-end gap-3"><button onClick={requestPreflight} disabled={busy !== null || selected.length === 0} className="min-h-11 border border-zinc-700 px-4 text-sm font-medium disabled:opacity-40">{busy === 'preflight' ? 'Checking…' : 'Run preflight'}</button><button onClick={createCycle} disabled={busy !== null || !preflight?.ready} className="min-h-11 bg-amber-500 px-4 text-sm font-semibold text-zinc-950 disabled:opacity-40">{busy === 'create' ? 'Calculating…' : `Create cycle (${selected.length})`}</button></div>
-  </div></main>;
+        <fieldset aria-describedby="templates-hint" className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 sm:p-5">
+          <legend className="sr-only">Pay templates</legend>
+          <h2 aria-hidden="true" className="text-base font-semibold text-zinc-100">Pay templates</h2>
+          <p id="templates-hint" className="mt-1 text-sm text-zinc-400">Everyone assigned to a chosen template is in the run. Templates in one run must pay in the same currency.</p>
+          <div className="mt-4" aria-busy={isLoading}>
+            {isLoading ? (
+              <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading pay templates</p>
+            ) : loadError ? (
+              <p role="alert" className="text-sm text-red-300">{toPayRunError(loadError, 'Pay templates could not be loaded.').message}</p>
+            ) : active.length === 0 ? (
+              <p className="text-sm text-zinc-400">
+                No active pay templates. <Link href="/admin/settings/pay-templates" className="font-medium text-amber-300 underline underline-offset-4">Create one</Link>, then assign employees to it.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {active.map((template) => {
+                  const id = `run-template-${template.id}`;
+                  const people = template.employeesAssigned || 0;
+                  return (
+                    <li key={template.id}>
+                      <label htmlFor={id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-zinc-800 px-3 py-2 hover:border-zinc-600">
+                        <input id={id} type="checkbox" checked={selected.includes(template.id)} onChange={() => toggle(template.id)} className="h-4 w-4 accent-amber-500" />
+                        <FileStack className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block break-words text-sm font-medium text-zinc-100">{template.name}</span>
+                          <span className="block text-xs text-zinc-400">{template.currency} · version {template.version} · {people} {people === 1 ? 'employee' : 'employees'}</span>
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {currencies.size > 1 ? <p className="mt-3 text-sm text-amber-300">These templates pay in different currencies. Run them separately.</p> : null}
+          </div>
+        </fieldset>
+
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <Link href="/admin/run/legacy" className="text-sm text-zinc-400 underline underline-offset-4 hover:text-amber-300">Salary-profile payroll (legal employers)</Link>
+          <button
+            type="submit"
+            aria-disabled={busy}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-amber-500 px-5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 aria-disabled:cursor-progress aria-disabled:opacity-80"
+          >
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Calculator className="h-4 w-4" aria-hidden="true" />}
+            Create {MONTHS[month - 1]} {year} run
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      </form>
+      )}
+    </div>
+  );
 }

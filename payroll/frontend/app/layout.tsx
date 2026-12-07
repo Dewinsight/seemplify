@@ -66,6 +66,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     user,
     roleDisplay,
     isHRAdmin,
+    isPayrollFinance,
     organization,
     isLoading: contextLoading
   } = useUserContext();
@@ -222,6 +223,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     { name: 'Banking', href: '/banking', icon: Landmark },
     { name: 'Dependents', href: '/dependents', icon: Users },
     { name: 'My Requests', href: '/requests', icon: Clock },
+    // Payroll finance approvers review and approve runs; nothing else of admin.
+    ...(isPayrollFinance && !isHRAdmin ? [{ name: 'Payroll approvals', href: '/admin/payroll-approvals', icon: CheckCircle }] : []),
   ];
 
   const adminDropdowns: NavDropdown[] = [
@@ -231,7 +234,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       items: [
         { name: 'Run Payroll', href: '/admin/run', icon: Calculator },
         { name: 'Payroll History', href: '/admin/runs', icon: History },
-        { name: 'Approvals', href: '/admin/approvals', icon: CheckCircle },
+        { name: 'Payroll approvals', href: '/admin/payroll-approvals', icon: CheckCircle },
+        { name: 'Pay change approvals', href: '/admin/approvals', icon: CheckCircle },
         { name: 'Bank changes', href: '/admin/banking-approvals', icon: Landmark },
       ],
     },

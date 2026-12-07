@@ -97,6 +97,11 @@ router.get('/employees/:userId', withOrg(async (req, res, current) => {
   res.json(await paySetupService.getEmployee(current.organizationId, req.params.userId));
 }));
 
+// N-13: who changed this employee's pay setup, and what.
+router.get('/employees/:userId/history', withOrg(async (req, res, current) => {
+  res.json(await paySetupService.employeeHistory(current.organizationId, req.params.userId, { limit: req.query.limit }));
+}));
+
 router.put('/employees/:userId', withOrg(async (req, res, current) => {
   res.json(await paySetupService.saveEmployee(current.organizationId, req.params.userId, req.body || {}, current, writeOptions(req)));
 }));

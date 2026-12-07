@@ -728,7 +728,8 @@ test('preflights, calculates, submits, and releases a multi-entity payroll cycle
   await page.route('**/api/payroll/cycles/cycle-e2e/submit', route => { status = 'pending_approval'; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, cycle: cycle() }) }); });
   await page.route('**/api/payroll/cycles/cycle-e2e/approve-and-release', route => { status = 'released'; deliveries = [{ _id: 'delivery-1', recipientEmail: 'accounts@example.invalid', status: 'sent', attemptCount: 1, expiresAt: '2026-09-07T00:00:00.000Z' }]; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, cycle: cycle(), released: true }) }); });
 
-  await page.goto('/admin/run');
+  // The legal-employer cycle form moved to /admin/run/legacy in SS-16 phase 4.
+  await page.goto('/admin/run/legacy');
   await dismissPageGuide(page);
   await expect(page.getByRole('checkbox')).toHaveCount(2);
   await expect(page.getByRole('checkbox').nth(0)).toBeChecked();

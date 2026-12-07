@@ -86,7 +86,8 @@ class PayrollCycleService {
 
   async getPolicy(organizationId, requestedId, actor = {}, employerEntityIds = []) {
     if (requestedId) {
-      const selected = await this.PayrollApprovalPolicy.findOne({ _id: requestedId, organizationId, active: true });
+      // Review N7: the pay template runs policy is not a cycle policy.
+      const selected = await this.PayrollApprovalPolicy.findOne({ _id: requestedId, organizationId, active: true, appliesTo: { $ne: 'template_runs' } });
       if (!selected) throw cycleError('Approval policy not found.', 404, 'PAYROLL_APPROVAL_POLICY_NOT_FOUND');
       return selected;
     }

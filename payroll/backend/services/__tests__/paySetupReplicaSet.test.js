@@ -25,6 +25,7 @@ const PayTemplateVersion = require('../../models/PayTemplateVersion');
 const PayrollProfile = require('../../models/PayrollProfile');
 const Payslip = require('../../models/Payslip');
 const PayTemplateAssignmentGuard = require('../../models/PayTemplateAssignmentGuard');
+const PaySetupChange = require('../../models/PaySetupChange');
 const payTemplatesRouter = require('../../routes/payTemplates');
 const paySetupRouter = require('../../routes/paySetup');
 const payTemplateWriteDeadline = require('../../middleware/payTemplateWriteDeadline');
@@ -82,7 +83,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   const db = mongoose.connection.db;
-  for (const name of ['paytemplates', 'paytemplateversions', 'payrollprofiles', 'paytemplateassignmentguards', 'payslips']) {
+  for (const name of ['paytemplates', 'paytemplateversions', 'payrollprofiles', 'paytemplateassignmentguards', 'payslips', 'paysetupchanges']) {
     await db.collection(name).deleteMany({});
   }
 });
@@ -1317,5 +1318,111 @@ describe('delta review: template column vs template_id, guards, archived names, 
     expect(await empty.listCollections().toArray()).toEqual([]);
     const databases = (await mongoose.connection.db.admin().listDatabases()).databases.map((database) => database.name);
     expect(databases).not.toContain(name);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// SS-16 phase 4, N-13: audit history of pay setup changes
+// ---------------------------------------------------------------------------
+
+describe('N-13: every pay setup change is recorded with who, what and when', () => {
+  const history = (userId = 'syn-user-01', user = 'hrA') => call('GET', `/pay-setup/employees/${userId}/history`, { user });
+
+  test('single save, update, opening YTD, unassign: one record each, newest first, sensitive values never stored', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    expect((await assignFixtureA(template.id)).status).toBe(200);
+    const raise = await assignFixtureA(template.id, { expectedRevision: 1, payInputs: { ...FIXTURE_A_INPUTS, basic: '550000.00', tax_id: 'TEST-TIN-0002' } });
+    expect(raise.status).toBe(200);
+    const opening = await assignFixtureA(template.id, { expectedRevision: 2, payInputs: { ...FIXTURE_A_INPUTS, basic: '550000.00', tax_id: 'TEST-TIN-0002' }, openingYtd: { taxYear: 2026, periods: 6, taxable: '5325000.00', tax: '853500.00' } });
+    expect(opening.status).toBe(200);
+    // An unchanged save writes no record.
+    expect((await assignFixtureA(template.id, { expectedRevision: 3, payInputs: { ...FIXTURE_A_INPUTS, basic: '550000.00', tax_id: 'TEST-TIN-0002' } })).body.changed).toBe(false);
+    expect((await call('DELETE', '/pay-setup/employees/syn-user-01/template?expectedRevision=3')).status).toBe(200);
+
+    const response = await history();
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const { changes } = response.body;
+    expect(changes.map((change) => [change.revision, change.source, change.action])).toEqual([
+      [4, 'unassign', 'unassign'], [3, 'employee', 'update'], [2, 'employee', 'update'], [1, 'employee', 'assign'],
+    ]);
+    expect(changes.every((change) => change.actorId === 'hr-a' && change.at)).toBe(true);
+
+    const assign = changes[3];
+    expect(assign.template).toMatchObject({ id: template.id, version: 1 });
+    expect(assign.changes.find((change) => change.field === 'template')).toMatchObject({ before: null, after: template.id });
+    expect(assign.changes.find((change) => change.field === 'payInputs.basic')).toMatchObject({ label: 'Basic salary', before: null, after: '500000.00', sensitive: false });
+
+    const raised = changes[2].changes;
+    expect(raised.map((change) => change.field).sort()).toEqual(['payInputs.basic', 'payInputs.tax_id']);
+    expect(raised.find((change) => change.field === 'payInputs.basic')).toMatchObject({ before: '500000.00', after: '550000.00' });
+    expect(raised.find((change) => change.field === 'payInputs.tax_id')).toEqual(expect.objectContaining({ sensitive: true, before: null, after: null }));
+    // No stored record anywhere holds a tax ID value.
+    const raw = JSON.stringify(await PaySetupChange.find({}).lean());
+    expect(raw).not.toMatch(/TEST-TIN-000/);
+
+    expect(changes[1].changes).toEqual([expect.objectContaining({ field: 'openingYtd', before: null, after: expect.objectContaining({ periods: 6, taxable: '5325000.00' }) })]);
+    expect(changes[0].changes).toEqual([expect.objectContaining({ field: 'template', before: template.id, after: null })]);
+  });
+
+  test('a refused save (409 or 400) leaves no record', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    expect((await assignFixtureA(template.id)).status).toBe(200);
+    expect((await assignFixtureA(template.id, { payInputs: { ...FIXTURE_A_INPUTS, basic: '1.00' } })).status).toBe(409);
+    expect((await assignFixtureA(template.id, { expectedRevision: 1, payInputs: { ...FIXTURE_A_INPUTS, basic: 'abc' } })).status).toBe(400);
+    expect(await PaySetupChange.countDocuments({})).toBe(1);
+  });
+
+  test('bulk assign, bulk unassign and CSV import each write one record per changed employee', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    const previewed = await preview(FIXTURE_CSV);
+    expect((await commit(FIXTURE_CSV, previewed.body.planHash)).status).toBe(200);
+    expect(await PaySetupChange.countDocuments({ source: 'import' })).toBe(10);
+    // Re-importing the same file changes nothing and records nothing.
+    const again = await preview(FIXTURE_CSV);
+    expect((await commit(FIXTURE_CSV, again.body.planHash)).status).toBe(200);
+    expect(await PaySetupChange.countDocuments({})).toBe(10);
+
+    const userIds = SYNTHETIC.slice(0, 3).map((employee) => employee.userId);
+    expect((await call('POST', '/pay-setup/bulk-unassign', { body: { userIds } })).status).toBe(200);
+    expect(await PaySetupChange.countDocuments({ source: 'bulk_unassign', action: 'unassign' })).toBe(3);
+    expect((await call('POST', '/pay-setup/bulk-assign', { body: { templateId: template.id, userIds } })).status).toBe(200);
+    const moved = await PaySetupChange.find({ source: 'bulk_assign' }).lean();
+    expect(moved).toHaveLength(3);
+    expect(moved.every((record) => String(record.templateId) === template.id && record.changes.some((change) => change.field === 'template'))).toBe(true);
+  });
+
+  test('records are append-only and another organization cannot read them', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    expect((await assignFixtureA(template.id)).status).toBe(200);
+    await expect(PaySetupChange.updateOne({}, { $set: { actorId: 'x' } })).rejects.toThrow(/append-only/);
+    await expect(PaySetupChange.deleteMany({})).rejects.toThrow(/append-only/);
+    expect((await history('syn-user-01', 'hrB')).status).toBe(404);
+  });
+
+  test('a database that freezes on the history write: 503 "not saved", and neither the change nor its record commits', async () => {
+    await seedEmployees();
+    const template = await createTemplate();
+    const previous = mongoose.get('bufferTimeoutMS');
+    mongoose.set('bufferTimeoutMS', 1500);
+    try {
+      await mongoose.connection.db.admin().command({
+        configureFailPoint: 'failCommand', mode: { times: 1 },
+        data: { failCommands: ['insert'], blockConnection: true, blockTimeMS: 4000 },
+      });
+      const response = await assignFixtureA(template.id);
+      expect(response.status).toBe(503);
+      expect(response.body.error).toMatch(/not saved/);
+    } finally {
+      mongoose.set('bufferTimeoutMS', previous);
+      await mongoose.connection.db.admin().command({ configureFailPoint: 'failCommand', mode: 'off' });
+    }
+    await new Promise((resolve) => { setTimeout(resolve, 5500); });
+    expect((await profileOf('syn-user-01')).paySetupRevision || 0).toBe(0);
+    expect(await PaySetupChange.countDocuments({})).toBe(0);
   });
 });

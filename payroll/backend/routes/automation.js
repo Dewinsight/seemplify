@@ -27,6 +27,8 @@ router.post('/payroll.finalize_run', async (req, res) => {
     }
     let run = await PayrollRun.findOne({ _id: input.runId, organizationId });
     if (!run) return res.status(404).json({ error: 'Payroll run not found', code: 'PAYROLL_RUN_NOT_FOUND' });
+    // Pay template runs are approved only through /api/payroll/pay-runs (SS-16 phase 4).
+    if (run.engine === 'templates') return res.status(409).json({ error: 'Pay template runs are approved in Payroll approvals, not by automation.', code: 'PAY_RUN_TEMPLATE_ENGINE' });
     const approvalMarker = exactApprovalMarker(input.approvalId);
     const existingExactApproval = hasExactApproval(run, approvalMarker);
     if (['exported', 'paid'].includes(run.status) && existingExactApproval) {

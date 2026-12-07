@@ -16,9 +16,11 @@ import {
     Users
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import PayRunList from '@/components/payRuns/PayRunList';
 
 interface PayrollRun {
     _id: string;
+    engine?: 'legacy' | 'templates';
     runNumber: string;
     payPeriod: {
         month: number;
@@ -104,7 +106,8 @@ export default function PayrollRunsPage() {
         setError('');
         try {
             const res = await api.get('/payroll/runs?limit=24');
-            setRuns(Array.isArray(res.data) ? res.data : []);
+            // Pay template runs are listed above, from their own API.
+            setRuns(Array.isArray(res.data) ? res.data.filter((run: PayrollRun) => run.engine !== 'templates') : []);
         } catch (error) {
             console.error('Failed to fetch runs:', error);
             setError('Payroll history could not be loaded. Please try again.');
@@ -142,6 +145,11 @@ export default function PayrollRunsPage() {
                     New Run
                 </Link>
             </div>
+
+            <div className="mb-8">
+                <PayRunList title="Pay template runs" titleId="template-runs-title" emptyText="No pay template runs yet. Start one from Run payroll." />
+            </div>
+            <h2 className="mb-3 text-base font-semibold text-zinc-100">Salary-profile runs</h2>
 
             {error ? (
                 <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-5 py-8 text-center">
