@@ -1,5 +1,5 @@
 import axios, { AxiosError, AxiosInstance } from 'axios';
-import type { Holiday, HolidayPresetResult, PublicHoliday, PublicHolidayInput } from '@/types';
+import type { Holiday, HolidayImportRow, HolidayPresetResult, PublicHoliday, PublicHolidayInput } from '@/types';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5002/api';
 
@@ -366,6 +366,14 @@ export const leavePoliciesApi = {
     return response.data;
   },
 
+  previewHolidayImport: async (year: number, csv: string): Promise<{ rows: HolidayImportRow[] }> => {
+    const response = await api.post('/leave-policies/holidays/import/preview', { year, csv });
+    return response.data;
+  },
+  importHolidays: async (year: number, csv: string): Promise<{ added: PublicHoliday[] }> => {
+    const response = await api.post('/leave-policies/holidays/import', { year, csv });
+    return response.data;
+  },
   /** Adds Nigeria's federal public holidays for a year. Safe to repeat: existing dates are skipped. */
   applyNigeriaPreset: async (year: number): Promise<HolidayPresetResult> => {
     const response = await api.post('/leave-policies/holidays/presets/ng', { year });

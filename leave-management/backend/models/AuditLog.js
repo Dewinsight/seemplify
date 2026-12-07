@@ -24,6 +24,7 @@ const auditLogSchema = new mongoose.Schema({
       'public_holiday_updated',
       'public_holiday_deleted',
       'public_holidays_preset_applied',
+      'public_holidays_imported',
       'user_login',
       'user_logout',
       'hub_launch',

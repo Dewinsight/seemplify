@@ -136,6 +136,9 @@ describe('PayrollCycleService controls', () => {
     expect(result.ready).toBe(false);
     expect(result.entities[0].missingVariableInputs).toEqual([{ userId: 'hourly-1', payBasis: 'hourly' }]);
     expect(result.entities[0].blockers[0]).toMatch('variable-paid worker');
+    expect(result.entities[0].blockerDetails).toEqual([
+      { message: 'Enter the approved hours or days for the workers listed above.', action: 'work_inputs' },
+    ]);
   });
 
   test('a no-approval policy proceeds directly to automatic release', async () => {

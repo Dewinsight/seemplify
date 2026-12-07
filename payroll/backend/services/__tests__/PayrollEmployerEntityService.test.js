@@ -136,6 +136,9 @@ describe('PayrollEmployerEntityService multi-jurisdiction controls', () => {
     expect(result.payrollRunnable).toBe(false);
     expect(result.mode).toBe('preview_only');
     expect(result.blockingIssues).toContain('Tax pack is preview_only and cannot finalize payroll.');
+    expect(result.blockers).toEqual([
+      expect.objectContaining({ message: expect.stringContaining('available for previews only'), action: 'tax' }),
+    ]);
   });
 
   test('a released pack can calculate before registration metadata is added', () => {

@@ -176,6 +176,58 @@ describe('public holidays administration API', () => {
     });
   });
 
+  describe('CSV import', () => {
+    const csv = 'date,name\r\n2026-06-12,"Founders, Alumni and Staff"\r\n2026-10-02,Company Holiday';
+    const preview = (csvText, options) => api('post', '/holidays/import/preview', options).send({ year: 2026, csv: csvText });
+    const save = (csvText, options) => api('post', '/holidays/import', options).send({ year: 2026, csv: csvText });
+
+    test('previews quoted rows without writing, then saves the batch and queues attendance updates', async () => {
+      const result = await preview('\uFEFF' + csv, { user: 'policy-manager' });
+      expect(result.status).toBe(200);
+      expect(result.body.rows).toEqual([
+        { line: 2, date: '2026-06-12', name: 'Founders, Alumni and Staff', errors: [] },
+        { line: 3, date: '2026-10-02', name: 'Company Holiday', errors: [] },
+      ]);
+      expect(await storedHolidays()).toEqual([]);
+
+      const saved = await save(csv, { user: 'policy-manager' });
+      expect(saved.status).toBe(201);
+      expect(saved.body.added).toHaveLength(2);
+      const holidays = await api('get', '/holidays?year=2026');
+      expect(holidays.body.holidays.map(holiday => holiday.name)).toEqual(['Founders, Alumni and Staff', 'Company Holiday']);
+      expect(await storedHolidays('org-b')).toHaveLength(0);
+      expect(await IntegrationDelivery.countDocuments({ event: 'holiday.updated', target: 'time_attendance' })).toBe(2);
+      expect(await AuditLog.countDocuments({ action: 'public_holidays_imported' })).toBe(1);
+    });
+
+    test('reports bad lines, revalidates a stale preview, and never saves part of the batch', async () => {
+      const bad = csv + '\n2026-02-30,Impossible\n2027-01-01,Wrong year\n2026-10-02,Repeated';
+      const result = await preview(bad);
+      expect(result.status).toBe(200);
+      expect(result.body.rows.slice(-3).map(row => row.errors)).toEqual([
+        ['Enter a real calendar date'], ['Enter a date in 2026'], ['This date already appears in the CSV'],
+      ]);
+      expect((await save(bad)).status).toBe(422);
+      expect(await storedHolidays()).toHaveLength(0);
+
+      expect((await preview(csv)).body.rows.every(row => row.errors.length === 0)).toBe(true);
+      await addHoliday({ date: '2025-10-02', name: 'Existing yearly holiday', isRecurring: true });
+      const stale = await save(csv);
+      expect(stale.status).toBe(422);
+      expect(stale.body.rows[1].errors[0]).toContain('Existing yearly holiday');
+      expect(await storedHolidays()).toHaveLength(1);
+    });
+
+    test('rejects writes from staff and concurrent duplicate imports', async () => {
+      expect((await preview(csv, { user: 'employee' })).status).toBe(403);
+      expect((await save(csv, { user: 'employee' })).status).toBe(403);
+      const results = await Promise.all([save(csv), save(csv)]);
+      expect(results.filter(result => result.status === 201)).toHaveLength(1);
+      expect([409, 422]).toContain(results.find(result => result.status !== 201).status);
+      expect(await storedHolidays()).toHaveLength(2);
+    });
+  });
+
   describe('duplicate dates', () => {
     test('rejects a second one-off holiday on the same date', async () => {
       await addHoliday({ date: '2026-06-12', name: 'Democracy Day' });

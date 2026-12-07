@@ -2,9 +2,10 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarPlus, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CalendarPlus, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import HolidayCsvImport from './HolidayCsvImport';
 import { leavePoliciesApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { HolidayPresetResult, PublicHoliday } from '@/types';
@@ -519,7 +520,9 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
   const [applyingPreset, setApplyingPreset] = useState(false);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [showImport, setShowImport] = useState(false);
   const presetButtonRef = useRef<HTMLButtonElement>(null);
+  const importButtonRef = useRef<HTMLButtonElement>(null);
   const yearOptions = [currentYear - 1, currentYear, currentYear + 1, currentYear + 2];
 
   useEffect(() => {
@@ -591,6 +594,9 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
             <CalendarPlus className="h-4 w-4" aria-hidden="true" />
             {applyingPreset ? 'Adding holidays…' : `Add Nigeria public holidays for ${year}`}
           </Button>
+          <Button ref={importButtonRef} type="button" variant="outline" onClick={() => setShowImport(value => !value)} aria-expanded={showImport}>
+            <Upload className="h-4 w-4" aria-hidden="true" /> Import CSV
+          </Button>
           <Button type="button" onClick={() => setDialog({ kind: 'add' })} className={PRIMARY_CONTRAST}><Plus className="h-4 w-4" aria-hidden="true" /> Add holiday</Button>
         </div>
       </div>
@@ -603,12 +609,12 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
       </p>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <label className="flex items-center gap-2 text-sm">
-          <span className="text-muted-foreground">Year</span>
-          <select value={year} onChange={(event) => changeYear(Number(event.target.value))} className="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+        <div className="flex items-center gap-2 text-sm">
+          <label htmlFor="public-holiday-year" className="text-muted-foreground">Year</label>
+          <select id="public-holiday-year" value={year} onChange={(event) => changeYear(Number(event.target.value))} className="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
             {yearOptions.map((option) => <option key={option} value={option}>{option}</option>)}
           </select>
-        </label>
+        </div>
         {!loading && !error && holidays.length > 0 && (
           <p className="text-sm text-muted-foreground">
             <span className="font-medium text-foreground">{holidays.length} {holidays.length === 1 ? 'holiday' : 'holidays'}</span> in {year}
@@ -616,6 +622,14 @@ export default function PublicHolidaysPanel({ onOpenHolidayCorrections }: { onOp
           </p>
         )}
       </div>
+
+      {showImport && (
+        <HolidayCsvImport key={year} year={year} onSaved={(count) => {
+          setShowImport(false);
+          finishDialog(`Imported ${count} ${count === 1 ? 'holiday' : 'holidays'} for ${year}.`);
+          importButtonRef.current?.focus();
+        }} />
+      )}
 
       <div aria-live="polite" className="space-y-3">
         {message && <p className="rounded-md border border-border bg-muted/30 px-4 py-3 text-sm">{message}</p>}

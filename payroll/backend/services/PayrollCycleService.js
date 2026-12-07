@@ -133,8 +133,16 @@ class PayrollCycleService {
             || (basis === 'daily' && !(Number(supplied?.daysWorked) > 0));
         }).map(profile => ({ userId: profile.userId, payBasis: profile.workTerms?.payBasis }));
         const blockers = [...(context.readiness.blockingIssues || [])];
-        if (duplicate) blockers.push('An active payroll run already exists for this employer and period.');
-        if (missingVariableInputs.length) blockers.push(`${missingVariableInputs.length} variable-paid worker(s) require approved period inputs.`);
+        const blockerDetails = [...(context.readiness.blockers || blockers.map(message => ({ message, action: 'employer' })))];
+        if (duplicate) {
+          const message = 'An active payroll run already exists for this employer and period.';
+          blockers.push(message);
+          blockerDetails.push({ message, action: 'cycles' });
+        }
+        if (missingVariableInputs.length) {
+          blockers.push(`${missingVariableInputs.length} variable-paid worker(s) require approved period inputs.`);
+          blockerDetails.push({ message: 'Enter the approved hours or days for the workers listed above.', action: 'work_inputs' });
+        }
         const warnings = [...(context.readiness.warnings || [])];
         if (targetReportingCurrency && targetReportingCurrency !== context.entity.defaultCurrency) {
           try {
@@ -157,10 +165,22 @@ class PayrollCycleService {
           taxPack: context.readiness.taxPack,
           ready: blockers.length === 0,
           blockers,
+          blockerDetails,
           warnings,
         });
       } catch (error) {
-        entities.push({ employerEntityId: id, ready: false, blockers: [error.message], warnings: [] });
+        const wrongPeriod = error.code === 'PAYROLL_EMPLOYER_TAX_PACK_NOT_EFFECTIVE';
+        const missingPack = error.code === 'PAYROLL_EMPLOYER_TAX_PACK_REQUIRED';
+        entities.push({
+          employerEntityId: id,
+          ready: false,
+          blockers: [error.message],
+          blockerDetails: [{
+            message: wrongPeriod ? 'The selected payment date is outside the dates covered by this employer’s tax rules.' : error.message,
+            action: wrongPeriod ? 'period' : missingPack ? 'tax' : 'employer',
+          }],
+          warnings: [],
+        });
       }
     }
     return {
@@ -199,7 +219,7 @@ class PayrollCycleService {
           deliverAccountingOnRelease: policy.deliverAccountingOnRelease,
           levels: policy.levels,
         },
-        childRuns: preflight.entities.map(entity => ({ ...entity, status: 'pending', blockers: undefined, warnings: undefined, ready: undefined, employeeCount: undefined })),
+        childRuns: preflight.entities.map(entity => ({ ...entity, status: 'pending', blockers: undefined, blockerDetails: undefined, warnings: undefined, ready: undefined, employeeCount: undefined })),
         createdBy: actor.userId,
         createdByName: actor.name,
       });

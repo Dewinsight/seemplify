@@ -8,10 +8,33 @@ import api, { authApi, handleAuthCallback, isAuthenticated } from '@/lib/api';
 import { listPayrollEmployerEntities, PayrollEmployerEntity } from '@/lib/payrollEmployerEntities';
 
 const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-type PreflightEntity = { employerEntityId: string; legalName?: string; currency?: string; employeeCount?: number; ready: boolean; blockers: string[]; warnings: string[] };
+type PreflightAction = 'employer' | 'tax' | 'cycles' | 'work_inputs' | 'period';
+type PreflightEntity = { employerEntityId: string; legalName?: string; currency?: string; employeeCount?: number; ready: boolean; blockers: string[]; blockerDetails?: { message: string; action: PreflightAction }[]; warnings: string[] };
 type Preflight = { ready: boolean; entities: PreflightEntity[] };
 type VariableProfile = { userId: string; employerEntityId?: string; employeeInfo?: { name?: string }; currency?: string; workTerms?: { payBasis?: 'hourly' | 'daily' | 'fixed_contract'; rate?: number; contractAmount?: number } };
 type WorkInput = { regularHours: number; daysWorked: number; notes: string };
+
+const employerSettings = '/admin/settings/employer-entities';
+
+function employerSettingsLink(employerId: string) {
+  return `${employerSettings}?employer=${encodeURIComponent(employerId)}`;
+}
+
+function taxSettingsLink(entity: PayrollEmployerEntity) {
+  const params = new URLSearchParams({ country: entity.countryCode });
+  if (entity.taxJurisdictionConfigId) params.set('jurisdiction', entity.taxJurisdictionConfigId);
+  return `/admin/settings/tax?${params}`;
+}
+
+function preflightLink(action: PreflightAction, employerId: string, entity?: PayrollEmployerEntity) {
+  switch (action) {
+    case 'cycles': return '/admin/cycles';
+    case 'work_inputs': return '#period-work-inputs';
+    case 'period': return '#payroll-period';
+    case 'tax': return entity ? taxSettingsLink(entity) : '/admin/settings/tax';
+    default: return employerSettingsLink(employerId);
+  }
+}
 
 export default function AdminPayrollRunPage() {
   const router = useRouter();
@@ -50,7 +73,7 @@ export default function AdminPayrollRunPage() {
     })();
   }, [router]);
 
-  useEffect(() => { setPreflight(null); }, [month, year, paymentDate, reportingCurrency, selected]);
+  useEffect(() => { setPreflight(null); }, [month, year, paymentDate, reportingCurrency, selected, workInputs]);
 
   const requestPreflight = async () => {
     setBusy('preflight'); setError('');
@@ -106,21 +129,116 @@ export default function AdminPayrollRunPage() {
     <p className="mt-1 text-sm text-zinc-500">Calculate one statutory run per selected legal employer, then review and release them together.</p><Link href="/admin/settings/payroll-workflow" className="mt-2 inline-block text-sm text-amber-400">Approval and accounting settings</Link>
     {error && <div role="alert" className="mt-6 border border-red-500/30 bg-red-950/20 px-4 py-3 text-sm text-red-200">{error}</div>}
 
-    <section className="mt-6 border border-zinc-800 bg-zinc-900/50 p-5"><h2 className="font-medium text-zinc-100">Period</h2><div className="mt-4 grid gap-4 sm:grid-cols-4">
+    <section className="mt-6 border border-zinc-800 bg-zinc-900/50 p-5"><h2 id="payroll-period" tabIndex={-1} className="font-medium text-zinc-100">Period</h2><div className="mt-4 grid gap-4 sm:grid-cols-4">
       <label className="text-sm text-zinc-400">Month<select aria-label="Month" value={month} onChange={event => setMonth(Number(event.target.value))} className="mt-1 w-full border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-zinc-100">{months.map((label, index) => <option key={label} value={index + 1}>{label}</option>)}</select></label>
       <label className="text-sm text-zinc-400">Year<input aria-label="Year" type="number" value={year} min={2000} max={2200} onChange={event => setYear(Number(event.target.value))} className="mt-1 w-full border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-zinc-100" /></label>
       <label className="text-sm text-zinc-400">Payment date<input aria-label="Payment date" type="date" value={paymentDate} onChange={event => setPaymentDate(event.target.value)} className="mt-1 w-full border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-zinc-100" /></label>
       <label className="text-sm text-zinc-400">Reporting currency<input aria-label="Reporting currency" maxLength={3} value={reportingCurrency} onChange={event => setReportingCurrency(event.target.value.toUpperCase())} className="mt-1 w-full border border-zinc-700 bg-zinc-950 px-3 py-2.5 uppercase text-zinc-100" /></label>
     </div></section>
 
-    <section className="mt-5 border border-zinc-800 bg-zinc-900/50"><div className="flex items-start justify-between gap-4 border-b border-zinc-800 px-5 py-4"><div><h2 className="font-medium text-zinc-100">Legal employers</h2><p className="mt-1 text-sm text-zinc-500">Each employer keeps its native currency and statutory tax pack.</p></div><Link href="/admin/settings/employer-entities" className="text-sm text-amber-400">Manage employers</Link></div>
-      <div className="divide-y divide-zinc-800">{entities.map(entity => { const runnable = entity.status === 'active' && entity.payrollReadiness.payrollRunnable; return <label key={entity._id} className="flex min-h-16 items-center gap-4 px-5 py-3"><input type="checkbox" checked={selected.includes(entity._id)} disabled={!runnable} onChange={() => toggle(entity._id)} /><span className="min-w-0 flex-1"><span className="block font-medium text-zinc-200">{entity.legalName}</span><span className="block text-xs text-zinc-500">{entity.jurisdictionCode} · {entity.defaultCurrency}</span></span><span className={runnable ? 'text-xs text-emerald-400' : 'text-xs text-amber-400'}>{runnable ? 'Payroll ready' : entity.payrollReadiness.mode.replaceAll('_', ' ')}</span></label>; })}{!entities.length && <p className="px-5 py-8 text-sm text-zinc-500">No legal employers are configured.</p>}</div>
+    <section className="mt-5 border border-zinc-800 bg-zinc-900/50" aria-labelledby="legal-employers">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-800 px-5 py-4">
+        <div>
+          <h2 id="legal-employers" className="font-medium text-zinc-100">Legal employers</h2>
+          <p className="mt-1 text-sm text-zinc-400">Select an employer that is ready to run payroll.</p>
+        </div>
+        <Link href={employerSettings} className="text-sm text-amber-400 underline-offset-4 hover:underline">Manage employers</Link>
+      </div>
+      <div className="divide-y divide-zinc-800">
+        {entities.map(entity => {
+          const readiness = entity.payrollReadiness;
+          const runnable = entity.status === 'active' && readiness.payrollRunnable;
+          const blockers = readiness.blockers ?? readiness.blockingIssues.map(message => ({ message, action: 'employer' }));
+          return (
+            <div key={entity._id} className="px-5 py-3">
+              <label className="flex min-h-11 items-center gap-4">
+                <input type="checkbox" checked={selected.includes(entity._id)} disabled={!runnable} onChange={() => toggle(entity._id)} />
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words font-medium text-zinc-200">{entity.legalName}</span>
+                  <span className="block text-xs text-zinc-400">{entity.jurisdictionCode} · {entity.defaultCurrency}</span>
+                </span>
+                <span className={runnable ? 'text-xs text-emerald-400' : 'text-xs text-amber-300'}>
+                  {runnable ? 'Payroll ready' : readiness.mode === 'preview_only' ? 'Preview only' : 'Payroll blocked'}
+                </span>
+              </label>
+              {!runnable && (
+                <ul aria-label={`Payroll blockers for ${entity.legalName}`} className="mb-2 ml-7 space-y-2 text-sm text-zinc-200">
+                  {blockers.map(({ message, action }) => (
+                    <li key={message}>
+                      {message}{' '}
+                      <Link
+                        href={action === 'tax' ? taxSettingsLink(entity) : employerSettingsLink(entity._id)}
+                        aria-label={`Fix this: ${message}`}
+                        className="inline-block text-amber-300 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                      >
+                        Fix this
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {readiness.warnings?.map(warning => (
+                <p key={warning} className="mb-2 ml-7 text-sm text-amber-200">{warning}</p>
+              ))}
+            </div>
+          );
+        })}
+        {!entities.length && (
+          <p className="px-5 py-8 text-sm text-zinc-400">
+            Add a legal employer before creating a payroll cycle.{' '}
+            <Link href={employerSettings} className="text-amber-300 underline underline-offset-4">Fix this</Link>
+          </p>
+        )}
+      </div>
     </section>
 
-    {selectedWorkers.length > 0 && <section className="mt-5 overflow-hidden border border-zinc-800 bg-zinc-900/50"><div className="border-b border-zinc-800 px-5 py-4"><h2 className="font-medium text-zinc-100">Period work inputs</h2><p className="mt-1 text-sm text-zinc-500">Enter approved hours or days for variable-paid workers before calculation.</p></div><div className="overflow-x-auto"><table className="min-w-[720px] w-full text-sm"><thead className="text-left text-zinc-500"><tr><th className="px-5 py-3 font-medium">Worker</th><th className="px-4 py-3 font-medium">Basis</th><th className="px-4 py-3 font-medium">Units</th><th className="px-5 py-3 font-medium">Review note</th></tr></thead><tbody className="divide-y divide-zinc-800">{selectedWorkers.map(profile => { const input = workInputs[profile.userId] || { regularHours: 0, daysWorked: 0, notes: '' }; const basis = profile.workTerms?.payBasis; return <tr key={profile.userId}><td className="px-5 py-3 text-zinc-200">{profile.employeeInfo?.name || profile.userId}</td><td className="px-4 py-3 capitalize text-zinc-400">{basis?.replace('_', ' ')}</td><td className="px-4 py-3">{basis === 'fixed_contract' ? <span className="text-zinc-500">Automatic</span> : <input aria-label={`${profile.employeeInfo?.name || profile.userId} ${basis === 'hourly' ? 'regular hours' : 'days worked'}`} type="number" min="0" step={basis === 'hourly' ? '0.25' : '0.5'} value={(basis === 'hourly' ? input.regularHours : input.daysWorked) || ''} onChange={event => setWorkInputs(current => ({ ...current, [profile.userId]: { ...input, [basis === 'hourly' ? 'regularHours' : 'daysWorked']: Number(event.target.value) } }))} className="w-28 border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100" />}</td><td className="px-5 py-3"><input aria-label={`${profile.employeeInfo?.name || profile.userId} review note`} value={input.notes} onChange={event => setWorkInputs(current => ({ ...current, [profile.userId]: { ...input, notes: event.target.value } }))} className="w-full border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100" /></td></tr>; })}</tbody></table></div></section>}
+    {selectedWorkers.length > 0 && <section className="mt-5 overflow-hidden border border-zinc-800 bg-zinc-900/50"><div className="border-b border-zinc-800 px-5 py-4"><h2 id="period-work-inputs" tabIndex={-1} className="font-medium text-zinc-100">Period work inputs</h2><p className="mt-1 text-sm text-zinc-500">Enter approved hours or days for variable-paid workers before calculation.</p></div><div className="overflow-x-auto"><table className="min-w-[720px] w-full text-sm"><thead className="text-left text-zinc-500"><tr><th className="px-5 py-3 font-medium">Worker</th><th className="px-4 py-3 font-medium">Basis</th><th className="px-4 py-3 font-medium">Units</th><th className="px-5 py-3 font-medium">Review note</th></tr></thead><tbody className="divide-y divide-zinc-800">{selectedWorkers.map(profile => { const input = workInputs[profile.userId] || { regularHours: 0, daysWorked: 0, notes: '' }; const basis = profile.workTerms?.payBasis; return <tr key={profile.userId}><td className="px-5 py-3 text-zinc-200">{profile.employeeInfo?.name || profile.userId}</td><td className="px-4 py-3 capitalize text-zinc-400">{basis?.replace('_', ' ')}</td><td className="px-4 py-3">{basis === 'fixed_contract' ? <span className="text-zinc-500">Automatic</span> : <input aria-label={`${profile.employeeInfo?.name || profile.userId} ${basis === 'hourly' ? 'regular hours' : 'days worked'}`} type="number" min="0" step={basis === 'hourly' ? '0.25' : '0.5'} value={(basis === 'hourly' ? input.regularHours : input.daysWorked) || ''} onChange={event => setWorkInputs(current => ({ ...current, [profile.userId]: { ...input, [basis === 'hourly' ? 'regularHours' : 'daysWorked']: Number(event.target.value) } }))} className="w-28 border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100" />}</td><td className="px-5 py-3"><input aria-label={`${profile.employeeInfo?.name || profile.userId} review note`} value={input.notes} onChange={event => setWorkInputs(current => ({ ...current, [profile.userId]: { ...input, notes: event.target.value } }))} className="w-full border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100" /></td></tr>; })}</tbody></table></div></section>}
 
     {preflight && <section aria-label="Preflight results" className="mt-5 border border-zinc-800 bg-zinc-900/50"><div className="border-b border-zinc-800 px-5 py-4"><h2 className="font-medium text-zinc-100">Preflight</h2><p className={preflight.ready ? 'mt-1 text-sm text-emerald-400' : 'mt-1 text-sm text-red-300'}>{preflight.ready ? 'All selected employers are ready to calculate.' : 'Resolve the blockers below before creating this cycle.'}</p></div>
-      <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="text-left text-zinc-500"><tr><th className="px-5 py-3 font-medium">Employer</th><th className="px-4 py-3 font-medium">Employees</th><th className="px-4 py-3 font-medium">Currency</th><th className="px-5 py-3 font-medium">Readiness</th></tr></thead><tbody className="divide-y divide-zinc-800">{preflight.entities.map(entity => <tr key={entity.employerEntityId}><td className="px-5 py-3 text-zinc-200">{entity.legalName || entity.employerEntityId}</td><td className="px-4 py-3 text-zinc-400">{entity.employeeCount ?? '—'}</td><td className="px-4 py-3 text-zinc-400">{entity.currency || '—'}</td><td className="px-5 py-3"><span className={entity.ready ? 'text-emerald-400' : 'text-red-300'}>{entity.ready ? 'Ready' : entity.blockers.join(' ')}</span>{entity.warnings.map(warning => <p key={warning} className="mt-1 text-xs text-amber-300">{warning}</p>)}</td></tr>)}</tbody></table></div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="text-left text-zinc-400">
+            <tr>
+              <th scope="col" className="px-5 py-3 font-medium">Employer</th>
+              <th scope="col" className="px-4 py-3 font-medium">Employees</th>
+              <th scope="col" className="px-4 py-3 font-medium">Currency</th>
+              <th scope="col" className="px-5 py-3 font-medium">Readiness</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-800">
+            {preflight.entities.map(result => {
+              const entity = entities.find(item => item._id === result.employerEntityId);
+              const blockers = result.blockerDetails ?? result.blockers.map(message => ({ message, action: 'employer' as const }));
+              return (
+                <tr key={result.employerEntityId} className="align-top">
+                  <td className="px-5 py-3 text-zinc-200">{result.legalName || entity?.legalName || result.employerEntityId}</td>
+                  <td className="px-4 py-3 text-zinc-400">{result.employeeCount ?? '—'}</td>
+                  <td className="px-4 py-3 text-zinc-400">{result.currency || '—'}</td>
+                  <td className="px-5 py-3">
+                    {result.ready ? <span className="text-emerald-400">Ready</span> : (
+                      <ul className="space-y-2 text-red-200">
+                        {blockers.map(({ message, action }) => (
+                          <li key={message}>
+                            {message}{' '}
+                            <Link
+                              href={preflightLink(action, result.employerEntityId, entity)}
+                              aria-label={`Fix this: ${message}`}
+                              className="inline-block text-amber-300 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                            >
+                              Fix this
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {result.warnings.map(warning => <p key={warning} className="mt-1 text-xs text-amber-300">{warning}</p>)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </section>}
     <div className="mt-6 flex justify-end gap-3"><button onClick={requestPreflight} disabled={busy !== null || selected.length === 0} className="min-h-11 border border-zinc-700 px-4 text-sm font-medium disabled:opacity-40">{busy === 'preflight' ? 'Checking…' : 'Run preflight'}</button><button onClick={createCycle} disabled={busy !== null || !preflight?.ready} className="min-h-11 bg-amber-500 px-4 text-sm font-semibold text-zinc-950 disabled:opacity-40">{busy === 'create' ? 'Calculating…' : `Create cycle (${selected.length})`}</button></div>
   </div></main>;

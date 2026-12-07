@@ -133,14 +133,30 @@ function readiness(entity, bindings = {}) {
   const version = bindings.version || null;
   const candidate = bindings.candidate || null;
   const blockingIssues = [];
+  const blockers = [];
   const warnings = [];
-  if (entity.status !== 'active') blockingIssues.push('Legal employer is not active.');
-  if (!entity.taxJurisdictionConfigId || !version) blockingIssues.push('No published jurisdiction tax pack is bound.');
+  function addBlocker(message, guidance, action) {
+    blockingIssues.push(message);
+    blockers.push({ message: guidance, action });
+  }
+
+  if (entity.status !== 'active') {
+    addBlocker('Legal employer is not active.', 'This employer must be active before it can run payroll.', 'employer');
+  }
+  if (bindings.bindingError) {
+    addBlocker(bindings.bindingError.message, 'The saved tax settings are unavailable or do not match this employer. Review the employer’s country and tax settings.', 'employer');
+  }
+  if (!entity.taxJurisdictionConfigId || !version) {
+    addBlocker('No published jurisdiction tax pack is bound.', 'This employer has no published tax rules assigned for its payroll country.', 'employer');
+  }
   if ((!entity.taxAdapterCandidateId || !candidate) && !version?.platformRelease) {
-    blockingIssues.push('No independently tested adapter candidate is bound.');
+    addBlocker('No independently tested adapter candidate is bound.', 'This employer’s tax setup is missing a verified payroll calculation.', 'tax');
   }
   if (version && version.calculationStatus !== 'runnable') {
-    blockingIssues.push(`Tax pack is ${version.calculationStatus || 'blocked'} and cannot finalize payroll.`);
+    const guidance = version.calculationStatus === 'preview_only'
+      ? 'The tax rules for this employer are available for previews only. They must be released for payroll before you can create a cycle.'
+      : 'The tax rules for this employer have not been released for payroll.';
+    addBlocker(`Tax pack is ${version.calculationStatus || 'blocked'} and cannot finalize payroll.`, guidance, 'tax');
   }
   // The candidate registry is deliberately non-postable. A candidate becomes
   // runnable only through a separately published jurisdiction version whose
@@ -151,13 +167,14 @@ function readiness(entity, bindings = {}) {
     && (!registration.effectiveTo || new Date(registration.effectiveTo) >= new Date())
   ));
   if (!activeRegistration) {
-    warnings.push('Employer tax registration is not yet verified; calculation is available, but remittance exports may require the registration reference.');
+    warnings.push('Employer tax registration is not yet verified; this does not block calculation, but remittance exports may require the registration reference.');
   }
 
   return {
     payrollRunnable: blockingIssues.length === 0,
     mode: blockingIssues.length === 0 ? 'runnable' : (candidate ? 'preview_only' : 'blocked'),
     blockingIssues,
+    blockers,
     warnings,
     adapter: candidate || null,
     taxPack: version ? {
@@ -196,10 +213,7 @@ class PayrollEmployerEntityService {
     } catch (error) {
       bindings.bindingError = error;
     }
-    const result = readiness(plain, bindings);
-    if (bindings.bindingError) result.blockingIssues.unshift(bindings.bindingError.message);
-    result.payrollRunnable = result.blockingIssues.length === 0;
-    return { ...plain, payrollReadiness: result };
+    return { ...plain, payrollReadiness: readiness(plain, bindings) };
   }
 
   async create(organizationId, payload, actor = {}) {
