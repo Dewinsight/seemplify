@@ -3,7 +3,7 @@
 - **Tested SHA:** `b458173e7f671161d2e1c43c8fe41ef5529f4f87` (feat/ss16-phase5-outputs-8117fa, local only), checked out detached in worktree qa-ph5r1. No product code edited.
 - **Delta since round 1:** d661abb9..b458173e (2 commits, 26 files).
 - **Data:** synthetic only. Stub OIDC IdP 5714, backend 5716, frontend 5717, mail stub 5020, Mongo replica set 58347 (`qa_p5`). Playwright stack on 5006/5007; both ports were checked free before use.
-- **Screenshots:** branch `qa-evidence/ss16-ph5-r2` @ `EVSHA`.
+- **Screenshots:** branch `qa-evidence/ss16-ph5-r2` @ `16c4376bd4f83d3c2ecc675a04fa7df2f1709b67`.
 
 ## Verdict: PASS (0 blockers, 3 minors, 1 nit)
 
@@ -47,8 +47,8 @@ S/N,Beneficiary Name,Account Number,Bank Code,Bank Name,Amount,Narration\r\n
 
 | # | Round 1 | Round 2 result | Evidence |
 |---|---|---|---|
-| B1 | Kuda layout unverified | **Gated.** Export answers 409 `PAY_RUN_FORMAT_UNVERIFIED`, also for XLSX and with confirmReexport. Making it the default answers 400 `FORMAT_UNVERIFIED`. The UI radio is disabled with "Pending verification", and so is the settings option. The template and 2-row upload remain **owed by the user**. | api K checks; ![kuda](https://github.com/Dewinsight/seemplify/blob/EVSHA/b458173e/screenshots/P5R2-01-hr-kuda-pending-verification.png?raw=true) ![settings](https://github.com/Dewinsight/seemplify/blob/EVSHA/b458173e/screenshots/P5R2-07-owner-output-settings-kuda-disabled.png?raw=true) |
-| B2 | Run page 470 px wide at 375 | **Fixed.** `scrollWidth` is 375 in light and dark on exported, paid, finance and repaired runs, the reports page, the run grid (/admin/run), run history and workflow settings. The sr-only "Download … for <payee>" labels are clipped inside their scroll regions (`role=region`, `position: relative`, `overflow-x: auto`); none is unclipped past the edge. | ui-ph5r2-reflow.log; ![375 dark](https://github.com/Dewinsight/seemplify/blob/EVSHA/b458173e/screenshots/P5R2-02-run-paid-dark-375.png?raw=true) ![375 light](https://github.com/Dewinsight/seemplify/blob/EVSHA/b458173e/screenshots/P5R2-10-run-exported-light-375.png?raw=true) |
+| B1 | Kuda layout unverified | **Gated.** Export answers 409 `PAY_RUN_FORMAT_UNVERIFIED`, also for XLSX and with confirmReexport. Making it the default answers 400 `FORMAT_UNVERIFIED`. The UI radio is disabled with "Pending verification", and so is the settings option. The template and 2-row upload remain **owed by the user**. | api K checks; ![kuda](https://github.com/Dewinsight/seemplify/blob/16c4376bd4f83d3c2ecc675a04fa7df2f1709b67/b458173e/screenshots/P5R2-01-hr-kuda-pending-verification.png?raw=true) ![settings](https://github.com/Dewinsight/seemplify/blob/16c4376bd4f83d3c2ecc675a04fa7df2f1709b67/b458173e/screenshots/P5R2-07-owner-output-settings-kuda-disabled.png?raw=true) |
+| B2 | Run page 470 px wide at 375 | **Fixed.** `scrollWidth` is 375 in light and dark on exported, paid, finance and repaired runs, the reports page, the run grid (/admin/run), run history and workflow settings. The sr-only "Download … for <payee>" labels are clipped inside their scroll regions (`role=region`, `position: relative`, `overflow-x: auto`); none is unclipped past the edge. | ui-ph5r2-reflow.log; ![375 dark](https://github.com/Dewinsight/seemplify/blob/16c4376bd4f83d3c2ecc675a04fa7df2f1709b67/b458173e/screenshots/P5R2-02-run-paid-dark-375.png?raw=true) ![375 light](https://github.com/Dewinsight/seemplify/blob/16c4376bd4f83d3c2ecc675a04fa7df2f1709b67/b458173e/screenshots/P5R2-10-run-exported-light-375.png?raw=true) |
 | M1 | Invalid account found only at export | **Fixed.** A 9-digit account blocks at calculate, and so do `BANK_CODE_NAME_MISMATCH` (058 with "Access Bank") and a lookalike name `UNKNOWN_BANK_CODE` ("Acess Bank"). | api M1 and N checks |
 | M2 | Base column empty | **Fixed.** Pension 1,000,000.00 (basic + housing + transport), NHF 500,000.00 (basic), NSITF and ITF 1,000,000.00. | api M2 |
 | M3 | Raw payee names | **Fixed.** "Lagos State IRS", "Ogun State IRS", "FCT IRS". "example  PFA-one." merges into "Example PFA One". | api A remittance, B2 XLSX sheets |
@@ -67,14 +67,14 @@ S/N,Beneficiary Name,Account Number,Bank Code,Bank Name,Amount,Narration\r\n
 - With `confirmReexport` the export is logged as B02 with `reexportConfirmed: true`, and the history reads "re-export confirmed after …-B01".
 - UI: the button changes to "Make another bank file", with an "Already made: …-B01 by p4-hr1 …" note.
 - The dialog "Make a second bank file?" names B01, the author, the time, the rows, the total and the double-pay risk. "Keep the earlier one" makes no file.
-- Screenshot: ![reexport](https://github.com/Dewinsight/seemplify/blob/EVSHA/b458173e/screenshots/P5R2-02-hr-reexport-confirm.png?raw=true)
+- Screenshot: ![reexport](https://github.com/Dewinsight/seemplify/blob/16c4376bd4f83d3c2ecc675a04fa7df2f1709b67/b458173e/screenshots/P5R2-02-hr-reexport-confirm.png?raw=true)
 
 **Retracting an exported run needs "bank file not uploaded", and that is audited.**
 
 - API: without the flag, 409 `PAY_RUN_RETRACT_EXPORTED` lists the exports and the run stays exported. HR (not owner/admin) gets 403.
 - With the flag (owner): the run is cancelled, its payslips are removed, and the history comment reads "… [Bank file PR-2025-02-001-B01 confirmed not uploaded by p4-owner]".
 - UI: the retract form shows the warning and the checkbox. Submitting unticked shows an error, moves focus to the checkbox and leaves the run exported. Ticked, the run is retracted and the comment is recorded.
-- Screenshot: ![retract](https://github.com/Dewinsight/seemplify/blob/EVSHA/b458173e/screenshots/P5R2-05-owner-retract-needs-not-uploaded.png?raw=true)
+- Screenshot: ![retract](https://github.com/Dewinsight/seemplify/blob/16c4376bd4f83d3c2ecc675a04fa7df2f1709b67/b458173e/screenshots/P5R2-05-owner-retract-needs-not-uploaded.png?raw=true)
 
 **"Finish marking paid" repairs payslips after a partial mark-paid.**
 
@@ -82,7 +82,7 @@ S/N,Beneficiary Name,Account Number,Bank Code,Bank Name,Amount,Narration\r\n
 - API: `/outputs` gives `payslips.unpaid` 1, and the run's `actions.canFinishMarkPaid` is true for HR and false for finance.
 - Finance gets 403. HR's mark-paid answers 200 `alreadyPaid`, and the payslip is paid with the *run's* date and reference, not the new request body.
 - UI: the card reads "1 payslip still shows as not paid … Finish marking paid". One click pays the payslip (QA-PARTIAL-UI) and the card goes away. Finance does not see the card.
-- Screenshot: ![finish](https://github.com/Dewinsight/seemplify/blob/EVSHA/b458173e/screenshots/P5R2-04-hr-finish-marking-paid.png?raw=true)
+- Screenshot: ![finish](https://github.com/Dewinsight/seemplify/blob/16c4376bd4f83d3c2ecc675a04fa7df2f1709b67/b458173e/screenshots/P5R2-04-hr-finish-marking-paid.png?raw=true)
 
 **A branchCode change after approval blocks export.**
 

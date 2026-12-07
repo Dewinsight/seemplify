@@ -1,6 +1,6 @@
 ## SS-16 phase 5 QA round 2: PASS at `b458173e`
 
-Tested `b458173e7f671161d2e1c43c8fe41ef5529f4f87`, detached, with synthetic data only. The full evidence is in `INDEX.md` on branch `qa-evidence/ss16-ph5-r2` @ `EVSHA`.
+Tested `b458173e7f671161d2e1c43c8fe41ef5529f4f87`, detached, with synthetic data only. The full evidence is in `INDEX.md` on branch `qa-evidence/ss16-ph5-r2` @ `16c4376bd4f83d3c2ecc675a04fa7df2f1709b67`.
 
 **Gates:**
 
