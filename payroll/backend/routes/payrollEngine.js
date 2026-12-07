@@ -46,8 +46,10 @@ function owner(req, res, next) {
 function respondError(res, error) {
   if (res.headersSent) return undefined;
   const status = error?.statusCode && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500;
+  // These 503s carry a message meant for the owner (delta review N-b): no detail of the server inside.
+  const ownerFacing = ['PAY_TEMPLATE_UNAVAILABLE', 'PAYROLL_MIGRATION_KEY_MISSING', 'PAYROLL_MIGRATION_KEY_INVALID'].includes(error?.code);
   if (status >= 500 && error?.code !== 'PAY_TEMPLATE_UNAVAILABLE') console.error('[payroll-engine]', error);
-  const safe = status < 500 || (status === 503 && error?.code === 'PAY_TEMPLATE_UNAVAILABLE');
+  const safe = status < 500 || (status === 503 && ownerFacing);
   const { fieldErrors, blockers, runs, currentRevision, runningStep } = error || {};
   return res.status(status).json({
     success: false,

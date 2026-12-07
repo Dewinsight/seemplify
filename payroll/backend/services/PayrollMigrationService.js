@@ -249,28 +249,43 @@ const DIGEST_FIELDS = 'userId payTemplate paySetupRevision';
 // ---------------------------------------------------------------------------
 
 const MIGRATION_KEY_NAME = 'PAYROLL_MIGRATION_HMAC_SECRET';
-let devMigrationKey = null;
+// Development and tests only, never production or staging: a fixed key derived from a public label (N-d).
+const DEV_ONLY_ENVIRONMENTS = new Set(['development', 'test']);
+let cachedKey = null;
+
+function keyError(code, message) {
+  return new PayrollMigrationError(503, code, message);
+}
 
 /**
  * The HMAC key, from `<name>_FILE` (a root-only file under
- * /opt/seemplify/secrets in production) or `<name>`. Outside production a
- * missing key is a random one per process: a restart between apply and the
- * switch then asks for the migration to be applied again.
+ * /opt/seemplify/secrets in production) or `<name>`, at least 32 characters.
+ * Read once per process (N-a): rotating it needs a restart, and must not
+ * happen during a migration (records made with the old key ask for the
+ * migration to be undone and applied again). With NODE_ENV development or test
+ * and no key, a fixed dev-only key derived from a public label; anywhere else
+ * a missing or unreadable key refuses the migration steps with 503 (N-d).
  */
 function migrationKey(env = process.env) {
+  if (env === process.env && cachedKey) return cachedKey;
   const file = String(env[`${MIGRATION_KEY_NAME}_FILE`] || '').trim();
-  const value = file ? fs.readFileSync(file, 'utf8').trim() : String(env[MIGRATION_KEY_NAME] || '').trim();
-  if (value) {
-    if (value.length < 32) {
-      throw new PayrollMigrationError(503, 'PAYROLL_MIGRATION_KEY_INVALID', `The migration signing key (${MIGRATION_KEY_NAME}) is too short. Ask the administrator to provision a key of at least 32 characters.`);
+  let value;
+  try {
+    value = file ? fs.readFileSync(file, 'utf8').trim() : String(env[MIGRATION_KEY_NAME] || '').trim();
+  } catch (error) {
+    throw keyError('PAYROLL_MIGRATION_KEY_MISSING', `The migration's signing key file (${MIGRATION_KEY_NAME}_FILE) cannot be read on this server. Ask your administrator to check it.`);
+  }
+  if (value && value.length < 32) {
+    throw keyError('PAYROLL_MIGRATION_KEY_INVALID', `The migration's signing key (${MIGRATION_KEY_NAME}) is too short. Ask your administrator to provision a key of at least 32 characters.`);
+  }
+  if (!value) {
+    if (!DEV_ONLY_ENVIRONMENTS.has(String(env.NODE_ENV || ''))) {
+      throw keyError('PAYROLL_MIGRATION_KEY_MISSING', `Payroll migration is not set up on this server: its signing key (${MIGRATION_KEY_NAME}) is missing. Ask your administrator to provision it.`);
     }
-    return value;
+    value = crypto.createHash('sha256').update('seemplify payroll migration: development and tests only, not a secret').digest('hex');
   }
-  if (env.NODE_ENV === 'production') {
-    throw new PayrollMigrationError(503, 'PAYROLL_MIGRATION_KEY_MISSING', `The migration is not configured on this server: its signing key (${MIGRATION_KEY_NAME}) is missing. Ask the administrator to provision it.`);
-  }
-  if (!devMigrationKey) devMigrationKey = crypto.randomBytes(32).toString('hex');
-  return devMigrationKey;
+  if (env === process.env) cachedKey = value;
+  return value;
 }
 
 const mac = (text) => crypto.createHmac('sha256', migrationKey()).update(text).digest('hex');
@@ -289,21 +304,22 @@ function canonical(value) {
   return JSON.stringify(value);
 }
 
-const PENSION_OPT_OUT_NOTE = 'PENSION_OPT_OUT|Opted out of pension in the salary profile. The template charges pension to everyone on it.';
 const NOTE_LABELS = {
   PAY_BASIS: 'Pay basis', PAY_FREQUENCY: 'Pay frequency', ALLOWANCE_TAX_TREATMENT: 'Allowance tax treatment', BENEFIT: 'Benefit',
   LOAN_BALANCE: 'Loan balance', EMPLOYEE_RESPONSIBLE_TAX: 'Employee-paid tax', STATUTORY_EXEMPTION: 'Statutory exemption', PENSION_OPT_OUT: 'Pension opt-out',
 };
 
-/** What the mapping makes of the salary profile for `template`: input values and notes ("CODE|message"), sorted. */
+/**
+ * What the mapping makes of the salary profile for `template` (mapping.payView):
+ * validated input values, and notes as code counts ("BENEFIT#2"), so renaming
+ * an allowance or a benefit is not a change (N-f). `messages` is for display.
+ */
 function legacyView(profile, template) {
-  const { values, unmapped } = mapping.inputsFromProfile(profile, template);
-  const notes = unmapped.map((item) => `${item.code}|${item.message}`);
-  if (profile.statutoryContributions?.pensionOptIn === false) notes.push(PENSION_OPT_OUT_NOTE);
-  return { values: validatePayInputs(template, values, { unknown: 'drop' }).values, notes: [...new Set(notes)].sort() };
+  const { values, notes, messages } = mapping.payView(profile, template);
+  return { values: validatePayInputs(template, values, { unknown: 'drop' }).values, notes, messages };
 }
 
-const viewMac = (userId, view) => mac(`${userId}|view|${canonical(view)}`);
+const viewMac = (userId, view) => mac(`${userId}|view|${canonical({ values: view.values, notes: view.notes })}`);
 const inputMac = (userId, key, value) => mac(`${userId}|input|${key}|${canonical(value)}`).slice(0, 32);
 const noteMac = (userId, note) => mac(`${userId}|note|${note}`).slice(0, 32);
 
@@ -361,8 +377,9 @@ function legacyDrift(profile, record, template, view = null) {
   const currentNotes = new Map(current.notes.map((note) => [noteMac(profile.userId, note), note]));
   for (const [hash, note] of currentNotes) {
     if (recordedNotes.has(hash)) continue;
-    const [code, ...rest] = note.split('|');
-    drift.push({ kind: 'note', key: code, label: NOTE_LABELS[code] || code, message: rest.join('|'), added: true, refreshable: true });
+    const [code, nth] = note.split('#');
+    const message = (current.messages?.[code] || [])[Number(nth) - 1] || '';
+    drift.push({ kind: 'note', key: code, label: NOTE_LABELS[code] || code, message, added: true, refreshable: true });
   }
   const removed = [...recordedNotes].filter((hash) => !currentNotes.has(hash)).length;
   if (removed > 0) drift.push({ kind: 'note', key: 'removed', label: 'Salary profile setting', removed, refreshable: true });
@@ -399,14 +416,22 @@ function driftDifference(item) {
   };
 }
 
-/** The latest legacy_migration record of each of `userIds` on one of `templateIds`. */
+/**
+ * The latest legacy_migration record of each of `userIds` on one of
+ * `templateIds`, with `refreshedAt`: when apply again last brought an input
+ * over (a record with changes; accepting notes alone changes no input, N-e).
+ */
 async function legacyRecordsOf(organizationId, templateIds, userIds, deadline, session = null) {
   if (templateIds.length === 0 || userIds.length === 0) return new Map();
   const records = await read(deadline, PaySetupChange.find({
     organizationId, source: 'legacy_migration', templateId: { $in: templateIds }, userId: { $in: userIds },
-  }).select('userId templateId action legacySource createdAt revision').sort({ createdAt: -1, revision: -1 }).session(session).lean());
+  }).select('userId templateId action changes legacySource createdAt revision').sort({ createdAt: -1, revision: -1 }).session(session).lean());
   const latest = new Map();
-  for (const record of records) if (!latest.has(record.userId)) latest.set(record.userId, record);
+  for (const record of records) {
+    if (!latest.has(record.userId)) latest.set(record.userId, { ...record, refreshedAt: null });
+    const entry = latest.get(record.userId);
+    if (!entry.refreshedAt && record.action === 'update' && (record.changes || []).length > 0) entry.refreshedAt = record.createdAt;
+  }
   return latest;
 }
 const PAYSLIP_FIELDS = 'userId payrollRunId status createdAt currency payPeriod earnings deductions employerContributions earningsSummary netPay taxBreakdown.jurisdictionConfigId taxBreakdown.jurisdictionVersionId employeeSnapshot.name';
@@ -920,6 +945,7 @@ async function refreshCandidates(organizationId, setting, deadline) {
 
 async function apply(organizationId, actor = {}, { deadline = writeDeadline(), limit = APPLY_LIMIT } = {}) {
   deadline.kind = deadline.kind || KIND;
+  migrationKey(); // N-b: refuse before writing anything when the key is missing
   const { setting, token } = await claimLease(organizationId, 'apply', deadline);
   try {
     assertOnLegacy(setting);
@@ -1053,6 +1079,7 @@ function legacyDigestOf(profiles, templatesById) {
 
 async function reconcile(organizationId, actor = {}, { deadline = writeDeadline() } = {}) {
   deadline.kind = deadline.kind || KIND;
+  migrationKey();
   const { setting, token } = await claimLease(organizationId, 'reconcile', deadline);
   try {
     assertOnLegacy(setting);
@@ -1087,7 +1114,7 @@ async function reconcile(organizationId, actor = {}, { deadline = writeDeadline(
         payslip: payslips.get(profile.userId),
         employeeInputs: plainInputs(profile.payInputs),
         drift: legacyDrift(profile, records.get(profile.userId), group.content),
-        refreshedAt: records.get(profile.userId)?.action === 'update' ? records.get(profile.userId).createdAt : null,
+        refreshedAt: records.get(profile.userId)?.refreshedAt || null,
       });
     }
     const templateRows = templates.map((template) => ({
@@ -1305,6 +1332,7 @@ async function switchEngine(organizationId, actor = {}, body = {}, { deadline = 
   if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
     throw new PayrollMigrationError(400, 'PAYROLL_SWITCH_REVISION_REQUIRED', 'Reload the page and try again (the page did not say which state it showed).');
   }
+  migrationKey();
   return inTransaction(deadline, 'engineSwitch', async (session, beforeWrite) => {
     const setting = await PayrollEngineSetting.findOne({ organizationId }).session(session).lean();
     if (!setting) throw new PayrollMigrationError(409, 'PAYROLL_SWITCH_BLOCKED', 'Apply and reconcile the migration before switching.', { blockers: [{ code: 'NOT_RECONCILED', message: 'Apply and reconcile the migration before switching.' }] });
@@ -1351,10 +1379,11 @@ async function switchEngine(organizationId, actor = {}, body = {}, { deadline = 
     // conflicts, so the switch retries, sees the change, and refuses as stale;
     // one that comes later lands after the switch, where PUT /profiles refuses
     // pay changes (N-4).
+    beforeWrite(); // N-c: the deadline again before this second write (standalone has no transaction to undo it)
     await PayrollProfile.updateMany(
       { organizationId, 'payTemplate.templateId': { $in: migrated.templates.map((template) => template._id) } },
       { $set: { 'payTemplate.engineSwitchedAt': now } },
-      { session },
+      session ? { session } : {},
     );
     return { engine: 'templates', switchedAt: now.toISOString(), switchedBy: actor.name || actor.userId || null, revision: expectedRevision + 1 };
   });
@@ -1415,7 +1444,15 @@ function reconciliationView(reconciliation, canManage) {
 
 function applyView(lastApply, canManage) {
   if (canManage) return lastApply;
-  return { ...lastApply, cannotAssign: [], cannotAssignCount: (lastApply.cannotAssign || []).length, detailHidden: true };
+  // Counts only for non-owners (N9, delta review S-C): no names, no per-employee notes.
+  return {
+    ...lastApply,
+    cannotAssign: [],
+    cannotAssignCount: (lastApply.cannotAssign || []).length,
+    accepted: [],
+    acceptedCount: lastApply.acceptedCount ?? (lastApply.accepted || []).length,
+    detailHidden: true,
+  };
 }
 
 module.exports = {

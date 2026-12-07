@@ -64,6 +64,8 @@ const USERS = {
   ownerM: member('owner-m', ORG_M, 'owner'),
   ownerX: member('owner-x', ORG_X, 'owner'),
   hrT: member('hr-t', ORG_T, 'hr_manager'),
+  // An HR session that can sync to Identity (a synthetic token; Identity calls are stubbed).
+  hrTidp: { ...member('hr-t', ORG_T, 'hr_manager'), accessToken: 'synthetic-test-access-token' },
   adminT: member('admin-t', ORG_T, 'admin'),
   finT: {
     id: 'fin-t', sub: 'fin-t', name: 'Finance T',
@@ -176,6 +178,58 @@ const switchNow = async (user = 'ownerT', revision, extra = {}) => {
   return call('POST', '/engine/switch', { user, body: { confirm: true, expectedRevision, ...extra } });
 };
 const hrActor = (organizationId) => ({ userId: `hr-${organizationId}`, name: 'HR', organizationId });
+
+/** The body the employee editor sends on save (frontend/app/admin/employees/[id]/page.tsx), from a GET of the profile. */
+function editorPayload(profile, overrides = {}) {
+  const { jurisdictionVersionId, versionId, ...taxConfig } = profile.taxConfig || {};
+  const number = (value) => Number(value || 0);
+  return {
+    employerEntityId: profile.employerEntityId || null,
+    taxAssignment: { ...profile.taxAssignment, effectiveFrom: profile.taxAssignment?.effectiveFrom || null },
+    basicSalary: Number(profile.basicSalary),
+    currency: profile.currency,
+    workTerms: {
+      ...profile.workTerms,
+      rate: number(profile.workTerms?.rate),
+      standardHoursPerWeek: number(profile.workTerms?.standardHoursPerWeek),
+      standardHoursPerDay: number(profile.workTerms?.standardHoursPerDay),
+      contractAmount: number(profile.workTerms?.contractAmount),
+      contractStartDate: profile.workTerms?.contractStartDate || null,
+      contractEndDate: profile.workTerms?.contractEndDate || null,
+    },
+    isActive: profile.isActive,
+    allowances: profile.allowances,
+    benefitItems: profile.benefitItems,
+    payrollFlags: profile.payrollFlags,
+    taxConfig: {
+      ...taxConfig,
+      calculationMode: 'configured',
+      employeeTaxInputs: taxConfig.employeeTaxInputs || {},
+      taxValidation: taxConfig.taxValidation || { status: 'unknown', messages: [] },
+      dependents: number(taxConfig.dependents),
+      additionalWithholding: number(taxConfig.additionalWithholding),
+      flatTaxRate: number(taxConfig.flatTaxRate),
+      manualTaxFreeAllowance: number(taxConfig.manualTaxFreeAllowance),
+      otherIncome: number(taxConfig.otherIncome),
+      deductionsAdjustment: number(taxConfig.deductionsAdjustment),
+      taxCredits: number(taxConfig.taxCredits),
+      socialSecurityRate: taxConfig.jurisdictionCode === 'NG' ? 0 : number(taxConfig.socialSecurityRate),
+      socialSecurityCap: taxConfig.jurisdictionCode === 'NG' ? 0 : number(taxConfig.socialSecurityCap),
+      multipleJobs: !!taxConfig.multipleJobs,
+      customBrackets: taxConfig.customBrackets || [],
+    },
+    employeeInfo: { ...profile.employeeInfo },
+    statutoryContributions: {
+      ...profile.statutoryContributions,
+      pensionAccountNumber: String(profile.statutoryContributions?.pensionAccountNumber || '').trim(),
+      pensionContributionPercent: number(profile.statutoryContributions?.pensionContributionPercent),
+      employerPensionPercent: number(profile.statutoryContributions?.employerPensionPercent),
+    },
+    bankAccounts: profile.bankAccounts,
+    recurringDeductions: profile.recurringDeductions,
+    ...overrides,
+  };
+}
 
 /** Every document and index of the database, hashed per collection. */
 async function databaseFingerprint() {
@@ -717,7 +771,10 @@ describe('delta review NB1: a salary-profile change between apply and the switch
     expect((await step('apply')).body.result).toMatchObject({ refreshed: 0 });
 
     // The last locked run predates the raise, so it no longer matches; the next legacy run does.
-    expect((await step('reconcile')).body.reconciliation).toMatchObject({ ok: false, mismatched: 1 });
+    const older = (await step('reconcile')).body.reconciliation;
+    expect(older).toMatchObject({ ok: false, mismatched: 1 });
+    // N-5 / N-e: the row says why the older payslip no longer matches.
+    expect(older.results.find((row) => row.userId === 'syn-mig-02').notes).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'REFRESHED_AFTER_PAYSLIP' })]));
     expect((await legacy.legacyRun(ORG_T, MAR)).status).toBe('exported');
     const reconciled = (await step('reconcile')).body.reconciliation;
     expect(reconciled).toMatchObject({ ok: true, mismatched: 0 });
@@ -793,6 +850,13 @@ describe('delta review of 95c3c831: what counts as a salary-profile change', () 
 
     const applied = (await step('apply')).body.result;
     expect(applied).toMatchObject({ refreshed: 0, acceptedCount: 1, accepted: [expect.objectContaining({ userId: 'syn-mig-01', notes: [expect.stringContaining('Pension opt-out')] })] });
+    // S-C: HR and admin see the count only, no names or notes.
+    for (const user of ['hrT', 'adminT']) {
+      const lastApply = (await status(user)).body.migration.lastApply;
+      expect(lastApply).toMatchObject({ acceptedCount: 1, accepted: [], detailHidden: true });
+      expect(JSON.stringify(lastApply)).not.toMatch(/Pension|syn-mig-01/);
+    }
+    expect((await status('ownerT')).body.migration.lastApply.accepted).toHaveLength(1);
     expect((await step('reconcile')).body.reconciliation.ok).toBe(true);
     expect((await switchNow()).status).toBe(200);
   });
@@ -816,13 +880,62 @@ describe('delta review of 95c3c831: what counts as a salary-profile change', () 
     expect(migrated.length).toBe(3);
     expect(migrated.every((profile) => profile.payTemplate.engineSwitchedAt instanceof Date)).toBe(true);
 
-    const raise = await call('PUT', '/profiles/syn-mig-02', { user: 'hrT', body: { basicSalary: 260000 } });
+    // S-A: what the employee editor sends (frontend/app/admin/employees/[id]/page.tsx), built from a GET.
+    const loaded = (await call('GET', '/profiles/syn-mig-02', { user: 'hrT' })).body;
+    const bankOnly = editorPayload(loaded, {
+      bankAccounts: [{ ...loaded.bankAccounts[0], accountNumber: '0000000002', branchCode: '998' }],
+    });
+    const saved = await call('PUT', '/profiles/syn-mig-02', { user: 'hrT', body: bankOnly });
+    expect([saved.status, saved.body?.code]).toEqual([200, undefined]);
+    expect((await PayrollProfile.findOne({ organizationId: ORG_T, userId: 'syn-mig-02' }).lean()).bankAccounts[0].accountNumber).toBe('0000000002');
+
+    const raise = await call('PUT', '/profiles/syn-mig-02', { user: 'hrT', body: editorPayload(loaded, { basicSalary: 260000 }) });
     expect(raise.status).toBe(409);
     expect(raise.body.code).toBe('PAYROLL_PROFILE_PAY_ON_TEMPLATES');
     expect((await PayrollProfile.findOne({ organizationId: ORG_T, userId: 'syn-mig-02' }).lean()).basicSalary).toBe(250000);
-    // The editor sends every field back: the same pay saves.
-    expect((await call('PUT', '/profiles/syn-mig-02', { user: 'hrT', body: { basicSalary: 250000, notes: 'Synthetic note' } })).status).toBe(200);
-    expect((await PayrollProfile.findOne({ organizationId: ORG_T, userId: 'syn-mig-02' }).lean()).notes).toBe('Synthetic note');
+
+    // S-D: a refused save makes no Identity call; an accepted one does.
+    const identity = jest.spyOn(require('axios'), 'put').mockResolvedValue({ data: {} });
+    const idpProfileSync = { name: 'Bayo Sample', taxInfo: { taxId: 'SYN-TIN-0002' } };
+    const refused = await call('PUT', '/profiles/syn-mig-02', { user: 'hrTidp', body: editorPayload(loaded, { basicSalary: 260000, idpProfileSync }) });
+    expect(refused.status).toBe(409);
+    expect(identity).not.toHaveBeenCalled();
+    // A tax ID sent only to Identity is a pay change too (the template's tax_id input).
+    expect((await call('PUT', '/profiles/syn-mig-02', { user: 'hrTidp', body: editorPayload(loaded, { idpProfileSync }) })).status).toBe(409);
+    expect(identity).not.toHaveBeenCalled();
+    const accepted = await call('PUT', '/profiles/syn-mig-02', { user: 'hrTidp', body: editorPayload(loaded, { notes: 'Synthetic note', idpProfileSync: { name: 'Bayo Sample' } }) });
+    expect(accepted.status).toBe(200);
+    expect(identity).toHaveBeenCalledTimes(1);
+  });
+
+  test('S-B: an organisation that never switched (no engine setting) still saves salary-profile pay', async () => {
+    await legacy.seedProfiles(ORG_X, [{ userId: 'syn-x-01', name: 'Eko Newhire', basic: 0 }]);
+    expect(await PayrollEngineSetting.countDocuments({ organizationId: ORG_X })).toBe(0);
+    const first = await call('PUT', '/profiles/syn-x-01', { user: 'ownerX', body: { basicSalary: 180000 } });
+    expect([first.status, first.body?.code]).toEqual([200, undefined]);
+    expect((await PayrollProfile.findOne({ organizationId: ORG_X, userId: 'syn-x-01' }).lean()).basicSalary).toBe(180000);
+  });
+
+  test('N-b: a missing signing key reaches the owner as a 503 with its own message', async () => {
+    const migrationService = require('../PayrollMigrationService');
+    jest.spyOn(migrationService, 'reconcile').mockRejectedValue(new migrationService.PayrollMigrationError(503, 'PAYROLL_MIGRATION_KEY_MISSING', 'Payroll migration is not set up on this server. Ask your administrator to provision it.'));
+    const answer = await step('reconcile');
+    expect(answer.status).toBe(503);
+    expect(answer.body).toMatchObject({ code: 'PAYROLL_MIGRATION_KEY_MISSING', error: expect.stringContaining('Ask your administrator') });
+  });
+
+  test('N-f: renaming an allowance or a benefit is not a pay change; adding one is', () => {
+    const mapping = require('../legacyPayrollMapping');
+    const base = {
+      userId: 'syn-f', basicSalary: 100000,
+      allowances: [{ type: 'other', name: 'Meal card', amount: 5000, paymentKind: 'non_cash' }],
+      benefitItems: [{ name: 'Gym' }],
+    };
+    const renamed = { ...base, allowances: [{ ...base.allowances[0], name: 'Lunch card' }], benefitItems: [{ name: 'Fitness' }] };
+    const added = { ...base, benefitItems: [{ name: 'Gym' }, { name: 'Car' }] };
+    const view = (profile) => JSON.stringify((({ values, notes }) => ({ values, notes }))(mapping.payView(profile)));
+    expect(view(renamed)).toBe(view(base));
+    expect(view(added)).not.toBe(view(base));
   });
 
   test('N-2: the signing key comes from its secret file or variable, and production refuses to run without one', () => {
@@ -832,9 +945,14 @@ describe('delta review of 95c3c831: what counts as a salary-profile change', () 
     expect(() => migrationKey({ NODE_ENV: 'production', PAYROLL_MIGRATION_HMAC_SECRET: 'short' })).toThrow(expect.objectContaining({ code: 'PAYROLL_MIGRATION_KEY_INVALID' }));
     const synthetic = crypto.randomBytes(24).toString('hex');
     expect(migrationKey({ NODE_ENV: 'production', PAYROLL_MIGRATION_HMAC_SECRET: synthetic })).toBe(synthetic);
-    // Outside production, one random key per process.
-    expect(migrationKey({})).toBe(migrationKey({}));
-    expect(migrationKey({})).toMatch(/^[a-f0-9]{64}$/);
+    // An unreadable key file is the same 503 (N-a), not a 500.
+    expect(() => migrationKey({ NODE_ENV: 'production', PAYROLL_MIGRATION_HMAC_SECRET_FILE: 'Z:/no/such/secret-file' })).toThrow(expect.objectContaining({ code: 'PAYROLL_MIGRATION_KEY_MISSING', statusCode: 503 }));
+    // N-d: without a key, only development and tests run, on one fixed dev-only key; staging or an unset NODE_ENV refuses.
+    expect(migrationKey({ NODE_ENV: 'test' })).toBe(migrationKey({ NODE_ENV: 'development' }));
+    expect(migrationKey({ NODE_ENV: 'test' })).toMatch(/^[a-f0-9]{64}$/);
+    for (const NODE_ENV of ['staging', undefined]) {
+      expect(() => migrationKey({ NODE_ENV })).toThrow(expect.objectContaining({ code: 'PAYROLL_MIGRATION_KEY_MISSING' }));
+    }
   });
 });
 

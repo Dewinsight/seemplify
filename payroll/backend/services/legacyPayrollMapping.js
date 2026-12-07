@@ -421,7 +421,11 @@ function templateFromLegacy(group, { asOf = new Date() } = {}) {
 // An employee's legacy setup as pay inputs
 // ---------------------------------------------------------------------------
 
+/** As a template: one with every input inputsFromProfile can set (for payView). */
+const ALL_INPUTS = Object.freeze({ allInputs: true });
+
 function inputKeys(content) {
+  if (content?.allInputs) return { has: () => true };
   return new Set((content.inputs || []).map((def) => def.key));
 }
 
@@ -503,6 +507,29 @@ function inputsFromProfile(profile, content, { asOf = new Date() } = {}) {
     values.rsa_pin = String(profile.statutoryContributions.pensionAccountNumber).trim().slice(0, 200);
   }
   return { values, unmapped };
+}
+
+const PENSION_OPT_OUT = { code: 'PENSION_OPT_OUT', message: 'Opted out of pension in the salary profile. The template charges pension to everyone on it.' };
+
+/**
+ * What a salary profile pays, as the migration sees it (SS-16 phase 6 delta
+ * reviews S-1, S-2, S-A): the inputs it maps to for `content` (every input by
+ * default), and what it has that a template cannot carry, as code counts
+ * ("BENEFIT#1", "BENEFIT#2"). Codes, not messages: renaming an allowance or a
+ * benefit is not a pay change (N-f). `messages` (per code) is for display only.
+ * Bookkeeping such as tax validation metadata, subdocument ids or legacy-only
+ * tax knobs does not appear, so saving the same pay is not a change.
+ */
+function payView(profile, content = ALL_INPUTS) {
+  const plain = typeof profile?.toObject === 'function' ? profile.toObject({ depopulate: true }) : (profile || {});
+  const { values, unmapped } = inputsFromProfile(plain, content);
+  const items = [...unmapped];
+  if (plain.statutoryContributions?.pensionOptIn === false) items.push(PENSION_OPT_OUT);
+  const messages = {};
+  for (const item of items) (messages[item.code] = messages[item.code] || []).push(item.message);
+  const notes = Object.keys(messages).sort().flatMap((code) => messages[code].map((_, index) => `${code}#${index + 1}`));
+  const sortedValues = Object.fromEntries(Object.keys(values).sort().map((key) => [key, values[key]]));
+  return { values: sortedValues, notes, messages };
 }
 
 // ---------------------------------------------------------------------------
@@ -602,6 +629,8 @@ function compareToLegacy(payslip, result, taxCodes) {
 module.exports = {
   templateFromLegacy,
   inputsFromProfile,
+  payView,
+  ALL_INPUTS,
   runInputsFromPayslip,
   compareToLegacy,
   legacyFigures,

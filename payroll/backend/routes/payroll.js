@@ -4,6 +4,7 @@ const axios = require('axios');
 const PayrollRun = require('../models/PayrollRun');
 const Payslip = require('../models/Payslip');
 const PayrollProfile = require('../models/PayrollProfile');
+const PayrollEngineSetting = require('../models/PayrollEngineSetting');
 const CompensationRequest = require('../models/CompensationRequest');
 const PayrollEngineService = require('../services/PayrollEngineService');
 const taxService = require('../services/TaxCalculationService');
@@ -68,7 +69,7 @@ const { emailService } = require('../services/emailService');
 
 // Helper to get user info from session
 // SS-16 phase 6: legacy run writes are refused once the organization is on Pay Templates.
-const { requireLegacyEngine, requireRetractableAfterSwitch, createLegacyRun, insertRun, resolveEngine, legacyPayFingerprint } = require('../services/payrollEngine');
+const { requireLegacyEngine, requireRetractableAfterSwitch, createLegacyRun, insertRun, legacyPayFingerprint } = require('../services/payrollEngine');
 const { IN_FLIGHT_LEGACY_RUN_STATUSES } = require('../services/legacyPayrollMapping');
 
 const getUserInfo = (req) => ({
@@ -1394,20 +1395,8 @@ router.put('/profiles/:userId', requireHRAdmin, async (req, res) => {
     const normalizedBasicSalary = Math.max(0, toNumber(basicSalary, 0));
     let syncedMember = null;
 
-    if (idpProfileSync !== undefined) {
-      if (!accessToken) {
-        return res.status(502).json({ error: 'Identity Provider sync is currently unavailable' });
-      }
-
-      try {
-        syncedMember = await updateIdpMemberPayrollSync(accessToken, organizationId, req.params.userId, idpProfileSync);
-      } catch (syncErr) {
-        console.error('Update IDP Member Payroll Sync Error:', syncErr?.response?.data || syncErr.message || syncErr);
-        const statusCode = isIdpUpstreamAuthFailure(syncErr) ? 502 : (syncErr?.response?.status || 500);
-        return res.status(statusCode).json({
-          error: getIdpProxyErrorMessage(syncErr, 'Failed to update employee profile in Identity Provider')
-        });
-      }
+    if (idpProfileSync !== undefined && !accessToken) {
+      return res.status(502).json({ error: 'Identity Provider sync is currently unavailable' });
     }
 
     let profile = await PayrollProfile.findOne({
@@ -1507,19 +1496,39 @@ router.put('/profiles/:userId', requireHRAdmin, async (req, res) => {
     if (taxAssignment !== undefined) {
       profile.taxAssignment = { ...(profile.taxAssignment?.toObject?.() || profile.taxAssignment || {}), ...(taxAssignment || {}) };
     }
-    if (syncedMember) {
-      applyPayrollSyncFromMember(profile, syncedMember, { importLegacyBanking: bankAccounts === undefined });
-    }
     profile.payrollFlags = normalizePayrollFlagsPayload(payrollFlags, profile.basicSalary, profile.payrollFlags, profile.workTerms);
 
-    // Delta review N-4: on Pay templates the salary profile's pay fields are
-    // history; template payroll never reads them. Refuse a change rather than
-    // accept one that pays nothing. Other fields (bank, employer, notes) still save.
-    if (legacyPayFingerprint(profile) !== payBefore && (await resolveEngine(organizationId)).engine === 'templates') {
+    // Delta reviews N-4, S-A, S-B, S-D: once this organisation has switched to
+    // Pay templates, the salary profile's pay is history that template payroll
+    // never reads. Refuse a change to what it pays (the mapping's pay view, so
+    // the editor saving the same pay back is not a change) rather than accept
+    // one that pays nothing; other fields (bank, employer, notes) still save.
+    // Only an explicit switch counts, not the default rule for an
+    // organisation without an engine setting. Checked before the Identity
+    // sync, so a refused save changes nothing anywhere.
+    const idpTaxId = String(idpProfileSync?.taxInfo?.taxId || '').trim();
+    const edited = profile.toObject({ depopulate: true });
+    const payAfter = legacyPayFingerprint(idpTaxId ? { ...edited, taxConfig: { ...(edited.taxConfig || {}), taxId: idpTaxId } } : edited);
+    if (payAfter !== payBefore && (await PayrollEngineSetting.findOne({ organizationId }).select('engine').lean())?.engine === 'templates') {
       return res.status(409).json({
         error: "This organisation pays from Pay templates now. Change this employee's pay in Pay setup; the salary profile's pay fields are kept as history and are not used.",
         code: 'PAYROLL_PROFILE_PAY_ON_TEMPLATES',
       });
+    }
+
+    if (idpProfileSync !== undefined) {
+      try {
+        syncedMember = await updateIdpMemberPayrollSync(accessToken, organizationId, req.params.userId, idpProfileSync);
+      } catch (syncErr) {
+        console.error('Update IDP Member Payroll Sync Error:', syncErr?.response?.data || syncErr.message || syncErr);
+        const statusCode = isIdpUpstreamAuthFailure(syncErr) ? 502 : (syncErr?.response?.status || 500);
+        return res.status(statusCode).json({
+          error: getIdpProxyErrorMessage(syncErr, 'Failed to update employee profile in Identity Provider')
+        });
+      }
+    }
+    if (syncedMember) {
+      applyPayrollSyncFromMember(profile, syncedMember, { importLegacyBanking: bankAccounts === undefined });
     }
 
     const automationResult = await payrollCountryAutomationService.reconcileProfile(profile, organizationId, {

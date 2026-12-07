@@ -82,6 +82,11 @@ if (process.env.NODE_ENV === 'production') {
   process.exit(1);
 }
 
+// The migration's signing key for this run only: random, in memory, never written anywhere.
+if (!process.env.PAYROLL_MIGRATION_HMAC_SECRET && !process.env.PAYROLL_MIGRATION_HMAC_SECRET_FILE) {
+  process.env.PAYROLL_MIGRATION_HMAC_SECRET = require('crypto').randomBytes(32).toString('hex');
+}
+
 function organizationOf(person) {
   return { id: ORG_ID, name: ORG_NAME, role: person.role, isCurrent: true, ...(person.authorization ? { authorization: person.authorization } : {}) };
 }
