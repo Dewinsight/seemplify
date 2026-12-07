@@ -324,6 +324,7 @@ const guides: RouteGuideMatcher[] = [
       related: [
         { href: '/admin/settings/pay-templates', label: 'Pay Templates' },
         { href: '/admin/runs', label: 'Payroll History' },
+        { href: '/admin/run/legacy', label: 'Salary-profile payroll' },
       ],
     },
   },

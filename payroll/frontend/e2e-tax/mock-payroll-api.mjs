@@ -443,6 +443,24 @@ const runStates = {
   'run-uk': { status: 'calculated' },
 };
 
+const HR_ROLES = ['hr_manager', 'admin', 'owner'];
+const PAY_RUN_POLICY_RESPONSE = {
+  policy: {
+    id: null, preset: 'hr_approves', name: 'Pay template runs', requireSeparationOfDuties: false,
+    levels: [{ name: 'HR approval', roles: HR_ROLES, minimumApprovals: 1 }],
+    revision: 0, stored: false, updatedAt: null, updatedBy: null,
+  },
+  presets: [
+    { key: 'hr_approves', label: 'HR approves', requireSeparationOfDuties: false, levels: [{ name: 'HR approval', roles: HR_ROLES, minimumApprovals: 1 }] },
+    { key: 'hr_reviews_finance_approves', label: 'HR reviews, Finance approves', requireSeparationOfDuties: true, levels: [{ name: 'HR review', roles: HR_ROLES, minimumApprovals: 1 }, { name: 'Finance approval', roles: ['payroll_finance'], minimumApprovals: 1 }] },
+  ],
+  roles: [
+    { value: 'hr_manager', label: 'HR manager' }, { value: 'payroll_finance', label: 'Finance approver' },
+    { value: 'admin', label: 'Admin' }, { value: 'owner', label: 'Owner' },
+  ],
+  canEdit: true,
+};
+
 function json(response, status, payload) {
   response.writeHead(status, {
     'Access-Control-Allow-Credentials': 'true',
@@ -741,6 +759,19 @@ const server = http.createServer(async (request, response) => {
       },
       payslips: [],
     });
+  }
+
+  // SS-16 phase 4 pay template runs, answered like the real API (shapes taken
+  // from PayRunApprovalPolicyService and routes/payRuns.js). This mock has no
+  // template runs: every run id is from the earlier engine.
+  if (path === '/payroll/pay-runs/approval-policy' && request.method === 'GET') {
+    return json(response, 200, PAY_RUN_POLICY_RESPONSE);
+  }
+  if (path === '/payroll/pay-runs' && request.method === 'GET') {
+    return json(response, 200, { runs: [] });
+  }
+  if (/^\/payroll\/pay-runs\/[^/]+$/.test(path) && request.method === 'GET') {
+    return json(response, 404, { error: 'This run was made by the earlier payroll engine. Open it from the legacy run history.', code: 'PAY_RUN_LEGACY' });
   }
 
   return json(response, 200, request.method === 'GET' ? {} : { success: true });

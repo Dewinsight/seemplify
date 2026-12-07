@@ -663,7 +663,7 @@ describe('pay runs on a replica set: the salary-profile run routes refuse templa
     // Not a run id: 400 on every legacy write, never a CastError 500 (QA r1).
     // (not-a-run-id is 12 characters, which isValidObjectId would accept.)
     for (const id of ['bad-id', 'not-a-run-id']) {
-      for (const [method, action, body] of LEGACY) {
+      for (const [method, action, body] of [...LEGACY, ['POST', 'retract', { comments: 'x' }]]) {
         const response = await call(method, `/runs/${id}/${action}`, { user: 'ownerA', body });
         expect({ id, action, status: response.status, code: response.body?.code }).toEqual({ id, action, status: 400, code: 'INVALID_RUN_ID' });
       }
@@ -806,7 +806,7 @@ describe('pay runs on a replica set: lock-time checks (review S1, S3, S4)', () =
     expect(await Payslip.countDocuments({ organizationId: ORG_A, 'payPeriod.year': 2026, 'payPeriod.month': 1 })).toBe(2);
   });
 
-  test('D3: an earlier month cannot be retracted while a later month of the tax year is locked, on either retract route', async () => {
+  test('D3: an earlier month cannot be retracted while a later month of the tax year is locked; the legacy route refuses template runs outright', async () => {
     const template = await setUp();
     const january = await submittedRun(template, { month: 1 });
     expect((await approve(january.id, 'hrA2')).body.status).toBe('approved');
@@ -985,6 +985,35 @@ describe('pay runs on a replica set: a database that stops answering', () => {
     await thaw();
     await settle();
     expect(await PayrollRun.findById(created.id).lean()).toMatchObject({ status: 'draft', revision: 0 });
+  });
+
+  test('review S-1: the write commits and the input-definition read after it freezes: still 200 with the saved run', async () => {
+    const template = await setUp();
+    const created = await createRun(template);
+    // Only the post-write lookup selects 'inputs name'; it never answers.
+    const realFind = PayTemplate.find;
+    const stalledReads = [];
+    jest.spyOn(PayTemplate, 'find').mockImplementation(function find(...args) {
+      const query = realFind.apply(this, args);
+      const realSelect = query.select.bind(query);
+      query.select = (fields) => {
+        if (fields !== 'inputs name') return realSelect(fields);
+        stalledReads.push(fields);
+        return { lean: () => new Promise(() => {}) };
+      };
+      return query;
+    });
+    const response = await act(created.id, 'calculate', { expectedRevision: 0 });
+    expect(stalledReads).toHaveLength(1);
+    expect(response.status).toBe(200);
+    expect(response.elapsed).toBeLessThan(LIMIT_MS);
+    expect(response.body).toMatchObject({ status: 'calculated', revision: 1, runInputDefs: [] });
+    expect(rowOf(response.body, 'syn-user-01').totals.net).toBe('765250.00');
+    jest.restoreAllMocks();
+    // Saved, and the next GET has the definitions.
+    const fetched = await run(created.id);
+    expect(fetched.body).toMatchObject({ status: 'calculated', revision: 1 });
+    expect(fetched.body.runInputDefs[0].inputs.length).toBeGreaterThan(0);
   });
 
   test('frozen policy save: 503 and no policy', async () => {

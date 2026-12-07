@@ -1456,21 +1456,39 @@ async function getRun(organizationId, runId, actor = {}) {
   return serializeRun(run, actor, { inputDefs });
 }
 
+/** How long the post-write read may take when no write deadline is running (retract). */
+const INPUT_DEFS_READ_CAP_MS = 2000;
+/** Left over for serialising and sending, so the answer still beats the 503 timer. */
+const INPUT_DEFS_ANSWER_MARGIN_MS = 250;
+
 /**
  * QA r1 #2: every write answers with the same run shape as GET, run input
  * definitions included, so the grid keeps its toggles after calculate,
- * recalculate and the approval steps. Read after the write has committed and
- * best effort: a failed read must not turn a saved write into an error, so
- * it leaves the list empty (the next GET fills it).
+ * recalculate and the approval steps. The read comes after the write has
+ * committed and is best effort: a failed or slow read must not turn a saved
+ * write into an error or into a 503 "could not be confirmed" (review S-1). So
+ * it is raced against what is left of the write deadline (a fixed cap when
+ * there is none), and loses quietly: the list stays empty, the next GET fills it.
  */
 function answeringWithInputDefs(write) {
   return async function withInputDefs(organizationId, ...rest) {
     const result = await write(organizationId, ...rest);
     if (!result || !Array.isArray(result.runInputDefs) || !Array.isArray(result.templates)) return result;
+    const options = rest[rest.length - 1];
+    const deadline = options && typeof options === 'object' ? options.deadline : null;
+    const budget = deadline ? deadline.remaining() - INPUT_DEFS_ANSWER_MARGIN_MS : INPUT_DEFS_READ_CAP_MS;
+    if (budget <= 0) return result;
+    let timer = null;
     try {
-      return { ...result, runInputDefs: await inputDefsFor(organizationId, result.templates.map((template) => template.id)) };
+      const inputDefs = await Promise.race([
+        inputDefsFor(organizationId, result.templates.map((template) => template.id)),
+        new Promise((resolve) => { timer = setTimeout(() => resolve(null), budget); }),
+      ]);
+      return inputDefs ? { ...result, runInputDefs: inputDefs } : result;
     } catch (error) {
       return result;
+    } finally {
+      clearTimeout(timer);
     }
   };
 }
@@ -1505,5 +1523,5 @@ module.exports = {
   getRun,
   listRuns,
   PayRunError,
-  _internal: { decisionFor, computeRun, ytdFrom, payslipFor, summaryOf, readPeriod, preTaxCodes, DELTA_REASON_LABELS, readBefore },
+  _internal: { INPUT_DEFS_ANSWER_MARGIN_MS, decisionFor, computeRun, ytdFrom, payslipFor, summaryOf, readPeriod, preTaxCodes, DELTA_REASON_LABELS, readBefore },
 };

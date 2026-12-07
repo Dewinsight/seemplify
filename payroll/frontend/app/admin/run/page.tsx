@@ -26,9 +26,10 @@ function lastDayOf(year: number, month: number) {
 
 export default function RunPayrollPage() {
   const router = useRouter();
-  // Only HR creates runs (the API refuses everyone else). A finance approver
-  // reaching this page gets a pointer to their queue, not a form (QA r1).
-  const { isHRAdmin, isPayrollFinance, isLoading: userLoading } = useUserContext();
+  // Only HR creates runs (the API refuses everyone else, by the same rule as
+  // canManagePayroll). A finance approver reaching this page gets a pointer to
+  // their queue, not a form (QA r1); nothing shows until the role is known (N-1).
+  const { canManagePayroll, isPayrollFinance, isLoading: userLoading } = useUserContext();
   const today = useMemo(() => new Date(), []);
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth() + 1);
@@ -104,7 +105,7 @@ export default function RunPayrollPage() {
         </div>
       ) : null}
 
-      {!userLoading && !isHRAdmin ? (
+      {userLoading ? null : !canManagePayroll ? (
         <p role="status" className="rounded-lg border border-zinc-700 bg-zinc-900/60 px-4 py-3 text-sm text-zinc-200">
           Only HR can start a payroll run.{' '}
           {isPayrollFinance ? <Link href="/admin/payroll-approvals" className="font-medium text-amber-300 underline underline-offset-2">Open Payroll approvals</Link> : null}

@@ -50,6 +50,11 @@ export function useUserContext() {
   const isPayrollFinance = Array.isArray(authorization?.roleKeys)
     && authorization.roleKeys.includes('payroll_finance')
     && payrollPermissions.includes('payrollrun:approve');
+  // Mirrors the API's requireHRAdmin (payRunAccess.isHRAdmin): with central
+  // payroll permissions in the claim, HR means `admin:settings`; without
+  // them, the organization role decides (review N-2).
+  const centralPayroll = authorization?.permissionsByApp?.['payroll-management'];
+  const canManagePayroll = Array.isArray(centralPayroll) ? centralPayroll.includes('admin:settings') : isHRAdmin;
 
   // Check team roles
   const teams = user?.teams || [];
@@ -103,6 +108,7 @@ export function useUserContext() {
     isHRAdmin,
     isTeamLead,
     isPayrollFinance,
+    canManagePayroll,
 
     // Organization
     organization: currentOrg ? {

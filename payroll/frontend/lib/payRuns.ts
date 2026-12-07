@@ -159,47 +159,66 @@ export function toPayRunError(error: unknown, fallback: string): PayRunApiError 
 
 const BASE = '/payroll/pay-runs';
 
+/**
+ * A body that is not what the pay-runs API sends (a proxy page, an old or
+ * mocked backend) becomes an ordinary API error, so the page shows a message
+ * instead of crashing on a missing field (delta review of 13f404a9, tax E2E).
+ */
+function unexpectedAnswer(): never {
+  throw Object.assign(new Error('Unexpected answer'), {
+    response: { status: 502, data: { code: 'PAY_RUN_BAD_RESPONSE', error: 'Payroll answered in a way this page does not understand. Reload the page; if it keeps happening, contact support.' } },
+  });
+}
+
+function asRun(data: unknown): PayRun {
+  const run = data as Partial<PayRun> | null;
+  if (!run || typeof run !== 'object' || typeof run.status !== 'string' || !Array.isArray(run.rows) || !Array.isArray(run.runInputDefs)) unexpectedAnswer();
+  return run as PayRun;
+}
+
 export async function listPayRuns(options: { status?: string; limit?: number } = {}) {
   const response = await api.get(BASE, { params: { ...(options.status ? { status: options.status } : {}), ...(options.limit ? { limit: options.limit } : {}) } });
   return (response.data?.runs || []) as PayRunHeader[];
 }
 
 export async function getPayRun(id: string) {
-  return (await api.get(`${BASE}/${encodeURIComponent(id)}`)).data as PayRun;
+  return asRun((await api.get(`${BASE}/${encodeURIComponent(id)}`)).data);
 }
 
 export async function createPayRun(body: { year: number; month: number; paymentDate?: string; templateIds: string[] }) {
-  return (await api.post(BASE, body)).data as PayRun;
+  return asRun((await api.post(BASE, body)).data);
 }
 
 export async function calculatePayRun(id: string, body: { expectedRevision: number; runInputs?: Record<string, Record<string, string>>; excludedUserIds?: string[] }) {
-  return (await api.post(`${BASE}/${encodeURIComponent(id)}/calculate`, body)).data as PayRun;
+  return asRun((await api.post(`${BASE}/${encodeURIComponent(id)}/calculate`, body)).data);
 }
 
 type Decision = { expectedRevision: number; comment?: string };
 
 export async function submitPayRun(id: string, body: Decision) {
-  return (await api.post(`${BASE}/${encodeURIComponent(id)}/submit`, body)).data as PayRun;
+  return asRun((await api.post(`${BASE}/${encodeURIComponent(id)}/submit`, body)).data);
 }
 
 export async function approvePayRun(id: string, body: Decision) {
-  return (await api.post(`${BASE}/${encodeURIComponent(id)}/approve`, body)).data as PayRun;
+  return asRun((await api.post(`${BASE}/${encodeURIComponent(id)}/approve`, body)).data);
 }
 
 export async function rejectPayRun(id: string, body: Decision & { comment: string }) {
-  return (await api.post(`${BASE}/${encodeURIComponent(id)}/reject`, body)).data as PayRun;
+  return asRun((await api.post(`${BASE}/${encodeURIComponent(id)}/reject`, body)).data);
 }
 
 export async function cancelPayRun(id: string, body: Decision) {
-  return (await api.post(`${BASE}/${encodeURIComponent(id)}/cancel`, body)).data as PayRun;
+  return asRun((await api.post(`${BASE}/${encodeURIComponent(id)}/cancel`, body)).data);
 }
 
 export async function retractPayRun(id: string, comment: string) {
-  return (await api.post(`${BASE}/${encodeURIComponent(id)}/retract`, { comment })).data as PayRun;
+  return asRun((await api.post(`${BASE}/${encodeURIComponent(id)}/retract`, { comment })).data);
 }
 
 export async function getApprovalPolicy() {
-  return (await api.get(`${BASE}/approval-policy`)).data as ApprovalPolicyResponse;
+  const data = (await api.get(`${BASE}/approval-policy`)).data as ApprovalPolicyResponse | null;
+  if (!data || !data.policy || !Array.isArray(data.policy.levels) || !Array.isArray(data.presets) || !Array.isArray(data.roles)) unexpectedAnswer();
+  return data;
 }
 
 export async function saveApprovalPolicy(body: { preset?: string; levels?: ApprovalLevel[]; requireSeparationOfDuties?: boolean; expectedRevision: number }) {
