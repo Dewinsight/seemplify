@@ -166,54 +166,77 @@ function zipEntryName(name, used) {
   return candidate;
 }
 
-/** entries: [{ name, data: Buffer }] -> one ZIP file (no compression). */
-function toZip(entries, { date = new Date() } = {}) {
-  const { time, day } = dosDateTime(date);
-  const used = new Set();
-  const locals = [];
-  const centrals = [];
-  let offset = 0;
-  for (const entry of entries) {
-    const name = Buffer.from(zipEntryName(entry.name, used), 'utf8');
-    const data = Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(entry.data);
+/**
+ * A stored ZIP written one entry at a time (review N6): each entry's bytes are
+ * returned as soon as it is added, so a caller can stream them and hold one
+ * file in memory, not the whole archive. Only the small central directory is
+ * kept until `end()`.
+ */
+class ZipWriter {
+  constructor({ date = new Date() } = {}) {
+    const { time, day } = dosDateTime(date);
+    this.time = time;
+    this.day = day;
+    this.used = new Set();
+    this.centrals = [];
+    this.offset = 0;
+    this.count = 0;
+  }
+
+  /** Add one file; returns the bytes to write next. */
+  add(entryName, entryData) {
+    const name = Buffer.from(zipEntryName(entryName, this.used), 'utf8');
+    const data = Buffer.isBuffer(entryData) ? entryData : Buffer.from(entryData);
     const crc = crc32(data);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4); // version needed
     local.writeUInt16LE(0x0800, 6); // UTF-8 names
     local.writeUInt16LE(0, 8); // stored
-    local.writeUInt16LE(time, 10);
-    local.writeUInt16LE(day, 12);
+    local.writeUInt16LE(this.time, 10);
+    local.writeUInt16LE(this.day, 12);
     local.writeUInt32LE(crc, 14);
     local.writeUInt32LE(data.length, 18);
     local.writeUInt32LE(data.length, 22);
     local.writeUInt16LE(name.length, 26);
     local.writeUInt16LE(0, 28);
-    locals.push(local, name, data);
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50, 0);
     central.writeUInt16LE(20, 4);
     central.writeUInt16LE(20, 6);
     central.writeUInt16LE(0x0800, 8);
     central.writeUInt16LE(0, 10);
-    central.writeUInt16LE(time, 12);
-    central.writeUInt16LE(day, 14);
+    central.writeUInt16LE(this.time, 12);
+    central.writeUInt16LE(this.day, 14);
     central.writeUInt32LE(crc, 16);
     central.writeUInt32LE(data.length, 20);
     central.writeUInt32LE(data.length, 24);
     central.writeUInt16LE(name.length, 28);
-    central.writeUInt32LE(offset, 42);
-    centrals.push(central, name);
-    offset += local.length + name.length + data.length;
+    central.writeUInt32LE(this.offset, 42);
+    this.centrals.push(central, name);
+    this.offset += local.length + name.length + data.length;
+    this.count += 1;
+    return Buffer.concat([local, name, data]);
   }
-  const centralSize = centrals.reduce((total, part) => total + part.length, 0);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(entries.length, 8);
-  end.writeUInt16LE(entries.length, 10);
-  end.writeUInt32LE(centralSize, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...locals, ...centrals, end]);
+
+  /** The central directory and end record: the last bytes of the file. */
+  end() {
+    const centralSize = this.centrals.reduce((total, part) => total + part.length, 0);
+    const record = Buffer.alloc(22);
+    record.writeUInt32LE(0x06054b50, 0);
+    record.writeUInt16LE(this.count, 8);
+    record.writeUInt16LE(this.count, 10);
+    record.writeUInt32LE(centralSize, 12);
+    record.writeUInt32LE(this.offset, 16);
+    return Buffer.concat([...this.centrals, record]);
+  }
+}
+
+/** entries: [{ name, data: Buffer }] -> one ZIP file (no compression). */
+function toZip(entries, { date = new Date() } = {}) {
+  const writer = new ZipWriter({ date });
+  const parts = entries.map((entry) => writer.add(entry.name, entry.data));
+  return Buffer.concat([...parts, writer.end()]);
 }
 
 /** Read back a stored ZIP (tests and the self-check only). */
@@ -250,6 +273,7 @@ module.exports = {
   toCsv,
   toXlsx,
   toZip,
+  ZipWriter,
   readZip,
   crc32,
   downloadName,

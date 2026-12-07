@@ -301,6 +301,11 @@ describe('bank upload file', () => {
     const stored = await PayrollRun.findById(fresh.id).lean();
     expect(stored.bankExports[0]).toMatchObject({ rowCount: 1, totalMinor: 76525000, manualCount: 1, manualTotalMinor: 69186000 });
     expect(stored.approvals.find((entry) => entry.action === 'exported').comments).toMatch(/1 paid another way/);
+    expect(stored.bankExports[0].manualUserIds).toEqual(['syn-user-02']);
+    // Delta review N-b: the Payments report does not name the file on Bayo's row.
+    const report = (await call('GET', '/pay-reports/payments?from=2026-02&to=2026-02')).body.rows;
+    expect(report.find((row) => row.employee === 'Bayo Sample')).toMatchObject({ accountSource: 'Paid another way (current account)', bankFile: '' });
+    expect(report.find((row) => row.employee === 'Ada Fixture').bankFile).toMatch(/^PR-2026-02-\d+-B01/);
     // The January run was approved with the old bank: the changed bank is a changed payout.
     const changed = await bankFile(run.id, { expectedRevision: run.revision, acknowledgeManualPayments: true });
     expect(changed.status).toBe(409);
@@ -349,7 +354,7 @@ describe('remittance, register and payslips', () => {
     const ada = run.rows.find((row) => row.userId === 'syn-user-01');
     expect(ada.totals).toMatchObject({ tax: '142250.00', net: '765250.00', employerCost: '1120000.00' });
     const payees = Object.fromEntries(remittance.payees.map((group) => [group.payee, group.total]));
-    expect(payees).toMatchObject({ LA: '142250.00', 'Example PFA One': '180000.00', NSITF: '19000.00', ITF: '19000.00', 'Federal Mortgage Bank (NHF)': '22500.00' });
+    expect(payees).toMatchObject({ 'Lagos State IRS': '142250.00', 'Example PFA One': '180000.00', NSITF: '19000.00', ITF: '19000.00', 'Federal Mortgage Bank (NHF)': '22500.00' });
     // Remitted employer costs = the run's employer cost minus its gross.
     const employerRemitted = remittance.components.filter((component) => component.kind === 'employer_cost').reduce((sum, component) => sum + Math.round(Number(component.total) * 100), 0);
     expect(employerRemitted).toBe(Math.round(Number(run.totals.employerCost) * 100) - Math.round(Number(run.totals.gross) * 100));
@@ -359,8 +364,8 @@ describe('remittance, register and payslips', () => {
     const files = readZip(zip.bytes);
     expect(files[0].name).toMatch(/summary\.csv$/);
     expect(files.length).toBe(remittance.payees.length + 1);
-    const lagos = await call('GET', `/pay-runs/${run.id}/remittance?fileType=csv&payee=LA`);
-    expect(lagos.bytes.toString('utf8')).toBe('Period,Payee,Component,Employee,Employee ID,Base,Amount\r\nJanuary 2026,LA,PAYE tax,Ada Fixture,TEST-TIN-0001,887500.00,142250.00\r\n');
+    const lagos = await call('GET', `/pay-runs/${run.id}/remittance?fileType=csv&payee=${encodeURIComponent('Lagos State IRS')}`);
+    expect(lagos.bytes.toString('utf8')).toBe('Period,Payee,Component,Employee,Employee ID,Base,Amount\r\nJanuary 2026,Lagos State IRS,PAYE tax,Ada Fixture,TEST-TIN-0001,887500.00,142250.00\r\n');
     expect((await call('GET', `/pay-runs/${run.id}/remittance?payee=Nobody`)).status).toBe(404);
     const xlsx = await call('GET', `/pay-runs/${run.id}/remittance?fileType=xlsx`);
     const workbook = new ExcelJS.Workbook();
@@ -718,7 +723,7 @@ describe('reports', () => {
 
     // Downloads: finance may (report:export); the file matches the table.
     const csv = await call('GET', '/pay-reports/component-totals?from=2026-01&to=2026-02&component=paye&payee=LA&format=csv', { user: 'finA' });
-    expect(csv.bytes.toString('utf8')).toBe('\uFEFFMonth,Component,Code,Kind,Payee,Employees,Amount\r\nJan 2026,PAYE tax,paye,tax,LA,1,142250.00\r\nFeb 2026,PAYE tax,paye,tax,LA,1,142250.00\r\n');
+    expect(csv.bytes.toString('utf8')).toBe('\uFEFFMonth,Component,Code,Kind,Payee,Employees,Amount\r\nJan 2026,PAYE tax,paye,tax,Lagos State IRS,1,142250.00\r\nFeb 2026,PAYE tax,paye,tax,Lagos State IRS,1,142250.00\r\n');
     const xlsx = await call('GET', '/pay-reports/payments?from=2026-01&to=2026-02&format=xlsx');
     expect(xlsx.headers.get('content-type')).toMatch(/spreadsheetml/);
     expect((await call('GET', '/pay-reports/payments?from=2026-03&to=2026-01')).status).toBe(400);
@@ -734,6 +739,21 @@ describe('reports', () => {
 // ---------------------------------------------------------------------------
 
 describe('review fixes', () => {
+  test('QA M1: an account the bank file would refuse blocks the run at calculate, before approval', async () => {
+    const template = await setUp();
+    await PayrollProfile.updateOne({ organizationId: ORG_A, userId: 'syn-user-01' }, { $set: { 'bankAccounts.0.accountNumber': '001234567' } });
+    await PayrollProfile.updateOne({ organizationId: ORG_A, userId: 'syn-user-02' }, { $set: { 'bankAccounts.0.bankName': 'Access Bank' } }); // code 058 is GTBank
+    const created = await call('POST', '/pay-runs', { body: { year: 2026, month: 1, templateIds: [template.id] } });
+    const calculated = await act(created.body.id, 'calculate', { expectedRevision: 0, excludedUserIds: ['syn-user-03'] });
+    expect(calculated.status).toBe(200);
+    const codes = (userId) => calculated.body.rows.find((row) => row.userId === userId).blockers.map((blocker) => blocker.code);
+    expect(codes('syn-user-01')).toEqual(['INVALID_ACCOUNT_NUMBER']);
+    expect(codes('syn-user-02')).toEqual(['BANK_CODE_NAME_MISMATCH']);
+    const submitted = await act(created.body.id, 'submit', { expectedRevision: calculated.body.revision });
+    expect(submitted.status).toBe(409);
+    expect(submitted.body.code).toBe('PAY_RUN_BLOCKED');
+  });
+
   test('S2: retracting a run whose bank file was made needs "not uploaded", which is recorded', async () => {
     const template = await setUp();
     const run = await approvedRun(template);
@@ -748,6 +768,32 @@ describe('review fixes', () => {
     const stored = await PayrollRun.findById(run.id).lean();
     expect(stored.status).toBe('cancelled');
     expect(JSON.stringify(stored)).toContain('Bank file PR-2026-01-001-B01 confirmed not uploaded by');
+  });
+
+  test('delta S-a: a bank file made between the "not uploaded" check and the claim refuses the retraction', async () => {
+    const template = await setUp();
+    const run = await approvedRun(template);
+    const retraction = require('../PayrollRetractionService');
+    const original = retraction.retractRun.bind(retraction);
+    let exportedInGap = null;
+    jest.spyOn(retraction, 'retractRun').mockImplementation(async (args) => {
+      // The guard in PayRunService.retractRun has passed (no exports yet);
+      // HR's export commits now, before the retraction reads and claims.
+      exportedInGap = await bankFile(run.id, { expectedRevision: run.revision });
+      return original(args);
+    });
+    const refused = await act(run.id, 'retract', { comment: 'Wrong bonus' }, 'ownerA');
+    expect(exportedInGap.status).toBe(200);
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'PAY_RUN_RETRACT_EXPORTED', exports: ['PR-2026-01-001-B01'] });
+    const stored = await PayrollRun.findById(run.id).lean();
+    expect(stored.status).toBe('exported');
+    expect(await Payslip.countDocuments({ payrollRunId: run.id })).toBeGreaterThan(0);
+    // With the confirmation it goes through, and the file is named.
+    jest.restoreAllMocks();
+    const retracted = await act(run.id, 'retract', { comment: 'Wrong bonus', bankFileNotUploaded: true }, 'ownerA');
+    expect(retracted.status).toBe(200);
+    expect(JSON.stringify(await PayrollRun.findById(run.id).lean())).toContain('Bank file PR-2026-01-001-B01 confirmed not uploaded by');
   });
 
   test('S1: a run left paid with unpaid payslips is finished by marking it paid again', async () => {
@@ -773,6 +819,10 @@ describe('review fixes', () => {
     // 23:30 UTC on 31 January is 00:30 on 1 February in Lagos.
     expect(readPaidAt({ paidAt: '2026-02-01' }, run, new Date('2026-01-31T23:30:00Z')).errors).toEqual([]);
     expect(readPaidAt({ paidAt: '2026-02-03' }, run, new Date('2026-01-31T23:30:00Z')).errors[0].code).toBe('IN_FUTURE');
+    // Delta review N-d: tomorrow in Lagos is refused at any hour (11:00 Lagos here).
+    expect(readPaidAt({ paidAt: '2026-02-02' }, run, new Date('2026-02-01T10:00:00Z')).errors[0].code).toBe('IN_FUTURE');
+    expect(readPaidAt({ paidAt: '2026-02-01' }, run, new Date('2026-02-01T22:59:00Z')).errors).toEqual([]);
+    expect(readPaidAt({ paidAt: '2026-02-02' }, run, new Date('2026-02-01T22:59:00Z')).errors[0].code).toBe('IN_FUTURE');
   });
 
   test('S3 + S4: legacy runs part-paid or in payment are reported; Payments shows the account the file paid', async () => {
@@ -791,10 +841,11 @@ describe('review fixes', () => {
       });
     }
     const legacyRows = (await call('GET', '/pay-reports/payments?from=2025-11&to=2025-11')).body.rows;
+    // Delta review N-e: revised payslips count, as in the legacy analytics.
     expect(legacyRows.map((row) => [row.employee, row.runStatus, row.net]).sort()).toEqual([
-      ['syn-user-01', 'partially_paid', '500000.00'], ['syn-user-02', 'partially_paid', '400000.00'],
+      ['syn-user-01', 'partially_paid', '500000.00'], ['syn-user-02', 'partially_paid', '400000.00'], ['syn-user-03', 'partially_paid', '1.00'],
     ]);
-    expect((await call('GET', '/pay-reports/annual-tax?taxYear=2025')).body.rows).toHaveLength(2);
+    expect((await call('GET', '/pay-reports/annual-tax?taxYear=2025')).body.rows).toHaveLength(3);
 
     const run = await approvedRun(template);
     await bankFile(run.id, { expectedRevision: run.revision });

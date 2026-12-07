@@ -197,6 +197,20 @@ describe('bank upload file: kuda_business (placeholder)', () => {
   });
 });
 
+describe('bank names with no code (delta review N-f)', () => {
+  test('a name that looks like a listed bank blocks (fix the data); one that resembles none is paid another way', () => {
+    const profileOf = new Map([
+      ['syn-a', account('0012345678', { bankName: 'GTBank PLC', branchCode: '' })],
+      ['syn-b', account('0012345679', { bankName: 'Moniepoint MFB', branchCode: '' })],
+    ]);
+    const plan = outputs.bankFileRows({ payslips: [slip('syn-a', 'Ada', [], 100), slip('syn-b', 'Bayo', [], 200)], profileOf, payPeriod: PERIOD });
+    expect(plan.problems).toEqual([expect.objectContaining({ userId: 'syn-a', code: 'UNKNOWN_BANK_CODE', message: expect.stringContaining('looks like GT Bank') })]);
+    expect(plan.manual.map((item) => item.userId)).toEqual(['syn-b']);
+    for (const name of ['Guaranty Trust Bank', 'Zenith Bnk', 'UBA', 'Sterling Bank Plc']) expect(outputs.lookalikeBank(name)).not.toBeNull();
+    for (const name of ['Kuda', 'Opay', 'PalmPay', 'Example Microfinance']) expect(outputs.lookalikeBank(name)).toBeNull();
+  });
+});
+
 describe('remittance schedules', () => {
   const payslips = [
     slip('syn-user-01', 'Ada Fixture', fixtureALines(), 76525000),
@@ -208,18 +222,31 @@ describe('remittance schedules', () => {
   test('grouped by payee; employee and employer pension together per PFA; blank payee kept visible', () => {
     const schedules = outputs.remittanceSchedules({ payslips, payPeriod: PERIOD, remittedCodes });
     const names = schedules.payees.map((group) => group.payee);
-    expect(names).toEqual(expect.arrayContaining(['Example PFA One', 'Example PFA Two', 'LA', 'OG', 'NSITF', 'ITF', 'Federal Mortgage Bank (NHF)']));
+    expect(names).toEqual(expect.arrayContaining(['Example PFA One', 'Example PFA Two', 'Lagos State IRS', 'Ogun State IRS', 'NSITF', 'ITF', 'Federal Mortgage Bank (NHF)']));
     const pfaOne = schedules.payees.find((group) => group.payee === 'Example PFA One');
     expect(pfaOne.rows.map((row) => [row.componentCode, row.employeeRef, row.amount])).toEqual([
       ['pension_ee', 'PEN000000000001', '80000.00'],
       ['pension_er', 'PEN000000000001', '100000.00'],
     ]);
     expect(pfaOne.total).toBe('180000.00');
-    const lagos = schedules.payees.find((group) => group.payee === 'LA');
+    // QA M3: a tax payee's state code is shown as the state's revenue service.
+    const lagos = schedules.payees.find((group) => group.payee === 'Lagos State IRS');
     expect(lagos.rows[0]).toMatchObject({ period: 'January 2026', component: 'PAYE tax', employee: 'Ada Fixture', employeeRef: 'TEST-TIN-0001', base: '887500.00', amount: '142250.00' });
     const unassigned = schedules.payees.filter((group) => group.unassigned);
     expect(unassigned.map((group) => group.payee).sort()).toEqual(['No payee recorded (Pension (employee))', 'No payee recorded (Pension (employer))']);
     expect(schedules.summaryRows.length).toBe(schedules.payees.reduce((sum, group) => sum + group.rowCount, 0));
+  });
+
+  test('QA M3: free-text payees that differ only in case, spaces or punctuation are one schedule', () => {
+    const variants = [
+      slip('syn-user-01', 'Ada Fixture', fixtureALines({ pfa: 'Example PFA One' }), 76525000),
+      slip('syn-user-02', 'Bayo Sample', fixtureALines({ pfa: 'example  pfa one.' }), 76525000),
+    ];
+    const schedules = outputs.remittanceSchedules({ payslips: variants, payPeriod: PERIOD, remittedCodes });
+    const pfa = schedules.payees.filter((group) => /pfa one/i.test(group.payee));
+    expect(pfa.map((group) => group.payee)).toEqual(['Example PFA One']);
+    expect(pfa[0].rowCount).toBe(4);
+    expect(pfa[0].rows.every((row) => row.payee === 'Example PFA One')).toBe(true);
   });
 
   test('reconciles to the run to the kobo (every remitted component and the tax total)', () => {

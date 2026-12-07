@@ -206,9 +206,33 @@ router.get('/:id/register', downloader, handle(async (req, res, actor) => {
 }));
 
 router.get('/:id/payslips.zip', downloader, handle(async (req, res, actor) => {
-  sendFile(res, await outputService.payslipsZip(actor.organizationId, req.params.id, {
+  const file = await outputService.payslipsZip(actor.organizationId, req.params.id, {
     organization: req.currentOrganization || req.session?.user?.currentOrganization || {},
-  }));
+  });
+  // Streamed (review N6): no Content-Length; one PDF at a time. A failure
+  // after the first bytes cannot become a JSON error any more, so the
+  // connection is cut and the browser reports a failed download, never a
+  // truncated ZIP that looks whole.
+  res.set({
+    'Content-Type': file.contentType,
+    'Content-Disposition': `attachment; filename="${file.fileName}"`,
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.status(200);
+  try {
+    await file.write((chunk) => new Promise((resolve, reject) => {
+      if (res.destroyed) { reject(new Error('client went away')); return; }
+      if (res.write(chunk)) { resolve(); return; }
+      const onDrain = () => { res.off('close', onClose); resolve(); };
+      const onClose = () => { res.off('drain', onDrain); reject(new Error('client went away')); };
+      res.once('drain', onDrain);
+      res.once('close', onClose);
+    }));
+    res.end();
+  } catch (error) {
+    console.error('[pay-runs] payslips ZIP stopped', error?.message);
+    res.destroy(error);
+  }
 }));
 
 router.post('/:id/mark-paid', viewer, handle(async (req, res, actor) => {

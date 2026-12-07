@@ -332,10 +332,34 @@ describe('phase 5 outputs on a standalone server', () => {
     update.mockRestore();
     deadline.stalled.mockRestore();
     expect((await PayrollRun.findById(run.id).lean()).status).toBe('paid');
-    const retry = await call('POST', `/pay-runs/${run.id}/mark-paid`, { body: { expectedRevision: run.revision, paidAt: '2026-01-31' } });
+    // What a reloaded page sees (delta review S-b): the repair is offered.
+    const reloaded = await call('GET', `/pay-runs/${run.id}`);
+    expect(reloaded.body.actions).toMatchObject({ canMarkPaid: false, canFinishMarkPaid: true });
+    expect((await call('GET', `/pay-runs/${run.id}/outputs`)).body.payslips).toMatchObject({ count: 2, unpaid: 2 });
+    const retry = await call('POST', `/pay-runs/${run.id}/mark-paid`, { body: { expectedRevision: reloaded.body.revision, paidAt: '2026-01-31' } });
     expect(retry.status).toBe(200);
     expect(retry.body).toMatchObject({ status: 'paid', alreadyPaid: true });
     expect(await Payslip.countDocuments({ payrollRunId: run.id, status: { $ne: 'paid' } })).toBe(0);
+    expect((await call('GET', `/pay-runs/${run.id}/outputs`)).body.payslips).toMatchObject({ count: 2, unpaid: 0 });
+  });
+
+  test('delta S-a: retraction needs a transaction, so on a standalone server it is refused and changes nothing (no race to lose)', async () => {
+    const run = await approvedJanuary();
+    const exported = await call('POST', `/pay-runs/${run.id}/bank-file`, { body: { expectedRevision: run.revision, fileType: 'csv' } });
+    expect(exported.status).toBe(200);
+    const before = await PayrollRun.findById(run.id).lean();
+    const slips = await Payslip.countDocuments({ payrollRunId: run.id });
+    // Without the confirmation: the guard refuses first.
+    const unconfirmed = await call('POST', `/pay-runs/${run.id}/retract`, { user: 'owner', body: { comment: 'Wrong bonus' } });
+    expect(unconfirmed.status).toBe(409);
+    expect(unconfirmed.body.code).toBe('PAY_RUN_RETRACT_EXPORTED');
+    // With it: no transaction on a standalone server, so nothing happens.
+    const confirmed = await call('POST', `/pay-runs/${run.id}/retract`, { user: 'owner', body: { comment: 'Wrong bonus', bankFileNotUploaded: true } });
+    expect(confirmed.status).toBeGreaterThanOrEqual(400);
+    const after = await PayrollRun.findById(run.id).lean();
+    expect(after).toMatchObject({ status: 'exported', revision: before.revision });
+    expect(after.bankExports).toHaveLength(1);
+    expect(await Payslip.countDocuments({ payrollRunId: run.id })).toBe(slips);
   });
 });
 

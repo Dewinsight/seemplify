@@ -28,7 +28,7 @@ const PayrollOutputSettings = require('../models/PayrollOutputSettings');
 const payRunService = require('./PayRunService');
 const paySetupService = require('./PaySetupService');
 const outputs = require('./payRunOutputs');
-const { toZip, downloadName, CONTENT_TYPES } = require('./payOutputFiles');
+const { ZipWriter, downloadName, CONTENT_TYPES } = require('./payOutputFiles');
 const { createPayslipPdf } = require('./payslipPdfService');
 const { pdfViewOf, pdfBuffer } = require('./payslipView');
 const mailClient = require('./mailClient');
@@ -228,7 +228,15 @@ async function getOutputs(organizationId, runId, actor = {}) {
       total: outputs.minorText(schedules.totalMinor),
       reconciliation,
     },
-    payslips: { count: plan.payslips.length, email: emailCounts(plan.payslips), mailConfigured: mailClient.isConfigured() },
+    payslips: {
+      count: plan.payslips.length,
+      // Delta review S-b: a paid run whose payslips were not all moved (a
+      // standalone deadline between the two writes) shows how many are left,
+      // and the page offers "Finish marking paid" (the idempotent repair).
+      unpaid: run.status === 'paid' ? plan.payslips.filter((slip) => slip.status !== 'paid').length : 0,
+      email: emailCounts(plan.payslips),
+      mailConfigured: mailClient.isConfigured(),
+    },
     exports: serializeRun(run, actor).bankExports,
   };
 }
@@ -273,16 +281,28 @@ async function registerFile(organizationId, runId, query = {}) {
 }
 
 /** GET /:id/payslips.zip: every payslip PDF of the run, as the employee sees it. */
+/**
+ * The run's payslip PDFs as one ZIP, streamed (review N6): checks and reads
+ * happen first (an error is still a normal JSON answer); then `write(out)`
+ * renders one PDF at a time and writes it, so memory holds one PDF and the
+ * ZIP's small directory, not every payslip of the run.
+ */
 async function payslipsZip(organizationId, runId, { organization = {} } = {}) {
   const run = await loadRun(organizationId, runId);
   assertOutputs(run);
   const payslips = await runPayslips(run);
-  const entries = [];
-  for (const slip of payslips) {
-    const data = await pdfBuffer(createPayslipPdf({ payslip: pdfViewOf(slip), organization }));
-    entries.push({ name: `${slip.payslipNumber || slip._id}-${slip.employeeSnapshot?.name || slip.userId}.pdf`, data });
-  }
-  return { bytes: toZip(entries, { date: run.approvedAt || new Date() }), contentType: CONTENT_TYPES.zip, fileName: downloadName(`payslips-${fileStem(run)}.zip`) };
+  return {
+    contentType: CONTENT_TYPES.zip,
+    fileName: downloadName(`payslips-${fileStem(run)}.zip`),
+    async write(out) {
+      const writer = new ZipWriter({ date: run.approvedAt || new Date() });
+      for (const slip of payslips) {
+        const data = await pdfBuffer(createPayslipPdf({ payslip: pdfViewOf(slip), organization }));
+        await out(writer.add(`${slip.payslipNumber || slip._id}-${slip.employeeSnapshot?.name || slip.userId}.pdf`, data));
+      }
+      await out(writer.end());
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -375,6 +395,7 @@ async function exportBankFile(organizationId, runId, body = {}, actor = {}, { de
       reexportConfirmed: Boolean(previous),
       manualCount: plan.manual.length,
       manualTotalMinor: plan.manualMinor,
+      manualUserIds: plan.manual.map((item) => item.userId),
       payees: plan.rows.map((row) => ({ userId: row.userId, bankCode: row.bankCode, bankName: row.bankName, accountLast4: row.accountNumber.slice(-4), amountMinor: row.amountMinor })),
     };
     const note = [
@@ -405,6 +426,12 @@ async function exportBankFile(organizationId, runId, body = {}, actor = {}, { de
 // Mark paid (a write)
 // ---------------------------------------------------------------------------
 
+/** The payroll's calendar day, YYYY-MM-DD, in Africa/Lagos (UTC+1, no daylight saving). */
+const PAYROLL_TIME_ZONE = 'Africa/Lagos';
+function payrollToday(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: PAYROLL_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
 function readPaidAt(body, run, now = new Date()) {
   const raw = typeof body?.paidAt === 'string' ? body.paidAt.trim() : '';
   const date = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T00:00:00.000Z`) : null;
@@ -412,10 +439,11 @@ function readPaidAt(body, run, now = new Date()) {
   if (!date || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== raw) {
     errors.push({ path: 'paidAt', field: 'paidAt', code: 'INVALID', message: 'Enter the date the bank paid, as YYYY-MM-DD.' });
   } else {
-    // Review N3: the page offers the browser's own "today", which runs ahead
-    // of UTC (Lagos by an hour, some zones by up to 14). A date that is today
-    // anywhere on Earth is not in the future.
-    const latestToday = new Date(now.getTime() + 14 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    // Review N3, delta review N-d: "today" is today in Lagos (where these
+    // runs are paid; the page offers the same date). Not UTC, which runs an
+    // hour behind and would refuse today just after midnight; not "today
+    // anywhere", which accepts tomorrow from 11:00 in Lagos.
+    const latestToday = payrollToday(now);
     if (raw > latestToday) errors.push({ path: 'paidAt', field: 'paidAt', code: 'IN_FUTURE', message: 'The paid date cannot be in the future.' });
     if (run?.payPeriod?.startDate && date < new Date(run.payPeriod.startDate)) {
       errors.push({ path: 'paidAt', field: 'paidAt', code: 'BEFORE_PERIOD', message: 'The paid date cannot be before the pay period starts.' });
@@ -606,5 +634,5 @@ module.exports = {
   payslipsZip,
   markPaid,
   emailPayslips,
-  _internal: { bankPlan, schedulesOf, payslipEmail, escapeHtml, readPaidAt, readReference, EMAIL_CLAIM_STALE_MS },
+  _internal: { bankPlan, schedulesOf, payslipEmail, escapeHtml, readPaidAt, payrollToday, readReference, EMAIL_CLAIM_STALE_MS },
 };

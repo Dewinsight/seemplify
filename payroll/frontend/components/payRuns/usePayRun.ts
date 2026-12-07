@@ -103,6 +103,9 @@ export function usePayRun(id: string) {
         setNotice({ kind: 'invalid', message: failure.message });
       } else {
         setNotice({ kind: 'error', message: failure.message });
+        // Delta review N-a: a bank file made since this page loaded; reload
+        // the run so the retract form shows the "not uploaded" confirmation.
+        if (failure.code === 'PAY_RUN_RETRACT_EXPORTED') void mutate();
       }
       return false;
     } finally {

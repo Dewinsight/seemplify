@@ -40,7 +40,7 @@ const { validateRunInputs, runInputDefs, isBlank } = require('./paySetupValidati
 const paySetupService = require('./PaySetupService');
 const policyService = require('./PayRunApprovalPolicyService');
 const retractionService = require('./PayrollRetractionService');
-const { bankOf } = require('./payRunOutputs');
+const { bankOf, accountProblem } = require('./payRunOutputs');
 
 const { minorToString } = engineInternal;
 const {
@@ -615,8 +615,13 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
       openingYtd: opening || undefined,
     });
     const blockers = outcome.errors.map((issue) => blockerFrom(issue, template));
-    if (!approvedAccountOf(profile)) {
+    const account = approvedAccountOf(profile);
+    if (!account) {
       blockers.push({ code: 'NO_APPROVED_BANK_ACCOUNT', message: 'No approved primary bank account. The employee adds one under Banking, then HR approves it under Bank changes.' });
+    } else {
+      // QA M1: the bank file would refuse this account; say so before approval.
+      const invalid = accountProblem(account);
+      if (invalid) blockers.push(invalid);
     }
     if (orderIssues.has(profile.userId)) blockers.push(orderIssues.get(profile.userId));
     if (elsewhere.has(profile.userId)) {
@@ -1318,7 +1323,7 @@ async function retractRun(organizationId, runId, body = {}, actor = {}) {
     }
     recorded = `${comment} [Bank file ${exportIds.join(', ')} confirmed not uploaded by ${actor.name || actor.userId}]`;
   }
-  const result = await retractionService.retractRun({ runId: run._id, organizationId, adminId: actor.userId, adminName: actor.name || '', comments: recorded, allowTemplateRuns: true });
+  const result = await retractionService.retractRun({ runId: run._id, organizationId, adminId: actor.userId, adminName: actor.name || '', comments: recorded, allowTemplateRuns: true, bankExportsSeen: exportIds.length });
   const fresh = await loadRun(organizationId, runId);
   // session.withTransaction does not always hand back the callback's value
   // (MongoDB driver 6): read the outcome from the run's retraction summary.
@@ -1398,6 +1403,8 @@ function actionsFor(run, actor) {
     canDownload: outputs && Boolean(actor.canExport),
     canExportBankFile: PAYABLE_STATUSES.includes(run.status) && Boolean(actor.canExport),
     canMarkPaid: canMarkPaid(run, actor),
+    // Delta review S-b: may finish a paid run's payslips (outputs.payslips.unpaid says whether any are left).
+    canFinishMarkPaid: run.status === 'paid' && mayMarkPaid(run, actor),
     canEmailPayslips: outputs && Boolean(actor.isHRAdmin),
     canEdit: actor.isHRAdmin && EDITABLE_STATUSES.includes(run.status),
     canSubmit: actor.isHRAdmin && run.status === 'calculated',

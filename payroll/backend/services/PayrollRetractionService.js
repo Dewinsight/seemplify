@@ -90,7 +90,7 @@ class PayrollRetractionService {
    * `allowTemplateRuns`. Everyone else, the legacy /runs/:id/retract route and
    * the cycle retract included, gets 409 PAY_RUN_TEMPLATE_ENGINE (QA r1 #3).
    */
-  async retractRun({ runId, organizationId, adminId, adminName, comments, allowTemplateRuns = false }) {
+  async retractRun({ runId, organizationId, adminId, adminName, comments, allowTemplateRuns = false, bankExportsSeen = null }) {
     const session = await this.mongoose.startSession();
     try {
       return await session.withTransaction(
@@ -101,6 +101,7 @@ class PayrollRetractionService {
           adminName,
           comments,
           allowTemplateRuns,
+          bankExportsSeen,
           session,
         }),
         {
@@ -200,6 +201,11 @@ class PayrollRetractionService {
     adminName,
     comments,
     allowTemplateRuns = false,
+    // Phase 5 delta review S-a: how many bank files the caller's "not
+    // uploaded" check saw. A file made since then (read here, on the
+    // transaction, and pinned in the claim) refuses the retraction, so a
+    // concurrent export cannot slip past that check.
+    bankExportsSeen = null,
     session,
   }) {
     const currentRun = await this.PayrollRun.findOne(
@@ -249,10 +255,23 @@ class PayrollRetractionService {
 
     if (currentRun.engine === 'templates') await this.assertNoLaterTemplateMonth(currentRun, session);
 
+    const seen = Number.isInteger(bankExportsSeen) ? bankExportsSeen : null;
+    if (seen !== null && (currentRun.bankExports || []).length > seen) {
+      const exportIds = currentRun.bankExports.map((entry) => entry.exportId);
+      const error = payrollRetractionError(
+        `A bank file was made for this run while you were retracting it (${exportIds.join(', ')}). Retract only if it was not uploaded to the bank; confirm that to go on.`,
+        409,
+        'PAY_RUN_RETRACT_EXPORTED'
+      );
+      error.exports = exportIds;
+      error.currentRevision = currentRun.revision || 0;
+      throw error;
+    }
+
     const originalStatus = currentRun.status;
     const retractedAt = this.now();
     const claimedRun = await this.PayrollRun.findOneAndUpdate(
-      { _id: runId, organizationId, status: originalStatus },
+      { _id: runId, organizationId, status: originalStatus, ...(seen !== null ? { [`bankExports.${seen}`]: { $exists: false } } : {}) },
       {
         $set: {
           status: 'retracting',

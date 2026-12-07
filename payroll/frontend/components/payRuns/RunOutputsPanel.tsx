@@ -25,11 +25,12 @@ import { RunOutputsController, useRunOutputs } from './useRunOutputs';
 const buttonBase = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 aria-disabled:cursor-progress disabled:cursor-not-allowed disabled:opacity-50';
 const primaryButton = `${buttonBase} bg-amber-500 font-semibold text-zinc-950 hover:bg-amber-400`;
 const secondaryButton = `${buttonBase} border border-zinc-600 text-zinc-200 hover:border-zinc-400 hover:text-zinc-100`;
-const card = 'rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 sm:p-5';
+// min-w-0: grid items and fieldsets default to min-content width; without it a long label widens the page on a phone (QA-B2).
+const card = 'min-w-0 rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 sm:p-5';
 
+/** Today in Lagos, YYYY-MM-DD: the day the server checks the paid date against (delta review N-d). */
 function localToday() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
 
 function when(value: string | null | undefined) {
@@ -49,7 +50,7 @@ function Spinner({ on, icon: Icon }: { on: boolean; icon: typeof Download }) {
 /** CSV or XLSX, as a radio group so the choice is one tab stop and arrow keys move it. */
 function FileTypeChoice({ name, value, onChange, label }: { name: string; value: FileType; onChange: (next: FileType) => void; label: string }) {
   return (
-    <fieldset>
+    <fieldset className="min-w-0">
       <legend className="text-sm font-medium text-zinc-200">{label}</legend>
       <div className="mt-1.5 inline-flex rounded-lg border border-zinc-700 p-0.5">
         {(['csv', 'xlsx'] as const).map((type) => (
@@ -197,7 +198,7 @@ function BankFileCard({ run, controller }: { run: PayRun; controller: RunOutputs
 
       {canExport ? (
         <div className="mt-4 space-y-4 border-t border-zinc-800 pt-4">
-          <fieldset>
+          <fieldset className="min-w-0">
             <legend className="text-sm font-medium text-zinc-200">Layout</legend>
             <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
               {settings.formats.map((item) => (
@@ -250,7 +251,7 @@ function BankFileCard({ run, controller }: { run: PayRun; controller: RunOutputs
             </button>
           </div>
           {previous ? (
-            <p className="text-sm text-amber-200" data-testid="bank-file-previous">
+            <p className="break-words text-sm text-amber-200" data-testid="bank-file-previous">
               Already made: {previous.exportId} by {previous.createdByName || 'someone'} on {when(previous.createdAt)}, {previous.rowCount} payments, {formatPayrollMoney(previous.total, currency)}. Upload only one file to the bank.
             </p>
           ) : (
@@ -308,7 +309,7 @@ function RemittanceCard({ run, controller }: { run: PayRun; controller: RunOutpu
       {remittance.payees.length === 0 ? (
         <p className="mt-3 text-sm text-zinc-400">This run has no lines marked for remittance.</p>
       ) : (
-        <div className="mt-3 overflow-x-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400" role="region" aria-label="Remittance by payee" tabIndex={0}>
+        <div className="relative mt-3 overflow-x-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400" role="region" aria-label="Remittance by payee" tabIndex={0}>
           <table className="w-full min-w-[420px] text-sm">
             <caption className="sr-only">Remittance by payee</caption>
             <thead className="text-left text-xs uppercase tracking-wide text-zinc-400">
@@ -409,6 +410,8 @@ function MarkPaidCard({ run, controller }: { run: PayRun; controller: RunOutputs
   const currency = run.totals.currency;
 
   if (run.status === 'paid' && run.payment) {
+    const payment = run.payment;
+    const unpaid = controller.outputs?.payslips.unpaid ?? 0;
     return (
       <section aria-labelledby="paid-title" className={`${card} border-emerald-500/40`}>
         <h3 id="paid-title" className="flex items-center gap-2 text-base font-semibold text-emerald-200"><CheckCircle2 className="h-5 w-5" aria-hidden="true" /> Paid</h3>
@@ -417,6 +420,20 @@ function MarkPaidCard({ run, controller }: { run: PayRun; controller: RunOutputs
           {run.payment.reference ? <> Bank reference <span className="font-mono">{run.payment.reference}</span>.</> : null}
         </p>
         <p className="mt-1 text-xs text-zinc-400">The run and its payslips are read-only. The files above can still be downloaded.</p>
+        {run.actions.canFinishMarkPaid && unpaid > 0 ? (
+          // Delta review S-b: the run was marked paid but some payslips were not (the connection dropped between the two). Finishing is safe to repeat.
+          <div className="mt-3 rounded-lg border border-amber-500/50 bg-amber-950/20 p-3" data-testid="finish-mark-paid">
+            <p className="text-sm text-amber-100">{unpaid} {unpaid === 1 ? 'payslip still shows' : 'payslips still show'} as not paid. Finish marking them paid with the same date and reference.</p>
+            <button
+              type="button"
+              onClick={() => { void controller.markPaid(String(payment.paidAt || '').slice(0, 10), payment.reference || ''); }}
+              aria-disabled={controller.busy !== null}
+              className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-lg bg-amber-500 px-4 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 aria-disabled:cursor-progress"
+            >
+              <Spinner on={controller.busy === 'paid'} icon={CheckCircle2} /> Finish marking paid
+            </button>
+          </div>
+        ) : null}
       </section>
     );
   }
@@ -482,7 +499,7 @@ function ExportLog({ run }: { run: PayRun }) {
       {entries.length === 0 ? (
         <p className="mt-1 text-sm text-zinc-400">No bank file has been downloaded for this run yet.</p>
       ) : (
-        <div className="mt-3 overflow-x-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400" role="region" aria-label="Export log table" tabIndex={0}>
+        <div className="relative mt-3 overflow-x-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400" role="region" aria-label="Export log table" tabIndex={0}>
           <table className="w-full min-w-[640px] text-sm" data-testid="export-log">
             <caption className="sr-only">Bank file exports, newest first</caption>
             <thead className="text-left text-xs uppercase tracking-wide text-zinc-400">
@@ -537,7 +554,7 @@ export default function RunOutputsPanel({ run }: { run: PayRun }) {
         ) : loadError && !outputs ? (
           <p role="alert" className="rounded-lg border border-red-500/40 pt-tone-error bg-red-950/30 px-4 py-3 text-sm text-red-100">{loadError.message}</p>
         ) : (
-          <div className="grid gap-4 xl:grid-cols-2">
+          <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2">
             <BankFileCard run={run} controller={controller} />
             <RemittanceCard run={run} controller={controller} />
             <OtherFilesCard run={run} controller={controller} />

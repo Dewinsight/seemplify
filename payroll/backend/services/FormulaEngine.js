@@ -361,6 +361,27 @@ class FormulaEngine {
     if (!ast) return undefined;
     return evaluateNode(ast, context, this.functions, options || {});
   }
+
+  /**
+   * The base of a "base times rate" formula, such as
+   * `(basic + housing + transport) * 0.08` or `0.025 * basic`: the value of
+   * the side that is not a constant, or null when the formula has another
+   * shape (a min(), a sum, two variables multiplied). Remittance schedules
+   * show it as Base (spec 7.3; QA M2). Never throws.
+   */
+  rateBase(expression = '', context = {}) {
+    try {
+      const ast = this.compile(expression);
+      if (!ast || ast.type !== 'binary' || ast.operator !== '*') return null;
+      const isRate = (node) => node.type === 'literal' && typeof node.value === 'number' && Number.isFinite(node.value);
+      const other = isRate(ast.right) && !isRate(ast.left) ? ast.left : isRate(ast.left) && !isRate(ast.right) ? ast.right : null;
+      if (!other) return null;
+      const value = evaluateNode(other, context, this.functions, {});
+      return typeof value === 'number' && Number.isFinite(value) ? value : null;
+    } catch (error) {
+      return null;
+    }
+  }
 }
 
 module.exports = new FormulaEngine();

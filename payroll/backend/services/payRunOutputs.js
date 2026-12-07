@@ -9,6 +9,7 @@
  */
 
 const { toCsv, toXlsx, toZip } = require('./payOutputFiles');
+const { NIGERIA_STATES } = require('./payTemplateStarters');
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -56,6 +57,13 @@ function periodLabel(payPeriod) {
  * enters a Nigerian account (frontend/lib/payrollBankJurisdictions.mjs,
  * NIGERIAN_BANK_OPTIONS). Kept identical: payOutputs.test.js reads that file
  * and fails if the two lists drift.
+ *
+ * Changing this list changes payouts already approved (delta review N-c):
+ * the v2 payout hash (PayRunService.payoutHashOf) includes the bank a code
+ * routes to, so adding a bank (the NIP-coded fintech follow-up) moves that
+ * from null to a code, and every open approved run holding such an employee
+ * goes stale ("account changed since approval") at once. Ship a list change
+ * with a release note: export or retract open approved runs first.
  */
 const NIGERIAN_BANKS = Object.freeze([
   { code: '044', name: 'Access Bank' },
@@ -83,6 +91,56 @@ const normalName = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]
 const BANK_BY_NAME = new Map(NIGERIAN_BANKS.map((bank) => [normalName(bank.name), bank]));
 
 /**
+ * Delta review N-f: a bank name with no code that looks like a listed bank
+ * ("GTBank PLC", "Guaranty Trust", "Zenith Bnk") is a data typo to fix, not
+ * a bank to pay by hand. Compared on the name's core: lower case, letters and
+ * digits, without plc / ltd / limited / nigeria / ng and a trailing "bank";
+ * a match is the same core, one a prefix of the other (4+ letters), one typo
+ * away (5+ letters), or a common alias. Names that resemble nothing stay
+ * "paid another way" (review N5).
+ */
+const NAME_NOISE = new Set(['plc', 'ltd', 'limited', 'nigeria', 'ng', 'the', 'of', 'for']);
+function nameCore(name) {
+  const words = String(name || '').toLowerCase().split(/[^a-z0-9]+/).filter((word) => word && !NAME_NOISE.has(word));
+  return words.join('').replace(/bank$/, '');
+}
+const BANK_ALIASES = Object.freeze({
+  '058': ['gtb', 'guarantytrust', 'gtco', 'guarantytrustholding'],
+  '033': ['uba', 'unitedafrica'],
+  '011': ['first', 'firstbn'],
+  '221': ['stanbic'],
+  '068': ['scb'],
+});
+const BANK_CORES = NIGERIAN_BANKS.map((bank) => ({ bank, cores: [nameCore(bank.name), ...(BANK_ALIASES[bank.code] || [])] }));
+function oneEditApart(left, right) {
+  if (Math.abs(left.length - right.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < left.length && j < right.length) {
+    if (left[i] === right[j]) { i += 1; j += 1; continue; }
+    edits += 1;
+    if (edits > 1) return false;
+    if (left.length > right.length) i += 1;
+    else if (right.length > left.length) j += 1;
+    else { i += 1; j += 1; }
+  }
+  return edits + (left.length - i) + (right.length - j) <= 1;
+}
+function lookalikeBank(name) {
+  const core = nameCore(name);
+  if (core.length < 2) return null;
+  for (const { bank, cores } of BANK_CORES) {
+    for (const candidate of cores) {
+      if (core === candidate) return bank;
+      if (Math.min(core.length, candidate.length) >= 4 && (core.startsWith(candidate) || candidate.startsWith(core))) return bank;
+      if (Math.min(core.length, candidate.length) >= 5 && oneEditApart(core, candidate)) return bank;
+    }
+  }
+  return null;
+}
+
+/**
  * The bank of a stored account. Nigerian accounts keep the CBN code in
  * `branchCode` (the bank form's "Bank Code" field); older records may only
  * have the bank's name, which is matched against the same list.
@@ -91,6 +149,38 @@ function bankOf(account) {
   const code = String(account?.branchCode || account?.bankCode || '').trim();
   if (BANK_BY_CODE.has(code)) return BANK_BY_CODE.get(code);
   return BANK_BY_NAME.get(normalName(account?.bankName)) || null;
+}
+
+/**
+ * What makes an approved account unusable in a bank file, or null. Shared by
+ * export and by calculate (QA M1), so a bad account blocks the run before
+ * approval instead of surfacing only at export:
+ * - INVALID_ACCOUNT_NUMBER: not a 10-digit NUBAN;
+ * - BANK_CODE_NAME_MISMATCH (review B2): the code routes to one bank while
+ *   the name says another, a typo or a tampered record; the file would pay
+ *   the code's bank.
+ * A bank with no CBN code is not a problem here: export lists it as paid
+ * another way (review N5).
+ */
+function accountProblem(account) {
+  if (!account) return null;
+  const number = String(account.accountNumber || '').trim();
+  if (!/^\d{10}$/.test(number)) {
+    return { code: 'INVALID_ACCOUNT_NUMBER', message: 'The approved account number is not 10 digits (NUBAN). Correct it under Banking, approve it, then recalculate.' };
+  }
+  const bank = bankOf(account);
+  if (!bank) {
+    const looksLike = lookalikeBank(account.bankName);
+    if (looksLike) {
+      return { code: 'UNKNOWN_BANK_CODE', message: `“${account.bankName}” has no bank code and looks like ${looksLike.name}. Pick the bank from the list under Banking (it sets the code), approve it, then recalculate.` };
+    }
+    return null;
+  }
+  const named = BANK_BY_NAME.get(normalName(account.bankName));
+  if (named && named.code !== bank.code) {
+    return { code: 'BANK_CODE_NAME_MISMATCH', message: `The bank code ${bank.code} is ${bank.name}, but the account says “${account.bankName}”. Correct the bank details, approve them, then recalculate.` };
+  }
+  return null;
 }
 
 /** The employee's approved primary account, as phase 4 picks it (PayRunService.approvedAccountOf). */
@@ -200,8 +290,9 @@ function bankFileRows({ payslips, profileOf, payPeriod, narrationPrefix }) {
       continue;
     }
     const number = String(account.accountNumber || '').trim();
-    if (!/^\d{10}$/.test(number)) {
-      problems.push({ userId: slip.userId, name, code: 'INVALID_ACCOUNT_NUMBER', message: 'The approved account number is not 10 digits (NUBAN).' });
+    const invalid = accountProblem(account);
+    if (invalid) {
+      problems.push({ userId: slip.userId, name, ...invalid });
       continue;
     }
     const bank = bankOf(account);
@@ -211,13 +302,6 @@ function bankFileRows({ payslips, profileOf, payPeriod, narrationPrefix }) {
       // and named, and the export needs HR to say they will pay them another
       // way, instead of one such employee blocking everyone's pay.
       manual.push({ userId: slip.userId, name, code: 'UNKNOWN_BANK_CODE', amount: minorText(netMinor), amountMinor: netMinor, message: `“${account.bankName || 'The bank'}” has no CBN bank code on the Nigerian bank list, so this payment is not in the file. Pay it another way.` });
-      continue;
-    }
-    // Review B2: a code that routes to one bank while the name says another is
-    // a typo or a tampered record; the bank file would pay the code's bank.
-    const named = BANK_BY_NAME.get(normalName(account.bankName));
-    if (named && named.code !== bank.code) {
-      problems.push({ userId: slip.userId, name, code: 'BANK_CODE_NAME_MISMATCH', message: `The bank code ${bank.code} is ${bank.name}, but the account says “${account.bankName}”. Correct the bank details, then retract and recalculate the run.` });
       continue;
     }
     const beneficiary = String(account.accountName || name).trim();
@@ -263,6 +347,22 @@ const SCHEDULE_COLUMNS = Object.freeze([
 const UNASSIGNED = 'No payee recorded';
 
 /**
+ * QA M3: payees as people read them. A tax line's payee is the employee's
+ * state code (LA): show the state's internal revenue service. Exact board
+ * names vary by state, so this says "<State> State IRS" rather than guess
+ * 37 official names. Other payees are free text (PFA names): grouped
+ * ignoring case, spaces and punctuation so "ARM Pension" and "arm  pension."
+ * are one schedule, shown with the first spelling met.
+ */
+const STATE_IRS = new Map(NIGERIA_STATES.map((state) => [state.value, state.value === 'FC' ? 'FCT IRS' : `${state.label} State IRS`]));
+const payeeKey = (name) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+function payeeName(line) {
+  const raw = String(line.remittancePayee).trim();
+  if (line.kind === 'tax' && STATE_IRS.has(raw.toUpperCase())) return STATE_IRS.get(raw.toUpperCase());
+  return raw;
+}
+
+/**
  * Every payslip line whose component has a remittance payee, grouped by
  * payee: a fixed name (NSITF) or the employee's input (PAYE by state of
  * residence, pension by PFA). Employee and employer pension name the same
@@ -283,9 +383,11 @@ function remittanceSchedules({ payslips, payPeriod, remittedCodes = null }) {
       const remitted = line.remittancePayee || (remittedCodes && remittedCodes.has(line.code));
       if (!remitted || line.kind === 'info' || line.kind === 'earning') continue;
       const amountMinor = lineMinor(line);
-      const payee = line.remittancePayee ? String(line.remittancePayee) : `${UNASSIGNED} (${line.name || line.code})`;
-      if (!payees.has(payee)) payees.set(payee, { payee, unassigned: !line.remittancePayee, rows: [], totalMinor: 0, components: new Map() });
-      const group = payees.get(payee);
+      const shown = line.remittancePayee ? payeeName(line) : `${UNASSIGNED} (${line.name || line.code})`;
+      const key = payeeKey(shown) || shown;
+      if (!payees.has(key)) payees.set(key, { payee: shown, unassigned: !line.remittancePayee, rows: [], totalMinor: 0, components: new Map() });
+      const group = payees.get(key);
+      const payee = group.payee;
       const base = baseMinorOf(line);
       group.rows.push({
         period,
@@ -454,6 +556,9 @@ module.exports = {
   UNASSIGNED,
   bankOf,
   approvedAccountOf,
+  accountProblem,
+  payeeName,
+  lookalikeBank,
   narrationFor,
   validNarrationPrefix,
   bankFileRows,

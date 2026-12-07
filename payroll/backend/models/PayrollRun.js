@@ -186,6 +186,8 @@ const BankExportSchema = new Schema({
   // Review N5: employees left out (bank without a CBN code), paid another way.
   manualCount: Number,
   manualTotalMinor: Number,
+  // Delta review N-b: who was left out of this file to be paid another way.
+  manualUserIds: { type: [String], default: undefined },
   // Review S4: where each payment in this file went, frozen at export (no full account number).
   payees: [{
     _id: false,

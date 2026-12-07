@@ -19,18 +19,22 @@ const PayrollRun = require('../models/PayrollRun');
 const Payslip = require('../models/Payslip');
 const PayrollProfile = require('../models/PayrollProfile');
 const { toCsv, toXlsx, downloadName, CONTENT_TYPES } = require('./payOutputFiles');
-const { minorText, toMinor, approvedAccountOf } = require('./payRunOutputs');
+const { minorText, toMinor, approvedAccountOf, payeeName } = require('./payRunOutputs');
+
+/** QA M3: a payee as people read it (a tax line's state code is its IRS); the filter keeps the stored value. */
+const shownPayee = (kind, payee) => (payee ? payeeName({ kind, remittancePayee: payee }) : '');
 
 /**
  * Payslips and runs that count in reports (review S3, spec 9: legacy runs
  * appear unchanged). Besides approved, exported and paid, the legacy engine
  * leaves payslips `processing` (payment under way) or `disputed` (the
  * employee raised a query; the money was still paid), and runs
- * `processing_payment` or `partially_paid`. A `revised` payslip is left out:
- * its replacement is the one that counts. Draft, pending and cancelled never
- * count.
+ * `processing_payment` or `partially_paid`. `revised` counts too (delta
+ * review N-e), as in the legacy analytics (routes/payroll.js): nothing in
+ * this codebase writes a replacement payslip for a revised one, so leaving it
+ * out would drop real pay. Draft, pending and cancelled never count.
  */
-const LOCKED = Object.freeze(['approved', 'exported', 'processing', 'paid', 'disputed']);
+const LOCKED = Object.freeze(['approved', 'exported', 'processing', 'paid', 'disputed', 'revised']);
 const RUN_STATUSES = Object.freeze(['approved', 'exported', 'processing_payment', 'paid', 'partially_paid']);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -191,11 +195,14 @@ REPORTS.payments = {
       // where there is none (legacy runs, a run not exported yet, or someone
       // paid another way) the current approved account, and the row says so.
       const paidTo = (last?.payees || []).find((payee) => payee.userId === slip.userId);
+      // Delta review N-b: left out of the file to be paid another way; the
+      // file did not pay them, so it is not named on their row.
+      const paidElsewhere = !paidTo && (last?.manualUserIds || []).includes(slip.userId);
       const current = paidTo ? null : accountOf.get(slip.userId);
       const number = String(current?.accountNumber || '');
       const bank = paidTo ? paidTo.bankName : current?.bankName || '';
       const account = paidTo ? `****${paidTo.accountLast4}` : number ? `****${number.slice(-4)}` : '';
-      const accountSource = paidTo ? `Bank file ${last.exportId}` : account ? 'Current account' : '';
+      const accountSource = paidTo ? `Bank file ${last.exportId}` : paidElsewhere ? 'Paid another way (current account)' : account ? 'Current account' : '';
       const net = toMinor(slip.netPay);
       totalMinor += net;
       return {
@@ -210,7 +217,7 @@ REPORTS.payments = {
         accountSource,
         net: minorText(net),
         currency: slip.currency || '',
-        bankFile: last ? `${last.exportId} (${last.format}${last.fileType ? `, ${last.fileType}` : ''})` : '',
+        bankFile: last && !paidElsewhere ? `${last.exportId} (${last.format}${last.fileType ? `, ${last.fileType}` : ''})` : '',
         paidAt: run.paidAt ? new Date(run.paidAt).toISOString().slice(0, 10) : '',
         reference: run.paymentReference || run.paymentBatch?.bankReference || slip.paymentDetails?.bankReference || '',
       };
@@ -250,11 +257,12 @@ REPORTS['component-totals'] = {
     const groups = new Map();
     const components = new Map();
     const payees = new Set();
+    const byPayee = new Map(); // payee value -> the kind of line it was met on (a tax line's state code reads as its IRS)
     for (const slip of payslips) {
       for (const line of linesOf(slip)) {
         if (line.kind === 'info') continue;
         components.set(line.code, line.name);
-        if (line.payee) payees.add(line.payee);
+        if (line.payee) { payees.add(line.payee); if (!byPayee.has(line.payee)) byPayee.set(line.payee, line.kind); }
         if (component && line.code !== component) continue;
         if (payee && line.payee !== payee) continue;
         const key = `${periodKey(slip.payPeriod)}|${line.code}|${line.payee}`;
@@ -267,7 +275,7 @@ REPORTS['component-totals'] = {
     let totalMinor = 0;
     const rows = [...groups.values()].sort((left, right) => left.sort.localeCompare(right.sort)).map((group) => {
       totalMinor += group.minor;
-      return { period: group.period, component: group.component, code: group.code, kind: group.kind, payee: group.payee, employees: group.employees.size, amount: minorText(group.minor) };
+      return { period: group.period, component: group.component, code: group.code, kind: group.kind, payee: shownPayee(group.kind, group.payee), employees: group.employees.size, amount: minorText(group.minor) };
     });
     return {
       columns: [
@@ -283,7 +291,7 @@ REPORTS['component-totals'] = {
       summary: [{ label: 'Total', value: minorText(totalMinor), money: true }],
       options: {
         components: [...components.entries()].map(([code, name]) => ({ value: code, label: `${name} (${code})` })).sort((l, r) => l.label.localeCompare(r.label)),
-        payees: [...payees].sort().map((value) => ({ value, label: value })),
+        payees: [...payees].sort().map((value) => ({ value, label: shownPayee(byPayee.get(value), value) })),
       },
     };
   },

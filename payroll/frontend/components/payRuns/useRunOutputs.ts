@@ -103,7 +103,7 @@ export function useRunOutputs(run: PayRun) {
   const markPaid = (paidAt: string, paymentReference: string) => perform('paid',
     () => markRunPaid(run.id, { expectedRevision: run.revision, paidAt, ...(paymentReference ? { paymentReference } : {}) }),
     async ({ run: next, alreadyPaid }) => {
-      await refreshRun(next);
+      await Promise.all([refreshRun(next), mutate()]);
       return alreadyPaid
         ? 'This run was already marked paid. Its payslips are now all shown as paid.'
         : 'Marked paid. The payslips show as paid and the run is now read-only.';

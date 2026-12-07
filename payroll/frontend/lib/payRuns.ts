@@ -26,6 +26,8 @@ export type PayRunActions = {
   /** Making the bank file logs an export: approved or exported runs only. */
   canExportBankFile?: boolean;
   canMarkPaid?: boolean;
+  /** A paid run whose payslips were not all marked (delta review S-b); outputs.payslips.unpaid says how many. */
+  canFinishMarkPaid?: boolean;
   canEmailPayslips?: boolean;
 };
 
@@ -302,6 +304,8 @@ export type RunOutputs = {
   };
   payslips: {
     count: number;
+    /** Payslips of a paid run not yet shown as paid. */
+    unpaid: number;
     email: { total: number; sent: number; sending: number; failed: number; noEmail: number; notSent: number };
     mailConfigured: boolean;
   };
@@ -352,7 +356,7 @@ export async function getRunOutputs(id: string) {
   const data = (await api.get(`${runPath(id)}/outputs`)).data as unknown;
   if (!isRunOutputs(data)) unexpectedAnswer();
   // Older answers (before the review) have no manual list or last export.
-  return { ...data, bankFile: { ...data.bankFile, manual: Array.isArray(data.bankFile.manual) ? data.bankFile.manual : [], manualTotal: data.bankFile.manualTotal || '0.00', lastExport: data.bankFile.lastExport ?? null } };
+  return { ...data, payslips: { ...data.payslips, unpaid: typeof data.payslips.unpaid === 'number' ? data.payslips.unpaid : 0 }, bankFile: { ...data.bankFile, manual: Array.isArray(data.bankFile.manual) ? data.bankFile.manual : [], manualTotal: data.bankFile.manualTotal || '0.00', lastExport: data.bankFile.lastExport ?? null } };
 }
 
 /** Make (and log) the bank file. The first export moves the run to Exported. */

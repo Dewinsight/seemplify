@@ -249,6 +249,25 @@ for (const theme of ['light', 'dark'] as const) {
  * Screenshots for the QA rerun: written only when E2E_SCREENSHOT_DIR is set
  * (outside the repository), one per project, theme and step.
  */
+/**
+ * WCAG 1.4.10 reflow (QA-B2): the page must not be wider than the viewport
+ * the project set (375 on the phone). Not window.innerWidth: a mobile browser
+ * widens its layout viewport to fit a too-wide page, so innerWidth grows with
+ * the overflow and the check could never fail.
+ */
+async function expectNoSidewaysScroll(page: Page) {
+  const width = page.viewportSize()?.width ?? 0;
+  const { scrollWidth, wide } = await page.evaluate((limit) => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    // The leaf elements past the edge, so a failure says what to fix.
+    wide: Array.from(document.querySelectorAll('body *'))
+      .filter((el) => el.getBoundingClientRect().right > limit + 1 && !Array.from(el.children).some((child) => child.getBoundingClientRect().right > limit + 1))
+      .slice(0, 5)
+      .map((el) => `${el.tagName.toLowerCase()} "${(el.textContent || '').trim().slice(0, 40)}"`),
+  }), width);
+  expect(scrollWidth, `page is ${scrollWidth}px wide at a ${width}px viewport: ${wide.join('; ')}`).toBeLessThanOrEqual(width);
+}
+
 async function shot(page: Page, testInfo: TestInfo, theme: string, name: string) {
   const dir = process.env.E2E_SCREENSHOT_DIR;
   if (!dir) return;
@@ -337,12 +356,15 @@ for (const theme of ['light', 'dark'] as const) {
     const payslips = await downloadOf(hr, () => hr.getByRole('button', { name: 'Payslip PDFs (ZIP)' }).click());
     expect(payslips.bytes.subarray(0, 2).toString('latin1')).toBe('PK');
 
+    await expectNoSidewaysScroll(hr);
     await shot(hr, testInfo, theme, 'outputs-exported');
 
     // Review S2: the owner retracting an exported run must say the file was not uploaded.
     const ownerContext = await personContext(browser, testInfo, OWNER, theme);
     const owner = await openPage(ownerContext);
     await owner.goto(runPath);
+    await expect(owner.getByRole('button', { name: 'Retract this run' })).toBeVisible();
+    await expectNoSidewaysScroll(owner);
     await owner.getByRole('button', { name: 'Retract this run' }).click();
     await expect(owner.getByText(/If it was uploaded to the bank, retracting and running again pays everyone twice/)).toBeVisible();
     await owner.getByLabel(/^Comment/).fill('Checking the guard only.');
@@ -369,6 +391,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(hr.getByRole('button', { name: 'Retract this run' })).toHaveCount(0);
     await expect(hr.getByRole('button', { name: 'Payroll register CSV' })).toBeVisible();
     await expectNoAxeViolations(hr, `paid run (${theme})`, '[data-testid="run-outputs"]');
+    await expectNoSidewaysScroll(hr);
     await shot(hr, testInfo, theme, 'outputs-paid');
     await hrContext.close();
 

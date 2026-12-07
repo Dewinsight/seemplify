@@ -108,6 +108,7 @@ export default function ReportsPage() {
                 </div>
                 <div className="flex items-center gap-3">
                     <select
+                        aria-label="Year"
                         value={year}
                         onChange={(e) => setYear(Number(e.target.value))}
                         className="px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-sm text-white"
@@ -116,7 +117,7 @@ export default function ReportsPage() {
                             <option key={y} value={y}>{y}</option>
                         ))}
                     </select>
-                    <select value={month} onChange={(e) => setMonth(Number(e.target.value))}
+                    <select aria-label="Month" value={month} onChange={(e) => setMonth(Number(e.target.value))}
                         className="px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-sm text-white">
                         <option value={0}>Full year</option>
                         {Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Date(2026, index, 1).toLocaleString('default', { month: 'long' })}</option>)}
@@ -221,10 +222,10 @@ export default function ReportsPage() {
                         <table className="w-full">
                             <thead className="bg-zinc-800/50">
                                 <tr>
-                                    <th className="text-left p-4 text-sm font-medium text-zinc-400">Month</th>
-                                    <th className="text-right p-4 text-sm font-medium text-zinc-400">Gross</th>
-                                    <th className="text-right p-4 text-sm font-medium text-zinc-400">Deductions</th>
-                                    <th className="text-right p-4 text-sm font-medium text-zinc-400">Net</th>
+                                    <th className="text-left p-4 text-sm font-medium text-zinc-300">Month</th>
+                                    <th className="text-right p-4 text-sm font-medium text-zinc-300">Gross</th>
+                                    <th className="text-right p-4 text-sm font-medium text-zinc-300">Deductions</th>
+                                    <th className="text-right p-4 text-sm font-medium text-zinc-300">Net</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-zinc-800">
@@ -251,7 +252,7 @@ export default function ReportsPage() {
                         </div>
                         <div className="overflow-x-auto">
                             <table className="w-full text-sm">
-                                <thead className="text-left text-zinc-500"><tr><th className="px-5 py-3 font-medium">Employment type</th><th className="px-4 py-3 font-medium text-right">People</th><th className="px-4 py-3 font-medium text-right">Gross</th><th className="px-5 py-3 font-medium text-right">Net</th></tr></thead>
+                                <thead className="text-left text-zinc-300"><tr><th className="px-5 py-3 font-medium">Employment type</th><th className="px-4 py-3 font-medium text-right">People</th><th className="px-4 py-3 font-medium text-right">Gross</th><th className="px-5 py-3 font-medium text-right">Net</th></tr></thead>
                                 <tbody className="divide-y divide-zinc-800">
                                     {(summary?.byEmploymentType || []).map(item => <tr key={item.employmentType}>
                                         <td className="px-5 py-3 text-zinc-200 capitalize">{item.employmentType.replace('_', ' ')}</td>
