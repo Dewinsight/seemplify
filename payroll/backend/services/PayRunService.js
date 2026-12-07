@@ -40,6 +40,7 @@ const { validateRunInputs, runInputDefs, isBlank } = require('./paySetupValidati
 const paySetupService = require('./PaySetupService');
 const policyService = require('./PayRunApprovalPolicyService');
 const retractionService = require('./PayrollRetractionService');
+const { bankOf, accountProblem } = require('./payRunOutputs');
 
 const { minorToString } = engineInternal;
 const {
@@ -320,15 +321,43 @@ function approvedAccountOf(profile) {
  * Review S4: what pays the employee and dates their tax (the approved primary
  * account and the joining date). Neither bumps paySetupRevision, so submit and
  * final approval compare this instead.
+ *
+ * Version 2 (phase 5 review B2): the bank file routes a payment by the CBN
+ * code in `branchCode` first and the bank name only as a fallback
+ * (payRunOutputs.bankOf), so the hash covers both raw fields and the bank
+ * they resolve to: changing the code after approval re-routes pay and must be
+ * seen. Version 1 hashed `bankCode || bankName` (no such `bankCode` field on
+ * the profile, so in effect the name only); rows calculated under it are
+ * still compared under it, so they do not all turn stale at once.
  */
-function payoutHashOf(profile) {
+const PAYOUT_HASH_VERSION = 2;
+
+function payoutHashOf(profile, version = PAYOUT_HASH_VERSION) {
   const account = approvedAccountOf(profile || {});
   const joined = profile?.employeeInfo?.dateOfJoining ? new Date(profile.employeeInfo.dateOfJoining).toISOString().slice(0, 10) : null;
-  return sha256({
+  const number = account ? String(account.accountNumber || '').trim() : '';
+  const name = account ? String(account.accountName || '').trim() : '';
+  if (version === 1) {
     // The account's content, not its subdocument _id: re-saving an unchanged account is not a change (review N-F).
-    account: account ? { number: String(account.accountNumber || '').trim(), bank: String(account.bankCode || account.bankName || ''), name: String(account.accountName || '').trim() } : null,
+    return sha256({ account: account ? { number, bank: String(account.bankCode || account.bankName || ''), name } : null, joined });
+  }
+  return sha256({
+    v: 2,
+    account: account ? {
+      number,
+      name,
+      bankName: String(account.bankName || '').trim(),
+      branchCode: String(account.branchCode || '').trim(),
+      bankCode: String(account.bankCode || '').trim(),
+      routesTo: bankOf(account)?.code || null,
+    } : null,
     joined,
   });
+}
+
+/** True when the employee's payout (account, routing, joining date) changed since the row was calculated. */
+function payoutChanged(row, profile) {
+  return payoutHashOf(profile, row.payoutHashVersion || 1) !== row.payoutHash;
 }
 
 function taxYearOf(year, month, startMonth) {
@@ -586,8 +615,13 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
       openingYtd: opening || undefined,
     });
     const blockers = outcome.errors.map((issue) => blockerFrom(issue, template));
-    if (!approvedAccountOf(profile)) {
+    const account = approvedAccountOf(profile);
+    if (!account) {
       blockers.push({ code: 'NO_APPROVED_BANK_ACCOUNT', message: 'No approved primary bank account. The employee adds one under Banking, then HR approves it under Bank changes.' });
+    } else {
+      // QA M1: the bank file would refuse this account; say so before approval.
+      const invalid = accountProblem(account);
+      if (invalid) blockers.push(invalid);
     }
     if (orderIssues.has(profile.userId)) blockers.push(orderIssues.get(profile.userId));
     if (elsewhere.has(profile.userId)) {
@@ -621,6 +655,7 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
       currency: template.currency,
       paySetupRevision: profile.paySetupRevision || 0,
       payoutHash: payoutHashOf(profile),
+      payoutHashVersion: PAYOUT_HASH_VERSION,
       inputsHash,
       status: blockers.length > 0 ? 'blocked' : 'ok',
       blockers,
@@ -795,7 +830,7 @@ async function submitRun(organizationId, runId, body = {}, actor = {}, { deadlin
       const profile = byUser.get(row.userId);
       return !profile || (profile.paySetupRevision || 0) !== (row.paySetupRevision || 0)
         || String(profile.payTemplate?.templateId) !== String(row.templateId) || !ACTIVE_PROFILE_STATUSES.includes(profile.status)
-        || payoutHashOf(profile) !== row.payoutHash;
+        || payoutChanged(row, profile);
     });
     const templates = await PayTemplate.find({ _id: { $in: run.payTemplateRefs.map((ref) => ref.templateId) }, organizationId }).select('_id version').session(session).lean();
     const changedTemplates = run.payTemplateRefs.filter((ref) => templates.find((template) => String(template._id) === String(ref.templateId))?.version !== ref.version);
@@ -1138,10 +1173,10 @@ async function lockRun(run, entry, session, beforeWrite) {
   }
   const profiles = await PayrollProfile.find({ organizationId, userId: { $in: paidRows.map((row) => row.userId) } }).select('userId employeeInfo bankAccounts').session(session).lean();
   const profileOf = new Map(profiles.map((profile) => [profile.userId, profile]));
-  const payoutChanged = paidRows.filter((row) => payoutHashOf(profileOf.get(row.userId)) !== row.payoutHash);
-  if (payoutChanged.length > 0) {
+  const payoutMoved = paidRows.filter((row) => payoutChanged(row, profileOf.get(row.userId)));
+  if (payoutMoved.length > 0) {
     throw new PayRunError(409, 'PAY_RUN_STALE', 'A bank account or joining date changed since this run was calculated. Reject it so HR can recalculate.', {
-      employees: payoutChanged.map((row) => ({ userId: row.userId, name: row.employeeName })),
+      employees: payoutMoved.map((row) => ({ userId: row.userId, name: row.employeeName })),
       currentRevision: run.revision || 0, status: run.status,
     });
   }
@@ -1270,12 +1305,25 @@ async function cancelRun(organizationId, runId, body = {}, actor = {}, { deadlin
  */
 async function retractRun(organizationId, runId, body = {}, actor = {}) {
   const comment = readComment(body, { required: true });
-  const run = await loadRun(organizationId, runId, null, { fields: 'engine status revision organizationId' });
+  const run = await loadRun(organizationId, runId, null, { fields: 'engine status revision organizationId bankExports' });
   if (run.status === 'paid') {
     throw new PayRunError(409, 'PAY_RUN_PAID', 'A paid run cannot be retracted. Put corrections in next month’s arrears or one-off deduction.');
   }
   if (!RETRACTABLE_STATUSES.includes(run.status) && run.status !== 'cancelled') throw wrongStatus(run);
-  const result = await retractionService.retractRun({ runId: run._id, organizationId, adminId: actor.userId, adminName: actor.name || '', comments: comment, allowTemplateRuns: true });
+  // Phase 5 review S2: once a bank file has left the system the run may be
+  // paid already; retracting and re-running would pay twice. The person
+  // retracting must say the file was not uploaded, and that is recorded.
+  const exportIds = (run.bankExports || []).map((entry) => entry.exportId);
+  let recorded = comment;
+  if (exportIds.length > 0 && run.status !== 'cancelled') {
+    if (body.bankFileNotUploaded !== true) {
+      throw new PayRunError(409, 'PAY_RUN_RETRACT_EXPORTED', `A bank file was made for this run (${exportIds.join(', ')}). Retract only if it was not uploaded to the bank; confirm that to go on.`, {
+        currentRevision: run.revision || 0, status: run.status, exports: exportIds,
+      });
+    }
+    recorded = `${comment} [Bank file ${exportIds.join(', ')} confirmed not uploaded by ${actor.name || actor.userId}]`;
+  }
+  const result = await retractionService.retractRun({ runId: run._id, organizationId, adminId: actor.userId, adminName: actor.name || '', comments: recorded, allowTemplateRuns: true, bankExportsSeen: exportIds.length });
   const fresh = await loadRun(organizationId, runId);
   // session.withTransaction does not always hand back the callback's value
   // (MongoDB driver 6): read the outcome from the run's retraction summary.
@@ -1322,10 +1370,42 @@ function serializeLevelState(run, actor) {
   };
 }
 
+const OUTPUT_STATUSES = Object.freeze(['approved', 'exported', 'paid']);
+const PAYABLE_STATUSES = Object.freeze(['approved', 'exported']);
+
+/**
+ * Phase 5 (spec 7.5): who may mark a run paid. Run-execute permission
+ * (payrollrun:execute, an HR administrator), or an approver of the run's
+ * final approval level (the "Payroll finance approver" in "HR reviews,
+ * Finance approves").
+ */
+/** Who may mark this run paid, whatever its status: run-execute, or a role in its final approval level. */
+function mayMarkPaid(run, actor) {
+  if (!actor.canView) return false;
+  if (actor.isHRAdmin && actor.canExecute) return true;
+  const levels = run.approvalPolicySnapshot?.levels || [];
+  const last = levels[levels.length - 1];
+  if (!last || !actor.canApprove) return false;
+  const roles = new Set(actor.roles || []);
+  return (last.roles || []).some((role) => roles.has(role));
+}
+
+function canMarkPaid(run, actor) {
+  return PAYABLE_STATUSES.includes(run.status) && mayMarkPaid(run, actor);
+}
+
 function actionsFor(run, actor) {
   const approve = run.status === 'pending_approval' ? decisionFor(run, actor) : null;
   const reject = run.status === 'pending_approval' ? decisionFor(run, actor, { forReject: true }) : null;
+  const outputs = OUTPUT_STATUSES.includes(run.status);
   return {
+    // Phase 5 outputs: finance may download (spec 8), never write pay.
+    canDownload: outputs && Boolean(actor.canExport),
+    canExportBankFile: PAYABLE_STATUSES.includes(run.status) && Boolean(actor.canExport),
+    canMarkPaid: canMarkPaid(run, actor),
+    // Delta review S-b: may finish a paid run's payslips (outputs.payslips.unpaid says whether any are left).
+    canFinishMarkPaid: run.status === 'paid' && mayMarkPaid(run, actor),
+    canEmailPayslips: outputs && Boolean(actor.isHRAdmin),
     canEdit: actor.isHRAdmin && EDITABLE_STATUSES.includes(run.status),
     canSubmit: actor.isHRAdmin && run.status === 'calculated',
     canCancel: actor.isHRAdmin && EDITABLE_STATUSES.includes(run.status),
@@ -1378,6 +1458,24 @@ function serializeRunHeader(run, actor) {
     submittedByName: run.submittedByName || null,
     submittedAt: run.submittedAt || null,
     approvedAt: run.approvedAt || null,
+    exportedAt: run.exportedAt || null,
+    payment: run.status === 'paid' ? {
+      paidAt: run.paidAt || null,
+      paidBy: run.paidBy || null,
+      paidByName: run.paidByName || null,
+      reference: run.paymentReference || '',
+    } : null,
+    bankExports: (run.bankExports || []).map((entry) => ({
+      exportId: entry.exportId,
+      format: entry.format,
+      fileType: entry.fileType || null,
+      fileSha256: entry.fileSha256,
+      rowCount: entry.rowCount,
+      total: entry.totalMinor !== undefined && entry.totalMinor !== null ? money(entry.totalMinor) : money(toMinor(entry.total)),
+      createdBy: entry.createdBy,
+      createdByName: entry.createdByName || '',
+      createdAt: entry.createdAt,
+    })).reverse(),
     approval: serializeLevelState(run, actor),
     actions: actionsFor(run, actor),
   };
@@ -1523,5 +1621,9 @@ module.exports = {
   getRun,
   listRuns,
   PayRunError,
-  _internal: { INPUT_DEFS_ANSWER_MARGIN_MS, decisionFor, computeRun, ytdFrom, payslipFor, summaryOf, readPeriod, preTaxCodes, DELTA_REASON_LABELS, readBefore },
+  _internal: {
+    // Phase 5 (PayRunOutputService) shares the run contract.
+    loadRun, transition, wrongStatus, assertRevision, requireRevision, serializeRun, payoutHashOf, payoutChanged, PAYOUT_HASH_VERSION, money, toMinor, sha256, mayMarkPaid,
+    canMarkPaid, OUTPUT_STATUSES, PAYABLE_STATUSES, periodLabel, invalid,
+    INPUT_DEFS_ANSWER_MARGIN_MS, decisionFor, computeRun, ytdFrom, payslipFor, summaryOf, readPeriod, preTaxCodes, DELTA_REASON_LABELS, readBefore },
 };

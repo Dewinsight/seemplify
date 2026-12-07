@@ -19,6 +19,7 @@ const { buildPayrollRegisterCsv } = require('../services/payrollExportService');
 const { hash: hashPayrollTotals, runTotals: getPayrollRunTotals } = require('../services/PayrollCycleService');
 const payrollCycleService = require('../services/PayrollCycleService');
 const { createPayslipPdf } = require('../services/payslipPdfService');
+const { pdfViewOf } = require('../services/payslipView');
 const { hasPayConfiguration } = require('../services/contractPayService');
 const { getIdentityProviderIssuerUrl } = require('../config/identityProvider');
 const peopleTransitionsClient = require('../services/peopleTransitionsClient');
@@ -1816,8 +1817,9 @@ router.get('/payslips/:id/pdf', requireAuth, async (req, res) => {
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
 
+    // Pay template payslips print their frozen lines marked "show on payslip" (SS-16 phase 5).
     const doc = createPayslipPdf({
-      payslip,
+      payslip: pdfViewOf(payslip),
       organization: req.currentOrganization || req.session?.user?.currentOrganization || {},
     });
 

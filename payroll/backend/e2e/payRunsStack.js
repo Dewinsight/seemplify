@@ -1,6 +1,6 @@
 /**
  * LOCAL E2E ONLY (synthetic data). The API for frontend/e2e-payruns: the real
- * pay template, pay setup and pay run routers, the write deadline, a
+ * pay template, pay setup, pay run and pay report routers, the write deadline, a
  * single-node in-memory replica set, and a STUB IDENTITY SESSION in place of
  * Seemplify Identity. Each synthetic bearer token is one person:
  *
@@ -32,6 +32,8 @@ const PaySetupChange = require('../models/PaySetupChange');
 const payTemplatesRouter = require('../routes/payTemplates');
 const paySetupRouter = require('../routes/paySetup');
 const payRunsRouter = require('../routes/payRuns');
+const payReportsRouter = require('../routes/payReports');
+const PayrollOutputSettings = require('../models/PayrollOutputSettings');
 const payTemplateWriteDeadline = require('../middleware/payTemplateWriteDeadline');
 
 const PORT = Number(process.env.E2E_API_PORT || 5006);
@@ -78,7 +80,7 @@ function sessionUser(person) {
 async function reset() {
   const { db } = mongoose.connection;
   for (const name of ['paytemplates', 'paytemplateversions', 'payrollprofiles', 'paytemplateassignmentguards', 'payslips',
-    'payrollruns', 'payrollapprovalpolicies', 'payrollsequences', 'paysetupchanges']) {
+    'payrollruns', 'payrollapprovalpolicies', 'payrollsequences', 'paysetupchanges', 'payrolloutputsettings']) {
     await db.collection(name).deleteMany({});
   }
   await PayrollProfile.insertMany(EMPLOYEES.map((employee) => ({
@@ -87,7 +89,7 @@ async function reset() {
     basicSalary: 0,
     status: 'active',
     employeeInfo: { name: employee.name, email: `${employee.userId}@example.test`, employeeId: employee.employeeId, dateOfJoining: new Date(employee.joined) },
-    bankAccounts: employee.bank ? [{ isPrimary: true, accountName: 'Synthetic Account', accountNumber: `00000000${employee.employeeId.slice(-2)}`, bankName: 'Example Test Bank', isVerified: true }] : [],
+    bankAccounts: employee.bank ? [{ isPrimary: true, accountName: 'Synthetic Account', accountNumber: `00000000${employee.employeeId.slice(-2)}`, bankName: 'Access Bank', branchCode: '044', isVerified: true }] : [],
   })));
 }
 
@@ -98,7 +100,7 @@ async function main() {
   });
   await mongoose.connect(replSet.getUri('payroll_pay_runs_e2e'));
   await Promise.all([PayTemplate.init(), PayTemplateVersion.init(), PayrollProfile.init(), PayTemplateAssignmentGuard.init(),
-    PayrollRun.init(), Payslip.init(), PayrollApprovalPolicy.init(), PaySetupChange.init()]);
+    PayrollRun.init(), Payslip.init(), PayrollApprovalPolicy.init(), PaySetupChange.init(), PayrollOutputSettings.init()]);
   await reset();
 
   const app = express();
@@ -110,6 +112,8 @@ async function main() {
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      // Phase 5 downloads: the file name and the export log headers (as server.js).
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-Export-Id, X-File-Sha256, X-Run-Revision');
     }
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     return next();
@@ -149,6 +153,7 @@ async function main() {
   app.use('/api/payroll/pay-templates', payTemplatesRouter);
   app.use('/api/payroll/pay-setup', paySetupRouter);
   app.use('/api/payroll/pay-runs', payRunsRouter);
+  app.use('/api/payroll/pay-reports', payReportsRouter);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not in the pay runs E2E harness' }));
   // eslint-disable-next-line no-unused-vars
   app.use((error, _req, res, _next) => {

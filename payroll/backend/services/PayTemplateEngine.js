@@ -960,6 +960,14 @@ function calculate({ template, employeeInputs, runInputs, ytd, period, employmen
         const minor = floatToMinor(raw, unitMinor);
         line.amountMinor = Number(minor);
         line.amount = minorToNumber(minor);
+        // QA M2: a "base times rate" line (pension, NHF, NSITF, ITF) records
+        // its base for the remittance schedules; other shapes keep null.
+        const rateBase = formulaEngine.rateBase(component.formula, context);
+        if (rateBase !== null) {
+          const baseMinor = floatToMinor(rateBase, 1n);
+          line.base = minorToNumber(baseMinor);
+          line.baseMinor = Number(baseMinor);
+        }
         line.trace = {
           formula: component.formula,
           values: referencedValues(component.formula, context),

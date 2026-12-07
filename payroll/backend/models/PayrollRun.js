@@ -67,7 +67,7 @@ const EmployeeBreakdownSchema = new Schema({
 const ApprovalEntrySchema = new Schema({
   action: {
     type: String,
-    enum: ['submitted', 'approved', 'rejected', 'revised', 'finalized', 'retracted', 'cancelled'],
+    enum: ['submitted', 'approved', 'rejected', 'revised', 'finalized', 'retracted', 'cancelled', 'exported', 'paid'],
     required: true
   },
   actionBy: { type: String, required: true },
@@ -151,6 +151,8 @@ const TemplateResultSchema = new Schema({
   ytdBeforeMinor: Schema.Types.Mixed,
   // Approved bank account and joining date the row was calculated with (review S4).
   payoutHash: String,
+  /** 1: account number, name, bank name (phase 4). 2: plus branchCode and the bank it routes to (phase 5 B2). */
+  payoutHashVersion: { type: Number, default: undefined },
   delta: {
     previousRunId: Schema.Types.ObjectId,
     previousPayslipId: Schema.Types.ObjectId,
@@ -170,11 +172,31 @@ const RunInputSchema = new Schema({
 const BankExportSchema = new Schema({
   exportId: String,
   format: String,
+  fileType: String, // csv | xlsx (SS-16 phase 5)
   fileSha256: String,
   rowCount: Number,
   total: Number,
+  totalMinor: Number,
   createdBy: String,
+  createdByName: String,
   createdAt: Date,
+  // Phase 5 review S2: a second file for the same run needs an explicit
+  // confirmation that the earlier one was not (or will not be) uploaded.
+  reexportConfirmed: Boolean,
+  // Review N5: employees left out (bank without a CBN code), paid another way.
+  manualCount: Number,
+  manualTotalMinor: Number,
+  // Delta review N-b: who was left out of this file to be paid another way.
+  manualUserIds: { type: [String], default: undefined },
+  // Review S4: where each payment in this file went, frozen at export (no full account number).
+  payees: [{
+    _id: false,
+    userId: String,
+    bankCode: String,
+    bankName: String,
+    accountLast4: String,
+    amountMinor: Number,
+  }],
 }, { _id: false });
 
 const ApprovalPolicySnapshotSchema = new Schema({
@@ -406,6 +428,7 @@ const PayrollRunSchema = new Schema({
   // Phase 5 (bank file, mark paid); declared now so later phases need no migration.
   bankExports: { type: [BankExportSchema], default: undefined },
   paidBy: String,
+  paidByName: String,
   paymentReference: String,
 
   // Payment batch reference

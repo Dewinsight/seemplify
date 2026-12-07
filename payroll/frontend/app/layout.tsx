@@ -224,7 +224,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     { name: 'Dependents', href: '/dependents', icon: Users },
     { name: 'My Requests', href: '/requests', icon: Clock },
     // Payroll finance approvers review and approve runs; nothing else of admin.
-    ...(isPayrollFinance && !isHRAdmin ? [{ name: 'Payroll approvals', href: '/admin/payroll-approvals', icon: CheckCircle }] : []),
+    ...(isPayrollFinance && !isHRAdmin ? [
+      { name: 'Payroll approvals', href: '/admin/payroll-approvals', icon: CheckCircle },
+      { name: 'Payroll reports', href: '/admin/reports', icon: BarChart3 },
+    ] : []),
   ];
 
   const adminDropdowns: NavDropdown[] = [
