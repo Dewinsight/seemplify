@@ -9,15 +9,20 @@ import { fieldClass } from '@/components/payTemplates/draft';
 import ApprovalPanel from '@/components/payRuns/ApprovalPanel';
 import LegacyRunDetail from '@/components/payRuns/LegacyRunDetail';
 import RunGrid from '@/components/payRuns/RunGrid';
+import RunOutputsPanel from '@/components/payRuns/RunOutputsPanel';
 import { usePayRun } from '@/components/payRuns/usePayRun';
 import { useUserContext } from '@/lib/hooks';
 import { useLeaveGuard } from '@/lib/leaveGuard';
 import { formatPayrollMoney } from '@/lib/payrollMoney';
 import { STATUS_LABELS, STATUS_TONES } from '@/lib/payRuns';
 
+/** After approval the run has files to download and can be marked paid (phase 5). */
+const OUTPUT_STATUSES = ['approved', 'exported', 'paid'];
+
 /**
  * A pay template run (SS-16 phase 4, spec 10 item 3): the grid, run inputs,
- * exclusions, recalculation, submit, and the approval levels. Runs created
+ * exclusions, recalculation, submit, the approval levels and, once approved,
+ * the bank and remittance files and mark paid (phase 5). Runs created
  * from salary profiles (legal employers) still open the earlier screen.
  */
 export default function PayRunPage({ params }: { params: { id: string } }) {
@@ -132,6 +137,8 @@ export default function PayRunPage({ params }: { params: { id: string } }) {
           </div>
         ))}
       </dl>
+
+      {OUTPUT_STATUSES.includes(run.status) && (actions.canDownload || actions.canMarkPaid || run.status === 'paid') ? <RunOutputsPanel run={run} /> : null}
 
       <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_380px]">
         <section aria-labelledby="run-grid-title" className="min-w-0 space-y-4">

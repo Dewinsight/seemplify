@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { BarChart3, Download, FileText, DollarSign, Users, Calendar, TrendingUp } from 'lucide-react';
 import api, { isAuthenticated } from '@/lib/api';
 import { formatPayrollMoney } from '@/lib/payrollMoney';
+import PayReportsPanel from '@/components/payReports/PayReportsPanel';
+import { useUserContext } from '@/lib/hooks';
 
 interface ReportSummary {
     totalPayroll: number;
@@ -25,6 +27,8 @@ export default function ReportsPage() {
     const [reportType, setReportType] = useState<'summary' | 'department' | 'monthly'>('summary');
     const [year, setYear] = useState(new Date().getFullYear());
     const [month, setMonth] = useState(0);
+    // Payroll finance approvers see the run reports only: the summary below is HR's.
+    const { isHRAdmin, isPayrollFinance, isLoading: contextLoading } = useUserContext();
 
     const fetchReportData = useCallback(async () => {
         try {
@@ -45,8 +49,10 @@ export default function ReportsPage() {
             router.push('/login');
             return;
         }
+        if (contextLoading) return;
+        if (!isHRAdmin) { setLoading(false); return; }
         fetchReportData();
-    }, [router, fetchReportData]);
+    }, [router, fetchReportData, contextLoading, isHRAdmin]);
 
     const handleExport = async (format: 'csv' | 'xlsx') => {
         try {
@@ -70,7 +76,19 @@ export default function ReportsPage() {
         return formatPayrollMoney(amount, currency || summary?.currency || 'USD');
     };
 
-    if (loading) {
+    if (!contextLoading && !isHRAdmin) {
+        return (
+            <div className="space-y-6">
+                <div>
+                    <h1 className="text-2xl font-bold text-white">Payroll Reports</h1>
+                    <p className="text-zinc-400 text-sm mt-1">Seemplify calculates payroll and prepares bank and remittance files. Payments are made from your bank.</p>
+                </div>
+                {isPayrollFinance ? <PayReportsPanel /> : <p role="alert" className="text-sm text-zinc-300">Payroll reports are for HR and payroll finance.</p>}
+            </div>
+        );
+    }
+
+    if (loading || contextLoading) {
         return (
             <div className="flex items-center justify-center h-64">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-amber-500"></div>
@@ -294,6 +312,7 @@ export default function ReportsPage() {
                     </div>
                 </div>
             )}
+            <PayReportsPanel />
         </div>
     );
 }

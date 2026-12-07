@@ -21,6 +21,8 @@ const ACTION_LABELS: Record<string, string> = {
   retracted: 'Retracted',
   revised: 'Revised',
   finalized: 'Finalized',
+  exported: 'Bank file made',
+  paid: 'Marked paid',
 };
 
 function when(value: string | null | undefined) {
@@ -165,7 +167,7 @@ export default function ApprovalPanel({ run, controller }: { run: PayRun; contro
           <ol className="mt-2 space-y-2 text-sm">
             {[...run.history].reverse().map((entry, index) => (
               <li key={`${entry.action}-${entry.at}-${index}`} className="text-zinc-300">
-                <span className={entry.action === 'rejected' ? 'font-medium text-red-300' : entry.action === 'approved' ? 'font-medium text-emerald-300' : 'font-medium text-zinc-100'}>
+                <span className={entry.action === 'rejected' ? 'font-medium text-red-300' : entry.action === 'approved' || entry.action === 'paid' ? 'font-medium text-emerald-300' : 'font-medium text-zinc-100'}>
                   {ACTION_LABELS[entry.action] || entry.action}
                 </span>
                 {entry.levelName ? ` at ${entry.levelName}` : ''}

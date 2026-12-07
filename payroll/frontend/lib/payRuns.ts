@@ -21,7 +21,27 @@ export type PayRunActions = {
   canReject: boolean;
   approveBlockedReason: string | null;
   canRetract: boolean;
+  /** Phase 5: the run's files (approved, exported or paid; report:export). */
+  canDownload?: boolean;
+  /** Making the bank file logs an export: approved or exported runs only. */
+  canExportBankFile?: boolean;
+  canMarkPaid?: boolean;
+  canEmailPayslips?: boolean;
 };
+
+export type BankExportEntry = {
+  exportId: string;
+  format: string;
+  fileType: 'csv' | 'xlsx' | null;
+  fileSha256: string;
+  rowCount: number;
+  total: string;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+};
+
+export type RunPayment = { paidAt: string | null; paidBy: string | null; paidByName: string | null; reference: string };
 
 export type ApprovalLevelState = {
   name: string;
@@ -62,6 +82,9 @@ export type PayRunHeader = {
   submittedByName: string | null;
   submittedAt: string | null;
   approvedAt: string | null;
+  exportedAt?: string | null;
+  payment?: RunPayment | null;
+  bankExports?: BankExportEntry[];
   approval: {
     name: string;
     preset: string;
@@ -223,6 +246,141 @@ export async function getApprovalPolicy() {
 
 export async function saveApprovalPolicy(body: { preset?: string; levels?: ApprovalLevel[]; requireSeparationOfDuties?: boolean; expectedRevision: number }) {
   return (await api.put(`${BASE}/approval-policy`, body)).data as { policy: ApprovalPolicy };
+}
+
+// --- phase 5: outputs of an approved run ------------------------------------
+
+export type FileType = 'csv' | 'xlsx';
+
+export type BankFormat = { key: string; label: string; verified: boolean; columns: string[]; note: string | null };
+
+export type OutputSettings = {
+  bankNarrationPrefix: string;
+  defaultBankFormat: string;
+  revision: number;
+  narrationExample: string;
+  narrationPrefixMax: number;
+  formats: BankFormat[];
+  updatedAt: string | null;
+};
+
+export type BankFileProblem = { userId: string; name: string; code: string; message: string };
+
+export type RunOutputs = {
+  runId: string;
+  status: PayRunStatus;
+  revision: number;
+  settings: OutputSettings;
+  bankFile: {
+    rowCount: number;
+    total: string;
+    narration: string;
+    problems: BankFileProblem[];
+    skipped: Array<{ userId: string; name: string; reason: string }>;
+    ready: boolean;
+  };
+  remittance: {
+    payees: Array<{ payee: string; unassigned: boolean; rowCount: number; total: string; components: Array<{ code: string; total: string }> }>;
+    components: Array<{ code: string; name: string; kind: string; total: string }>;
+    total: string;
+    reconciliation: {
+      matches: boolean;
+      components: Array<{ code: string; name: string; scheduled: string; run: string; matches: boolean }>;
+      tax: { scheduled: string; run: string | null; matches: boolean };
+    };
+  };
+  payslips: {
+    count: number;
+    email: { total: number; sent: number; sending: number; failed: number; noEmail: number; notSent: number };
+    mailConfigured: boolean;
+  };
+  exports: BankExportEntry[];
+};
+
+export type EmailResult = { sent: number; alreadySent: number; inProgress: number; noEmail: number; failed: number; remaining: number; total: number };
+
+export type DownloadedFile = { blob: Blob; filename: string };
+
+/** A failed blob request carries its JSON error body as a Blob: read it so the message reaches the page. */
+async function withJsonError<T>(request: Promise<T>): Promise<T> {
+  try {
+    return await request;
+  } catch (error) {
+    const response = (error as { response?: { data?: unknown } })?.response;
+    if (response && typeof Blob !== 'undefined' && response.data instanceof Blob) {
+      try { response.data = JSON.parse(await response.data.text()); } catch { response.data = {}; }
+    }
+    throw error;
+  }
+}
+
+function fileOf(response: { data: unknown; headers?: Record<string, unknown> }, fallback: string): DownloadedFile {
+  const disposition = String(response.headers?.['content-disposition'] || '');
+  return { blob: response.data as Blob, filename: /filename="([^"]+)"/.exec(disposition)?.[1] || fallback };
+}
+
+const runPath = (id: string) => `${BASE}/${encodeURIComponent(id)}`;
+
+export async function getRunOutputs(id: string) {
+  const data = (await api.get(`${runPath(id)}/outputs`)).data as RunOutputs | null;
+  if (!data || !data.bankFile || !data.remittance || !Array.isArray(data.exports)) unexpectedAnswer();
+  return data;
+}
+
+/** Make (and log) the bank file. The first export moves the run to Exported. */
+export async function exportBankFile(id: string, body: { expectedRevision: number; format: string; fileType: FileType }) {
+  const response = await withJsonError(api.post(`${runPath(id)}/bank-file`, body, { responseType: 'blob' }));
+  const revision = Number(response.headers?.['x-run-revision']);
+  return {
+    ...fileOf(response, `bank-file.${body.fileType}`),
+    exportId: String(response.headers?.['x-export-id'] || ''),
+    revision: Number.isFinite(revision) ? revision : null,
+  };
+}
+
+export async function downloadRemittance(id: string, fileType: FileType, payee?: string) {
+  const response = await withJsonError(api.get(`${runPath(id)}/remittance`, { params: { fileType, ...(payee ? { payee } : {}) }, responseType: 'blob' }));
+  return fileOf(response, `remittance.${payee && fileType === 'csv' ? 'csv' : fileType === 'csv' ? 'zip' : 'xlsx'}`);
+}
+
+export async function downloadRegister(id: string, fileType: FileType) {
+  const response = await withJsonError(api.get(`${runPath(id)}/register`, { params: { fileType }, responseType: 'blob' }));
+  return fileOf(response, `payroll-register.${fileType}`);
+}
+
+export async function downloadPayslipsZip(id: string) {
+  const response = await withJsonError(api.get(`${runPath(id)}/payslips.zip`, { responseType: 'blob' }));
+  return fileOf(response, 'payslips.zip');
+}
+
+export async function markRunPaid(id: string, body: { expectedRevision: number; paidAt: string; paymentReference?: string }) {
+  return asRun((await api.post(`${runPath(id)}/mark-paid`, body)).data);
+}
+
+export async function emailRunPayslips(id: string) {
+  return (await api.post(`${runPath(id)}/payslips/email`, {})).data as EmailResult;
+}
+
+export async function getOutputSettings() {
+  const data = (await api.get(`${BASE}/output-settings`)).data as { settings: OutputSettings; canEdit: boolean } | null;
+  if (!data || !data.settings || !Array.isArray(data.settings.formats)) unexpectedAnswer();
+  return data;
+}
+
+export async function saveOutputSettings(body: { bankNarrationPrefix?: string; defaultBankFormat?: string; expectedRevision: number }) {
+  return (await api.put(`${BASE}/output-settings`, body)).data as { settings: OutputSettings };
+}
+
+/** Hand a Blob to the browser as a download. */
+export function saveDownload({ blob, filename }: DownloadedFile) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export const STATUS_LABELS: Record<PayRunStatus, string> = {
