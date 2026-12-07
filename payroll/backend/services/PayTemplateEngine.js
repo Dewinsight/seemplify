@@ -48,6 +48,12 @@ const RESERVED_NAMES = new Set([
   'constructor', 'prototype',
   ...FORMULA_FUNCTIONS,
 ]);
+// The pay setup CSV's own columns (services/paySetupCsv.js FIXED_COLUMNS):
+// an input with one of these keys could not be imported (phase 3 review N-5).
+const PAY_SETUP_COLUMN_NAMES = new Set([
+  'employee_id', 'email', 'employee_name', 'template', 'template_id',
+  'opening_ytd_tax_year', 'opening_ytd_periods', 'opening_ytd_taxable', 'opening_ytd_tax',
+]);
 const GROSS_NODE = '$gross';
 const GROSS_TAXABLE_NODE = '$gross_taxable';
 const DEFAULT_ROUNDING = Object.freeze({ unit: 0.01, mode: 'half_up' });
@@ -353,6 +359,10 @@ function validateTemplate(template) {
     }
     if (RESERVED_NAMES.has(key)) {
       errors.push(issue('RESERVED_NAME', `Input "${key}" uses a reserved name`, where));
+      return;
+    }
+    if (PAY_SETUP_COLUMN_NAMES.has(key)) {
+      errors.push(issue('RESERVED_NAME', `Input "${key}" has the name of a pay setup import column. Choose another key`, where));
       return;
     }
     if (inputsByKey.has(key)) {
@@ -1030,6 +1040,7 @@ module.exports = {
   TAX_METHODS,
   ROUNDING_UNITS,
   RESERVED_NAMES,
+  PAY_SETUP_COLUMN_NAMES,
   CODE_PATTERN,
   // Exposed for focused unit tests of the money helpers.
   _internal: { divRoundHalfUp, roundRationalToUnit, floatToMinor, parseAmountToMinor, minorToString, bandTaxNumerator },

@@ -5,6 +5,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import api, { authApi, handleAuthCallback } from '@/lib/api';
 import { formatPayrollMoney } from '@/lib/payrollMoney';
 import { resolveIdpUrl } from '@/lib/runtimeConfig';
+import { listPaySetupEmployees, PaySetupSummary, STATE_LABELS, STATE_TONES } from '@/lib/paySetup';
+import BulkAssignBar from '@/components/paySetup/BulkAssignBar';
 import Link from 'next/link';
 import {
     Search,
@@ -17,7 +19,9 @@ import {
     UserPlus,
     AlertCircle,
     FolderOpen,
-    X
+    X,
+    FileUp,
+    Wallet
 } from 'lucide-react';
 
 type IdpTeam = {
@@ -262,6 +266,22 @@ export default function EmployeesPage() {
     const [resolutionUserId, setResolutionUserId] = useState('');
     const [syncNotice, setSyncNotice] = useState('');
     const [pageError, setPageError] = useState('');
+    // SS-16 phase 3: which pay template each employee is on (no input values).
+    const [paySetupByUserId, setPaySetupByUserId] = useState<Map<string, PaySetupSummary>>(() => new Map());
+    // Employees chosen for a bulk template assignment (spec 10.2).
+    const [selectedForPay, setSelectedForPay] = useState<Set<string>>(() => new Set());
+    const refreshPaySetup = () => {
+        listPaySetupEmployees()
+            .then((setups) => setPaySetupByUserId(new Map(setups.map((setup) => [String(setup.userId), setup]))))
+            .catch(() => { /* the list keeps what it showed */ });
+    };
+    const toggleSelectedForPay = (userId: string, selected: boolean) => {
+        setSelectedForPay((current) => {
+            const next = new Set(current);
+            if (selected) next.add(userId); else next.delete(userId);
+            return next;
+        });
+    };
 
     useEffect(() => {
         if (searchParams.get('setup') === 'pending') {
@@ -285,11 +305,16 @@ export default function EmployeesPage() {
                     return;
                 }
 
-                const [idpResult, profilesResult, teamsResult] = await Promise.allSettled([
+                const [idpResult, profilesResult, teamsResult, paySetupResult] = await Promise.allSettled([
                     api.get('/payroll/idp/members'),
                     api.get('/payroll/profiles', { params: { limit: 1000 } }),
                     api.get('/payroll/idp/teams'),
+                    api.get('/payroll/pay-setup/employees'),
                 ]);
+                const paySetups: PaySetupSummary[] = paySetupResult.status === 'fulfilled' && Array.isArray(paySetupResult.value.data?.employees)
+                    ? paySetupResult.value.data.employees
+                    : [];
+                setPaySetupByUserId(new Map(paySetups.map((setup) => [String(setup.userId), setup])));
                 const notices: string[] = [];
 
                 if (idpResult.status !== 'fulfilled' && profilesResult.status !== 'fulfilled') {
@@ -445,6 +470,21 @@ export default function EmployeesPage() {
             return searchMatch && teamMatch && departmentMatch && statusMatch;
         });
     }, [departmentFilter, employees, searchQuery, statusFilter, teamFilter]);
+
+    // Selected employees for a bulk move, in one pass: those the filters show
+    // (moved) and how many are hidden (not moved). Delta review N-b, nit 4.
+    const bulkSelection = useMemo(() => {
+        const shown = new Map<string, string>();
+        if (selectedForPay.size === 0) return { shown, hidden: 0 };
+        const visible = new Set(filteredEmployees.map((row) => row.userId));
+        let hidden = 0;
+        for (const row of employees) {
+            if (!selectedForPay.has(row.userId)) continue;
+            if (visible.has(row.userId)) shown.set(row.userId, getEmployeeName(row));
+            else hidden += 1;
+        }
+        return { shown, hidden };
+    }, [employees, filteredEmployees, selectedForPay]);
 
     const onboardingQueue = useMemo(() => {
         return employees.filter((row) => {
@@ -950,6 +990,14 @@ export default function EmployeesPage() {
                             Manage payroll profiles, team readiness, and onboarding blockers
                         </p>
                     </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                        href="/admin/employees/pay-import"
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-zinc-700 px-4 text-sm font-medium text-zinc-200 hover:border-amber-500/50 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                    >
+                        <FileUp className="h-4 w-4" aria-hidden="true" />
+                        Import pay setup
+                    </Link>
                     <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-1.5 flex items-center gap-2">
                         <div className="px-3 py-1.5 bg-zinc-800 rounded text-xs font-medium text-zinc-300">
                             Total: {employees.length}
@@ -957,6 +1005,7 @@ export default function EmployeesPage() {
                         <div className="px-3 py-1.5 rounded text-xs font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/20">
                             Active: {employees.filter((employee) => employee.profile?.isActive !== false).length}
                         </div>
+                    </div>
                     </div>
                 </div>
             </div>
@@ -1148,6 +1197,26 @@ export default function EmployeesPage() {
                 </select>
             </div>
 
+            {(() => {
+                const selectable = filteredEmployees.filter((row) => !!row.profile).map((row) => row.userId);
+                const allShownSelected = selectable.length > 0 && selectable.every((userId) => selectedForPay.has(userId));
+                return selectable.length > 0 ? (
+                    <div className="max-w-6xl mx-auto mb-3 flex items-center gap-3 text-sm">
+                        <button
+                            type="button"
+                            onClick={() => setSelectedForPay((current) => {
+                                const next = new Set(current);
+                                selectable.forEach((userId) => (allShownSelected ? next.delete(userId) : next.add(userId)));
+                                return next;
+                            })}
+                            className="inline-flex min-h-11 items-center rounded-lg px-2 font-medium text-zinc-300 underline underline-offset-4 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                        >
+                            {allShownSelected ? 'Unselect all shown' : `Select all ${selectable.length} shown for a pay template`}
+                        </button>
+                    </div>
+                ) : null;
+            })()}
+
             <div className="max-w-6xl mx-auto grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {filteredEmployees.map((row) => {
                     const employee = row.profile;
@@ -1172,6 +1241,7 @@ export default function EmployeesPage() {
                     const forceExcluded = shouldForceExcludeFromPayroll(row) || !!automaticExclusionReason;
                     const manuallyExcluded = isManuallyExcludedFromPayroll(row);
                     const excludedForRun = forceExcluded || manuallyExcluded;
+                    const paySetup = paySetupByUserId.get(row.userId);
                     const excludeToggleDisabled = !hasProfile || forceExcluded || excludeBusyUserId === row.userId || autoExcludingUsers.includes(row.userId);
 
                     return (
@@ -1197,6 +1267,17 @@ export default function EmployeesPage() {
                                     </div>
                                 </div>
                                 <div className="flex flex-col items-end gap-2">
+                                    {hasProfile && (
+                                        <label className="flex min-h-9 cursor-pointer items-center gap-2 text-xs text-zinc-400 hover:text-zinc-200">
+                                            <input
+                                                type="checkbox"
+                                                checked={selectedForPay.has(row.userId)}
+                                                onChange={(event) => toggleSelectedForPay(row.userId, event.target.checked)}
+                                                className="h-4 w-4 accent-amber-500"
+                                            />
+                                            <span>Select<span className="sr-only"> {getEmployeeName(row)} for a pay template</span></span>
+                                        </label>
+                                    )}
                                     {!onboardingComplete && (
                                         <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-400 border border-orange-500/20">
                                             <AlertCircle className="w-3 h-3" />
@@ -1277,6 +1358,32 @@ export default function EmployeesPage() {
                                         <span className="font-mono font-medium text-zinc-200 text-right">
                                             {formatPayrollMoney(grossMonthlySalary, currency)}
                                         </span>
+                                    </div>
+                                )}
+
+                                {hasProfile && (
+                                    <div className="flex items-center justify-between gap-3 text-sm" data-testid={`pay-setup-${row.userId}`}>
+                                        <span className="text-zinc-500 flex items-center gap-1.5 shrink-0">
+                                            <Wallet className="w-3.5 h-3.5" aria-hidden="true" /> Pay template
+                                        </span>
+                                        <Link
+                                            href={`/admin/employees/${encodeURIComponent(row.userId)}/pay-setup`}
+                                            className="flex min-h-9 min-w-0 items-center justify-end gap-2 rounded-md text-right hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                                        >
+                                            {/* One hidden name that starts with the visible text (WCAG 2.5.3, QA F4, delta N-c):
+                                                "Assign pay template for Ada …" or "Nigeria – Standard staff, Ready: pay setup for Ada …".
+                                                The visible pieces are hidden from assistive tech so browsers don't run them together. */}
+                                            <span className="truncate text-zinc-300" aria-hidden="true">{paySetup?.template?.name || 'Assign'}</span>
+                                            {paySetup && paySetup.state !== 'unassigned' ? (
+                                                <span aria-hidden="true" className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${STATE_TONES[paySetup.state]}`}>{STATE_LABELS[paySetup.state]}</span>
+                                            ) : null}
+                                            <span className="sr-only">
+                                                {paySetup?.template?.name
+                                                    ? `${paySetup.template.name}${paySetup.state !== 'unassigned' ? `, ${STATE_LABELS[paySetup.state]}` : ''}: pay setup for ${getEmployeeName(row)}`
+                                                    : `Assign pay template for ${getEmployeeName(row)}`}
+                                            </span>
+                                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
+                                        </Link>
                                     </div>
                                 )}
 
@@ -1374,6 +1481,19 @@ export default function EmployeesPage() {
                     </div>
                 )}
             </div>
+
+            {/* Only the selected employees the filters show are moved (delta review N-b). */}
+            <BulkAssignBar
+                selected={bulkSelection.shown}
+                hiddenCount={bulkSelection.hidden}
+                onClear={() => setSelectedForPay(new Set())}
+                onAssigned={() => {
+                    // The moved employees are unselected; hidden ones stay selected, as the note says.
+                    const moved = new Set(bulkSelection.shown.keys());
+                    setSelectedForPay((current) => new Set(Array.from(current).filter((userId) => !moved.has(userId))));
+                    refreshPaySetup();
+                }}
+            />
         </div>
     );
 }

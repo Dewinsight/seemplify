@@ -1085,7 +1085,10 @@ router.get('/profiles', requireHRAdmin, async (req, res) => {
     if (teamId) query['employeeInfo.teamId'] = teamId;
     if (department) query['employeeInfo.department'] = department;
 
+    // Pay template inputs hold sensitive values (Tax ID, RSA PIN); the list
+    // never carries them. GET /pay-setup/employees/:userId does, for editing.
     const profiles = await PayrollProfile.find(query)
+      .select('-payInputs -openingYtd')
       .sort({ 'employeeInfo.name': 1 })
       .skip(parseInt(skip))
       .limit(parseInt(limit));

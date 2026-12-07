@@ -20,6 +20,7 @@ const PayrollProfile = require('../models/PayrollProfile');
 const Payslip = require('../models/Payslip');
 const PayrollRun = require('../models/PayrollRun');
 const PayrollEmployerEntity = require('../models/PayrollEmployerEntity');
+const PayTemplateAssignmentGuard = require('../models/PayTemplateAssignmentGuard');
 const { calculate, validateTemplate, _internal } = require('./PayTemplateEngine');
 const { STARTER_TEMPLATES, NIGERIA_STARTER_DISCLAIMER } = require('./payTemplateStarters');
 const { minorToString } = _internal;
@@ -412,6 +413,24 @@ const UNAVAILABLE_MESSAGES = {
     notSaved: 'The payroll database did not answer in time, so nothing was deleted. Try again in a moment.',
     unknown: 'We could not confirm the delete. Reload the list to check, then try again.',
   },
+  // Phase 3 pay setup (middleware/payTemplateWriteDeadline.js picks the kind from the route).
+  import: {
+    notSaved: 'The payroll database did not answer in time, so nothing was imported. Try again in a moment.',
+    unknown: 'We could not confirm the import. Preview the file again: rows that were saved show as unchanged.',
+  },
+  unassign: {
+    notSaved: 'The payroll database did not answer in time, so the pay template was not removed. Try again in a moment.',
+    unknown: 'We could not confirm that the pay template was removed. Reload to check, then try again.',
+  },
+  // One employee's pay setup (assign or change inputs, QA nit): reload that employee, not a template.
+  paySetup: {
+    notSaved: NOT_SAVED_MESSAGE,
+    unknown: 'We could not confirm the save. Reload the employee’s pay setup to check whether your change was saved, then try again.',
+  },
+  assign: {
+    notSaved: 'The payroll database did not answer in time, so nobody was moved. Try again in a moment.',
+    unknown: 'We could not confirm the change. Reload the employee list to check, then try again.',
+  },
 };
 
 /**
@@ -639,11 +658,45 @@ async function remove(organizationId, id, actor = {}, { deadline = writeDeadline
   const plan = await deletePlan(organizationId, id, deadline);
   const { template } = plan;
   if (plan.action === 'blocked') throw assignedError(plan.assignedCount, template);
+  // Archive in its own transaction, which first writes the assignment guard
+  // and then re-checks that nobody is assigned (phase 3 review N-8): an
+  // assignment racing the archive either commits first (the archive is then
+  // refused) or conflicts and retries (and sees the template archived).
   const archive = async () => {
-    template.status = 'archived';
-    template.updatedBy = actor.userId || template.updatedBy;
-    await saveTemplate(template, deadline);
-    return { action: 'archived', id: String(template._id) };
+    for (let attempt = 0; ; attempt += 1) {
+      // After a lost conflict, give the winner a moment to commit (20, 40 ... 160 ms).
+      if (attempt > 0) await new Promise((resolve) => { setTimeout(resolve, Math.min(deadline.remaining(), 10 * 2 ** attempt)); });
+      const target = attempt === 0
+        ? template
+        : await readBefore(deadline, PayTemplate.findOne({ _id: template._id, organizationId }).exec());
+      if (!target) throw new PayTemplateServiceError(404, 'PAY_TEMPLATE_NOT_FOUND', 'This pay template was already deleted.');
+      if (target.status === 'archived') return { action: 'archived', id: String(target._id) };
+      target.status = 'archived';
+      target.updatedBy = actor.userId || target.updatedBy;
+      target.$locals.payTemplateInTransaction = async (session) => {
+        try {
+          await PayTemplateAssignmentGuard.touch({ organizationId, templateId: target._id, kind: 'archive' }, session);
+        } catch (error) {
+          // The first-ever assignment inserted the guard at the same moment
+          // (E11000 on its _id): that is a lost race, so retry like any
+          // other conflict instead of a 503 (delta review N-a).
+          if (error?.code === 11000) throw new PayTemplateConflictError('The assignment guard was created concurrently', { cause: error });
+          throw error;
+        }
+        const assignedCount = await countAssigned(organizationId, target._id, session);
+        if (assignedCount > 0) throw assignedError(assignedCount, target);
+      };
+      try {
+        await saveTemplate(target, deadline);
+        return { action: 'archived', id: String(target._id) };
+      } catch (error) {
+        // Lost a write conflict to an assignment: reload and decide again.
+        if (error?.code === 'PAY_TEMPLATE_CONFLICT' && attempt < 5 && !deadline.expired()) continue;
+        throw error;
+      } finally {
+        delete target.$locals.payTemplateInTransaction;
+      }
+    }
   };
   if (plan.action === 'archive') {
     if (plan.alreadyArchived) return { action: 'archived', id: String(template._id) };
@@ -652,7 +705,13 @@ async function remove(organizationId, id, actor = {}, { deadline = writeDeadline
   // Template and versions go together (one transaction on a replica set). The
   // rules are checked again inside that transaction (code review S3): an
   // assignment or a locked run made since the plan was read stops the delete.
+  // N2 (phase 3): reading alone does not conflict with a concurrent
+  // assignment, so the delete first WRITES the template's assignment guard,
+  // which every assignment transaction also writes. One of the two then gets
+  // a write conflict and retries, and sees the other's result. The guard is
+  // written only inside the transaction (phase 3 review S1).
   const assertDeletable = async (session) => {
+    if (session) await PayTemplateAssignmentGuard.touch({ organizationId, templateId: template._id, kind: 'delete' }, session);
     const assignedCount = await countAssigned(organizationId, template._id, session);
     if (assignedCount > 0) throw assignedError(assignedCount, template);
     if (await isUsedByLockedPayroll(organizationId, template._id, session)) {
@@ -737,6 +796,7 @@ module.exports = {
   preview,
   PayTemplateServiceError,
   unavailableError,
+  UNAVAILABLE_MESSAGES,
   LOCKED_PAYSLIP_STATUSES,
   LOCKED_RUN_STATUSES,
   ASSIGNMENT_PATH,
