@@ -235,27 +235,29 @@ describe('reconciliation against a legacy payslip', () => {
   const profile = ngProfile({ basic: 500000, housing: 300000, transport: 200000, rent: 1200000 });
   const built = mapping.templateFromLegacy({ name: 'x', countryCode: 'NG', currency: 'NGN', version: NG.version, profiles: [profile] });
   const values = mapping.inputsFromProfile(profile, built.content).values;
+  // The shape the legacy engine really writes (see the replica-set suite's lifecycle fixture).
   const payslip = (overrides = {}) => ({
     payPeriod: { year: 2026, month: 3 },
     earnings: [
-      { type: 'basic', name: 'Basic Salary', amount: 500000, taxable: true },
-      { type: 'hra', name: 'Housing', amount: 300000, taxable: true },
-      { type: 'transport', name: 'Transport', amount: 200000, taxable: true },
+      { type: 'basic', name: 'Basic Salary', amount: 500000, taxable: true, taxableAmount: 500000, cashPayable: true },
+      { type: 'hra', name: 'Housing', amount: 300000, taxable: true, taxableAmount: 300000, cashPayable: true },
+      { type: 'transport', name: 'Transport', amount: 200000, taxable: true, taxableAmount: 200000, cashPayable: true },
       ...(overrides.earnings || []),
     ],
     deductions: [
-      { type: 'pension', name: 'Employee Pension Contribution', amount: 80000, metadata: { source: 'statutory', liabilityCode: 'NG_PENSION_EMPLOYEE' } },
-      { type: 'income_tax', name: 'Income Tax', amount: overrides.paye ?? 144500 },
+      { type: 'pension', name: 'Employee Pension Contribution', amount: 80000, isPreTax: false, metadata: { source: 'seeded_rule', liabilityCode: 'NG_PENSION_EMPLOYEE', reducesTaxableIncome: true } },
+      { type: 'income_tax', name: 'Income Tax', amount: overrides.paye ?? 144500, isPreTax: false },
       ...(overrides.deductions || []),
     ],
-    employerContributions: [{ type: 'pension_match', name: 'Employer Pension Contribution', amount: 100000 }],
+    employerContributions: [{ type: 'pension_match', name: 'Employer Pension Contribution', amount: 100000, liabilityCode: 'NG_PENSION_EMPLOYER', metadata: { source: 'seeded_rule' } }],
     earningsSummary: { grossPay: 1000000 + (overrides.extraGross || 0) },
     netPay: overrides.net ?? 775500,
   });
-  const check = (slip) => {
-    const { employeeInputs, runInputs, unmapped } = mapping.inputsFromPayslip(slip, built.content, values);
-    const result = calculate({ template: built.content, employeeInputs, runInputs, period: slip.payPeriod });
-    return { ...mapping.compareToLegacy(slip, result, built.reconcile.taxCodes), unmapped };
+  // The reconciliation runs the inputs stored for the employee, plus the payslip's one-off pay.
+  const check = (slip, stored = values, template = built) => {
+    const { runInputs, notes } = mapping.runInputsFromPayslip(slip, template.content);
+    const result = calculate({ template: template.content, employeeInputs: { ...stored }, runInputs, period: slip.payPeriod });
+    return { ...mapping.compareToLegacy(slip, result, template.reconcile.taxCodes), notes };
   };
 
   test('the same pay reconciles to the kobo', () => {
@@ -272,28 +274,48 @@ describe('reconciliation against a legacy payslip', () => {
     ]));
   });
 
-  test('a one-off bonus on the payslip is a run input; a loan deduction is an employee input', () => {
+  test('review B3: a wrong stored input fails even though the payslip shows the right pay', () => {
+    // Paid by the hour in legacy: the stored basic is 0, the payslip shows the hours' pay as basic.
+    expect(check(payslip(), { ...values, basic: '0.00' }).ok).toBe(false);
+    // A stored deduction rate that is not what legacy deducted.
+    const coopProfile = ngProfile({ basic: 500000, housing: 300000, transport: 200000, rent: 1200000, deductions: [{ type: 'cooperative', name: 'Cooperative', isPercentage: true, percentage: 2, isActive: true }] });
+    const coop = mapping.templateFromLegacy({ name: 'x', countryCode: 'NG', currency: 'NGN', version: NG.version, profiles: [coopProfile] });
+    const coopValues = mapping.inputsFromProfile(coopProfile, coop.content).values;
+    expect(coopValues).toMatchObject({ ded_cooperative_rate: 2 });
+    const slip = payslip({ deductions: [{ type: 'cooperative', name: 'Cooperative', amount: 20000 }], net: 755500 });
+    expect(check(slip, coopValues, coop).ok).toBe(true);
+    expect(check(slip, { ...coopValues, ded_cooperative_rate: 3 }, coop).ok).toBe(false);
+  });
+
+  test('only one-off pay on the payslip becomes a run input; recurring pay never comes from the payslip', () => {
+    const slip = payslip({ earnings: [{ type: 'bonus', name: 'Bonus', amount: 50000, taxable: true }], deductions: [{ type: 'loan_repayment', name: 'Loan', amount: 1000 }] });
     const loanTemplate = mapping.templateFromLegacy({
       name: 'x', countryCode: 'NG', currency: 'NGN', version: NG.version,
       profiles: [ngProfile({ basic: 1, deductions: [{ type: 'loan_repayment', name: 'Loan', amount: 1000, isActive: true }] })],
     });
-    const slip = payslip({ earnings: [{ type: 'bonus', name: 'Bonus', amount: 50000, taxable: true }], deductions: [{ type: 'loan_repayment', name: 'Loan', amount: 1000 }] });
-    const { employeeInputs, runInputs } = mapping.inputsFromPayslip(slip, loanTemplate.content, values);
+    const { runInputs, notes } = mapping.runInputsFromPayslip(slip, loanTemplate.content);
     expect(runInputs).toEqual({ bonus: '50000.00' });
-    expect(employeeInputs).toMatchObject({ basic: '500000.00', ded_loan_repayment: '1000.00', annual_rent: '1200000.00' });
+    expect(notes).toEqual([]);
   });
 
   test('pay the template cannot reproduce is noted, and shows up as a difference', () => {
     const outcome = check(payslip({ earnings: [{ type: 'reimbursement', name: 'Taxi', amount: 5000, taxable: false }], extraGross: 5000, net: 780500 }));
-    expect(outcome.unmapped.map((item) => item.code)).toContain('EARNING_NOT_PLAIN');
+    expect(outcome.notes.map((item) => item.code)).toContain('EARNING_NOT_PLAIN');
     expect(outcome.ok).toBe(false);
   });
 
   test('a deduction the template has no line for is noted', () => {
     const outcome = check(payslip({ deductions: [{ type: 'parking', name: 'Parking', amount: 2000 }], net: 773500 }));
-    expect(outcome.unmapped.map((item) => item.code)).toContain('DEDUCTION_NOT_IN_TEMPLATE');
+    expect(outcome.notes.map((item) => item.code)).toContain('DEDUCTION_NOT_IN_TEMPLATE');
     expect(outcome.ok).toBe(false);
   });
+});
+
+test('review B1: a finalized (exported) legacy run is finished; only runs before finalize block the switch', () => {
+  expect(mapping.IN_FLIGHT_LEGACY_RUN_STATUSES).toEqual(['draft', 'calculating', 'calculated', 'pending_review', 'pending_approval', 'approved', 'finalizing', 'retracting']);
+  for (const finished of ['exported', 'paid', 'processing_payment', 'partially_paid', 'cancelled']) {
+    expect(mapping.IN_FLIGHT_LEGACY_RUN_STATUSES).not.toContain(finished);
+  }
 });
 
 test('source keys depend on the organization, the attempt and the group', () => {

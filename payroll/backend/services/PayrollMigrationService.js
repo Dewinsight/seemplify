@@ -7,27 +7,36 @@
  * Steps, each one organization at a time and safe to run again:
  * 1. dryRun: works out the templates, the assignments, what cannot be carried
  *    over, and a reconciliation preview against the last locked legacy run.
- *    Writes nothing but the report (on the PayrollEngineSetting document).
+ *    Writes nothing at all: the report is only returned.
  * 2. apply: makes the templates (one per legacy tax rule version and
  *    currency) and puts the employees on them with their inputs, through the
  *    phase 3 pay setup rules and history. A template is found again by its
  *    `migrationSourceKey`, and an employee already on a template is left
  *    alone, so a rerun or a step that stopped part way just carries on.
  *    At most `limit` employees per call; the answer says how many remain.
- * 3. reconcile: for every employee the migration put on a template who has a
- *    payslip in the last locked legacy period, the template's net pay, PAYE
- *    and employer cost for that payslip's pay must equal the payslip to the
- *    kobo. Every difference is listed. Every migrated template needs at least
- *    one such employee, or it counts as not verified.
+ *    Apply changes nothing about legacy runs: until the switch they still pay
+ *    the employees on migrated templates (services/payrollEngine.js), and no
+ *    template run may use a migrated template (PayRunService).
+ * 3. reconcile: every employee on a migrated template who has a payslip in
+ *    the last locked legacy period is checked: the template, run on the
+ *    inputs actually stored for them (plus that payslip's one-off pay), must
+ *    give the payslip's net pay, PAYE and employer cost to the kobo. Every
+ *    difference is listed. Every migrated template needs at least one checked
+ *    employee, or it counts as not verified. Employees with no such payslip
+ *    (joined since), and an organization with no locked legacy run at all,
+ *    are reported, and the owner must confirm them at the switch.
  * 4. abort (before the switch): takes off the employees the migration put on
  *    a template and deletes the migrated templates (or archives one that a
  *    locked run used). Refused while an open template run uses them.
  * 5. switchEngine (owner): engine 'legacy' -> 'templates'. Needs the last
  *    reconciliation to have passed and still be current (same template
- *    versions, same last legacy period), no unfinished legacy run or cycle,
- *    and every active employee on a template. One conditional update on the
- *    setting document (revision, engine, status and no running step), in a
- *    transaction with those checks.
+ *    versions, same employee pay setups, same last legacy period), no
+ *    unfinished legacy run or cycle, every active employee on a template,
+ *    and the owner's confirmation of anything that could not be checked.
+ *    One conditional update on the setting document (revision, engine,
+ *    status and no running step), in a transaction with those checks that
+ *    also touches the migrated templates' guards, so a pay setup change or a
+ *    new legacy run committing at the same moment conflicts with it.
  *
  * Never changes or deletes a legacy run, payslip, profile salary field or tax
  * pack: they are only read. Every query is scoped to the organization. No
@@ -66,7 +75,10 @@ const { PaySetupError } = paySetupService;
 const LEASE_MS = 60 * 1000;
 const APPLY_LIMIT = 200;
 const ASSIGN_BATCH = 100;
-const RECONCILE_SAMPLE_LIMIT = 500;
+// Every employee is checked; the stored result lists at most this many rows
+// (every difference first), plus the counts.
+const RECONCILE_RESULTS_LIMIT = 500;
+const NOT_CHECKED_LIMIT = 200;
 const REPORT_EMPLOYEE_LIMIT = 2000;
 const OPEN_TEMPLATE_RUN_STATUSES = ['draft', 'calculated', 'pending_approval'];
 const KIND = 'migration';
@@ -417,10 +429,11 @@ async function buildPlan(organizationId, setting, deadline) {
     }
   }
 
+  // The preview runs each template on the inputs apply would store (row.values).
   const reconciliation = reconcileRows({
     rows: employees.filter((row) => row.action === 'assign' || row.action === 'invalid').map((row) => {
       const group = groups.get(row.groupKey);
-      return { row, group, payslip: payslips.get(row.userId), profileValues: row.values };
+      return { row, group, payslip: payslips.get(row.userId), employeeInputs: row.values };
     }),
     templates,
     period,
@@ -430,17 +443,32 @@ async function buildPlan(organizationId, setting, deadline) {
 }
 
 /**
- * Run the template on each employee's last legacy payslip and compare.
- * `items`: [{ row: { userId, name }, group: { content, reconcile, sourceKey }, payslip, profileValues }].
+ * Check every employee: run their template on `employeeInputs` (the inputs
+ * stored for them, or in a dry run the inputs apply would store) plus the
+ * one-off pay of their last legacy payslip, and compare with that payslip.
+ * `rows`: [{ row: { userId, name }, group: { content, reconcile, sourceKey }, payslip, employeeInputs }].
+ *
+ * - ok: every checked employee matches to the kobo, every template with
+ *   employees had at least one of them checked, and something was checked
+ *   (or the organization has no locked legacy run at all, see noHistory).
+ * - noHistory: no locked legacy run to compare with. Nothing can be checked;
+ *   the owner must confirm that at the switch (review S2).
+ * - notChecked: employees with no payslip in that period (joined since). The
+ *   owner must confirm them at the switch (review S3).
  */
 function reconcileRows({ rows, templates, period }) {
   const results = [];
-  const sampled = rows.filter((item) => item.payslip).sort((a, b) => a.row.userId.localeCompare(b.row.userId)).slice(0, RECONCILE_SAMPLE_LIMIT);
-  for (const { row, group, payslip, profileValues } of sampled) {
-    const { employeeInputs, runInputs, unmapped } = mapping.inputsFromPayslip(payslip, group.content, profileValues || {});
+  const notChecked = [];
+  const ordered = [...rows].sort((a, b) => a.row.userId.localeCompare(b.row.userId));
+  for (const { row, group, payslip, employeeInputs } of ordered) {
+    if (!payslip) {
+      notChecked.push({ userId: row.userId, name: row.name, sourceKey: group.sourceKey });
+      continue;
+    }
+    const { runInputs, notes } = mapping.runInputsFromPayslip(payslip, group.content);
     const result = calculate({
       template: group.content,
-      employeeInputs,
+      employeeInputs: { ...(employeeInputs || {}) },
       runInputs,
       period: { year: payslip.payPeriod?.year, month: payslip.payPeriod?.month },
     });
@@ -455,23 +483,32 @@ function reconcileRows({ rows, templates, period }) {
       legacy: comparison.legacy,
       template: comparison.template,
       differences: comparison.differences,
-      notes: unmapped,
+      notes,
     });
   }
+  const noHistory = !period;
   const verified = new Set(results.map((result) => result.sourceKey));
-  const unverifiedTemplates = templates
+  const unverifiedTemplates = noHistory ? [] : templates
     .filter((template) => template.employees > 0 && !verified.has(template.sourceKey))
     .map((template) => ({ sourceKey: template.sourceKey, name: template.name, reason: 'None of its employees has a payslip in the last locked legacy period, so it could not be checked.' }));
-  const mismatched = results.filter((result) => !result.ok).length;
+  const different = results.filter((result) => !result.ok);
+  const same = results.filter((result) => result.ok);
+  const listed = [...different, ...same].slice(0, RECONCILE_RESULTS_LIMIT);
   return {
     period: period ? { year: period.year, month: period.month, runIds: period.runIds } : null,
-    sampled: results.length,
-    matched: results.length - mismatched,
-    mismatched,
+    employees: rows.length,
+    checked: results.length,
+    matched: same.length,
+    mismatched: different.length,
+    notCheckedCount: notChecked.length,
+    notChecked: notChecked.slice(0, NOT_CHECKED_LIMIT),
     unverifiedTemplates,
-    ok: results.length > 0 && mismatched === 0 && unverifiedTemplates.length === 0,
-    results,
-    reason: !period ? 'There is no locked legacy payroll run to reconcile against.' : null,
+    noHistory,
+    ok: different.length === 0 && unverifiedTemplates.length === 0 && (noHistory || results.length > 0),
+    needsConfirmation: noHistory || notChecked.length > 0,
+    results: listed,
+    resultsTruncated: listed.length < results.length,
+    reason: noHistory ? 'There is no locked legacy payroll run to reconcile against, so nothing could be checked.' : null,
   };
 }
 
@@ -510,17 +547,20 @@ function reportOf(organizationId, plan, actor) {
 // Steps
 // ---------------------------------------------------------------------------
 
+/** The setting document, or what it would say if there is none yet. Reads only. */
+async function settingOrDefault(organizationId, deadline) {
+  const setting = await loadSetting(organizationId, deadline);
+  if (setting) return setting;
+  return { engine: await read(deadline, defaultEngine(organizationId)), revision: 0, migration: { status: 'not_started', attempt: 1 }, history: [] };
+}
+
+/** Writes nothing at all (review N1): the report is only returned. */
 async function dryRun(organizationId, actor = {}, { deadline = writeDeadline() } = {}) {
   deadline.kind = deadline.kind || KIND;
-  const setting = await ensureSetting(organizationId, deadline);
+  const setting = await settingOrDefault(organizationId, deadline);
   assertOnLegacy(setting);
   const plan = await buildPlan(organizationId, setting, deadline);
-  const report = reportOf(organizationId, plan, actor);
-  await writeNow(deadline, () => PayrollEngineSetting.updateOne(
-    { organizationId },
-    { $set: { 'migration.lastDryRun': report }, $push: pushHistory(historyEntry('dry_run', actor, report.summary.reconciliationOk ? 'reconciles' : 'needs_attention', report.summary)), $inc: { revision: 1 } },
-  ).exec());
-  return report;
+  return reportOf(organizationId, plan, actor);
 }
 
 /** Make (or find) the migrated template of a group. */
@@ -656,6 +696,26 @@ async function migratedState(organizationId, setting, deadline, session = null) 
   return { templates, userIds: [...userIds].sort() };
 }
 
+/** Every profile on one of `templates`, with what the reconciliation and its staleness check need. */
+async function migratedProfiles(organizationId, templates, deadline, session = null) {
+  if (templates.length === 0) return [];
+  return read(deadline, PayrollProfile.find({
+    organizationId, 'payTemplate.templateId': { $in: templates.map((template) => template._id) },
+  }).select(PROFILE_FIELDS).sort({ userId: 1 }).session(session).lean());
+}
+
+/**
+ * Who is on a migrated template, on which one, at which pay setup revision.
+ * Any pay setup change (an input edited, someone put on or taken off) changes
+ * it, so a reconciliation made before the change is stale (review B3).
+ */
+function inputsDigestOf(profiles) {
+  const rows = profiles
+    .map((profile) => `${profile.userId}|${String(profile.payTemplate?.templateId || '')}|${Number(profile.paySetupRevision || 0)}`)
+    .sort();
+  return crypto.createHash('sha256').update(rows.join('\n')).digest('hex');
+}
+
 async function reconcile(organizationId, actor = {}, { deadline = writeDeadline() } = {}) {
   deadline.kind = deadline.kind || KIND;
   const { setting, token } = await claimLease(organizationId, 'reconcile', deadline);
@@ -664,13 +724,12 @@ async function reconcile(organizationId, actor = {}, { deadline = writeDeadline(
     if (!['applied', 'reconciled', 'mismatch'].includes(setting.migration?.status)) {
       throw new PayrollMigrationError(409, 'PAYROLL_MIGRATION_NOT_APPLIED', 'Apply the migration before reconciling it.');
     }
-    const { templates, userIds: assignedUserIds } = await migratedState(organizationId, setting, deadline);
+    const { templates } = await migratedState(organizationId, setting, deadline);
     const period = await lastLegacyPeriod(organizationId, deadline);
     const payslips = await legacyPayslipsOf(organizationId, period, deadline);
     const sourceByTemplate = new Map(templates.map((template) => [String(template._id), template.migrationSourceKey]));
-    const profiles = assignedUserIds.length > 0
-      ? await read(deadline, PayrollProfile.find({ organizationId, userId: { $in: assignedUserIds } }).select(PROFILE_FIELDS).lean())
-      : [];
+    // Every employee on a migrated template (whoever put them there), with the inputs stored for them.
+    const profiles = await migratedProfiles(organizationId, templates, deadline);
 
     // Rebuild each template's tax codes from its own lines (HR may have edited it).
     const groups = new Map();
@@ -685,7 +744,7 @@ async function reconcile(organizationId, actor = {}, { deadline = writeDeadline(
       const group = groups.get(templateId);
       if (!group) continue;
       employeesByTemplate.set(templateId, (employeesByTemplate.get(templateId) || 0) + 1);
-      rows.push({ row: { userId: profile.userId, name: employeeName(profile) }, group, payslip: payslips.get(profile.userId), profileValues: plainInputs(profile.payInputs) });
+      rows.push({ row: { userId: profile.userId, name: employeeName(profile) }, group, payslip: payslips.get(profile.userId), employeeInputs: plainInputs(profile.payInputs) });
     }
     const templateRows = templates.map((template) => ({
       sourceKey: sourceByTemplate.get(String(template._id)), name: template.name, employees: employeesByTemplate.get(String(template._id)) || 0,
@@ -696,17 +755,34 @@ async function reconcile(organizationId, actor = {}, { deadline = writeDeadline(
       at: new Date().toISOString(),
       by: actor.name || actor.userId || null,
       templateVersions: templates.map((template) => ({ templateId: String(template._id), version: template.version, name: template.name })),
+      inputsDigest: inputsDigestOf(profiles),
     };
     await finishStep(organizationId, token, deadline, {
       $set: { 'migration.status': reconciliation.ok ? 'reconciled' : 'mismatch', 'migration.reconciliation': reconciliation },
       $push: pushHistory(historyEntry('reconcile', actor, reconciliation.ok ? 'reconciled' : 'mismatch', {
-        sampled: reconciliation.sampled, mismatched: reconciliation.mismatched, unverifiedTemplates: reconciliation.unverifiedTemplates.length,
+        checked: reconciliation.checked,
+        mismatched: reconciliation.mismatched,
+        notChecked: reconciliation.notCheckedCount,
+        noHistory: reconciliation.noHistory,
+        unverifiedTemplates: reconciliation.unverifiedTemplates.length,
       })),
     });
     return reconciliation;
   } catch (error) {
     await releaseLease(organizationId, token, deadline);
     throw error;
+  }
+}
+
+async function assertNoOpenTemplateRuns(organizationId, templateIds, session) {
+  if (templateIds.length === 0) return;
+  const openRuns = await PayrollRun.find({
+    organizationId, engine: 'templates', status: { $in: OPEN_TEMPLATE_RUN_STATUSES }, 'payTemplateRefs.templateId': { $in: templateIds },
+  }).select('runNumber status payPeriod.month payPeriod.year').limit(20).session(session).lean();
+  if (openRuns.length > 0) {
+    throw new PayrollMigrationError(409, 'PAYROLL_MIGRATION_OPEN_RUNS',
+      'Some pay template runs still use the migrated templates. Cancel them before undoing the migration.',
+      { runs: openRuns.map((run) => ({ runId: String(run._id), runNumber: run.runNumber || null, status: run.status, period: run.payPeriod })) });
   }
 }
 
@@ -720,25 +796,24 @@ async function abort(organizationId, actor = {}, { deadline = writeDeadline() } 
     }
     const migrated = await migratedState(organizationId, setting, deadline);
     const templateIds = migrated.templates.map((template) => template._id);
-    const openRuns = templateIds.length > 0 ? await read(deadline, PayrollRun.find({
-      organizationId, engine: 'templates', status: { $in: OPEN_TEMPLATE_RUN_STATUSES }, 'payTemplateRefs.templateId': { $in: templateIds },
-    }).select('runNumber status payPeriod.month payPeriod.year').limit(20).lean()) : [];
-    if (openRuns.length > 0) {
-      throw new PayrollMigrationError(409, 'PAYROLL_MIGRATION_OPEN_RUNS',
-        'Some pay template runs still use the migrated templates. Cancel them before undoing the migration.',
-        { runs: openRuns.map((run) => ({ runId: String(run._id), runNumber: run.runNumber || null, status: run.status, period: run.payPeriod })) });
-    }
 
     // Take off only the employees the migration put on, and only while they are still on a migrated template.
     const idSet = new Set(templateIds.map(String));
     const profiles = await read(deadline, PayrollProfile.find({
       organizationId, userId: { $in: migrated.userIds }, 'payTemplate.templateId': { $in: templateIds },
     }).select(PROFILE_FIELDS).lean());
+    // At least one transaction, even with nobody to take off, so the open-run check always runs in one.
+    const batches = [];
+    for (let index = 0; index < profiles.length; index += ASSIGN_BATCH) batches.push(profiles.slice(index, index + ASSIGN_BATCH).map((profile) => profile.userId));
+    if (batches.length === 0) batches.push([]);
     let unassigned = 0;
-    for (let index = 0; index < profiles.length; index += ASSIGN_BATCH) {
-      const batchIds = profiles.slice(index, index + ASSIGN_BATCH).map((profile) => profile.userId);
+    for (const batchIds of batches) {
       unassigned += await inTransaction(deadline, KIND, async (session, beforeWrite) => {
         await touchGuards(organizationId, templateIds, session, 'legacy-migration-abort');
+        // Inside the transaction, after the guards (review nit): a template run
+        // made at the same moment conflicts instead of slipping past this check.
+        await assertNoOpenTemplateRuns(organizationId, templateIds, session);
+        if (batchIds.length === 0) return 0;
         const fresh = await PayrollProfile.find({ organizationId, userId: { $in: batchIds } }).select(PROFILE_FIELDS).session(session).lean();
         const now = new Date();
         const plans = fresh.filter((profile) => idSet.has(String(profile.payTemplate?.templateId || ''))).map((profile) => ({
@@ -838,6 +913,10 @@ async function switchBlockers(organizationId, setting, deadline, session = null)
     if (changed.length > 0 || now.size !== (reconciliation.templateVersions || []).length) {
       blockers.push({ code: 'RECONCILIATION_STALE', message: `${changed.map((item) => `“${item.name}”`).join(', ') || 'A migrated template'} changed after the reconciliation. Reconcile again.` });
     }
+    const profiles = await migratedProfiles(organizationId, templates, deadline, session);
+    if (inputsDigestOf(profiles) !== reconciliation.inputsDigest) {
+      blockers.push({ code: 'RECONCILIATION_STALE', message: 'An employee’s pay setup on a migrated template changed after the reconciliation. Reconcile again.' });
+    }
     const period = await lastLegacyPeriod(organizationId, deadline, session);
     if (!samePeriod(period, reconciliation.period)) {
       blockers.push({ code: 'RECONCILIATION_STALE', message: 'A legacy payroll run was locked or retracted after the reconciliation. Reconcile again.' });
@@ -848,13 +927,22 @@ async function switchBlockers(organizationId, setting, deadline, session = null)
   }
   const inFlight = await inFlightLegacy(organizationId, deadline, session);
   if (inFlight.runs.length > 0 || inFlight.cycles.length > 0) {
-    blockers.push({ code: 'LEGACY_IN_FLIGHT', message: `${inFlight.runs.length + inFlight.cycles.length} legacy payroll ${inFlight.runs.length + inFlight.cycles.length === 1 ? 'run is' : 'runs are'} not finished. Mark them paid or cancel them first.` });
+    blockers.push({ code: 'LEGACY_IN_FLIGHT', message: `${inFlight.runs.length + inFlight.cycles.length} legacy payroll ${inFlight.runs.length + inFlight.cycles.length === 1 ? 'run is' : 'runs are'} not finished. Finalize or retract ${inFlight.runs.length + inFlight.cycles.length === 1 ? 'it' : 'them'} first.` });
   }
   const unassigned = await employeesWithoutTemplate(organizationId, deadline, session);
   if (unassigned > 0) {
     blockers.push({ code: 'EMPLOYEES_WITHOUT_TEMPLATE', message: `${unassigned} active ${unassigned === 1 ? 'employee has' : 'employees have'} no pay template. Put them on one (apply again, or in Pay setup) first.` });
   }
   return { blockers, inFlight, unassigned };
+}
+
+/** What the owner confirms when part of the organization could not be checked (reviews S2, S3). */
+function unreconciledMessage(reconciliation) {
+  if (reconciliation.noHistory) {
+    return 'There is no locked legacy payroll run to check the templates against. Confirm that you have checked them yourself, then switch.';
+  }
+  const count = reconciliation.notCheckedCount || 0;
+  return `${count} ${count === 1 ? 'employee has' : 'employees have'} no payslip in the last locked legacy run, so their pay was not checked. Confirm that you have checked ${count === 1 ? 'it' : 'them'} yourself, then switch.`;
 }
 
 async function switchEngine(organizationId, actor = {}, body = {}, { deadline = writeDeadline() } = {}) {
@@ -872,9 +960,19 @@ async function switchEngine(organizationId, actor = {}, body = {}, { deadline = 
     if (setting.revision !== expectedRevision) {
       throw new PayrollMigrationError(409, 'PAYROLL_SWITCH_STALE', 'The migration changed since you opened this page. Reload it, check the reconciliation, and switch again.', { currentRevision: setting.revision });
     }
+    // Touch the migrated templates' guards before reading what depends on them
+    // (review N3): a pay setup change on them committing meanwhile conflicts.
+    const migrated = await migratedState(organizationId, setting, deadline, session);
+    await touchGuards(organizationId, migrated.templates.map((template) => template._id), session, 'engine-switch');
     const { blockers } = await switchBlockers(organizationId, setting, deadline, session);
     if (blockers.length > 0) {
       throw new PayrollMigrationError(409, 'PAYROLL_SWITCH_BLOCKED', blockers[0].message, { blockers });
+    }
+    const reconciliation = setting.migration.reconciliation || {};
+    if (reconciliation.needsConfirmation && body.confirmUnreconciled !== true) {
+      throw new PayrollMigrationError(409, 'PAYROLL_SWITCH_CONFIRM_UNRECONCILED', unreconciledMessage(reconciliation), {
+        blockers: [{ code: 'CONFIRM_UNRECONCILED', message: unreconciledMessage(reconciliation) }],
+      });
     }
     const now = new Date();
     beforeWrite();
@@ -884,8 +982,12 @@ async function switchEngine(organizationId, actor = {}, body = {}, { deadline = 
         $set: { engine: 'templates', 'migration.status': 'switched', switchedAt: now, switchedBy: actor.userId || null, switchedByName: actor.name || '' },
         $inc: { revision: 1 },
         $push: pushHistory(historyEntry('switch', actor, 'switched', {
-          reconciledAt: setting.migration.reconciliation?.at || null,
-          templates: (setting.migration.templates || []).map((item) => item.name),
+          reconciledAt: reconciliation.at || null,
+          templates: migrated.templates.map((template) => template.name),
+          checked: reconciliation.checked ?? null,
+          ...(reconciliation.needsConfirmation ? {
+            confirmedUnreconciled: true, noHistory: Boolean(reconciliation.noHistory), notChecked: reconciliation.notCheckedCount || 0,
+          } : {}),
         })),
       },
       { session },
@@ -910,6 +1012,8 @@ async function status(organizationId, actor = {}) {
   const { blockers, inFlight, unassigned } = await switchBlockers(organizationId, view, deadline);
   const { templates, userIds } = await migratedState(organizationId, view, deadline);
   const migration = view.migration || {};
+  const canManage = Boolean(actor.isOwner);
+  const reconciliation = migration.reconciliation || null;
   return {
     organizationId,
     engine,
@@ -924,16 +1028,33 @@ async function status(organizationId, actor = {}) {
         templateId: String(template._id), name: template.name, version: template.version, status: template.status,
       })),
       assignedCount: userIds.length,
-      lastDryRun: migration.lastDryRun || null,
-      lastApply: migration.lastApply || null,
-      reconciliation: migration.reconciliation || null,
+      lastApply: migration.lastApply ? applyView(migration.lastApply, canManage) : null,
+      reconciliation: reconciliation ? reconciliationView(reconciliation, canManage) : null,
       lastAbort: migration.lastAbort || null,
     },
     checks: { inFlight, employeesWithoutTemplate: unassigned, blockers: engine === 'templates' ? [] : blockers },
     canSwitch: engine === 'legacy' && blockers.length === 0,
+    confirmation: engine === 'legacy' && reconciliation?.ok && reconciliation.needsConfirmation
+      ? { required: true, message: unreconciledMessage(reconciliation) } : { required: false, message: null },
     history: (view.history || []).slice(-30).reverse(),
-    actor: { canManage: Boolean(actor.isOwner) },
+    actor: { canManage },
   };
+}
+
+/**
+ * The reconciliation as the status shows it. Only the owner, who runs the
+ * steps, sees per-employee rows and pay amounts; HR following along sees the
+ * counts and template names (review N9).
+ */
+function reconciliationView(reconciliation, canManage) {
+  if (canManage) return reconciliation;
+  const { results, notChecked, inputsDigest, ...counts } = reconciliation;
+  return { ...counts, results: [], notChecked: [], detailHidden: true };
+}
+
+function applyView(lastApply, canManage) {
+  if (canManage) return lastApply;
+  return { ...lastApply, cannotAssign: [], cannotAssignCount: (lastApply.cannotAssign || []).length, detailHidden: true };
 }
 
 module.exports = {

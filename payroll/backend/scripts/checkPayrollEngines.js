@@ -15,6 +15,8 @@
  * is still on legacy, 2 when the check could not run.
  */
 const { MongoClient } = require('mongoose').mongo;
+// The same default rule as the app (no models: plain filters).
+const { legacyRunFilter, legacyProfileFilter, engineFrom } = require('../services/payrollEngineRule');
 
 async function enginesOf(db) {
   const settings = await db.collection('payrollenginesettings')
@@ -32,12 +34,10 @@ async function enginesOf(db) {
       rows.push({ organizationId, engine: setting.engine, source: 'setting', migration: setting.migration?.status || 'not_started', switchedAt: setting.switchedAt || null });
       continue;
     }
-    const legacyRun = await db.collection('payrollruns').findOne({ organizationId, engine: { $ne: 'templates' } }, { projection: { _id: 1 } });
-    const legacyProfile = legacyRun ? null : await db.collection('payrollprofiles').findOne({
-      organizationId, basicSalary: { $gt: 0 }, status: { $ne: 'terminated' },
-      $or: [{ 'payTemplate.templateId': null }, { 'payTemplate.templateId': { $exists: false } }],
-    }, { projection: { _id: 1 } });
-    rows.push({ organizationId, engine: legacyRun || legacyProfile ? 'legacy' : 'templates', source: 'default', migration: 'not_started', switchedAt: null });
+    const legacyRun = await db.collection('payrollruns').findOne(legacyRunFilter(organizationId), { projection: { _id: 1 } });
+    const legacyProfile = legacyRun ? null : await db.collection('payrollprofiles').findOne(legacyProfileFilter(organizationId), { projection: { _id: 1 } });
+    const engine = engineFrom({ hasLegacyRun: Boolean(legacyRun), hasLegacyProfile: Boolean(legacyProfile) });
+    rows.push({ organizationId, engine, source: 'default', migration: 'not_started', switchedAt: null });
   }
   return rows;
 }

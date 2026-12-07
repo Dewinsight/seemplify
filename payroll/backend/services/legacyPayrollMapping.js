@@ -13,10 +13,10 @@
  * 2. inputsFromProfile(): one employee's legacy setup (basic salary,
  *    allowances by type, recurring deductions, tax fields) as that template's
  *    pay inputs, for the assignment.
- * 3. inputsFromPayslip() + compareToLegacy(): the pay actually on an employee's
- *    last legacy payslip as template inputs, and the template's result for
- *    those inputs compared with that payslip's net pay, PAYE and employer
- *    cost, in kobo. This is the reconciliation.
+ * 3. runInputsFromPayslip() + compareToLegacy(): the reconciliation. The
+ *    template runs on the inputs the migration stored for the employee, plus
+ *    the one-off pay on their last legacy payslip as run inputs; its net pay,
+ *    PAYE and employer cost are compared with that payslip's, in kobo.
  *
  * The tax component uses the legacy engine's own method: 'annualized'
  * (this period x 12 through the annual bands, / 12). Changing it to
@@ -40,10 +40,13 @@ const ROUND_KOBO = Object.freeze({ unit: 0.01, mode: 'half_up' });
 const LOCKED_LEGACY_RUN_STATUSES = Object.freeze(['approved', 'exported', 'processing_payment', 'partially_paid', 'paid']);
 const LOCKED_LEGACY_PAYSLIP_STATUSES = Object.freeze(['approved', 'exported', 'processing', 'paid', 'disputed']);
 // Legacy runs that are not finished. Any of these blocks the switch (spec 11):
-// pay them or cancel them first.
+// finalize or retract them first. A legacy run ends at 'exported' (finalize).
+// No legacy path moves a run to 'paid', 'processing_payment' or
+// 'partially_paid' (process-payment is finalize under another name), so a
+// run in any of those is finished too.
 const IN_FLIGHT_LEGACY_RUN_STATUSES = Object.freeze([
   'draft', 'calculating', 'calculated', 'pending_review', 'pending_approval', 'approved',
-  'finalizing', 'retracting', 'processing_payment', 'exported', 'partially_paid',
+  'finalizing', 'retracting',
 ]);
 const IN_FLIGHT_CYCLE_STATUSES = Object.freeze([
   'calculating', 'needs_attention', 'calculated', 'pending_approval', 'releasing', 'release_failed', 'partially_failed',
@@ -513,46 +516,39 @@ function isStatutoryDeduction(deduction) {
 }
 
 /**
- * The pay on a legacy payslip as the template's inputs:
- * { employeeInputs, runInputs, unmapped }. Statutory deductions and tax are
- * left out: the template works them out, which is what is being checked.
- * Employee inputs the payslip does not show (annual rent, additional
- * withholding) come from `profileValues`, the profile mapping.
+ * What the reconciliation takes from a legacy payslip: { runInputs, notes }.
+ * Only one-off pay (approved compensation requests, arrears) becomes a run
+ * input (`bonus`). Everything recurring comes from the inputs the migration
+ * stored for the employee, never from the payslip: rebuilding them from the
+ * payslip would make a wrong stored input (a basic of 0, a wrong deduction
+ * rate) reconcile anyway. `notes` name pay on the payslip the template
+ * cannot reproduce; the comparison shows whether it mattered.
  */
-function inputsFromPayslip(payslip, content, profileValues = {}) {
+function runInputsFromPayslip(payslip, content) {
   const keys = inputKeys(content);
-  const unmapped = [];
-  const money = new Map();
+  const notes = [];
+  let oneOff = 0n;
   for (const item of payslip.earnings || []) {
     const amount = toMinor(item.amount);
     const taxableAmount = item.taxableAmount === null || item.taxableAmount === undefined ? amount : toMinor(item.taxableAmount);
     if (item.taxable === false || taxableAmount !== amount || item.cashPayable === false || NOT_PLAIN_CASH_EARNINGS.has(item.type)) {
-      unmapped.push({ code: 'EARNING_NOT_PLAIN', message: `"${item.name || item.type}" on the legacy payslip is non-taxable, partly taxable or non-cash.` });
+      notes.push({ code: 'EARNING_NOT_PLAIN', message: `"${item.name || item.type}" on the legacy payslip is non-taxable, partly taxable or non-cash.` });
     }
-    const key = EARNING_INPUT[item.type] || (ONE_OFF_EARNINGS.has(item.type) ? 'bonus' : 'other_allowance');
-    addMinor(money, key, amount);
+    if (ONE_OFF_EARNINGS.has(item.type)) oneOff += amount;
   }
   for (const item of payslip.deductions || []) {
     if (item.type === 'income_tax' || isStatutoryDeduction(item)) continue;
-    const key = deductionKey(item.metadata?.originalType || item.type);
-    if (!keys.has(key)) {
-      unmapped.push({ code: 'DEDUCTION_NOT_IN_TEMPLATE', message: `"${item.name || item.type}" on the legacy payslip has no matching line in the template.` });
-      continue;
+    if (!keys.has(deductionKey(item.metadata?.originalType || item.type))) {
+      notes.push({ code: 'DEDUCTION_NOT_IN_TEMPLATE', message: `"${item.name || item.type}" on the legacy payslip has no matching line in the template.` });
     }
-    addMinor(money, key, toMinor(item.amount));
   }
   const runScope = new Set((content.inputs || []).filter((def) => def.scope === 'run').map((def) => def.key));
-  const employeeInputs = {};
   const runInputs = {};
-  for (const [key, minor] of money) {
-    if (!keys.has(key)) continue;
-    (runScope.has(key) ? runInputs : employeeInputs)[key] = moneyString(minor);
+  if (oneOff > 0n) {
+    if (runScope.has('bonus')) runInputs.bonus = moneyString(oneOff);
+    else notes.push({ code: 'ONE_OFF_NOT_IN_TEMPLATE', message: 'One-off pay on the legacy payslip has no bonus run input in the template.' });
   }
-  for (const key of ['annual_rent', 'additional_withholding']) {
-    if (keys.has(key) && profileValues[key] !== undefined) employeeInputs[key] = profileValues[key];
-  }
-  if (employeeInputs.basic === undefined) employeeInputs.basic = '0.00';
-  return { employeeInputs, runInputs, unmapped };
+  return { runInputs, notes };
 }
 
 /** Net pay, income tax and employer cost on a legacy payslip, in kobo. */
@@ -606,7 +602,7 @@ function compareToLegacy(payslip, result, taxCodes) {
 module.exports = {
   templateFromLegacy,
   inputsFromProfile,
-  inputsFromPayslip,
+  runInputsFromPayslip,
   compareToLegacy,
   legacyFigures,
   templateFigures,

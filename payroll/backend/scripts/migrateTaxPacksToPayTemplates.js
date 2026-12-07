@@ -21,9 +21,15 @@
  * action in the app (Settings -> Move to Pay templates), so it is tied to a
  * Seemplify Identity owner and audited with their name.
  *
- * Reads MONGODB_URI. Options: --report-dir <dir> (default ./migration-reports),
- * --timeout-ms <ms> per step (default 60000). Writes need a replica set in
- * production (each batch is one transaction).
+ * Reads MONGODB_URI. Options:
+ *   --report-dir <dir>: where reports go. Default: <system temp>/seemplify-
+ *       migration-reports. Reports hold salary data, so a directory inside a
+ *       git checkout is refused, and files are written readable by their
+ *       owner only (0600; the directory 0700).
+ *   --timeout-ms <ms>: per step, 1000 to 60000 (default 60000). A step never
+ *       runs longer than its 60 s lease, so another step cannot start while it
+ *       still writes.
+ * Writes need a replica set in production (each batch is one transaction).
  *
  * Exit codes: 0 done and reconciles; 1 done but needs attention (a mismatch,
  * an employee who cannot be assigned, unfinished legacy runs); 2 could not run.
@@ -31,12 +37,17 @@
  * Never changes or deletes a legacy run, payslip, salary field or tax pack.
  */
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+
+const DEFAULT_REPORT_DIR = path.join(os.tmpdir(), 'seemplify-migration-reports');
+// The migration step lease (PayrollMigrationService LEASE_MS): a step may not outlive it.
+const MAX_TIMEOUT_MS = 60 * 1000;
 
 const ACTOR = Object.freeze({ userId: 'migration-script', name: 'Migration script (command line)' });
 
 function parseArgs(argv) {
-  const args = { orgs: [], all: false, step: 'dry-run', reportDir: path.resolve(process.cwd(), 'migration-reports'), limit: undefined, timeoutMs: 60000 };
+  const args = { orgs: [], all: false, step: 'dry-run', reportDir: DEFAULT_REPORT_DIR, limit: undefined, timeoutMs: 60000 };
   const steps = { '--apply': 'apply', '--reconcile': 'reconcile', '--abort': 'abort', '--dry-run': 'dry-run' };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -55,7 +66,21 @@ function parseArgs(argv) {
   if (!args.all && args.orgs.length === 0) throw new Error('Name at least one --org, or --all for a dry run of every organization.');
   if (args.all && args.step !== 'dry-run') throw new Error('--all is for dry runs only: apply, reconcile and abort go one organization at a time.');
   if (!Number.isFinite(args.timeoutMs) || args.timeoutMs < 1000) throw new Error('--timeout-ms must be at least 1000.');
+  if (args.timeoutMs > MAX_TIMEOUT_MS) throw new Error(`--timeout-ms can be at most ${MAX_TIMEOUT_MS} (a step may not outlive its lease).`);
+  const checkout = gitCheckoutOf(args.reportDir);
+  if (checkout) throw new Error(`--report-dir is inside the git checkout ${checkout}. Reports hold salary data: write them outside any repository.`);
   return args;
+}
+
+/** The git checkout that contains `dir` (a .git file or folder above it), or null. */
+function gitCheckoutOf(dir) {
+  let current = path.resolve(dir);
+  for (;;) {
+    if (fs.existsSync(path.join(current, '.git'))) return current;
+    const parent = path.dirname(current);
+    if (parent === current) return null;
+    current = parent;
+  }
 }
 
 const money = (value) => (value === undefined || value === null ? '' : String(value));
@@ -98,8 +123,11 @@ function renderMarkdown(report, step) {
   if (reconciliation) {
     lines.push('## Reconciliation against the last locked legacy run', '');
     if (reconciliation.reason) lines.push(reconciliation.reason, '');
-    lines.push(`Period: ${reconciliation.period ? `${reconciliation.period.year}-${String(reconciliation.period.month).padStart(2, '0')}` : 'none'}. Checked ${reconciliation.sampled}, matched ${reconciliation.matched}, different ${reconciliation.mismatched}. ${reconciliation.ok ? 'Reconciles to the kobo.' : 'Does NOT reconcile: the organisation cannot be switched.'}`, '');
+    lines.push(`Period: ${reconciliation.period ? `${reconciliation.period.year}-${String(reconciliation.period.month).padStart(2, '0')}` : 'none'}. Checked ${reconciliation.checked} of ${reconciliation.employees}, matched ${reconciliation.matched}, different ${reconciliation.mismatched}. ${reconciliation.ok ? 'Reconciles to the kobo.' : 'Does NOT reconcile: the organisation cannot be switched.'}`, '');
     for (const template of reconciliation.unverifiedTemplates || []) lines.push(`- Not verified: ${template.name}. ${template.reason}`);
+    if (reconciliation.notCheckedCount > 0) {
+      lines.push(`- Not checked (no payslip in that run, the owner confirms them at the switch): ${reconciliation.notCheckedCount} employee(s)${(reconciliation.notChecked || []).length > 0 ? `: ${reconciliation.notChecked.map((row) => row.name).join(', ')}` : ''}.`);
+    }
     const different = (reconciliation.results || []).filter((row) => !row.ok);
     if (different.length > 0) {
       lines.push('', '| Employee | What | Legacy | Template | Difference |', '|---|---|---|---|---|');
@@ -120,13 +148,16 @@ function renderMarkdown(report, step) {
   return `${lines.join('\n')}\n`;
 }
 
+/** Owner-only files (0600) in an owner-only directory (0700). Never overwrites a report. */
 function writeReport(dir, organizationId, step, report) {
-  fs.mkdirSync(dir, { recursive: true });
+  const checkout = gitCheckoutOf(dir);
+  if (checkout) throw new Error(`Refusing to write a salary report inside the git checkout ${checkout}.`);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const safeOrg = String(organizationId).replace(/[^A-Za-z0-9_-]/g, '_');
   const base = path.join(dir, `${safeOrg}-${step}-${stamp}`);
-  fs.writeFileSync(`${base}.json`, `${JSON.stringify(report, null, 2)}\n`);
-  fs.writeFileSync(`${base}.md`, renderMarkdown(report, step));
+  fs.writeFileSync(`${base}.json`, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+  fs.writeFileSync(`${base}.md`, renderMarkdown(report, step), { mode: 0o600, flag: 'wx' });
   return base;
 }
 
@@ -144,13 +175,13 @@ async function runStep(organizationId, step, args) {
   const service = require('../services/PayrollMigrationService');
   const deadline = PayTemplate.createWriteDeadline(PayTemplate.db, args.timeoutMs);
   if (step === 'dry-run') {
-    // Read-only: no setting document is made or written, unlike the app's dry run.
-    const PayrollEngineSetting = require('../models/PayrollEngineSetting');
-    const setting = await PayrollEngineSetting.findOne({ organizationId }).lean();
-    if (setting?.engine === 'templates') return { organizationId, skipped: 'Already on Pay templates.' };
-    deadline.kind = 'migration';
-    const plan = await service._internal.buildPlan(organizationId, setting, deadline);
-    return service._internal.reportOf(organizationId, plan, ACTOR);
+    // The same dry run as the app's: it writes nothing at all.
+    try {
+      return await service.dryRun(organizationId, ACTOR, { deadline });
+    } catch (error) {
+      if (error?.code === 'PAYROLL_ENGINE_ALREADY_TEMPLATES') return { organizationId, skipped: 'Already on Pay templates.' };
+      throw error;
+    }
   }
   if (step === 'apply') return service.apply(organizationId, ACTOR, { deadline, limit: args.limit });
   if (step === 'reconcile') return service.reconcile(organizationId, ACTOR, { deadline });
@@ -203,4 +234,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseArgs, renderMarkdown, needsAttention, main };
+module.exports = { parseArgs, renderMarkdown, needsAttention, writeReport, gitCheckoutOf, main, DEFAULT_REPORT_DIR };

@@ -10,6 +10,8 @@ type ConfirmDialogProps = {
   cancelLabel: string;
   tone?: 'danger' | 'neutral';
   busy?: boolean;
+  /** Keeps the confirm button disabled, e.g. until a required checkbox is ticked. */
+  confirmDisabled?: boolean;
   onConfirm?: () => void;
   onClose: () => void;
 };
@@ -19,7 +21,7 @@ type ConfirmDialogProps = {
  * page behind it inert and closes on Escape. Focus returns to the opener.
  */
 export default function ConfirmDialog({
-  open, title, children, confirmLabel, cancelLabel, tone = 'danger', busy = false, onConfirm, onClose,
+  open, title, children, confirmLabel, cancelLabel, tone = 'danger', busy = false, confirmDisabled = false, onConfirm, onClose,
 }: ConfirmDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -65,7 +67,7 @@ export default function ConfirmDialog({
               <button
                 type="button"
                 onClick={onConfirm}
-                disabled={busy}
+                disabled={busy || confirmDisabled}
                 className={`inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 disabled:opacity-60 ${tone === 'danger'
                   ? 'bg-red-500 text-zinc-950 hover:bg-red-400 focus-visible:ring-red-300'
                   : 'bg-amber-500 text-zinc-950 hover:bg-amber-400 focus-visible:ring-amber-300'}`}

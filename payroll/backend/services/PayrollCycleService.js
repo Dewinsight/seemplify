@@ -12,6 +12,7 @@ const organizationCurrencyService = require('./OrganizationCurrencyService');
 const currencyService = require('./CurrencyService');
 const payrollFinalizationService = require('./PayrollFinalizationService');
 const payrollRetractionService = require('./PayrollRetractionService');
+const { createLegacyRun } = require('./payrollEngine');
 
 function cycleError(message, statusCode = 400, code = 'PAYROLL_CYCLE_INVALID', details) {
   const error = new Error(message);
@@ -72,6 +73,11 @@ class PayrollCycleService {
   constructor(dependencies = {}) {
     this.PayrollCycle = dependencies.PayrollCycle || PayrollCycle;
     this.PayrollRun = dependencies.PayrollRun || PayrollRun;
+    // SS-16 phase 6 (review S1): a new legacy run is inserted only while the
+    // organization is on legacy, in the same write. An injected PayrollRun
+    // (unit tests) is used as it is.
+    this.legacyRunGuard = dependencies.legacyRunGuard
+      || (dependencies.PayrollRun ? (organizationId, persist) => persist(null) : createLegacyRun);
     this.PayrollApprovalPolicy = dependencies.PayrollApprovalPolicy || PayrollApprovalPolicy;
     this.PayrollProfile = dependencies.PayrollProfile || PayrollProfile;
     this.engine = dependencies.engine || new PayrollEngineService();
@@ -235,6 +241,12 @@ class PayrollCycleService {
     return { cycle: await this.get(cycle._id, actor.organizationId), idempotent: false };
   }
 
+  createLegacyRun(organizationId, doc) {
+    return this.legacyRunGuard(organizationId, (session) => (session
+      ? this.PayrollRun.create([doc], { session }).then(([created]) => created)
+      : this.PayrollRun.create(doc)));
+  }
+
   async calculatePending(cycle, input, actor) {
     for (const child of cycle.childRuns) {
       if (child.payrollRunId && child.status !== 'failed') continue;
@@ -245,7 +257,7 @@ class PayrollCycleService {
         let run = child.payrollRunId ? await this.PayrollRun.findOne({ _id: child.payrollRunId, organizationId: actor.organizationId }) : null;
         if (!run) {
           const runNumber = await this.PayrollRun.generateRunNumber(actor.organizationId, cycle.payPeriod.year, cycle.payPeriod.month);
-          run = await this.PayrollRun.create({
+          run = await this.createLegacyRun(actor.organizationId, {
             runNumber,
             organizationId: actor.organizationId,
             cycleId: cycle._id,

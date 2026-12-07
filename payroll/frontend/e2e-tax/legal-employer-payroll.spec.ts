@@ -263,51 +263,21 @@ test('keeps every payroll jurisdiction in the ready list and moves non-runnable 
   await expect(readyList.first()).toContainText('Nigeria statutory platform release');
 });
 
-test('creates an editable organization copy of a protected platform pack', async ({ page, request }) => {
+// SS-16 phase 6 review N8: tax packs can no longer be published, so Tax Rules
+// (legacy) makes nothing new: no jurisdiction drafts, copies or draft versions.
+test('Tax Rules (legacy) is read-only: no new jurisdiction, copy or draft version', async ({ page, request }) => {
   await page.goto('/admin/settings/tax');
   await dismissPageGuide(page);
 
+  await expect(page.getByRole('note').filter({ hasText: 'new packs, copies and draft versions can no longer be made here' })).toBeVisible();
   await page.getByRole('button', { name: /Nigeria statutory platform release/i }).click();
   await expect(page.getByPlaceholder('Display name')).toBeDisabled();
-  await page.getByRole('button', { name: 'Customize editable copy' }).click();
-
-  await expect(page.getByPlaceholder('Display name')).toBeEnabled();
-  await expect(page.getByPlaceholder('Display name')).toHaveValue('Nigeria statutory platform release Override');
-  await page.getByText('Advanced rule definition', { exact: true }).click();
-  await expect(page.locator('details').filter({ hasText: 'Advanced rule definition' }).getByLabel('Rule type').first()).toBeEnabled();
+  for (const name of ['New jurisdiction', 'Clone selected', 'Customize copy', 'Customize editable copy', 'New Draft Version', 'Create blocked draft']) {
+    await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+  }
 
   const logged = await requests(request);
-  expect(logged).toContainEqual(expect.objectContaining({
-    method: 'POST',
-    path: '/payroll/tax/jurisdictions',
-    body: expect.objectContaining({ cloneFromId: 'tax-ng-platform' }),
-  }));
-});
-
-test('creates a new governed jurisdiction draft from the global backlog', async ({ page, request }) => {
-  await page.goto('/admin/settings/tax');
-  await dismissPageGuide(page);
-
-  await page.getByRole('button', { name: 'New jurisdiction' }).click();
-  await page.getByLabel('Rollout backlog item').selectOption('GLOBAL_COUNTRY_OR_TERRITORY_PACKS:JP');
-  await page.getByLabel('Display name').fill('Japan payroll research draft');
-  await page.getByPlaceholder('ISO 4217').fill('JPY');
-  await page.getByRole('button', { name: 'Create blocked draft' }).click();
-
-  await expect(page.getByText('Created a blocked organization draft. It cannot run payroll until its legal and certification gates pass.')).toBeVisible();
-  await expect(page.getByPlaceholder('Display name')).toHaveValue('Japan payroll research draft');
-  await expect(page.getByPlaceholder('Display name')).toBeEnabled();
-
-  const logged = await requests(request);
-  expect(logged).toContainEqual(expect.objectContaining({
-    method: 'POST',
-    path: '/payroll/tax/jurisdictions',
-    body: expect.objectContaining({
-      backlogReference: { groupId: 'GLOBAL_COUNTRY_OR_TERRITORY_PACKS', entryCode: 'JP' },
-      displayName: 'Japan payroll research draft',
-      version: expect.objectContaining({ calculationCurrency: 'JPY' }),
-    }),
-  }));
+  expect(logged.filter((entry: { method: string; path: string }) => entry.method === 'POST' && entry.path.startsWith('/payroll/tax/jurisdictions'))).toEqual([]);
 });
 
 test('separates Nigerian company and UK subsidiary tax presence', async ({ page }, testInfo) => {

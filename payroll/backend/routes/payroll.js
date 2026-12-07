@@ -68,7 +68,8 @@ const { emailService } = require('../services/emailService');
 
 // Helper to get user info from session
 // SS-16 phase 6: legacy run writes are refused once the organization is on Pay Templates.
-const { requireLegacyEngine } = require('../services/payrollEngine');
+const { requireLegacyEngine, requireRetractableAfterSwitch, createLegacyRun } = require('../services/payrollEngine');
+const { IN_FLIGHT_LEGACY_RUN_STATUSES } = require('../services/legacyPayrollMapping');
 
 const getUserInfo = (req) => ({
   userId: req.session?.user?.sub || req.session?.user?.id,
@@ -2021,7 +2022,9 @@ router.post('/runs', requireHRAdmin, requireLegacyEngine, async (req, res) => {
       createdByName: adminName
     });
 
-    await run.save();
+    // SS-16 phase 6 (review S1): the insert is conditional on the engine in
+    // its own write, so it cannot slip in beside a switch.
+    await createLegacyRun(organizationId, (session) => run.save(session ? { session } : undefined));
     createdRun = run;
 
     // =====================================================
@@ -2091,7 +2094,9 @@ async function refuseTemplateRun(req, res, next) {
       return res.status(400).json({ error: 'That is not a payroll run id.', code: 'INVALID_RUN_ID' });
     }
     const run = await PayrollRun.findOne({ _id: req.params.id, organizationId }).select('engine').lean();
-    if (run?.engine === 'templates') {
+    // A run that does not exist (or is another organisation's) is 404, before the engine check (QA ph6 N4).
+    if (!run) return res.status(404).json({ error: 'Payroll run not found' });
+    if (run.engine === 'templates') {
       return res.status(409).json({
         error: 'This run uses pay templates. Open it from Payroll runs or Payroll approvals.',
         code: 'PAY_RUN_TEMPLATE_ENGINE',
@@ -2489,7 +2494,7 @@ router.post('/runs/:id/process-payment', requireHRAdmin, refuseTemplateRun, requ
  *
  * Restricted to organization owner/admin only.
  */
-router.post('/runs/:id/retract', requireOrganizationAdminOnly, refuseTemplateRun, async (req, res) => {
+router.post('/runs/:id/retract', requireOrganizationAdminOnly, refuseTemplateRun, requireRetractableAfterSwitch(PayrollRun, IN_FLIGHT_LEGACY_RUN_STATUSES), async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName } = getUserInfo(req);
     const result = await retractPayrollRun(

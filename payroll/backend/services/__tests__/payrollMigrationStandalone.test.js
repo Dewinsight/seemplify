@@ -23,6 +23,8 @@ const PayrollEngineSetting = require('../../models/PayrollEngineSetting');
 const TaxJurisdictionConfig = require('../../models/TaxJurisdictionConfig');
 const taxJurisdictionService = require('../TaxJurisdictionService');
 const migration = require('../PayrollMigrationService');
+const { createLegacyRun } = require('../payrollEngine');
+const legacy = require('../../e2e/legacyLifecycle');
 
 jest.setTimeout(300000);
 
@@ -30,14 +32,22 @@ const ORG = 'org-standalone-migration';
 const OWNER = Object.freeze({ userId: 'owner-s', name: 'Owner S', organizationId: ORG, isHRAdmin: true, orgRole: 'owner', isOwner: true });
 
 let mongod;
+let history;
 
 beforeAll(async () => {
-  mongod = await MongoMemoryServer.create({ binary: { version: process.env.MONGOMS_VERSION || '8.0.28' } });
+  // The legacy finalize needs transactions: the history is made through the
+  // real routes on a throwaway replica set, then copied here unchanged.
+  history = await legacy.replicaSetHistory(async () => {
+    await taxJurisdictionService.seedGlobalDefaults();
+    await legacy.seedProfiles(ORG, [{ userId: 'syn-sa-01', name: 'Ada Fixture', basic: 500000, housing: 300000, transport: 200000, rent: 1200000 }]);
+    expect((await legacy.legacyRun(ORG, { year: 2026, month: 2, paymentDate: '2026-02-25' })).status).toBe('exported');
+  });
+  mongod = await MongoMemoryServer.create({ binary: { version: process.env.MONGOMS_VERSION || '8.0.28' }, instance: { launchTimeout: 60000 } });
   await mongoose.connect(mongod.getUri('payroll_migration_standalone_test'));
   await Promise.all([PayTemplate.init(), PayTemplateVersion.init(), PayrollProfile.init(), PayTemplateAssignmentGuard.init(),
     PayrollRun.init(), Payslip.init(), PaySetupChange.init(), PayrollEngineSetting.init(), TaxJurisdictionConfig.init()]);
   expect(await PayTemplate.supportsTransactions(PayTemplate.db)).toBe(false);
-  await taxJurisdictionService.seedGlobalDefaults();
+  await mongoose.connection.db.collection('taxjurisdictionconfigs').insertMany(history.taxjurisdictionconfigs.docs);
 });
 
 afterAll(async () => {
@@ -47,35 +57,19 @@ afterAll(async () => {
 
 beforeEach(async () => {
   const { db } = mongoose.connection;
-  for (const name of ['paytemplates', 'paytemplateversions', 'payrollprofiles', 'paytemplateassignmentguards', 'payslips',
-    'paysetupchanges', 'payrollruns', 'payrollenginesettings']) {
-    await db.collection(name).deleteMany({});
+  for (const { name } of await db.listCollections().toArray()) {
+    if (name !== 'taxjurisdictionconfigs') await db.collection(name).deleteMany({});
   }
 });
 afterEach(() => jest.restoreAllMocks());
 
-/** One employee on the NG pack, and a paid February legacy run whose payslip the legacy engine produced (see the replica-set suite). */
+/** One employee on the NG pack and a February legacy run made through the real routes, finalized (exported). */
 async function seed() {
-  const { db } = mongoose.connection;
-  await db.collection('payrollprofiles').insertOne({
-    userId: 'syn-sa-01', organizationId: ORG, basicSalary: 500000, currency: 'NGN', status: 'active', isActive: true,
-    employeeInfo: { name: 'Ada Fixture', email: 'syn-sa-01@example.test', employeeId: 'SYN-SA-01' },
-    allowances: [{ type: 'hra', name: 'Housing', amount: 300000, isActive: true }, { type: 'transport', name: 'Transport', amount: 200000, isActive: true }],
-    recurringDeductions: [],
-    taxConfig: { jurisdictionCode: 'NG', employeeTaxInputs: { annualRentPaid: 1200000 } },
-    statutoryContributions: { pensionOptIn: true },
-    paySetupRevision: 0,
-  });
-  const runId = new mongoose.Types.ObjectId();
-  await db.collection('payrollruns').insertOne({ _id: runId, organizationId: ORG, runNumber: 'SA-2026-02', status: 'paid', payPeriod: { year: 2026, month: 2 }, createdAt: new Date('2026-02-25') });
-  await db.collection('payslips').insertOne({
-    organizationId: ORG, userId: 'syn-sa-01', payrollRunId: runId, payslipNumber: 'PS-SA-1', status: 'paid', currency: 'NGN',
-    payPeriod: { year: 2026, month: 2 },
-    earnings: [{ type: 'basic', name: 'Basic Salary', amount: 500000, taxable: true }, { type: 'hra', name: 'Housing', amount: 300000, taxable: true }, { type: 'transport', name: 'Transport', amount: 200000, taxable: true }],
-    deductions: [{ type: 'pension', name: 'Employee Pension Contribution', amount: 80000, metadata: { source: 'statutory', liabilityCode: 'NG_PENSION_EMPLOYEE' } }, { type: 'income_tax', name: 'Income Tax', amount: 144500 }],
-    employerContributions: [{ type: 'pension_match', name: 'Employer Pension Contribution', amount: 100000 }],
-    earningsSummary: { grossPay: 1000000 }, netPay: 775500, createdAt: new Date('2026-02-27'),
-  });
+  await legacy.restoreHistory(history, { except: ['taxjurisdictionconfigs'] });
+  const february = await PayrollRun.findOne({ organizationId: ORG }).lean();
+  expect(february.status).toBe('exported');
+  expect(await Payslip.countDocuments({ payrollRunId: february._id })).toBe(1);
+  return { runId: String(february._id), status: february.status };
 }
 
 /** A deadline that passes the moment `model.method` is called for the `nth` time, as if the database stalled there. */
@@ -161,12 +155,37 @@ describe('a deadline that has passed: nothing more is written', () => {
     expect(after.history.some((entry) => entry.action === 'switch')).toBe(false);
   });
 
-  test('a dry run that stalls stores no report', async () => {
+  test('a dry run writes nothing, whether it stalls or finishes', async () => {
     await seed();
+    // The February legacy run made this document (its guarded insert, review S1); the dry run leaves it as it is.
+    const before = await setting();
+    expect(before).toMatchObject({ engine: 'legacy', legacyWriteSeq: 1, history: [] });
     const deadline = deadlineThatExpiresOn(Payslip, 'find', 1);
     await expect(migration.dryRun(ORG, OWNER, { deadline })).rejects.toMatchObject(UNAVAILABLE);
-    const after = await setting();
-    expect(after.migration.lastDryRun).toBeFalsy();
-    expect(after.history).toEqual([]);
+    jest.restoreAllMocks();
+    expect((await migration.dryRun(ORG, OWNER)).summary).toMatchObject({ toAssign: 1, reconciliationOk: true });
+    expect(await setting()).toEqual(before);
+  });
+});
+
+describe('S1 without transactions: a legacy run that lost the race with the switch', () => {
+  test('is cancelled and refused when the switch committed while it was inserted', async () => {
+    await seed();
+    await migration.apply(ORG, OWNER);
+    await migration.reconcile(ORG, OWNER);
+    let raced = null;
+    await expect(createLegacyRun(ORG, async () => {
+      // The switch commits after the engine check, just before this insert.
+      const { revision } = await setting();
+      await migration.switchEngine(ORG, OWNER, { confirm: true, expectedRevision: revision });
+      raced = await PayrollRun.create({
+        runNumber: 'RACE-SA', organizationId: ORG, status: 'calculating',
+        payPeriod: { type: 'monthly', year: 2026, month: 3, startDate: new Date('2026-03-01'), endDate: new Date('2026-03-31'), paymentDate: new Date('2026-03-25') },
+        createdBy: 'hr-s',
+      });
+      return raced;
+    })).rejects.toMatchObject({ code: 'PAYROLL_ENGINE_TEMPLATES' });
+    expect((await PayrollRun.findById(raced._id).lean()).status).toBe('cancelled');
+    expect((await setting()).engine).toBe('templates');
   });
 });

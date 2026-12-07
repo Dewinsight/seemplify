@@ -37,6 +37,7 @@ const MIGRATION_STATUSES = Object.freeze([
   'aborted', // the applied templates and assignments were undone
   'switched', // the organization runs on templates
 ]);
+// 'dry_run' stays readable in old documents; a dry run writes nothing now.
 const HISTORY_ACTIONS = Object.freeze(['dry_run', 'apply', 'reconcile', 'abort', 'switch']);
 
 const HistorySchema = new Schema({
@@ -58,6 +59,10 @@ const PayrollEngineSettingSchema = new Schema({
   organizationId: { type: String, required: true },
   engine: { type: String, enum: ENGINES, required: true },
   revision: { type: Number, default: 0, min: 0 },
+  // Bumped, in the same transaction, by every new legacy run (services/
+  // payrollEngine.js createLegacyRun), so a switch committing at the same
+  // moment write-conflicts with it instead of missing the run (review S1).
+  legacyWriteSeq: { type: Number, default: 0, min: 0 },
   switchedAt: { type: Date, default: null },
   switchedBy: { type: String, default: null },
   switchedByName: { type: String, default: '' },
@@ -77,7 +82,6 @@ const PayrollEngineSettingSchema = new Schema({
     templates: { type: [MigratedTemplateSchema], default: [] },
     // Who the migration put on a template (an abort takes only these off).
     assignedUserIds: { type: [String], default: [] },
-    lastDryRun: { type: Schema.Types.Mixed, default: null },
     lastApply: { type: Schema.Types.Mixed, default: null },
     reconciliation: { type: Schema.Types.Mixed, default: null },
     lastAbort: { type: Schema.Types.Mixed, default: null },

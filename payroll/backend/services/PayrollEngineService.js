@@ -33,7 +33,7 @@ const ALLOWED_DEDUCTION_TYPES = new Set([
   'other',
 ]);
 
-const { resolveEngine, assertLegacyEngine } = require('./payrollEngine');
+const { resolveEngine, assertLegacyEngine, createLegacyRun, legacyProfileScope } = require('./payrollEngine');
 
 function roundMoney(amount, precision = 2) {
   const n = Number(amount || 0);
@@ -501,8 +501,12 @@ class PayrollEngineService {
     });
 
     try {
-      await run.save();
+      // SS-16 phase 6 (review S1): the insert is conditional on the engine in its own write.
+      await createLegacyRun(organizationId, (session) => run.save(session ? { session } : undefined));
     } catch (error) {
+      if (error?.code === 'PAYROLL_ENGINE_TEMPLATES') {
+        return { skipped: true, reason: 'This organization runs payroll on Pay templates', code: 'PAYROLL_ENGINE_TEMPLATES' };
+      }
       if (error?.code === 11000) {
         return { skipped: true, reason: 'Payroll run already exists for this period' };
       }
@@ -569,9 +573,6 @@ class PayrollEngineService {
       employerEntityId: run.employerEntityId,
       isActive: true,
       'payrollFlags.includeInNextRun': true,
-      // Pay template employees are paid by pay template runs (SS-16 phase 4,
-      // review D2): a salary-profile run must never pay them as well.
-      'payTemplate.templateId': null,
       $or: [
         { basicSalary: { $gt: 0 } },
         { 'workTerms.payBasis': { $in: ['hourly', 'daily'] }, 'workTerms.rate': { $gt: 0 } },
@@ -588,6 +589,13 @@ class PayrollEngineService {
     } else {
       profileQuery.payFrequency = payPeriod.type;
     }
+    // Who a legacy run pays depends on the organization's engine (asserted
+    // legacy above), not on whether a profile has a template (SS-16 phase 6,
+    // review B2): employees the migration put on a migrated template are
+    // still paid here until the switch, so apply changes no legacy run.
+    // Employees on any other template are paid by template runs only
+    // (phase 4, review D2).
+    profileQuery.$and = [...(profileQuery.$and || []), await legacyProfileScope(organizationId)];
 
     if (Array.isArray(settings.departments) && settings.departments.length > 0) {
       profileQuery['employeeInfo.department'] = { $in: settings.departments };

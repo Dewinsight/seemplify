@@ -1,17 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Copy, ExternalLink, Loader2, LockKeyhole, Plus, RefreshCw, Save, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, LockKeyhole, Plus, RefreshCw, Save, ShieldCheck } from 'lucide-react';
 
 import {
   TaxFieldDefinition,
-  TaxJurisdictionBacklogGroup,
   TaxJurisdictionDetail,
   TaxJurisdictionVersion,
-  createTaxJurisdiction,
-  createTaxJurisdictionVersion,
   getTaxJurisdiction,
-  listTaxJurisdictionBacklog,
   listTaxJurisdictions,
   previewTaxJurisdiction,
   describeTaxFieldCurrency,
@@ -62,23 +58,6 @@ const lines = (values?: string[]) => (values || []).join('\n');
 const parseLines = (value: string) => value.split('\n').map((line) => line.trim()).filter(Boolean);
 const emptyField = (): TaxFieldDefinition => ({ key: '', label: '', type: 'text', required: false, defaultValue: '', options: [] });
 
-type NewPackDraft = {
-  backlogKey: string;
-  countryCode: string;
-  countryName: string;
-  subdivisionCode: string;
-  subdivisionName: string;
-  localityCode: string;
-  localityName: string;
-  jurisdictionLevel: 'national' | 'federal' | 'subdivision' | 'local';
-  displayName: string;
-  description: string;
-  calculationCurrency: string;
-  effectiveFrom: string;
-  coverageModulesText: string;
-  coverageExclusionsText: string;
-  provenanceReference: string;
-};
 const createDraft = (version?: TaxJurisdictionVersion | null): Draft => ({
   label: version?.label || 'Draft Version',
   effectiveFrom: dateValue(version?.effectiveFrom) || new Date().toISOString().slice(0, 10),
@@ -99,24 +78,6 @@ const createDraft = (version?: TaxJurisdictionVersion | null): Draft => ({
   notesText: (version?.notes || []).join('\n'),
   testCases: (version?.testCases || []).map((testCase) => ({ ...testCase })),
   legalOpenIssuesText: lines(version?.legalOpenIssues),
-});
-
-const createNewPackDraft = (): NewPackDraft => ({
-  backlogKey: '',
-  countryCode: '',
-  countryName: '',
-  subdivisionCode: '',
-  subdivisionName: '',
-  localityCode: '',
-  localityName: '',
-  jurisdictionLevel: 'national',
-  displayName: '',
-  description: '',
-  calculationCurrency: '',
-  effectiveFrom: new Date().toISOString().slice(0, 10),
-  coverageModulesText: 'income_tax\nstatutory_contributions',
-  coverageExclusionsText: 'uncertified_remaining_scope',
-  provenanceReference: '',
 });
 
 type TaxCatalogueKind = 'jurisdiction' | 'candidate' | 'template';
@@ -164,10 +125,7 @@ export default function TaxSettingsPage() {
     jurisdictionLevel: 'national' as NonNullable<TaxJurisdictionDetail['jurisdictionLevel']>,
     description: '',
   });
-  const [backlogGroups, setBacklogGroups] = useState<TaxJurisdictionBacklogGroup[]>([]);
-  const [showNewPackForm, setShowNewPackForm] = useState(false);
   const [showImplementationResources, setShowImplementationResources] = useState(false);
-  const [newPackDraft, setNewPackDraft] = useState<NewPackDraft>(createNewPackDraft());
   const [draft, setDraft] = useState<Draft>(createDraft());
   const [previewFields, setPreviewFields] = useState<Record<string, any>>({});
   const [previewBase, setPreviewBase] = useState({ basicSalary: 500000, grossPay: 500000, taxableIncome: 500000, payFrequency: 'monthly' });
@@ -183,19 +141,6 @@ export default function TaxSettingsPage() {
     || null;
   const canManage = selected?.scope === 'organization';
   const canEdit = canManage && selectedVersion?.status !== 'published' && selectedVersion?.status !== 'archived';
-  const newPackNeedsSubdivision = ['subdivision', 'local'].includes(newPackDraft.jurisdictionLevel);
-  const newPackNeedsLocality = newPackDraft.jurisdictionLevel === 'local';
-  const canCreateNewPack = !!(
-    newPackDraft.countryCode.trim().length === 2
-    && newPackDraft.countryName.trim()
-    && newPackDraft.displayName.trim()
-    && newPackDraft.calculationCurrency.trim().length === 3
-    && newPackDraft.effectiveFrom
-    && parseLines(newPackDraft.coverageModulesText).length
-    && parseLines(newPackDraft.coverageExclusionsText).length
-    && (!newPackNeedsSubdivision || (newPackDraft.subdivisionCode.trim() && newPackDraft.subdivisionName.trim()))
-    && (!newPackNeedsLocality || (newPackDraft.localityCode.trim() && newPackDraft.localityName.trim()))
-  );
 
   const applySelection = (next: TaxJurisdictionDetail | null) => {
     setSelected(next);
@@ -222,13 +167,9 @@ export default function TaxSettingsPage() {
     setLoading(true);
     setError('');
     try {
-      const [summaries, rolloutBacklog] = await Promise.all([
-        listTaxJurisdictions(),
-        listTaxJurisdictionBacklog().catch(() => []),
-      ]);
+      const summaries = await listTaxJurisdictions();
       const details = await Promise.all(summaries.map((summary) => getTaxJurisdiction(summary._id)));
       setJurisdictions(details);
-      setBacklogGroups(Array.isArray(rolloutBacklog) ? rolloutBacklog : []);
       const requested = new URLSearchParams(window.location.search);
       const requestedJurisdiction = details.find((item) => item._id === requested.get('jurisdiction'))
         || details.find((item) => item.countryCode === requested.get('country'));
@@ -252,93 +193,6 @@ export default function TaxSettingsPage() {
     ...current,
     fields: current.fields.map((field, fieldIndex) => fieldIndex === index ? { ...field, ...patch } : field),
   }));
-
-  const backlogEntries = backlogGroups.flatMap((group) => group.entries.map((entry) => ({
-    group,
-    entry,
-    key: `${group.id}:${entry.code}`,
-  })));
-
-  const selectBacklogEntry = (backlogKey: string) => {
-    const selectedBacklog = backlogEntries.find((item) => item.key === backlogKey);
-    if (!selectedBacklog) {
-      setNewPackDraft((current) => ({ ...createNewPackDraft(), backlogKey: '' }));
-      return;
-    }
-    const { entry, group } = selectedBacklog;
-    const defaultCurrency = group.id === 'US_STATES_AND_DC'
-      ? 'USD'
-      : (group.id === 'CANADA_PROVINCES_AND_TERRITORIES' ? 'CAD' : '');
-    setNewPackDraft((current) => ({
-      ...current,
-      backlogKey,
-      countryCode: entry.countryCode,
-      countryName: entry.countryName,
-      subdivisionCode: entry.subdivisionCode || '',
-      subdivisionName: entry.subdivisionName || '',
-      localityCode: '',
-      localityName: '',
-      jurisdictionLevel: entry.jurisdictionLevel,
-      displayName: entry.displayName || `${entry.name || entry.countryName} payroll`,
-      calculationCurrency: defaultCurrency,
-      provenanceReference: `${group.id}:${entry.code}`,
-    }));
-  };
-
-  const createNewPack = async () => {
-    setSaving(true); setError(''); setFeedback('');
-    try {
-      const selectedBacklog = backlogEntries.find((item) => item.key === newPackDraft.backlogKey);
-      const created = await createTaxJurisdiction({
-        ...(selectedBacklog ? {
-          backlogReference: {
-            groupId: selectedBacklog.group.id,
-            entryCode: selectedBacklog.entry.code,
-          },
-        } : {
-          countryCode: newPackDraft.countryCode,
-          countryName: newPackDraft.countryName,
-          subdivisionCode: newPackDraft.subdivisionCode,
-          subdivisionName: newPackDraft.subdivisionName,
-          localityCode: newPackDraft.localityCode,
-          localityName: newPackDraft.localityName,
-          jurisdictionLevel: newPackDraft.jurisdictionLevel,
-        }),
-        displayName: newPackDraft.displayName,
-        description: newPackDraft.description,
-        provenanceReference: newPackDraft.provenanceReference,
-        version: {
-          label: 'Research draft',
-          effectiveFrom: newPackDraft.effectiveFrom,
-          calculationCurrency: newPackDraft.calculationCurrency.trim().toUpperCase(),
-          coverage: {
-            level: newPackDraft.jurisdictionLevel,
-            modules: parseLines(newPackDraft.coverageModulesText),
-            exclusions: parseLines(newPackDraft.coverageExclusionsText),
-            supportedSubdivisions: [],
-          },
-        },
-      });
-      await loadData(created._id);
-      setNewPackDraft(createNewPackDraft());
-      setShowNewPackForm(false);
-      setFeedback('Created a blocked organization draft. It cannot run payroll until its legal and certification gates pass.');
-    } catch (createError: any) {
-      setError(createError?.response?.data?.error || 'Failed to create a tax rule');
-    } finally { setSaving(false); }
-  };
-
-  const cloneSelected = async () => {
-    if (!selected?._id) return;
-    setSaving(true); setError(''); setFeedback('');
-    try {
-      const created = await createTaxJurisdiction({ cloneFromId: selected._id, displayName: `${selected.displayName} Override`, countryCode: selected.countryCode, countryName: selected.countryName });
-      await loadData(created._id);
-      setFeedback('Cloned the selected jurisdiction.');
-    } catch (cloneError: any) {
-      setError(cloneError?.response?.data?.error || 'Failed to clone the selected jurisdiction');
-    } finally { setSaving(false); }
-  };
 
   const saveChanges = async () => {
     if (!selected?._id || !canEdit) return;
@@ -383,19 +237,6 @@ export default function TaxSettingsPage() {
       setFeedback('Saved tax jurisdiction changes.');
     } catch (saveError: any) {
       setError(saveError?.response?.data?.error || saveError?.message || 'Failed to save tax jurisdiction');
-    } finally { setSaving(false); }
-  };
-
-  const newDraftVersion = async () => {
-    if (!selected?._id || !selectedVersion || !canManage) return;
-    setSaving(true); setError(''); setFeedback('');
-    try {
-      const createdVersion = await createTaxJurisdictionVersion(selected._id, { ...selectedVersion, label: `${selectedVersion.label} Draft`, validationStatus: 'draft' });
-      await loadData(selected._id);
-      setSelectedVersionId(createdVersion._id);
-      setFeedback('Created a new blocked draft version. Prior certification reviews were not copied.');
-    } catch (versionError: any) {
-      setError(versionError?.response?.data?.error || 'Failed to create a draft version');
     } finally { setSaving(false); }
   };
 
@@ -457,101 +298,15 @@ export default function TaxSettingsPage() {
         <div><h1 className="text-2xl font-semibold text-zinc-100">Tax Rules</h1><p className="text-sm text-zinc-400 mt-1">Review payroll readiness, legal coverage, sources, and effective-dated calculation packs.</p></div>
         <div className="flex items-center gap-2 flex-wrap">
           <button onClick={() => loadData(selected?._id)} className="px-3 py-2 rounded-lg bg-zinc-800 text-zinc-200 text-sm flex items-center gap-2"><RefreshCw className="w-4 h-4" />Refresh</button>
-          <button onClick={() => setShowNewPackForm((current) => !current)} disabled={saving} className="px-3 py-2 rounded-lg bg-zinc-800 text-zinc-200 text-sm flex items-center gap-2"><Plus className="w-4 h-4" />New jurisdiction</button>
-          <button onClick={cloneSelected} disabled={!selected?._id || saving} className="px-3 py-2 rounded-lg bg-amber-600 text-white text-sm flex items-center gap-2"><Copy className="w-4 h-4" />{selected?.scope === 'global' ? 'Customize copy' : 'Clone selected'}</button>
         </div>
       </div>
       <p role="note" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
         Tax rules here are used only by the legacy payroll engine. New payroll is set up in{' '}
         <Link href="/admin/settings/pay-templates" className="font-medium underline underline-offset-2">Pay templates</Link>, and an organisation owner can{' '}
-        <Link href="/admin/settings/payroll-engine" className="font-medium underline underline-offset-2">move payroll to Pay templates</Link>. Reviewer sign-off and publishing of tax packs have been retired.
+        <Link href="/admin/settings/payroll-engine" className="font-medium underline underline-offset-2">move payroll to Pay templates</Link>. Reviewer sign-off and publishing of tax packs have been retired, so new packs, copies and draft versions can no longer be made here. Existing rules stay readable for legacy payslips.
       </p>
       {feedback ? <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">{feedback}</div> : null}
       {error ? <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</div> : null}
-      {showNewPackForm ? (
-        <section className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-5" aria-labelledby="new-tax-jurisdiction">
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-800 pb-4">
-            <div>
-              <h2 id="new-tax-jurisdiction" className="text-base font-semibold text-zinc-100">Create jurisdiction draft</h2>
-              <p className="mt-1 text-sm text-zinc-400">Choose a documented rollout item or enter an ISO country, subdivision, or local authority. Every new pack starts blocked.</p>
-            </div>
-            <button type="button" onClick={() => { setShowNewPackForm(false); setNewPackDraft(createNewPackDraft()); }} className="rounded-lg border border-zinc-700 px-3 py-2 text-sm text-zinc-300">Cancel</button>
-          </div>
-
-          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-            <label className="text-sm text-zinc-400 md:col-span-2 lg:col-span-4">Rollout backlog item
-              <select value={newPackDraft.backlogKey} onChange={(event) => selectBacklogEntry(event.target.value)} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100">
-                <option value="">Manual ISO jurisdiction</option>
-                {backlogGroups.map((group) => (
-                  <optgroup key={group.id} label={group.label}>
-                    {group.entries.map((entry) => (
-                      <option key={`${group.id}:${entry.code}`} value={`${group.id}:${entry.code}`} disabled={!!entry.existingDraft}>
-                        {entry.code} - {entry.name}{entry.existingDraft ? ' (draft exists)' : ''}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
-            <label className="text-sm text-zinc-400">Coverage level
-              <select value={newPackDraft.jurisdictionLevel} disabled={!!newPackDraft.backlogKey} onChange={(event) => setNewPackDraft({ ...newPackDraft, jurisdictionLevel: event.target.value as NewPackDraft['jurisdictionLevel'] })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100 disabled:text-zinc-500">
-                <option value="national">National</option><option value="federal">Federal</option><option value="subdivision">Subdivision</option><option value="local">Local</option>
-              </select>
-            </label>
-            <label className="text-sm text-zinc-400">Country code
-              <input value={newPackDraft.countryCode} disabled={!!newPackDraft.backlogKey} onChange={(event) => setNewPackDraft({ ...newPackDraft, countryCode: event.target.value.toUpperCase() })} maxLength={2} placeholder="ISO alpha-2" className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100 disabled:text-zinc-500" />
-            </label>
-            <label className="text-sm text-zinc-400 md:col-span-2">Country name
-              <input value={newPackDraft.countryName} disabled={!!newPackDraft.backlogKey} onChange={(event) => setNewPackDraft({ ...newPackDraft, countryName: event.target.value })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100 disabled:text-zinc-500" />
-            </label>
-            {newPackNeedsSubdivision ? (
-              <>
-                <label className="text-sm text-zinc-400">Subdivision code
-                  <input value={newPackDraft.subdivisionCode} disabled={!!newPackDraft.backlogKey} onChange={(event) => setNewPackDraft({ ...newPackDraft, subdivisionCode: event.target.value.toUpperCase() })} placeholder={`${newPackDraft.countryCode || 'XX'}-...`} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100 disabled:text-zinc-500" />
-                </label>
-                <label className="text-sm text-zinc-400">Subdivision name
-                  <input value={newPackDraft.subdivisionName} disabled={!!newPackDraft.backlogKey} onChange={(event) => setNewPackDraft({ ...newPackDraft, subdivisionName: event.target.value })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100 disabled:text-zinc-500" />
-                </label>
-              </>
-            ) : null}
-            {newPackNeedsLocality ? (
-              <>
-                <label className="text-sm text-zinc-400">Local authority code
-                  <input value={newPackDraft.localityCode} onChange={(event) => setNewPackDraft({ ...newPackDraft, localityCode: event.target.value.toUpperCase() })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100" />
-                </label>
-                <label className="text-sm text-zinc-400">Locality name
-                  <input value={newPackDraft.localityName} onChange={(event) => setNewPackDraft({ ...newPackDraft, localityName: event.target.value })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100" />
-                </label>
-              </>
-            ) : null}
-            <label className="text-sm text-zinc-400 md:col-span-2">Display name
-              <input value={newPackDraft.displayName} onChange={(event) => setNewPackDraft({ ...newPackDraft, displayName: event.target.value })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100" />
-            </label>
-            <label className="text-sm text-zinc-400">Calculation currency
-              <input value={newPackDraft.calculationCurrency} onChange={(event) => setNewPackDraft({ ...newPackDraft, calculationCurrency: event.target.value.toUpperCase() })} maxLength={3} placeholder="ISO 4217" className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100" />
-            </label>
-            <label className="text-sm text-zinc-400">Effective from
-              <input type="date" value={newPackDraft.effectiveFrom} onChange={(event) => setNewPackDraft({ ...newPackDraft, effectiveFrom: event.target.value })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100" />
-            </label>
-            <label className="text-sm text-zinc-400 md:col-span-2">Included modules (one per line)
-              <textarea rows={3} value={newPackDraft.coverageModulesText} onChange={(event) => setNewPackDraft({ ...newPackDraft, coverageModulesText: event.target.value })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100" />
-            </label>
-            <label className="text-sm text-zinc-400 md:col-span-2">Known exclusions (one per line)
-              <textarea rows={3} value={newPackDraft.coverageExclusionsText} onChange={(event) => setNewPackDraft({ ...newPackDraft, coverageExclusionsText: event.target.value })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100" />
-            </label>
-            <label className="text-sm text-zinc-400 md:col-span-2">Work item or evidence reference
-              <input value={newPackDraft.provenanceReference} onChange={(event) => setNewPackDraft({ ...newPackDraft, provenanceReference: event.target.value })} placeholder="Ticket, engagement, or research reference" className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100" />
-            </label>
-            <label className="text-sm text-zinc-400 md:col-span-2">Description
-              <input value={newPackDraft.description} onChange={(event) => setNewPackDraft({ ...newPackDraft, description: event.target.value })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100" />
-            </label>
-          </div>
-          <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-zinc-800 pt-4">
-            <button type="button" onClick={createNewPack} disabled={saving || !canCreateNewPack} className="rounded-lg bg-zinc-100 px-3 py-2 text-sm font-medium text-zinc-950 disabled:opacity-50">Create blocked draft</button>
-            <p className="text-xs text-zinc-500">Official source snapshots, formulas, liabilities, fixtures, three independent reviews, and a separate publisher remain mandatory before payroll use.</p>
-          </div>
-        </section>
-      ) : null}
       <div className="grid grid-cols-1 xl:grid-cols-[320px_minmax(0,1fr)] gap-6">
         <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3">
           <div className="space-y-2">
@@ -619,10 +374,9 @@ export default function TaxSettingsPage() {
             <>
               <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 space-y-4">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <div><h2 className="text-lg font-semibold text-zinc-100">{selected.displayName}</h2><p className="text-sm text-zinc-500 mt-1">{selected.scope === 'global' ? 'Published platform packs are protected. Create an editable organization copy to customize fields, formulas, and advanced rules.' : 'Organization-owned rule. Kept for the legacy payroll engine and the payslips it already produced.'}</p></div>
+                  <div><h2 className="text-lg font-semibold text-zinc-100">{selected.displayName}</h2><p className="text-sm text-zinc-500 mt-1">{selected.scope === 'global' ? 'Published platform pack. Read-only: new payroll is set up in Pay templates.' : 'Organization-owned rule. Kept for the legacy payroll engine and the payslips it already produced.'}</p></div>
                   {canManage ? (
                     <div className="flex items-center gap-2 flex-wrap">
-                      <button onClick={newDraftVersion} disabled={saving} className="px-3 py-2 rounded-lg bg-zinc-800 text-zinc-200 text-sm disabled:opacity-50">New Draft Version</button>
                       <button onClick={saveChanges} disabled={!canEdit || saving} className="px-3 py-2 rounded-lg bg-zinc-800 text-zinc-200 text-sm flex items-center gap-2"><Save className="w-4 h-4" />Save</button>
                     </div>
                   ) : (
@@ -630,9 +384,6 @@ export default function TaxSettingsPage() {
                       <span className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200">
                         <CheckCircle2 className="h-4 w-4" />Published platform pack
                       </span>
-                      <button type="button" onClick={cloneSelected} disabled={saving} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-amber-500/50 px-3 text-sm font-medium text-amber-200 hover:bg-amber-500/10 disabled:opacity-50">
-                        <Copy className="h-4 w-4" />Customize editable copy
-                      </button>
                     </div>
                   )}
                 </div>

@@ -3,23 +3,29 @@
  * real single-node replica set: HTTP -> routes/payrollEngine.js ->
  * PayrollMigrationService -> MongoDB.
  *
- * Fixtures (synthetic data only):
- * - TYPICAL: three Nigerian employees on the NG-2026-NTA pack with a paid
- *   legacy February run, plus a leaver. Payslip amounts come from the legacy
- *   tax engine itself (TaxJurisdictionService.calculate).
- * - IN_FLIGHT: the same, plus an unfinished legacy March run.
- * - MISMATCH: the same, but one payslip's PAYE is one kobo off.
+ * Every legacy run here is made the way the app makes it (e2e/
+ * legacyLifecycle.js): POST /runs, submit, approve by the owner, finalize,
+ * ending at 'exported' with the payslips the legacy engine really writes. No
+ * run or payslip is inserted by hand. Synthetic data only.
  *
- * Covers: the dry run writes nothing but its report; apply is idempotent and
- * resumable (--limit); reconciliation to the kobo and every mismatch named;
- * the switch needs an owner, a confirmed revision and a clean reconciliation,
- * is refused for unfinished legacy runs, a stale reconciliation and a
- * mismatch, and exactly one of two concurrent switches wins; abort undoes an
- * applied migration and the next attempt gets new templates; after the switch
- * the legacy run routes answer 409 PAYROLL_ENGINE_TEMPLATES; historical
- * legacy runs and payslips are byte-for-byte unchanged; the retired tax
- * certification routes are gone; finance and HR cannot run owner steps.
+ * Fixtures:
+ * - TYPICAL: three Nigerian employees on the NG pack, a finalized February
+ *   run, and a leaver.
+ * - IN_FLIGHT: the same, plus a March run left at 'calculated'.
+ * - MISMATCH: the same, but one employee got a raise after February, so the
+ *   templates (made from today's setup) do not give February's pay.
+ *
+ * Covers the review of dc813849: B1 (a finalized run is finished, and the
+ * switch succeeds after a real lifecycle), B2 (apply changes no legacy run,
+ * partial apply included; template runs refuse migrated templates), B3
+ * (reconciliation uses the stored inputs: basic 0 for hourly pay, a wrong
+ * deduction rate and an input edited after reconciling all fail), S1 (a
+ * legacy run and a switch at the same moment never both win), S2 (no
+ * history: the owner confirms), S3 (every employee checked; employees with
+ * no payslip are confirmed), S4 (no retraction of history after the switch),
+ * N3, N9 and the dry run writing nothing.
  */
+const crypto = require('crypto');
 const express = require('express');
 const mongoose = require('mongoose');
 const { MongoMemoryReplSet } = require('mongodb-memory-server');
@@ -34,14 +40,19 @@ const PayTemplateAssignmentGuard = require('../../models/PayTemplateAssignmentGu
 const PayrollEngineSetting = require('../../models/PayrollEngineSetting');
 const TaxJurisdictionConfig = require('../../models/TaxJurisdictionConfig');
 const taxJurisdictionService = require('../TaxJurisdictionService');
+const paySetupService = require('../PaySetupService');
+const payRunService = require('../PayRunService');
+const { createLegacyRun } = require('../payrollEngine');
+const { IN_FLIGHT_LEGACY_RUN_STATUSES } = require('../legacyPayrollMapping');
 const payTemplateWriteDeadline = require('../../middleware/payTemplateWriteDeadline');
+const legacy = require('../../e2e/legacyLifecycle');
 
 jest.setTimeout(300000);
 
 const ORG_T = 'org-rs-migrate-typical';
 const ORG_F = 'org-rs-migrate-inflight';
 const ORG_M = 'org-rs-migrate-mismatch';
-const NG = taxJurisdictionService.seedDefinitions.find((seed) => seed.countryCode === 'NG');
+const ORG_X = 'org-rs-migrate-extra';
 
 const STAFF = ['payslip:view:own', 'payslip:download:own', 'compensation:view:own'];
 const FINANCE = ['payrollrun:view', 'payrollrun:approve', 'payslip:view:all', 'report:view:all', 'report:export'];
@@ -50,6 +61,7 @@ const USERS = {
   ownerT: member('owner-t', ORG_T, 'owner'),
   ownerF: member('owner-f', ORG_F, 'owner'),
   ownerM: member('owner-m', ORG_M, 'owner'),
+  ownerX: member('owner-x', ORG_X, 'owner'),
   hrT: member('hr-t', ORG_T, 'hr_manager'),
   adminT: member('admin-t', ORG_T, 'admin'),
   finT: {
@@ -64,10 +76,13 @@ const EMPLOYEES = [
   { userId: 'syn-mig-03', name: 'Chidi Testcase', basic: 70000 },
 ];
 const LEAVER = { userId: 'syn-mig-99', name: 'Dayo Left', basic: 300000, status: 'terminated' };
+const FEB = { year: 2026, month: 2, paymentDate: '2026-02-25' };
+const MAR = { year: 2026, month: 3, paymentDate: '2026-03-25' };
 
 let replSet;
 let server;
 let baseUrl;
+let seededCollections;
 
 beforeAll(async () => {
   replSet = await MongoMemoryReplSet.create({
@@ -80,6 +95,7 @@ beforeAll(async () => {
     PayrollRun.init(), Payslip.init(), PaySetupChange.init(), PayrollEngineSetting.init(), TaxJurisdictionConfig.init(),
   ]);
   await taxJurisdictionService.seedGlobalDefaults();
+  seededCollections = new Set((await mongoose.connection.db.listCollections().toArray()).map((item) => item.name).filter((name) => name === 'taxjurisdictionconfigs'));
 
   const app = express();
   app.use(express.json());
@@ -103,10 +119,10 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  const db = mongoose.connection.db;
-  for (const name of ['paytemplates', 'paytemplateversions', 'payrollprofiles', 'paytemplateassignmentguards', 'payslips',
-    'paysetupchanges', 'payrollruns', 'payrollcycles', 'payrollenginesettings']) {
-    await db.collection(name).deleteMany({});
+  // Everything but the global tax packs, so every test starts from no payroll at all.
+  const { db } = mongoose.connection;
+  for (const { name } of await db.listCollections().toArray()) {
+    if (!seededCollections.has(name)) await db.collection(name).deleteMany({});
   }
 });
 afterEach(() => jest.restoreAllMocks());
@@ -122,126 +138,72 @@ async function call(method, route, { user = 'ownerT', body } = {}) {
   return { status: response.status, body: json, text };
 }
 
-const round = (value) => Math.round(value * 100) / 100;
-
-/** What the legacy engine paid this employee, from TaxJurisdictionService itself. */
-async function legacyFigures(employee) {
-  const pensionable = employee.basic + (employee.housing || 0) + (employee.transport || 0);
-  const gross = pensionable;
-  const result = await taxJurisdictionService.calculate({
-    taxConfig: { jurisdictionCode: 'NG', employeeTaxInputs: { annualRentPaid: employee.rent || 0 } },
-    versionDefinition: NG.version,
-    configDefinition: NG,
-    grossPay: gross,
-    taxableIncome: gross,
-    basicSalary: employee.basic,
-    payFrequency: 'monthly',
-    paymentDate: '2026-02-27',
-    statutoryContributions: { pensionOptIn: true },
-    statutoryBases: { pensionablePay: pensionable, socialSecurityPay: gross, insurablePay: gross },
-  });
-  const comps = result.statutoryContributions.components;
-  const pensionEe = comps.filter((item) => item.payer !== 'employer').reduce((sum, item) => sum + item.amount, 0);
-  const pensionEr = comps.filter((item) => item.payer === 'employer').reduce((sum, item) => sum + item.amount, 0);
-  const paye = result.incomeTax.taxAmount;
-  return { gross, pensionEe, pensionEr, paye, net: round(gross - pensionEe - paye) };
-}
-
-function profileDoc(organizationId, employee) {
-  return {
-    userId: employee.userId,
-    organizationId,
-    basicSalary: employee.basic,
-    currency: 'NGN',
-    status: employee.status || 'active',
-    isActive: employee.status !== 'terminated',
-    employeeInfo: { name: employee.name, email: `${employee.userId}@example.test`, employeeId: employee.userId.toUpperCase(), dateOfJoining: new Date('2024-01-08') },
-    allowances: [
-      ...(employee.housing ? [{ type: 'hra', name: 'Housing', amount: employee.housing, isActive: true }] : []),
-      ...(employee.transport ? [{ type: 'transport', name: 'Transport', amount: employee.transport, isActive: true }] : []),
-    ],
-    recurringDeductions: [],
-    taxConfig: { jurisdictionCode: 'NG', taxId: 'TEST-TIN-0001', employeeTaxInputs: { annualRentPaid: employee.rent || 0 } },
-    statutoryContributions: { pensionOptIn: true, pensionAccountNumber: 'PEN000000000001' },
-    bankAccounts: [{ isPrimary: true, accountName: 'Synthetic Account', accountNumber: '0000000001', bankName: 'Example Test Bank', isVerified: true }],
-    paySetupRevision: 0,
-    createdAt: new Date('2024-01-08'),
-  };
-}
-
-async function payslipDoc(organizationId, runId, employee, { payeOffset = 0 } = {}) {
-  const figures = await legacyFigures(employee);
-  const paye = round(figures.paye + payeOffset);
-  return {
-    organizationId,
-    userId: employee.userId,
-    payrollRunId: runId,
-    payslipNumber: `PS-${organizationId}-2026-02-${employee.userId}`,
-    status: 'paid',
-    currency: 'NGN',
-    payPeriod: { year: 2026, month: 2 },
-    employeeSnapshot: { name: employee.name },
-    earnings: [
-      { type: 'basic', name: 'Basic Salary', amount: employee.basic, taxable: true },
-      ...(employee.housing ? [{ type: 'hra', name: 'Housing', amount: employee.housing, taxable: true }] : []),
-      ...(employee.transport ? [{ type: 'transport', name: 'Transport', amount: employee.transport, taxable: true }] : []),
-    ],
-    deductions: [
-      { type: 'pension', name: 'Employee Pension Contribution', amount: figures.pensionEe, metadata: { source: 'statutory', liabilityCode: 'NG_PENSION_EMPLOYEE' } },
-      { type: 'income_tax', name: 'Income Tax', amount: paye },
-    ],
-    employerContributions: [{ type: 'pension_match', name: 'Employer Pension Contribution', amount: figures.pensionEr }],
-    earningsSummary: { grossPay: figures.gross },
-    netPay: round(figures.gross - figures.pensionEe - paye),
-    createdAt: new Date('2026-02-27T10:00:00Z'),
-  };
-}
-
-/** Profiles, the paid February legacy run and its payslips. */
-async function seedOrg(organizationId, { mismatch = false, inFlight = false } = {}) {
-  const db = mongoose.connection.db;
-  await db.collection('payrollprofiles').insertMany([...EMPLOYEES, LEAVER].map((employee) => profileDoc(organizationId, employee)));
-  const runId = new mongoose.Types.ObjectId();
-  await db.collection('payrollruns').insertOne({
-    _id: runId, organizationId, runNumber: `${organizationId}-2026-02`, status: 'paid',
-    payPeriod: { year: 2026, month: 2 }, currency: 'NGN', createdAt: new Date('2026-02-25T10:00:00Z'),
-  });
-  const slips = [];
-  for (const [index, employee] of EMPLOYEES.entries()) {
-    slips.push(await payslipDoc(organizationId, runId, employee, { payeOffset: mismatch && index === 0 ? 0.01 : 0 }));
+/** Profiles and a finalized February legacy run; optionally an unfinished March run, or a raise after February. */
+async function seedOrg(organizationId, { inFlight = false, raiseAfterFebruary = false, employees = EMPLOYEES, workInputs } = {}) {
+  await legacy.seedProfiles(organizationId, [...employees, LEAVER]);
+  const february = await legacy.legacyRun(organizationId, { ...FEB, workInputs });
+  expect(february.status).toBe('exported');
+  let march = null;
+  if (inFlight) march = await legacy.legacyRun(organizationId, { ...MAR, workInputs, stopAt: 'calculated' });
+  if (raiseAfterFebruary) {
+    // A raise after the last run: today's setup no longer gives February's pay.
+    await PayrollProfile.updateOne({ organizationId, userId: 'syn-mig-01', 'allowances.type': 'transport' }, { $set: { 'allowances.$.amount': 200100 } });
   }
-  await db.collection('payslips').insertMany(slips);
-  let inFlightRunId = null;
-  if (inFlight) {
-    inFlightRunId = new mongoose.Types.ObjectId();
-    await db.collection('payrollruns').insertOne({
-      _id: inFlightRunId, organizationId, runNumber: `${organizationId}-2026-03`, status: 'calculated',
-      payPeriod: { year: 2026, month: 3 }, currency: 'NGN', createdAt: new Date('2026-03-20T10:00:00Z'),
-    });
-  }
-  return { runId, inFlightRunId };
+  return { runId: february.runId, inFlightRunId: march?.runId || null };
 }
 
 async function historical(organizationId) {
-  const db = mongoose.connection.db;
+  const { db } = mongoose.connection;
   return {
-    runs: await db.collection('payrollruns').find({ organizationId }).sort({ _id: 1 }).toArray(),
-    payslips: await db.collection('payslips').find({ organizationId }).sort({ _id: 1 }).toArray(),
+    runs: await db.collection('payrollruns').find({ organizationId, engine: { $ne: 'templates' } }).sort({ _id: 1 }).toArray(),
+    payslips: await db.collection('payslips').find({ organizationId, templateRef: { $exists: false } }).sort({ _id: 1 }).toArray(),
   };
+}
+
+/** Pay per employee on one legacy run's payslips. */
+async function payOf(runId) {
+  const slips = await Payslip.find({ payrollRunId: runId }).lean();
+  return Object.fromEntries(slips.map((slip) => [slip.userId, {
+    gross: slip.earningsSummary?.grossPay, net: slip.netPay, paye: (slip.deductions || []).filter((item) => item.type === 'income_tax').reduce((sum, item) => sum + item.amount, 0),
+  }]));
 }
 
 const status = (user = 'ownerT') => call('GET', '/engine', { user });
 const step = (name, user = 'ownerT', body = {}) => call('POST', `/engine/migration/${name}`, { user, body });
-const switchNow = async (user = 'ownerT', revision) => {
+const switchNow = async (user = 'ownerT', revision, extra = {}) => {
   const expectedRevision = revision ?? (await status(user)).body.revision;
-  return call('POST', '/engine/switch', { user, body: { confirm: true, expectedRevision } });
+  return call('POST', '/engine/switch', { user, body: { confirm: true, expectedRevision, ...extra } });
 };
+const hrActor = (organizationId) => ({ userId: `hr-${organizationId}`, name: 'HR', organizationId });
 
-describe('typical legacy organisation', () => {
-  test('dry run reports the plan and reconciles, and writes nothing but its report', async () => {
+/** Every document and index of the database, hashed per collection. */
+async function databaseFingerprint() {
+  const { db } = mongoose.connection;
+  const out = {};
+  for (const { name } of (await db.listCollections().toArray()).sort((a, b) => a.name.localeCompare(b.name))) {
+    const docs = await db.collection(name).find({}).sort({ _id: 1 }).toArray();
+    const indexes = await db.collection(name).indexes();
+    out[name] = crypto.createHash('sha256').update(JSON.stringify({ docs, indexes })).digest('hex');
+  }
+  return out;
+}
+
+describe('typical legacy organisation (finalized February run)', () => {
+  test('the real legacy lifecycle ends at exported, with the payslips the legacy engine writes', async () => {
+    const { runId } = await seedOrg(ORG_T);
+    const run = await PayrollRun.findById(runId).lean();
+    expect(run.status).toBe('exported');
+    const slips = await Payslip.find({ payrollRunId: runId }).lean();
+    expect(slips.map((slip) => slip.userId).sort()).toEqual(EMPLOYEES.map((employee) => employee.userId));
+    const ada = slips.find((slip) => slip.userId === 'syn-mig-01');
+    expect(ada).toMatchObject({ status: 'exported', netPay: 775500, earningsSummary: expect.objectContaining({ grossPay: 1000000 }) });
+    expect(ada.deductions.find((item) => item.type === 'pension')).toMatchObject({ amount: 80000, metadata: expect.objectContaining({ source: 'seeded_rule' }) });
+    expect(ada.employerContributions.find((item) => item.type === 'pension_match')).toMatchObject({ amount: 100000 });
+  });
+
+  test('dry run reports the plan and reconciles, and writes nothing at all', async () => {
     await seedOrg(ORG_T);
-    const before = await historical(ORG_T);
-    const profilesBefore = await mongoose.connection.db.collection('payrollprofiles').find({ organizationId: ORG_T }).sort({ userId: 1 }).toArray();
+    const before = await databaseFingerprint();
 
     const initial = await status();
     expect(initial.status).toBe(200);
@@ -252,7 +214,7 @@ describe('typical legacy organisation', () => {
     const { report } = dry.body;
     expect(report.summary).toMatchObject({ profiles: 4, templates: 1, toAssign: 3, cannotAssign: 0, skipped: 1, inFlightRuns: 0, reconciliationOk: true });
     expect(report.lastLegacyPeriod).toEqual({ year: 2026, month: 2, runs: 1 });
-    expect(report.reconciliation).toMatchObject({ sampled: 3, matched: 3, mismatched: 0, ok: true });
+    expect(report.reconciliation).toMatchObject({ employees: 3, checked: 3, matched: 3, mismatched: 0, notCheckedCount: 0, ok: true, needsConfirmation: false });
     const ada = report.reconciliation.results.find((row) => row.userId === 'syn-mig-01');
     expect(ada.legacy).toEqual({ gross: '1000000.00', net: '775500.00', paye: '144500.00', employerCost: '1100000.00' });
     expect(ada.template).toEqual(ada.legacy);
@@ -262,17 +224,15 @@ describe('typical legacy organisation', () => {
     expect(text).not.toContain('PEN000000000001');
     expect(text).not.toContain('TEST-TIN-0001');
 
-    expect(await PayTemplate.countDocuments({ organizationId: ORG_T })).toBe(0);
-    expect(await PaySetupChange.countDocuments({ organizationId: ORG_T })).toBe(0);
-    expect(await mongoose.connection.db.collection('payrollprofiles').find({ organizationId: ORG_T }).sort({ userId: 1 }).toArray()).toEqual(profilesBefore);
-    expect(await historical(ORG_T)).toEqual(before);
-    const setting = await PayrollEngineSetting.findOne({ organizationId: ORG_T }).lean();
-    expect(setting).toMatchObject({ engine: 'legacy', migration: { status: 'not_started' } });
-    expect(setting.history.map((entry) => entry.action)).toEqual(['dry_run']);
+    // Not a single write: every collection and index is as it was. (The setting
+    // document exists already: the guarded February run insert made it, on
+    // legacy, with no migration history.)
+    expect(await databaseFingerprint()).toEqual(before);
+    expect(await PayrollEngineSetting.findOne({ organizationId: ORG_T }).lean()).toMatchObject({ engine: 'legacy', legacyWriteSeq: 1, history: [], migration: { status: 'not_started' } });
   });
 
-  test('apply, reconcile, switch: legacy routes then refuse with PAYROLL_ENGINE_TEMPLATES; history is untouched', async () => {
-    await seedOrg(ORG_T);
+  test('B1: apply, reconcile and switch succeed after a finalized legacy run; legacy writes then refuse; history is untouched', async () => {
+    const { runId } = await seedOrg(ORG_T);
     const before = await historical(ORG_T);
 
     const applied = await step('apply');
@@ -283,24 +243,23 @@ describe('typical legacy organisation', () => {
     const assigned = await PayrollProfile.find({ organizationId: ORG_T, 'payTemplate.templateId': template._id }).lean();
     expect(assigned.map((profile) => profile.userId).sort()).toEqual(EMPLOYEES.map((employee) => employee.userId));
     expect(assigned.find((profile) => profile.userId === 'syn-mig-01').payInputs).toMatchObject({ basic: '500000.00', housing: '300000.00', annual_rent: '1200000.00' });
-    // The leaver stays as they were; legacy salary fields are kept (history reads them).
     const leaver = await PayrollProfile.findOne({ organizationId: ORG_T, userId: LEAVER.userId }).lean();
     expect(leaver.payTemplate?.templateId).toBeFalsy();
-    expect(assigned.find((profile) => profile.userId === 'syn-mig-01').basicSalary).toBe(500000);
     expect(await PaySetupChange.countDocuments({ organizationId: ORG_T, source: 'legacy_migration' })).toBe(3);
 
     let view = await status();
     expect(view.body).toMatchObject({ canSwitch: false, migration: { status: 'applied', assignedCount: 3 } });
     expect(view.body.checks.blockers.map((blocker) => blocker.code)).toEqual(['NOT_RECONCILED']);
+    // The finalized February run is finished: it is not an unfinished legacy run.
+    expect(view.body.checks.inFlight.runs).toEqual([]);
 
     const reconciled = await step('reconcile');
     expect(reconciled.status).toBe(200);
-    expect(reconciled.body.reconciliation).toMatchObject({ ok: true, sampled: 3, matched: 3, mismatched: 0 });
+    expect(reconciled.body.reconciliation).toMatchObject({ ok: true, employees: 3, checked: 3, matched: 3, mismatched: 0, needsConfirmation: false });
 
     view = await status();
-    expect(view.body).toMatchObject({ canSwitch: true, migration: { status: 'reconciled' } });
+    expect(view.body).toMatchObject({ canSwitch: true, migration: { status: 'reconciled' }, confirmation: { required: false } });
 
-    // Confirmation and revision are required.
     expect((await call('POST', '/engine/switch', { body: { expectedRevision: view.body.revision } })).body.code).toBe('PAYROLL_SWITCH_CONFIRM_REQUIRED');
     expect((await call('POST', '/engine/switch', { body: { confirm: true } })).body.code).toBe('PAYROLL_SWITCH_REVISION_REQUIRED');
     const stale = await switchNow('ownerT', view.body.revision - 1);
@@ -322,6 +281,17 @@ describe('typical legacy organisation', () => {
     const newCycle = await call('POST', '/cycles', { user: 'hrT', body: { year: 2026, month: 3 } });
     expect(newCycle.status).toBe(409);
     expect(newCycle.body.code).toBe('PAYROLL_ENGINE_TEMPLATES');
+    // QA N4: a run or cycle that does not exist is 404, before the engine check.
+    const madeUp = '0123456789abcdef01234567';
+    for (const route of [`/runs/${madeUp}/finalize`, `/runs/${madeUp}/submit-for-approval`, `/cycles/${madeUp}/submit`]) {
+      expect((await call('POST', route, { user: 'hrT', body: {} })).status).toBe(404);
+    }
+    // The real February run still answers the engine's 409.
+    expect((await call('POST', `/runs/${runId}/finalize`, { user: 'hrT', body: {} })).body.code).toBe('PAYROLL_ENGINE_TEMPLATES');
+    // S4: finished history cannot be retracted after the switch.
+    const retract = await call('POST', `/runs/${runId}/retract`, { user: 'ownerT', body: { comments: 'no' } });
+    expect(retract.status).toBe(409);
+    expect(retract.body.code).toBe('PAYROLL_ENGINE_TEMPLATES');
     // ...the migration steps refuse, and the switch is one-way.
     expect((await step('apply')).body.code).toBe('PAYROLL_ENGINE_ALREADY_TEMPLATES');
     expect((await step('abort')).body.code).toBe('PAYROLL_ENGINE_ALREADY_TEMPLATES');
@@ -329,8 +299,34 @@ describe('typical legacy organisation', () => {
 
     // ...and historical legacy runs and payslips still read, byte for byte as they were.
     expect(await historical(ORG_T)).toEqual(before);
-    const history = await call('GET', '/runs', { user: 'hrT' });
-    expect(history.status).toBe(200);
+    expect((await call('GET', '/runs', { user: 'hrT' })).status).toBe(200);
+    // Now the migrated template runs.
+    await expect(payRunService.createRun(ORG_T, { ...MAR, templateIds: [String(template._id)] }, hrActor(ORG_T))).resolves.toMatchObject({ status: 'draft' });
+  });
+
+  test('B2: after apply and before the switch, a legacy run pays every employee exactly as before apply', async () => {
+    const { runId } = await seedOrg(ORG_T);
+    const february = await payOf(runId);
+    expect((await step('apply')).body.result).toMatchObject({ assigned: 3, remaining: 0 });
+
+    const march = await legacy.legacyRun(ORG_T, { ...MAR, stopAt: 'calculated' });
+    expect(await payOf(march.runId)).toEqual(february);
+    const run = await PayrollRun.findById(march.runId).lean();
+    expect(run.employees.map((row) => row.userId).sort()).toEqual(EMPLOYEES.map((employee) => employee.userId));
+    expect(run.errors || []).toEqual([]);
+
+    // A template run may not use a migrated template before the switch: it would pay them twice.
+    const template = await PayTemplate.findOne({ organizationId: ORG_T }).lean();
+    await expect(payRunService.createRun(ORG_T, { ...MAR, templateIds: [String(template._id)] }, hrActor(ORG_T)))
+      .rejects.toMatchObject({ statusCode: 409, code: 'PAY_TEMPLATE_MIGRATION_PENDING' });
+  });
+
+  test('B2: a partial apply does not split the organisation between engines', async () => {
+    const { runId } = await seedOrg(ORG_T);
+    const february = await payOf(runId);
+    expect((await step('apply', 'ownerT', { limit: 1 })).body.result).toMatchObject({ assigned: 1, remaining: 2 });
+    const march = await legacy.legacyRun(ORG_T, { ...MAR, stopAt: 'calculated' });
+    expect(await payOf(march.runId)).toEqual(february);
   });
 
   test('apply is idempotent and resumable in batches', async () => {
@@ -365,6 +361,24 @@ describe('typical legacy organisation', () => {
     expect((await switchNow()).status).toBe(200);
   });
 
+  test('B3: an input HR edits after the reconciliation makes it stale, and the next reconciliation catches the difference', async () => {
+    await seedOrg(ORG_T);
+    await step('apply');
+    expect((await step('reconcile')).body.reconciliation.ok).toBe(true);
+    const profile = await PayrollProfile.findOne({ organizationId: ORG_T, userId: 'syn-mig-02' }).lean();
+    await paySetupService.saveEmployee(ORG_T, 'syn-mig-02', {
+      templateId: String(profile.payTemplate.templateId), expectedRevision: profile.paySetupRevision,
+      payInputs: { ...paySetupService._internal.plainInputs(profile.payInputs), housing: '125000.00' },
+    }, hrActor(ORG_T));
+    const blocked = await switchNow();
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.blockers).toEqual([expect.objectContaining({ code: 'RECONCILIATION_STALE', message: expect.stringContaining('pay setup') })]);
+    const again = (await step('reconcile')).body.reconciliation;
+    expect(again).toMatchObject({ ok: false, mismatched: 1 });
+    expect(again.results[0]).toMatchObject({ userId: 'syn-mig-02', ok: false });
+    expect((await switchNow()).body.blockers.map((blocker) => blocker.code)).toEqual(['NOT_RECONCILED']);
+  });
+
   test('two switches at once: exactly one wins, one history entry', async () => {
     await seedOrg(ORG_T);
     await step('apply');
@@ -388,12 +402,20 @@ describe('typical legacy organisation', () => {
     expect(await PaySetupChange.countDocuments({ organizationId: ORG_T, source: 'legacy_migration' })).toBe(3);
   });
 
-  test('only the owner runs steps; HR and admin read the status, finance reads nothing', async () => {
+  test('only the owner runs steps; HR and admin see counts but no pay amounts; finance reads nothing', async () => {
     await seedOrg(ORG_T);
+    await step('apply');
+    await step('reconcile');
+    const owner = await status('ownerT');
+    expect(owner.body.migration.reconciliation.results).toHaveLength(3);
     for (const user of ['hrT', 'adminT']) {
       const read = await status(user);
       expect(read.status).toBe(200);
       expect(read.body.actor.canManage).toBe(false);
+      // N9: counts only, no per-employee rows or amounts.
+      expect(read.body.migration.reconciliation).toMatchObject({ ok: true, checked: 3, matched: 3, results: [], detailHidden: true });
+      expect(read.text).not.toContain('775500');
+      expect(read.text).not.toContain('Ada Fixture');
       for (const name of ['dry-run', 'apply', 'reconcile', 'abort']) {
         const refused = await step(name, user);
         expect(refused.status).toBe(403);
@@ -404,7 +426,6 @@ describe('typical legacy organisation', () => {
     const finance = await status('finT');
     expect(finance.status).toBe(403);
     expect((await step('apply', 'finT')).status).toBe(403);
-    expect(await PayrollEngineSetting.countDocuments({})).toBe(0);
     expect(finance.text).not.toContain('syn-mig');
   });
 
@@ -418,8 +439,73 @@ describe('typical legacy organisation', () => {
   });
 });
 
+describe('S1: a legacy run and the switch at the same moment', () => {
+  test('a legacy run being created holds the switch off; the switch then sees it and refuses', async () => {
+    await seedOrg(ORG_T);
+    await step('apply');
+    await step('reconcile');
+    const { revision } = (await status()).body;
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    let entered;
+    const insideWrite = new Promise((resolve) => { entered = resolve; });
+    // The insert the routes make, held open inside its transaction until the switch has started.
+    const creating = createLegacyRun(ORG_T, async (session) => {
+      entered();
+      await gate;
+      const [run] = await PayrollRun.create([{
+        runNumber: 'RACE-2026-03', organizationId: ORG_T, status: 'calculating',
+        payPeriod: { type: 'monthly', year: 2026, month: 3, startDate: new Date('2026-03-01'), endDate: new Date('2026-03-31'), paymentDate: new Date('2026-03-25') },
+        createdBy: 'hr-t',
+      }], { session });
+      return run;
+    });
+    await insideWrite;
+    const switching = switchNow('ownerT', revision);
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
+    release();
+    const [created, switched] = await Promise.all([creating, switching]);
+    expect(created.status).toBe('calculating');
+    expect(switched.status).toBe(409);
+    expect(switched.body.blockers.map((blocker) => blocker.code)).toContain('LEGACY_IN_FLIGHT');
+    expect((await PayrollEngineSetting.findOne({ organizationId: ORG_T }).lean()).engine).toBe('legacy');
+  });
+
+  test('racing POST /runs against the switch: never both, and no unfinished legacy run survives a switch', async () => {
+    await seedOrg(ORG_T);
+    await step('apply');
+    await step('reconcile');
+    const { revision } = (await status()).body;
+    const entityId = await legacy.employerOf(ORG_T);
+    const [run, switched] = await legacy.withoutLeaveService(() => Promise.all([
+      call('POST', '/runs', { user: 'hrT', body: { ...MAR, employerEntityId: String(entityId) } }),
+      switchNow('ownerT', revision),
+    ]));
+    expect([run.status, switched.status]).not.toEqual([201, 200]);
+    const setting = await PayrollEngineSetting.findOne({ organizationId: ORG_T }).lean();
+    if (setting.engine === 'templates') {
+      expect(run.body.code).toBe('PAYROLL_ENGINE_TEMPLATES');
+      expect(await PayrollRun.countDocuments({ organizationId: ORG_T, engine: { $ne: 'templates' }, status: { $in: IN_FLIGHT_LEGACY_RUN_STATUSES } })).toBe(0);
+    } else {
+      expect(run.status).toBe(201);
+      expect(switched.status).toBe(409);
+    }
+  });
+
+  test('after the switch, a new legacy run is refused in its own write and nothing is inserted', async () => {
+    await seedOrg(ORG_T);
+    await step('apply');
+    await step('reconcile');
+    expect((await switchNow()).status).toBe(200);
+    const runs = await PayrollRun.countDocuments({ organizationId: ORG_T });
+    await expect(createLegacyRun(ORG_T, (session) => PayrollRun.create([{ runNumber: 'LATE', organizationId: ORG_T, status: 'calculating', payPeriod: { type: 'monthly', year: 2026, month: 4, startDate: new Date('2026-04-01'), endDate: new Date('2026-04-30') } }], { session })))
+      .rejects.toMatchObject({ code: 'PAYROLL_ENGINE_TEMPLATES' });
+    expect(await PayrollRun.countDocuments({ organizationId: ORG_T })).toBe(runs);
+  });
+});
+
 describe('organisation with an unfinished legacy run', () => {
-  test('reconciles, but the switch is refused until the run is finished or cancelled', async () => {
+  test('reconciles, but the switch is refused until the run is finalized; the new period then needs a fresh reconciliation', async () => {
     const { inFlightRunId } = await seedOrg(ORG_F, { inFlight: true });
     const dry = await step('dry-run', 'ownerF');
     expect(dry.body.report.summary.inFlightRuns).toBe(1);
@@ -430,30 +516,32 @@ describe('organisation with an unfinished legacy run', () => {
     const view = await status('ownerF');
     expect(view.body.canSwitch).toBe(false);
     expect(view.body.checks.blockers.map((blocker) => blocker.code)).toEqual(['LEGACY_IN_FLIGHT']);
+    expect(view.body.checks.blockers[0].message).toContain('Finalize or retract it first.');
 
     const blocked = await switchNow('ownerF');
     expect(blocked.status).toBe(409);
     expect(blocked.body.blockers.map((blocker) => blocker.code)).toEqual(['LEGACY_IN_FLIGHT']);
     expect((await PayrollEngineSetting.findOne({ organizationId: ORG_F }).lean()).engine).toBe('legacy');
 
-    // HR cancels the March run (a legacy action: the migration never touches it).
-    await mongoose.connection.db.collection('payrollruns').updateOne({ _id: inFlightRunId }, { $set: { status: 'cancelled' } });
+    // HR finishes March the legacy way (the migration never touches the run): it is now the last locked period.
+    const hr = await legacy.legacyApp(ORG_F);
+    try {
+      expect((await hr.call('POST', `/runs/${inFlightRunId}/submit-for-approval`, 'hr', {})).status).toBe(200);
+      expect((await hr.call('POST', `/runs/${inFlightRunId}/approve`, 'owner', {})).status).toBe(200);
+      expect((await hr.call('POST', `/runs/${inFlightRunId}/finalize`, 'hr', {})).status).toBe(200);
+    } finally {
+      await hr.close();
+    }
+    expect((await switchNow('ownerF')).body.blockers.map((blocker) => blocker.code)).toEqual(['RECONCILIATION_STALE']);
+    const again = await step('reconcile', 'ownerF');
+    expect(again.body.reconciliation).toMatchObject({ ok: true, period: expect.objectContaining({ month: 3 }), checked: 3 });
     expect((await switchNow('ownerF')).status).toBe(200);
-  });
-
-  test('a legacy run locked after the reconciliation makes it stale', async () => {
-    const { inFlightRunId } = await seedOrg(ORG_F, { inFlight: true });
-    await step('apply', 'ownerF');
-    await step('reconcile', 'ownerF');
-    await mongoose.connection.db.collection('payrollruns').updateOne({ _id: inFlightRunId }, { $set: { status: 'paid' } });
-    const blocked = await switchNow('ownerF');
-    expect(blocked.body.blockers.map((blocker) => blocker.code)).toEqual(['RECONCILIATION_STALE']);
   });
 });
 
 describe('organisation whose reconciliation does not match', () => {
   test('every difference is reported, the switch is refused, and abort undoes the migration', async () => {
-    await seedOrg(ORG_M, { mismatch: true });
+    await seedOrg(ORG_M, { raiseAfterFebruary: true });
     const before = await historical(ORG_M);
     const dry = await step('dry-run', 'ownerM');
     expect(dry.body.report.summary.reconciliationOk).toBe(false);
@@ -462,13 +550,12 @@ describe('organisation whose reconciliation does not match', () => {
     const reconciled = await step('reconcile', 'ownerM');
     expect(reconciled.status).toBe(200);
     const { reconciliation } = reconciled.body;
-    expect(reconciliation).toMatchObject({ ok: false, sampled: 3, matched: 2, mismatched: 1 });
-    const different = reconciliation.results.find((row) => !row.ok);
-    expect(different.userId).toBe('syn-mig-01');
-    expect(different.differences).toEqual(expect.arrayContaining([
-      expect.objectContaining({ field: 'paye', legacy: '144500.01', template: '144500.00', difference: '-0.01' }),
-      expect.objectContaining({ field: 'net', legacy: '775499.99', template: '775500.00', difference: '0.01' }),
-    ]));
+    expect(reconciliation).toMatchObject({ ok: false, checked: 3, matched: 2, mismatched: 1 });
+    // Every difference first.
+    const different = reconciliation.results[0];
+    expect(different).toMatchObject({ userId: 'syn-mig-01', ok: false, legacy: expect.objectContaining({ net: '775500.00', gross: '1000000.00' }) });
+    expect(different.template.gross).toBe('1000100.00');
+    expect(different.differences.map((item) => item.field)).toEqual(expect.arrayContaining(['net', 'paye', 'employerCost']));
 
     const view = await status('ownerM');
     expect(view.body).toMatchObject({ canSwitch: false, migration: { status: 'mismatch' } });
@@ -493,7 +580,7 @@ describe('organisation whose reconciliation does not match', () => {
   });
 
   test('abort keeps an employee HR moved to another template themselves', async () => {
-    await seedOrg(ORG_M, { mismatch: true });
+    await seedOrg(ORG_M, { raiseAfterFebruary: true });
     await step('apply', 'ownerM');
     const other = await PayTemplate.create({
       organizationId: ORG_M, name: 'Hand made', status: 'active', version: 1, currency: 'NGN',
@@ -504,6 +591,71 @@ describe('organisation whose reconciliation does not match', () => {
     const aborted = await step('abort', 'ownerM');
     expect(aborted.body.result.unassigned).toBe(2);
     expect(String((await PayrollProfile.findOne({ organizationId: ORG_M, userId: 'syn-mig-02' }).lean()).payTemplate.templateId)).toBe(String(other._id));
+  });
+});
+
+describe('B3: reconciliation runs the inputs apply stored', () => {
+  test('an hourly employee stored with basic 0 does not reconcile', async () => {
+    const hourly = { userId: 'syn-mig-04', name: 'Efe Hourly', basic: 0, workTerms: { payBasis: 'hourly', rate: 2500 } };
+    await seedOrg(ORG_X, { employees: [...EMPLOYEES, hourly], workInputs: [{ userId: hourly.userId, employeeName: hourly.name, regularHours: 160 }] });
+    const slip = await Payslip.findOne({ organizationId: ORG_X, userId: hourly.userId }).lean();
+    expect(slip.earningsSummary.grossPay).toBeGreaterThan(0);
+    await step('apply', 'ownerX');
+    expect((await PayrollProfile.findOne({ organizationId: ORG_X, userId: hourly.userId }).lean()).payInputs).toMatchObject({ basic: '0.00' });
+    const { reconciliation } = (await step('reconcile', 'ownerX')).body;
+    expect(reconciliation).toMatchObject({ ok: false, checked: 4, mismatched: 1 });
+    expect(reconciliation.results[0]).toMatchObject({ userId: hourly.userId, ok: false });
+    expect(reconciliation.results[0].differences.map((item) => item.field)).toContain('net');
+  });
+
+  test('a percentage deduction reconciles at its rate, and a wrong stored rate does not', async () => {
+    const coop = { type: 'cooperative', name: 'Cooperative', isPercentage: true, percentage: 2, amount: 0, isActive: true };
+    const employees = EMPLOYEES.map((employee) => (employee.userId === 'syn-mig-01' ? { ...employee, deductions: [coop] } : employee));
+    await seedOrg(ORG_X, { employees });
+    await step('apply', 'ownerX');
+    const ada = await PayrollProfile.findOne({ organizationId: ORG_X, userId: 'syn-mig-01' }).lean();
+    expect(ada.payInputs).toMatchObject({ ded_cooperative_rate: 2 });
+    expect((await step('reconcile', 'ownerX')).body.reconciliation).toMatchObject({ ok: true, checked: 3 });
+
+    await paySetupService.saveEmployee(ORG_X, 'syn-mig-01', {
+      templateId: String(ada.payTemplate.templateId), expectedRevision: ada.paySetupRevision,
+      payInputs: { ...paySetupService._internal.plainInputs(ada.payInputs), ded_cooperative_rate: 3 },
+    }, hrActor(ORG_X));
+    const { reconciliation } = (await step('reconcile', 'ownerX')).body;
+    expect(reconciliation).toMatchObject({ ok: false, mismatched: 1 });
+    expect(reconciliation.results[0]).toMatchObject({ userId: 'syn-mig-01', ok: false });
+  });
+});
+
+describe('S2 and S3: what reconciliation cannot check is confirmed by the owner', () => {
+  test('S2: no locked legacy run at all is an explicit "nothing to check" the owner confirms', async () => {
+    await legacy.seedProfiles(ORG_X, EMPLOYEES);
+    await step('apply', 'ownerX');
+    const { reconciliation } = (await step('reconcile', 'ownerX')).body;
+    expect(reconciliation).toMatchObject({ noHistory: true, ok: true, needsConfirmation: true, checked: 0, notCheckedCount: 3, period: null });
+    const view = await status('ownerX');
+    expect(view.body).toMatchObject({ canSwitch: true, confirmation: { required: true, message: expect.stringContaining('no locked legacy payroll run') } });
+
+    const refused = await switchNow('ownerX');
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('PAYROLL_SWITCH_CONFIRM_UNRECONCILED');
+    expect((await PayrollEngineSetting.findOne({ organizationId: ORG_X }).lean()).engine).toBe('legacy');
+
+    const switched = await switchNow('ownerX', undefined, { confirmUnreconciled: true });
+    expect(switched.status).toBe(200);
+    const entry = (await PayrollEngineSetting.findOne({ organizationId: ORG_X }).lean()).history.find((item) => item.action === 'switch');
+    expect(entry.detail).toMatchObject({ confirmedUnreconciled: true, noHistory: true });
+  });
+
+  test('S3: every employee is checked; one who joined after the last run is reported and confirmed', async () => {
+    await seedOrg(ORG_X);
+    await legacy.seedProfiles(ORG_X, [{ userId: 'syn-mig-05', name: 'Funmi Newjoiner', basic: 400000, housing: 100000 }]);
+    await step('apply', 'ownerX');
+    const { reconciliation } = (await step('reconcile', 'ownerX')).body;
+    expect(reconciliation).toMatchObject({ ok: true, employees: 4, checked: 3, matched: 3, notCheckedCount: 1, needsConfirmation: true });
+    expect(reconciliation.notChecked).toEqual([expect.objectContaining({ userId: 'syn-mig-05' })]);
+    expect((await switchNow('ownerX')).body.code).toBe('PAYROLL_SWITCH_CONFIRM_UNRECONCILED');
+    expect((await switchNow('ownerX', undefined, { confirmUnreconciled: true })).status).toBe(200);
   });
 });
 

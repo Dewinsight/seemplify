@@ -17,13 +17,18 @@
  *   node e2e/payRunsStack.js        # listens on 127.0.0.1:5006
  *   POST /api/__e2e__/reset         # empty database + 3 synthetic employees
  *   POST /api/__e2e__/reset-legacy  # SS-16 phase 6: an organisation still on the
- *                                   # legacy engine (salary profiles, NG tax
- *                                   # rules, a paid February legacy run whose
- *                                   # payslips the legacy tax engine produced);
- *                                   # body { inFlight: true } adds an unfinished
- *                                   # March run that blocks the switch,
- *                                   # { mismatch: true } puts one payslip's
- *                                   # PAYE one kobo off
+ *                                   # legacy engine. Salary profiles, then a
+ *                                   # February run made through the real legacy
+ *                                   # routes (calculate, submit, approve,
+ *                                   # finalize: exported, with the payslips the
+ *                                   # legacy code writes; e2e/legacyLifecycle.js).
+ *                                   # body { inFlight: true } adds a March run
+ *                                   # left calculated (it blocks the switch);
+ *                                   # { mismatch: true } gives Ada a raise after
+ *                                   # February (transport 200,000 -> 200,100),
+ *                                   # so her stored setup no longer matches;
+ *                                   # { noHistory: true } makes no legacy run at
+ *                                   # all (the owner must confirm the switch)
  */
 const express = require('express');
 const mongoose = require('mongoose');
@@ -47,6 +52,7 @@ const TaxJurisdictionConfig = require('../models/TaxJurisdictionConfig');
 const taxJurisdictionService = require('../services/TaxJurisdictionService');
 const payrollEngineRouter = require('../routes/payrollEngine');
 const payTemplateWriteDeadline = require('../middleware/payTemplateWriteDeadline');
+const legacy = require('./legacyLifecycle');
 
 const PORT = Number(process.env.E2E_API_PORT || 5006);
 const WEB_ORIGINS = new Set(['http://127.0.0.1:5007', 'http://localhost:5007']);
@@ -89,12 +95,17 @@ function sessionUser(person) {
   };
 }
 
-async function reset() {
+/** Everything but the global tax packs (seeded once at start). */
+async function clearAll() {
   const { db } = mongoose.connection;
-  for (const name of ['paytemplates', 'paytemplateversions', 'payrollprofiles', 'paytemplateassignmentguards', 'payslips',
-    'payrollruns', 'payrollapprovalpolicies', 'payrollsequences', 'paysetupchanges', 'payrolloutputsettings', 'payrollenginesettings']) {
-    await db.collection(name).deleteMany({});
+  for (const { name } of await db.listCollections().toArray()) {
+    if (name === 'taxjurisdictionconfigs') await db.collection(name).deleteMany({ organizationId: ORG_ID });
+    else if (!name.startsWith('system.')) await db.collection(name).deleteMany({});
   }
+}
+
+async function reset() {
+  await clearAll();
   await PayrollProfile.insertMany(EMPLOYEES.map((employee) => ({
     userId: employee.userId,
     organizationId: ORG_ID,
@@ -110,59 +121,24 @@ const LEGACY_EMPLOYEES = [
   { userId: 'syn-user-02', employeeId: 'SYN-002', name: 'Bayo Sample', basic: 250000, housing: 120000, transport: 80000, rent: 600000 },
   { userId: 'syn-user-03', employeeId: 'SYN-003', name: 'Chidi Testcase', basic: 70000, housing: 0, transport: 0, rent: 0 },
 ];
-const round2 = (value) => Math.round(value * 100) / 100;
-
-/** The same organisation, still on the legacy engine, with a paid February run. */
-async function resetLegacy({ inFlight = false, mismatch = false } = {}) {
-  await reset();
-  const { db } = mongoose.connection;
-  const ng = taxJurisdictionService.seedDefinitions.find((seed) => seed.countryCode === 'NG');
-  for (const employee of LEGACY_EMPLOYEES) {
-    await db.collection('payrollprofiles').updateOne({ organizationId: ORG_ID, userId: employee.userId }, { $set: {
-      basicSalary: employee.basic, currency: 'NGN', isActive: true,
-      allowances: [
-        ...(employee.housing ? [{ type: 'hra', name: 'Housing', amount: employee.housing, isActive: true }] : []),
-        ...(employee.transport ? [{ type: 'transport', name: 'Transport', amount: employee.transport, isActive: true }] : []),
-      ],
-      recurringDeductions: [],
-      taxConfig: { jurisdictionCode: 'NG', taxId: 'TEST-TIN-0001', employeeTaxInputs: { annualRentPaid: employee.rent } },
-      statutoryContributions: { pensionOptIn: true, pensionAccountNumber: 'PEN000000000001' },
-    } });
+/**
+ * The same organisation, still on the legacy engine, with a February run made
+ * and finalized through the real legacy routes (review: no hand-made runs).
+ */
+async function resetLegacy({ inFlight = false, mismatch = false, noHistory = false } = {}) {
+  await clearAll();
+  await legacy.seedProfiles(ORG_ID, LEGACY_EMPLOYEES);
+  if (noHistory) return;
+  const february = await legacy.legacyRun(ORG_ID, { year: 2026, month: 2, paymentDate: '2026-02-27' });
+  if (february.status !== 'exported') throw new Error(`The February legacy run ended ${february.status}, not exported.`);
+  if (mismatch) {
+    // A raise after February: the setup the migration stores no longer gives February's pay.
+    await mongoose.connection.db.collection('payrollprofiles').updateOne(
+      { organizationId: ORG_ID, userId: LEGACY_EMPLOYEES[0].userId, 'allowances.type': 'transport' },
+      { $set: { 'allowances.$.amount': LEGACY_EMPLOYEES[0].transport + 100 } },
+    );
   }
-  const runId = new mongoose.Types.ObjectId();
-  await db.collection('payrollruns').insertOne({ _id: runId, organizationId: ORG_ID, runNumber: 'LEGACY-2026-02', status: 'paid', payPeriod: { year: 2026, month: 2 }, currency: 'NGN', createdAt: new Date('2026-02-25T10:00:00Z') });
-  for (const employee of LEGACY_EMPLOYEES) {
-    const gross = employee.basic + employee.housing + employee.transport;
-    const result = await taxJurisdictionService.calculate({
-      taxConfig: { jurisdictionCode: 'NG', employeeTaxInputs: { annualRentPaid: employee.rent } },
-      versionDefinition: ng.version, configDefinition: ng, grossPay: gross, taxableIncome: gross, basicSalary: employee.basic,
-      payFrequency: 'monthly', paymentDate: '2026-02-27', statutoryContributions: { pensionOptIn: true },
-      statutoryBases: { pensionablePay: gross, socialSecurityPay: gross, insurablePay: gross },
-    });
-    const parts = result.statutoryContributions.components;
-    const ee = parts.filter((item) => item.payer !== 'employer').reduce((sum, item) => sum + item.amount, 0);
-    const er = parts.filter((item) => item.payer === 'employer').reduce((sum, item) => sum + item.amount, 0);
-    // mismatch: the first payslip's PAYE one kobo off, as if the legacy run had been adjusted by hand.
-    const paye = round2(result.incomeTax.taxAmount + (mismatch && employee === LEGACY_EMPLOYEES[0] ? 0.01 : 0));
-    await db.collection('payslips').insertOne({
-      organizationId: ORG_ID, userId: employee.userId, payrollRunId: runId, payslipNumber: `LEGACY-2026-02-${employee.employeeId}`,
-      status: 'paid', currency: 'NGN', payPeriod: { year: 2026, month: 2 }, employeeSnapshot: { name: employee.name },
-      earnings: [
-        { type: 'basic', name: 'Basic Salary', amount: employee.basic, taxable: true },
-        ...(employee.housing ? [{ type: 'hra', name: 'Housing', amount: employee.housing, taxable: true }] : []),
-        ...(employee.transport ? [{ type: 'transport', name: 'Transport', amount: employee.transport, taxable: true }] : []),
-      ],
-      deductions: [
-        { type: 'pension', name: 'Employee Pension Contribution', amount: ee, metadata: { source: 'statutory', liabilityCode: 'NG_PENSION_EMPLOYEE' } },
-        { type: 'income_tax', name: 'Income Tax', amount: paye },
-      ],
-      employerContributions: [{ type: 'pension_match', name: 'Employer Pension Contribution', amount: er }],
-      earningsSummary: { grossPay: gross }, netPay: round2(gross - ee - paye), createdAt: new Date('2026-02-27T10:00:00Z'),
-    });
-  }
-  if (inFlight) {
-    await db.collection('payrollruns').insertOne({ organizationId: ORG_ID, runNumber: 'LEGACY-2026-03', status: 'calculated', payPeriod: { year: 2026, month: 3 }, currency: 'NGN', createdAt: new Date('2026-03-20T10:00:00Z') });
-  }
+  if (inFlight) await legacy.legacyRun(ORG_ID, { year: 2026, month: 3, paymentDate: '2026-03-27', stopAt: 'calculated' });
 }
 
 async function main() {
@@ -197,7 +173,7 @@ async function main() {
     try { await reset(); res.json({ ok: true }); } catch (error) { next(error); }
   });
   app.post('/api/__e2e__/reset-legacy', express.json(), async (req, res, next) => {
-    try { await resetLegacy({ inFlight: req.body?.inFlight === true, mismatch: req.body?.mismatch === true }); res.json({ ok: true }); } catch (error) { next(error); }
+    try { await resetLegacy({ inFlight: req.body?.inFlight === true, mismatch: req.body?.mismatch === true, noHistory: req.body?.noHistory === true }); res.json({ ok: true }); } catch (error) { next(error); }
   });
 
   // Stub Identity session (stands in for the OIDC session in server.js).

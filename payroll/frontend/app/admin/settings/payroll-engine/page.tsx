@@ -22,7 +22,8 @@ import { MIGRATION_STATUS_LABELS, MigrationStep } from '@/lib/payrollEngine';
  */
 
 const buttonBase = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-50';
-const primaryButton = `${buttonBase} bg-amber-500 font-semibold text-zinc-950 hover:bg-amber-400`;
+// Disabled: the neutral look, not a faded amber that still reads as "go" (QA ph6 N3).
+const primaryButton = `${buttonBase} bg-amber-500 font-semibold text-zinc-950 hover:bg-amber-400 disabled:border disabled:border-zinc-700 disabled:bg-zinc-900 disabled:font-medium disabled:text-zinc-400 disabled:opacity-100 disabled:hover:bg-zinc-900`;
 const secondaryButton = `${buttonBase} border border-zinc-600 text-zinc-200 hover:border-zinc-400 hover:text-zinc-100`;
 const dangerButton = `${buttonBase} border border-red-500/40 text-red-200 hover:border-red-400 hover:text-red-100`;
 
@@ -58,6 +59,7 @@ export default function PayrollEnginePage() {
   const migration = usePayrollMigration();
   const { status, loadError, isLoading, busy, notice } = migration;
   const [confirm, setConfirm] = useState<'switch' | 'abort' | null>(null);
+  const [unreconciledConfirmed, setUnreconciledConfirmed] = useState(false);
 
   if (isLoading) {
     return (
@@ -87,10 +89,14 @@ export default function PayrollEnginePage() {
   const canManage = status.actor.canManage;
   const onTemplates = status.engine === 'templates';
   const applied = ['applied', 'reconciled', 'mismatch'].includes(m.status);
-  const dryRunDone = Boolean(m.lastDryRun) && m.status !== 'aborted';
+  // The dry run saves nothing (its report lives on this page), so after a reload
+  // the owner runs it again before a first apply.
+  const report = migration.report;
+  const dryRunDone = Boolean(report) || applied;
   const disabled = Boolean(busy) || Boolean(status.stepRunning);
   const blockers = status.checks.blockers;
-  const report = m.lastDryRun;
+  const confirmation = status.confirmation;
+  const openSwitch = () => { setUnreconciledConfirmed(false); setConfirm('switch'); };
   const stepButton = (step: MigrationStep, label: string, onClick: () => void, className = secondaryButton, extraDisabled = false) => (
     <button type="button" className={className} onClick={onClick} disabled={!canManage || disabled || extraDisabled} aria-busy={busy === step}>
       {busy === step ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
@@ -157,28 +163,31 @@ export default function PayrollEnginePage() {
           <ol className="space-y-3" aria-label="Migration steps">
             <Step number={1} title="Dry run" state={dryRunDone ? 'done' : 'current'}
               action={stepButton('dry-run', dryRunDone ? 'Run again' : 'Run dry run', migration.dryRun, dryRunDone ? secondaryButton : primaryButton)}>
-              Shows the templates and employee setups the migration would make, and checks them against your last legacy run. Changes nothing.
+              Shows the templates and employee setups the migration would make, and checks them against your last legacy run. Saves nothing: the report appears on this page only.
             </Step>
             <Step number={2} title="Apply" state={applied ? (m.lastApply && m.lastApply.remaining > 0 ? 'current' : 'done') : dryRunDone ? 'current' : 'waiting'}
               action={stepButton('apply', applied ? 'Apply again' : 'Apply', migration.apply, applied ? secondaryButton : primaryButton, !dryRunDone && !applied)}>
               Makes the templates and moves employees onto them ({m.assignedCount} moved so far). Legacy payroll keeps working until you switch. Safe to run again.
               {m.lastApply && m.lastApply.remaining > 0 ? <span className="mt-1 block text-amber-200">{m.lastApply.remaining} employees are still to move: apply again.</span> : null}
-              {m.lastApply && m.lastApply.cannotAssign.length > 0 ? <span className="mt-1 block text-amber-200">{m.lastApply.cannotAssign.length} employees could not be moved. Fix their setup in Pay setup.</span> : null}
+              {m.lastApply && m.lastApply.cannotAssignCount > 0 ? <span className="mt-1 block text-amber-200">{m.lastApply.cannotAssignCount} employees could not be moved. Fix their setup in Pay setup.</span> : null}
             </Step>
             <Step number={3} title="Reconcile" state={m.status === 'reconciled' ? 'done' : m.status === 'mismatch' ? 'problem' : applied ? 'current' : 'waiting'}
               action={stepButton('reconcile', m.reconciliation ? 'Reconcile again' : 'Reconcile', migration.reconcile, m.status === 'applied' ? primaryButton : secondaryButton, !applied)}>
-              Runs each template on the last locked legacy payslips and compares net pay, PAYE and employer cost to the kobo. Every difference is listed.
+              Runs each template on the stored setup of every moved employee and compares net pay, PAYE and employer cost with their last locked legacy payslip, to the kobo. Every difference is listed. Reconcile again after any change in Pay setup.
             </Step>
             <Step number={4} title="Switch payroll to Pay templates" state={status.canSwitch ? 'current' : 'waiting'}
-              action={stepButton('switch', 'Switch…', () => setConfirm('switch'), primaryButton, !status.canSwitch)}>
+              action={stepButton('switch', 'Switch…', openSwitch, primaryButton, !status.canSwitch)}>
               One-way. After the switch, new payroll is run only from Pay templates; the legacy run screens stop making runs.
               <BlockerList blockers={blockers} />
+              {status.canSwitch && confirmation.required && confirmation.message ? (
+                <span className="mt-2 block break-words text-amber-200">{confirmation.message}</span>
+              ) : null}
             </Step>
           </ol>
 
           {applied && canManage ? (
             <div className="flex flex-col gap-2 rounded-xl border border-zinc-800 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-sm text-zinc-400">Not ready? Undo takes employees off the migrated templates and removes the templates. Legacy payroll is unaffected.</p>
+              <p className="text-sm text-zinc-400">Not ready? Undo takes employees off the migrated templates and removes the templates. Legacy pay runs are calculated from the salary profiles as before, with or without the migration.</p>
               {stepButton('abort', 'Undo migration…', () => setConfirm('abort'), dangerButton)}
             </div>
           ) : null}
@@ -188,8 +197,8 @@ export default function PayrollEnginePage() {
       <p className="text-xs text-zinc-400">Migration status: {MIGRATION_STATUS_LABELS[m.status]}{m.attempt > 1 ? ` (attempt ${m.attempt})` : ''}.</p>
 
       {m.reconciliation ? <ReconciliationView reconciliation={m.reconciliation} /> : null}
-      {report && !onTemplates ? <DryRunReportView report={report} /> : null}
-      {report && !m.reconciliation && !onTemplates ? <ReconciliationView reconciliation={report.reconciliation} title="Reconciliation preview" /> : null}
+      {report && !onTemplates && !applied ? <DryRunReportView report={report} /> : null}
+      {report && !m.reconciliation && !onTemplates && !applied ? <ReconciliationView reconciliation={report.reconciliation} title="Reconciliation preview" /> : null}
       <HistoryList history={status.history} />
 
       <ConfirmDialog
@@ -199,11 +208,32 @@ export default function PayrollEnginePage() {
         cancelLabel="Not yet"
         tone="neutral"
         busy={busy === 'switch'}
+        confirmDisabled={confirmation.required && !unreconciledConfirmed}
         onClose={() => setConfirm(null)}
-        onConfirm={async () => { await migration.switchToTemplates(); setConfirm(null); }}
+        onConfirm={async () => { await migration.switchToTemplates(confirmation.required && unreconciledConfirmed); setConfirm(null); }}
       >
         <p>This cannot be undone. From now on payroll is run from Pay templates only, and the legacy run screens will not start new runs.</p>
-        <p className="mt-2">The reconciliation matched {m.reconciliation?.matched ?? 0} of {m.reconciliation?.sampled ?? 0} employees to the kobo. Past legacy runs and payslips stay as they are.</p>
+        <p className="mt-2">
+          {m.reconciliation && !m.reconciliation.noHistory
+            ? `The reconciliation checked ${m.reconciliation.checked} of ${m.reconciliation.employees} employees, and ${m.reconciliation.matched} match to the kobo. `
+            : ''}
+          Past legacy runs and payslips stay as they are.
+        </p>
+        {confirmation.required ? (
+          <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-amber-100">
+            <input
+              type="checkbox"
+              className="mt-1 h-4 w-4 shrink-0 accent-amber-500"
+              checked={unreconciledConfirmed}
+              onChange={(event) => setUnreconciledConfirmed(event.target.checked)}
+              data-testid="confirm-unreconciled"
+            />
+            <span className="min-w-0 break-words">
+              <span className="block">{confirmation.message || 'Some pay could not be checked against a legacy payslip.'}</span>
+              <span className="mt-1 block font-medium">I have checked the pay that could not be reconciled.</span>
+            </span>
+          </label>
+        ) : null}
       </ConfirmDialog>
       <ConfirmDialog
         open={confirm === 'abort'}
