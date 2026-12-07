@@ -20,6 +20,10 @@ const auditLogSchema = new mongoose.Schema({
       'leave_type_archived',
       'leave_policy_created',
       'leave_policy_updated',
+      'public_holiday_created',
+      'public_holiday_updated',
+      'public_holiday_deleted',
+      'public_holidays_preset_applied',
       'user_login',
       'user_logout',
       'hub_launch',
@@ -30,7 +34,7 @@ const auditLogSchema = new mongoose.Schema({
   // Resource information
   resourceType: {
     type: String,
-    enum: ['LeaveRequest', 'LeaveBalance', 'LeavePolicy', 'LeaveType', 'LeaveEntitlement', 'User', 'Session'],
+    enum: ['LeaveRequest', 'LeaveBalance', 'LeavePolicy', 'LeaveType', 'LeaveEntitlement', 'PublicHoliday', 'User', 'Session'],
     index: true,
   },
   resourceId: { type: String, index: true },

@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 
 const { LeavePolicy } = require('../models');
@@ -9,9 +10,15 @@ const {
   asyncHandler,
   AppError,
 } = require('../middleware');
-const { logLeavePolicyUpdated } = require('../services/auditService');
+const { logLeavePolicyUpdated, logPublicHolidayChanged } = require('../services/auditService');
 const { queueAttendanceEvent } = require('../services/attendanceIntegrationService');
 const { getPolicyLeaveTypes, LEGACY_POLICY_FIELDS } = require('../services/leaveEntitlementService');
+const {
+  MIN_PRESET_YEAR,
+  MAX_PRESET_YEAR,
+  buildNigeriaHolidays,
+  isSupportedPresetYear,
+} = require('../services/holidayPresets');
 
 // Apply auth and org middleware to all routes
 router.use(requireAuth);
@@ -123,60 +130,346 @@ router.put('/',
   })
 );
 
+// --- Public holidays -------------------------------------------------------
+//
+// Holidays are UTC calendar dates stored at UTC midnight. Day counts read
+// them through createHolidayMatcher: a yearly holiday (isRecurring) matches
+// the same month and day every year, a one-off holiday only its own date.
+//
+// Rules when HR adds or edits a holiday:
+//  - Two one-off holidays on the same date are duplicates.
+//  - A one-off holiday on a month and day that already repeats every year is
+//    a duplicate: that date is already a holiday.
+//  - Two yearly holidays on the same month and day are duplicates.
+//  - A yearly holiday on a month and day that has one-off holidays (in any
+//    year) is refused with ONE_OFF_CONFLICT and the list of those one-offs.
+//    Sending replaceOneOffs: true replaces them with the yearly holiday.
+//  - A yearly holiday cannot fall on 29 February: it would apply only in
+//    leap years. Add it for that year only instead.
+
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MAX_HOLIDAY_NAME_LENGTH = 100;
+
+function holidayDateKey(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
+}
+
+const monthDay = (dateKey) => dateKey.slice(5);
+const isLeapYear = (year) => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+
+// Parses YYYY-MM-DD as a UTC calendar date. Full ISO timestamps from older
+// clients keep their UTC calendar day. Returns a Date at UTC midnight.
+function parseHolidayDate(value) {
+  if (typeof value !== 'string' && !(value instanceof Date)) {
+    throw new AppError('Enter the holiday date as YYYY-MM-DD', 400, 'VALIDATION_ERROR');
+  }
+  const text = typeof value === 'string' ? value.trim() : '';
+  const match = DATE_ONLY.exec(text);
+  if (match) {
+    const [, year, month, day] = match.map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+      throw new AppError('Enter a real calendar date', 400, 'VALIDATION_ERROR');
+    }
+    return date;
+  }
+  const key = holidayDateKey(value);
+  if (!key) throw new AppError('Enter the holiday date as YYYY-MM-DD', 400, 'VALIDATION_ERROR');
+  return new Date(`${key}T00:00:00.000Z`);
+}
+
+function parseHolidayName(value, { required }) {
+  if (value === undefined || value === null) {
+    if (required) throw new AppError('Enter a holiday name', 400, 'VALIDATION_ERROR');
+    return undefined;
+  }
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new AppError('Enter a holiday name', 400, 'VALIDATION_ERROR');
+  }
+  const name = value.trim();
+  if (name.length > MAX_HOLIDAY_NAME_LENGTH) {
+    throw new AppError(`Keep the holiday name to ${MAX_HOLIDAY_NAME_LENGTH} characters or fewer`, 400, 'VALIDATION_ERROR');
+  }
+  return name;
+}
+
+function parseOptionalBoolean(value, field) {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'boolean') {
+    throw new AppError(`${field} must be true or false`, 400, 'VALIDATION_ERROR');
+  }
+  return value;
+}
+
+function assertNotYearlyLeapDay(dateKey, isRecurring) {
+  if (isRecurring && monthDay(dateKey) === '02-29') {
+    throw new AppError(
+      'A holiday on 29 February can’t repeat every year, because most years have no 29 February. Turn off “Repeat every year” and add it for each leap year instead',
+      400,
+      'LEAP_DAY_NOT_YEARLY'
+    );
+  }
+}
+
+// The holiday that already makes this exact date a holiday, if any.
+function findCoveringHoliday(holidays, dateKey, excludeId) {
+  return (holidays || []).find((holiday) => {
+    if (excludeId && String(holiday._id) === String(excludeId)) return false;
+    const existingKey = holidayDateKey(holiday.date);
+    if (!existingKey) return false;
+    return holiday.isRecurring ? monthDay(existingKey) === monthDay(dateKey) : existingKey === dateKey;
+  }) || null;
+}
+
+// Checks a holiday HR wants to save against the others. Returns
+// { duplicate } for a true duplicate, { oneOffConflicts } when a yearly
+// holiday would overlap one-off holidays on the same month and day, or {}.
+function checkHolidayClash(holidays, { dateKey, isRecurring }, excludeId) {
+  const others = (holidays || []).filter((holiday) =>
+    !(excludeId && String(holiday._id) === String(excludeId)) && holidayDateKey(holiday.date));
+  if (!isRecurring) {
+    const duplicate = findCoveringHoliday(others, dateKey);
+    return duplicate ? { duplicate } : {};
+  }
+  const sameMonthDay = others.filter((holiday) => monthDay(holidayDateKey(holiday.date)) === monthDay(dateKey));
+  const duplicate = sameMonthDay.find((holiday) => holiday.isRecurring);
+  if (duplicate) return { duplicate };
+  return sameMonthDay.length > 0 ? { oneOffConflicts: sameMonthDay } : {};
+}
+
+function formatLongDate(dateKey, { withYear = true } = {}) {
+  return new Date(`${dateKey}T00:00:00.000Z`).toLocaleDateString('en-GB', {
+    day: 'numeric', month: 'long', ...(withYear ? { year: 'numeric' } : {}), timeZone: 'UTC',
+  });
+}
+
+function duplicateMessage(existing) {
+  const key = holidayDateKey(existing.date);
+  const label = existing.name ? existing.name : 'Another holiday';
+  return existing.isRecurring
+    ? `${label} is already a holiday on ${formatLongDate(key, { withYear: false })} every year`
+    : `${label} is already a holiday on ${formatLongDate(key)}`;
+}
+
+function oneOffConflictMessage(conflicts) {
+  const listed = conflicts
+    .map((holiday) => `${holiday.name || 'Holiday'} (${formatLongDate(holidayDateKey(holiday.date))})`)
+    .join(', ');
+  return conflicts.length === 1
+    ? `${listed} is already set for that year only. Replace it with a holiday that repeats every year?`
+    : `${listed} are already set for their years only. Replace them with a holiday that repeats every year?`;
+}
+
+function serializeHoliday(holiday) {
+  return {
+    id: holiday._id ? holiday._id.toString() : undefined,
+    name: holiday.name || '',
+    date: holidayDateKey(holiday.date),
+    isRecurring: Boolean(holiday.isRecurring),
+    needsConfirmation: Boolean(holiday.needsConfirmation),
+  };
+}
+
+function attendanceHolidayPayload(organizationId, holiday, status, updatedAt) {
+  return {
+    organizationId,
+    holidayId: holiday._id.toString(),
+    name: holiday.name,
+    date: holiday.date,
+    isRecurring: holiday.isRecurring,
+    status,
+    updatedAt,
+  };
+}
+
+async function loadPolicyForHolidays(req) {
+  const policy = await LeavePolicy.findOne({ organizationId: req.organizationId });
+  if (!policy) throw new AppError('Leave policy not found', 404, 'NOT_FOUND');
+  return policy;
+}
+
+function findHolidayById(policy, holidayId) {
+  if (!mongoose.isValidObjectId(holidayId)) return null;
+  return policy.holidays.id(holidayId) || null;
+}
+
+const plainHoliday = (holiday) => ({ ...holiday.toObject(), _id: holiday._id });
+
+// Applies the clash rules. Returns the one-off holidays to replace (removed
+// from the policy, not yet saved), or sends the refusal and returns null.
+function resolveClash(res, policy, candidate, excludeId, replaceOneOffs) {
+  const { duplicate, oneOffConflicts } = checkHolidayClash(policy.holidays, candidate, excludeId);
+  if (duplicate) {
+    throw new AppError(duplicateMessage(duplicate), 400, 'DUPLICATE_HOLIDAY');
+  }
+  if (!oneOffConflicts) return [];
+  if (!replaceOneOffs) {
+    res.status(409).json({
+      error: oneOffConflictMessage(oneOffConflicts),
+      code: 'ONE_OFF_CONFLICT',
+      conflicts: oneOffConflicts.map(serializeHoliday),
+    });
+    return null;
+  }
+  const replaced = oneOffConflicts.map(plainHoliday);
+  replaced.forEach((holiday) => policy.holidays.pull(holiday._id));
+  return replaced;
+}
+
+async function announceReplacedHolidays(req, policy, replaced) {
+  for (const holiday of replaced) {
+    await queueAttendanceEvent('holiday.cancelled',
+      attendanceHolidayPayload(req.organizationId, holiday, 'cancelled', policy.updatedAt));
+  }
+}
+
 // Add holiday to policy
 router.post('/holidays',
   requireLeavePermission('manage_policies'),
   asyncHandler(async (req, res) => {
-    const { date, name, isRecurring } = req.body;
+    const { date } = req.body;
 
     if (!date) {
       throw new AppError('Holiday date is required', 400, 'VALIDATION_ERROR');
     }
 
-    const policy = await LeavePolicy.findOne({ organizationId: req.organizationId });
+    const holidayDate = parseHolidayDate(date);
+    // Older clients sent no name; keep their default.
+    const name = req.body.name === undefined || req.body.name === null || req.body.name === ''
+      ? 'Holiday'
+      : parseHolidayName(req.body.name, { required: true });
+    const isRecurring = parseOptionalBoolean(req.body.isRecurring, 'isRecurring') || false;
+    const replaceOneOffs = parseOptionalBoolean(req.body.replaceOneOffs, 'replaceOneOffs') || false;
+    const dateKey = holidayDateKey(holidayDate);
+    assertNotYearlyLeapDay(dateKey, isRecurring);
 
-    if (!policy) {
-      throw new AppError('Leave policy not found', 404, 'NOT_FOUND');
-    }
+    const policy = await loadPolicyForHolidays(req);
+    const replaced = resolveClash(res, policy, { dateKey, isRecurring }, null, replaceOneOffs);
+    if (!replaced) return;
 
-    // Check if holiday already exists
-    const holidayDate = new Date(date);
-    const exists = policy.holidays.some(h => {
-      const existingDate = new Date(h.date);
-      return existingDate.toISOString().split('T')[0] === holidayDate.toISOString().split('T')[0];
-    });
-
-    if (exists) {
-      throw new AppError('Holiday already exists for this date', 400, 'DUPLICATE_HOLIDAY');
-    }
-
-    policy.holidays.push({
-      date: holidayDate,
-      name: name || 'Holiday',
-      isRecurring: isRecurring || false,
-    });
-
+    policy.holidays.push({ date: holidayDate, name, isRecurring, needsConfirmation: false });
     policy.updatedBy = req.user.id;
     await policy.save();
+
     const addedHoliday = policy.holidays[policy.holidays.length - 1];
-    await queueAttendanceEvent('holiday.updated', {
-      organizationId: req.organizationId,
-      holidayId: addedHoliday._id.toString(),
-      name: addedHoliday.name,
-      date: addedHoliday.date,
-      isRecurring: addedHoliday.isRecurring,
-      status: 'active',
-      updatedAt: policy.updatedAt,
+    await announceReplacedHolidays(req, policy, replaced);
+    await queueAttendanceEvent('holiday.updated',
+      attendanceHolidayPayload(req.organizationId, addedHoliday, 'active', policy.updatedAt));
+    await logPublicHolidayChanged({
+      action: 'public_holiday_created',
+      policy,
+      holiday: addedHoliday,
+      user: req.user,
+      req,
+      details: `Added public holiday ${addedHoliday.name} (${dateKey}${addedHoliday.isRecurring ? ', every year' : ''})`
+        + (replaced.length ? `, replacing ${replaced.length} one-off holiday(s)` : ''),
+      metadata: replaced.length ? { replaced: replaced.map(serializeHoliday) } : undefined,
     });
 
-    res.json({
+    res.status(201).json({
       success: true,
+      holiday: serializeHoliday(addedHoliday),
+      replaced: replaced.map(serializeHoliday),
       policy,
     });
   })
 );
 
-// Remove holiday from policy
+// Edit a holiday's name, date or yearly setting. Saving an edit confirms the
+// date, which clears needsConfirmation unless the request sets it.
+router.put('/holidays/:holidayId',
+  requireLeavePermission('manage_policies'),
+  asyncHandler(async (req, res) => {
+    const name = parseHolidayName(req.body.name, { required: false });
+    const holidayDate = req.body.date === undefined ? undefined : parseHolidayDate(req.body.date);
+    const isRecurring = parseOptionalBoolean(req.body.isRecurring, 'isRecurring');
+    const needsConfirmation = parseOptionalBoolean(req.body.needsConfirmation, 'needsConfirmation');
+    const replaceOneOffs = parseOptionalBoolean(req.body.replaceOneOffs, 'replaceOneOffs') || false;
+
+    const policy = await loadPolicyForHolidays(req);
+    const holiday = findHolidayById(policy, req.params.holidayId);
+    if (!holiday) throw new AppError('Holiday not found', 404, 'NOT_FOUND');
+
+    const previousState = holiday.toObject();
+    const nextDate = holidayDate || holiday.date;
+    const nextRecurring = isRecurring === undefined ? Boolean(holiday.isRecurring) : isRecurring;
+    const dateKey = holidayDateKey(nextDate);
+    assertNotYearlyLeapDay(dateKey, nextRecurring);
+    const replaced = resolveClash(res, policy, { dateKey, isRecurring: nextRecurring }, holiday._id, replaceOneOffs);
+    if (!replaced) return;
+
+    if (name !== undefined) holiday.name = name;
+    holiday.date = nextDate;
+    holiday.isRecurring = nextRecurring;
+    holiday.needsConfirmation = needsConfirmation === undefined ? false : needsConfirmation;
+    policy.updatedBy = req.user.id;
+    await policy.save();
+
+    await announceReplacedHolidays(req, policy, replaced);
+    await queueAttendanceEvent('holiday.updated',
+      attendanceHolidayPayload(req.organizationId, holiday, 'active', policy.updatedAt));
+    await logPublicHolidayChanged({
+      action: 'public_holiday_updated',
+      policy,
+      holiday,
+      user: req.user,
+      req,
+      previousState,
+      details: `Updated public holiday ${holiday.name} (${dateKey}${holiday.isRecurring ? ', every year' : ''})`
+        + (replaced.length ? `, replacing ${replaced.length} one-off holiday(s)` : ''),
+      metadata: replaced.length ? { replaced: replaced.map(serializeHoliday) } : undefined,
+    });
+
+    res.json({
+      success: true,
+      holiday: serializeHoliday(holiday),
+      replaced: replaced.map(serializeHoliday),
+      policy,
+    });
+  })
+);
+
+async function removeHolidayAndRespond(req, res, policy, removedHoliday) {
+  if (removedHoliday) {
+    policy.holidays.pull(removedHoliday._id);
+  }
+  policy.updatedBy = req.user.id;
+  await policy.save();
+
+  if (removedHoliday) {
+    await queueAttendanceEvent('holiday.cancelled',
+      attendanceHolidayPayload(req.organizationId, removedHoliday, 'cancelled', policy.updatedAt));
+    await logPublicHolidayChanged({
+      action: 'public_holiday_deleted',
+      policy,
+      holiday: removedHoliday,
+      user: req.user,
+      req,
+      previousState: removedHoliday,
+      details: `Deleted public holiday ${removedHoliday.name} (${holidayDateKey(removedHoliday.date)})`,
+    });
+  }
+
+  res.json({
+    success: true,
+    policy,
+  });
+}
+
+// Remove a holiday by id
+router.delete('/holidays/:holidayId',
+  requireLeavePermission('manage_policies'),
+  asyncHandler(async (req, res) => {
+    const policy = await loadPolicyForHolidays(req);
+    const holiday = findHolidayById(policy, req.params.holidayId);
+    if (!holiday) throw new AppError('Holiday not found', 404, 'NOT_FOUND');
+    // Keep a plain copy: the subdocument is detached once pulled.
+    await removeHolidayAndRespond(req, res, policy, plainHoliday(holiday));
+  })
+);
+
+// Remove holiday from policy by date (older clients)
 router.delete('/holidays',
   requireLeavePermission('manage_policies'),
   asyncHandler(async (req, res) => {
@@ -186,45 +479,120 @@ router.delete('/holidays',
       throw new AppError('Holiday date is required', 400, 'VALIDATION_ERROR');
     }
 
-    const policy = await LeavePolicy.findOne({ organizationId: req.organizationId });
+    const policy = await loadPolicyForHolidays(req);
+    const dateKey = holidayDateKey(parseHolidayDate(date));
+    const match = policy.holidays.find((holiday) => holidayDateKey(holiday.date) === dateKey);
+    await removeHolidayAndRespond(req, res, policy, match ? plainHoliday(match) : null);
+  })
+);
 
-    if (!policy) {
-      throw new AppError('Leave policy not found', 404, 'NOT_FOUND');
+const normalizeName = (name) => String(name || '').toLowerCase().replace(/[^a-z]/g, '');
+
+// Load the Nigeria federal public holidays for a year. Safe to run again.
+// A preset date is skipped only when that exact date is already a holiday
+// (a yearly holiday on that month and day, or a one-off on that date). It
+// never changes HR's own holidays: a fixed holiday that would clash with
+// one-off holidays in other years is added for this year only.
+router.post('/holidays/presets/ng',
+  requireLeavePermission('manage_policies'),
+  asyncHandler(async (req, res) => {
+    const year = Number(req.body.year);
+    if (!isSupportedPresetYear(year)) {
+      throw new AppError(`Choose a year between ${MIN_PRESET_YEAR} and ${MAX_PRESET_YEAR}`, 400, 'VALIDATION_ERROR');
     }
 
-    const holidayDate = new Date(date).toISOString().split('T')[0];
+    const { holidays: presetHolidays, missingEid } = buildNigeriaHolidays(year);
+    const policy = await loadPolicyForHolidays(req);
 
-    const removedHoliday = policy.holidays.find(h => {
-      const existingDate = new Date(h.date).toISOString().split('T')[0];
-      return existingDate === holidayDate;
-    });
-    policy.holidays = policy.holidays.filter(h => {
-      const existingDate = new Date(h.date).toISOString().split('T')[0];
-      return existingDate !== holidayDate;
-    });
+    const added = [];
+    const addedThisYearOnly = [];
+    const skipped = [];
+    for (const candidate of presetHolidays) {
+      const covering = findCoveringHoliday(policy.holidays, candidate.date);
+      if (covering) {
+        skipped.push({
+          name: candidate.name,
+          date: candidate.date,
+          isRecurring: candidate.isRecurring,
+          existingHoliday: serializeHoliday(covering),
+        });
+        continue;
+      }
+      let isRecurring = candidate.isRecurring;
+      let conflicts = [];
+      if (isRecurring) {
+        conflicts = checkHolidayClash(policy.holidays, { dateKey: candidate.date, isRecurring: true }).oneOffConflicts || [];
+        if (conflicts.length > 0) isRecurring = false;
+      }
+      policy.holidays.push({
+        name: candidate.name,
+        date: new Date(`${candidate.date}T00:00:00.000Z`),
+        isRecurring,
+        needsConfirmation: candidate.needsConfirmation,
+      });
+      const holiday = policy.holidays[policy.holidays.length - 1];
+      added.push(holiday);
+      if (conflicts.length > 0) {
+        addedThisYearOnly.push({ holiday, conflicts: conflicts.map(serializeHoliday) });
+      }
+    }
 
-    policy.updatedBy = req.user.id;
-    await policy.save();
-    if (removedHoliday) await queueAttendanceEvent('holiday.cancelled', {
-      organizationId: req.organizationId,
-      holidayId: removedHoliday._id.toString(),
-      name: removedHoliday.name,
-      date: removedHoliday.date,
-      isRecurring: removedHoliday.isRecurring,
-      status: 'cancelled',
-      updatedAt: policy.updatedAt,
-    });
+    // Eid holidays without a known date stay on the to-do list until HR has
+    // added a holiday with that name in this year.
+    const namesThisYear = new Set(policy.holidays
+      .filter((holiday) => holiday.isRecurring || holidayDateKey(holiday.date)?.startsWith(`${year}-`))
+      .map((holiday) => normalizeName(holiday.name)));
+    const manualEntryRequired = missingEid.filter((name) => !namesThisYear.has(normalizeName(name)));
+
+    const calendarWasEmpty = !policy.holidayCalendar;
+    if (calendarWasEmpty) policy.holidayCalendar = 'NG';
+
+    if (added.length > 0 || calendarWasEmpty) {
+      policy.updatedBy = req.user.id;
+      await policy.save();
+    }
+
+    for (const holiday of added) {
+      await queueAttendanceEvent('holiday.updated',
+        attendanceHolidayPayload(req.organizationId, holiday, 'active', policy.updatedAt));
+    }
+    if (added.length > 0) {
+      await logPublicHolidayChanged({
+        action: 'public_holidays_preset_applied',
+        policy,
+        holiday: null,
+        user: req.user,
+        req,
+        details: `Added ${added.length} Nigeria public holiday(s) for ${year}`,
+        metadata: {
+          preset: 'NG',
+          year,
+          added: added.map(serializeHoliday),
+          addedThisYearOnly: addedThisYearOnly.map(({ holiday }) => holiday._id.toString()),
+          skipped: skipped.map(({ name, date }) => ({ name, date })),
+          manualEntryRequired,
+        },
+      });
+    }
 
     res.json({
       success: true,
-      policy,
+      year,
+      calendar: policy.holidayCalendar,
+      added: added.map(serializeHoliday),
+      addedThisYearOnly: addedThisYearOnly.map(({ holiday, conflicts }) => ({
+        holiday: serializeHoliday(holiday),
+        conflicts,
+      })),
+      skipped,
+      manualEntryRequired,
     });
   })
 );
 
-// Get holidays for a specific year
+// Get holidays for a specific year (UTC calendar years)
 router.get('/holidays', asyncHandler(async (req, res) => {
-  const year = parseInt(req.query.year) || new Date().getFullYear();
+  const year = parseInt(req.query.year) || new Date().getUTCFullYear();
 
   const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
 
@@ -232,19 +600,23 @@ router.get('/holidays', asyncHandler(async (req, res) => {
   const yearHolidays = policy.holidays.filter(h => {
     const holidayDate = new Date(h.date);
     if (h.isRecurring) {
-      return true; // Recurring holidays apply to all years
+      // Day counts match yearly holidays by month and day, so a yearly
+      // 29 February (only possible in older data) has no date in other years.
+      return !(holidayDate.getUTCMonth() === 1 && holidayDate.getUTCDate() === 29 && !isLeapYear(year));
     }
-    return holidayDate.getFullYear() === year;
+    return holidayDate.getUTCFullYear() === year;
   }).map(h => {
     const holidayDate = new Date(h.date);
     if (h.isRecurring) {
       // Adjust to requested year
-      holidayDate.setFullYear(year);
+      holidayDate.setUTCFullYear(year);
     }
     return {
+      id: h._id.toString(),
       date: holidayDate,
       name: h.name,
       isRecurring: h.isRecurring,
+      needsConfirmation: Boolean(h.needsConfirmation),
     };
   });
 
@@ -253,6 +625,7 @@ router.get('/holidays', asyncHandler(async (req, res) => {
 
   res.json({
     year,
+    holidayCalendar: policy.holidayCalendar || null,
     holidays: yearHolidays,
   });
 }));
