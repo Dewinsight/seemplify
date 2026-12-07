@@ -1,6 +1,6 @@
 ## SS-16 phase 5 QA round 1: FAIL (2 blockers) at `d661abb9`
 
-Tested `d661abb99791beb67185ae17e317c39aca05a910`, detached, with synthetic data only. The full evidence is in `INDEX.md` on branch `qa-evidence/ss16-ph5-r1` @ `EVSHA`.
+Tested `d661abb99791beb67185ae17e317c39aca05a910`, detached, with synthetic data only. The full evidence is in `INDEX.md` on branch `qa-evidence/ss16-ph5-r1` @ `4a2ac55f0ad56ce07557526563931712441349ae`.
 
 **Gates (each run twice):**
 

@@ -4,7 +4,7 @@
 - **Diff under test:** e0ac4b46..d661abb9 (2 commits, 33 files).
 - **Spec:** payroll-pay-templates-build-spec.md §7.2, §7.3, §9 and §12 phase 5.
 - **Data:** synthetic only. Stub OIDC IdP on 5714, backend 5716, frontend 5717, mail stub 5020, Mongo replica set 58347 (db `qa_p5`).
-- **Screenshots:** branch `qa-evidence/ss16-ph5-r1` @ `EVSHA`.
+- **Screenshots:** branch `qa-evidence/ss16-ph5-r1` @ `4a2ac55f0ad56ce07557526563931712441349ae`.
 
 ## Verdict: FAIL (2 blockers)
 
@@ -139,7 +139,7 @@ Other checks:
 - **Repro:**
   1. `GET /api/payroll/pay-runs/output-settings` as owner; `formats` lists `kuda_business` with `verified: false`.
   2. `ls payroll/backend/services/__tests__/fixtures/kuda-bulk-template.*` finds nothing.
-  3. Screenshot: ![kuda](https://github.com/Dewinsight/seemplify/blob/EVSHA/d661abb9/screenshots/P5-02-hr-kuda-unverified-warning.png?raw=true)
+  3. Screenshot: ![kuda](https://github.com/Dewinsight/seemplify/blob/4a2ac55f0ad56ce07557526563931712441349ae/d661abb9/screenshots/P5-02-hr-kuda-unverified-warning.png?raw=true)
 - **Needs:** someone with Kuda Business access downloads the template and the bank code list, the layout is matched to them, and a 2-row test upload is accepted. QA cannot reach Kuda.
 
 **B2. The run detail page scrolls sideways at 375 px (WCAG 1.4.10 reflow). This is new in phase 5.**
@@ -150,8 +150,8 @@ Other checks:
 - **Likely fix:** add `min-w-0` to the grid children or the cards, and check the `fieldset` (`FileTypeChoice`, whose default `min-inline-size` is min-content) and the export log table wrapper.
 - **Repro:** open `/admin/runs/<exported run id>` at 375×812, then check that `document.documentElement.scrollWidth` is 470.
 - Screenshots:
-  - ![375](https://github.com/Dewinsight/seemplify/blob/EVSHA/d661abb9/screenshots/P5-05-run-paid-dark-375.png?raw=true)
-  - ![375 light](https://github.com/Dewinsight/seemplify/blob/EVSHA/d661abb9/screenshots/P5-09-run-exported-finance-light-375.png?raw=true)
+  - ![375](https://github.com/Dewinsight/seemplify/blob/4a2ac55f0ad56ce07557526563931712441349ae/d661abb9/screenshots/P5-05-run-paid-dark-375.png?raw=true)
+  - ![375 light](https://github.com/Dewinsight/seemplify/blob/4a2ac55f0ad56ce07557526563931712441349ae/d661abb9/screenshots/P5-09-run-exported-finance-light-375.png?raw=true)
 
 ## Minors
 
