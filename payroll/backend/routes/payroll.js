@@ -2080,7 +2080,11 @@ router.post('/runs', requireHRAdmin, async (req, res) => {
 async function refuseTemplateRun(req, res, next) {
   try {
     const { organizationId } = getUserInfo(req);
-    if (!require('mongoose').isValidObjectId(req.params.id)) return next();
+    // Not a run id at all: 400, not a CastError 500 further down (QA r1).
+    // (Strict: isValidObjectId also accepts any 12-character string.)
+    if (!/^[a-f0-9]{24}$/i.test(String(req.params.id))) {
+      return res.status(400).json({ error: 'That is not a payroll run id.', code: 'INVALID_RUN_ID' });
+    }
     const run = await PayrollRun.findOne({ _id: req.params.id, organizationId }).select('engine').lean();
     if (run?.engine === 'templates') {
       return res.status(409).json({
@@ -2480,7 +2484,7 @@ router.post('/runs/:id/process-payment', requireHRAdmin, refuseTemplateRun, asyn
  *
  * Restricted to organization owner/admin only.
  */
-router.post('/runs/:id/retract', requireOrganizationAdminOnly, async (req, res) => {
+router.post('/runs/:id/retract', requireOrganizationAdminOnly, refuseTemplateRun, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName } = getUserInfo(req);
     const result = await retractPayrollRun(

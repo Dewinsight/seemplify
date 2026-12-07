@@ -1263,7 +1263,9 @@ async function cancelRun(organizationId, runId, body = {}, actor = {}, { deadlin
 /**
  * POST /:id/retract { comment }: an approved or exported run that is not
  * paid, by an organization owner or admin. Keeps the existing
- * PayrollRetractionService semantics (payslips removed, run cancelled).
+ * PayrollRetractionService semantics (payslips removed, run cancelled, the
+ * revision moved on). Unlike the other writes it has no write deadline, and it
+ * needs a replica set: the retraction is one `withTransaction` (review N-h).
  * Corrections then go into the next run's arrears / one-off deduction.
  */
 async function retractRun(organizationId, runId, body = {}, actor = {}) {
@@ -1273,7 +1275,7 @@ async function retractRun(organizationId, runId, body = {}, actor = {}) {
     throw new PayRunError(409, 'PAY_RUN_PAID', 'A paid run cannot be retracted. Put corrections in next month’s arrears or one-off deduction.');
   }
   if (!RETRACTABLE_STATUSES.includes(run.status) && run.status !== 'cancelled') throw wrongStatus(run);
-  const result = await retractionService.retractRun({ runId: run._id, organizationId, adminId: actor.userId, adminName: actor.name || '', comments: comment });
+  const result = await retractionService.retractRun({ runId: run._id, organizationId, adminId: actor.userId, adminName: actor.name || '', comments: comment, allowTemplateRuns: true });
   const fresh = await loadRun(organizationId, runId);
   // session.withTransaction does not always hand back the callback's value
   // (MongoDB driver 6): read the outcome from the run's retraction summary.
@@ -1437,16 +1439,40 @@ function serializeRun(run, actor, { inputDefs = null } = {}) {
   };
 }
 
-/** GET /:id: the run with its grid. */
-async function getRun(organizationId, runId, actor = {}) {
-  const run = await loadRun(organizationId, runId);
-  const templates = await PayTemplate.find({ _id: { $in: (run.payTemplateRefs || []).map((ref) => ref.templateId) }, organizationId }).select('inputs name').lean();
-  const inputDefs = templates.map((template) => ({
+/** The run inputs each of the run's templates asks for (the grid's toggles). */
+async function inputDefsFor(organizationId, templateIds) {
+  const templates = await PayTemplate.find({ _id: { $in: templateIds }, organizationId }).select('inputs name').lean();
+  return templates.map((template) => ({
     templateId: String(template._id),
     templateName: template.name,
     inputs: runInputDefs(template).map((def) => ({ key: def.key, label: def.label || def.key, type: def.type, required: Boolean(def.required) })),
   }));
+}
+
+/** GET /:id: the run with its grid. */
+async function getRun(organizationId, runId, actor = {}) {
+  const run = await loadRun(organizationId, runId);
+  const inputDefs = await inputDefsFor(organizationId, (run.payTemplateRefs || []).map((ref) => ref.templateId));
   return serializeRun(run, actor, { inputDefs });
+}
+
+/**
+ * QA r1 #2: every write answers with the same run shape as GET, run input
+ * definitions included, so the grid keeps its toggles after calculate,
+ * recalculate and the approval steps. Read after the write has committed and
+ * best effort: a failed read must not turn a saved write into an error, so
+ * it leaves the list empty (the next GET fills it).
+ */
+function answeringWithInputDefs(write) {
+  return async function withInputDefs(organizationId, ...rest) {
+    const result = await write(organizationId, ...rest);
+    if (!result || !Array.isArray(result.runInputDefs) || !Array.isArray(result.templates)) return result;
+    try {
+      return { ...result, runInputDefs: await inputDefsFor(organizationId, result.templates.map((template) => template.id)) };
+    } catch (error) {
+      return result;
+    }
+  };
 }
 
 /**
@@ -1469,13 +1495,13 @@ async function listRuns(organizationId, actor = {}, { status = null, limit = 50 
 }
 
 module.exports = {
-  createRun,
-  calculateRun,
-  submitRun,
-  approveRun,
-  rejectRun,
-  cancelRun,
-  retractRun,
+  createRun: answeringWithInputDefs(createRun),
+  calculateRun: answeringWithInputDefs(calculateRun),
+  submitRun: answeringWithInputDefs(submitRun),
+  approveRun: answeringWithInputDefs(approveRun),
+  rejectRun: answeringWithInputDefs(rejectRun),
+  cancelRun: answeringWithInputDefs(cancelRun),
+  retractRun: answeringWithInputDefs(retractRun),
   getRun,
   listRuns,
   PayRunError,

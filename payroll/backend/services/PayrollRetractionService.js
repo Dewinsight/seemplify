@@ -79,7 +79,18 @@ class PayrollRetractionService {
     this.now = dependencies.now || (() => new Date());
   }
 
-  async retractRun({ runId, organizationId, adminId, adminName, comments }) {
+  /**
+   * Retract a run: remove its payslips and reopen what it consumed, in one
+   * transaction. There is no write deadline here (phase 3 semantics), and it
+   * needs a replica set: `session.withTransaction` refuses on a standalone
+   * server (review N-h).
+   *
+   * Pay template runs retract only through PayRunService (the pay-runs route:
+   * comment required, period-order checks, revision bump), which passes
+   * `allowTemplateRuns`. Everyone else, the legacy /runs/:id/retract route and
+   * the cycle retract included, gets 409 PAY_RUN_TEMPLATE_ENGINE (QA r1 #3).
+   */
+  async retractRun({ runId, organizationId, adminId, adminName, comments, allowTemplateRuns = false }) {
     const session = await this.mongoose.startSession();
     try {
       return await session.withTransaction(
@@ -89,6 +100,7 @@ class PayrollRetractionService {
           adminId,
           adminName,
           comments,
+          allowTemplateRuns,
           session,
         }),
         {
@@ -187,6 +199,7 @@ class PayrollRetractionService {
     adminId,
     adminName,
     comments,
+    allowTemplateRuns = false,
     session,
   }) {
     const currentRun = await this.PayrollRun.findOne(
@@ -199,6 +212,14 @@ class PayrollRetractionService {
         'Payroll run not found',
         404,
         'PAYROLL_RUN_NOT_FOUND'
+      );
+    }
+
+    if (currentRun.engine === 'templates' && !allowTemplateRuns) {
+      throw payrollRetractionError(
+        'This run uses pay templates. Retract it from Payroll runs, with a comment.',
+        409,
+        'PAY_RUN_TEMPLATE_ENGINE'
       );
     }
 
@@ -239,6 +260,8 @@ class PayrollRetractionService {
           retractionStartedBy: adminId,
           retractionStartedByName: adminName,
         },
+        // A template run's revision moves, so an open tab's next write is a conflict.
+        ...(currentRun.engine === 'templates' ? { $inc: { revision: 1 } } : {}),
       },
       { new: true, runValidators: true, session }
     );

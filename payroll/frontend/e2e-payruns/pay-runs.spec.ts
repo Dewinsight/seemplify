@@ -57,8 +57,9 @@ async function openPage(context: BrowserContext): Promise<Page> {
 
 /**
  * WCAG 2.1 A/AA. `scope` limits the scan to the phase 4 part of a page that
- * also holds older sections. "document-title" is off: the payroll app sets
- * no <title> on any page (a client root layout), which predates phase 4.
+ * also holds older sections. "document-title" stays off because older pages
+ * scanned here (payroll-workflow settings) still have no <title>; the phase 4
+ * pages set theirs in segment layouts, checked with toHaveTitle.
  */
 async function expectNoAxeViolations(page: Page, label: string, scope?: string) {
   await page.addScriptTag({ content: AXE });
@@ -105,6 +106,9 @@ async function hrPreparesJanuary(page: Page): Promise<string> {
   await expect(page.getByTestId('run-tax-syn-user-01')).toHaveText(/142,250\.00/);
   await expect(page.getByTestId('run-net-syn-user-01')).toHaveText(/765,250\.00/);
   await expect(page.getByTestId('run-cost-syn-user-01')).toHaveText(/1,120,000\.00/);
+  // QA r1 #2: the run input toggles stay after Calculate, without a reload.
+  const adaInputs = page.getByRole('button', { name: 'Run inputs for Ada Fixture' });
+  await expect(adaInputs).toBeVisible();
   // The employee with no approved bank account blocks the run.
   await expect(page.getByTestId('run-summary-blocked')).toHaveText('1');
   const submit = page.getByRole('button', { name: 'Submit for approval' });
@@ -115,6 +119,7 @@ async function hrPreparesJanuary(page: Page): Promise<string> {
   await expect(submit).toBeDisabled(); // not recalculated yet
   await page.getByRole('button', { name: 'Recalculate' }).click();
   await expect(page.getByTestId('run-summary-included')).toHaveText('2 of 3', { timeout: 20_000 });
+  await expect(adaInputs).toBeVisible(); // and after Recalculate
   await expect(submit).toBeEnabled();
   await page.locator('#submit-note').fill('January payroll, synthetic.');
   await submit.click();
@@ -154,7 +159,13 @@ test('"HR reviews, Finance approves": owner sets the policy, HR submits, HR revi
   // Finance: the queue says it is waiting for them; approve.
   const financeContext = await personContext(browser, testInfo, FINANCE);
   const finance = await openPage(financeContext);
+  // QA r1: no create form for a finance approver, and the page has a title.
+  await finance.goto('/admin/run');
+  await expect(finance.getByRole('status').filter({ hasText: 'Only HR can start a payroll run.' })).toBeVisible();
+  await expect(finance.getByRole('button', { name: /Create .* run/ })).toHaveCount(0);
+  await expect(finance).toHaveTitle('Run payroll · Seemplify Payroll');
   await finance.goto('/admin/payroll-approvals');
+  await expect(finance).toHaveTitle('Payroll approvals · Seemplify Payroll');
   const pending = finance.getByRole('region', { name: 'Waiting for approval' }).or(finance.locator('section[aria-labelledby="pending-runs-title"]'));
   await expect(pending.getByText('Waiting for you')).toBeVisible({ timeout: 20_000 });
   await pending.getByRole('link', { name: /January 2026/ }).click();

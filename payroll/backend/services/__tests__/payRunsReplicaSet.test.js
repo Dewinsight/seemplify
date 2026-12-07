@@ -354,12 +354,17 @@ describe('pay runs on a replica set: "HR approves" (the default)', () => {
     expect(ada.delta.reasons.map((reason) => reason.code)).toEqual(['no_previous_run', 'one_off_line']);
     expect(ada.runInputs).toEqual({ bonus: '100000.00', other_deduction: '5000.00' });
 
-    const definitions = (await run(created.id)).body.runInputDefs[0].inputs.map((input) => input.key);
+    const fetched = (await run(created.id)).body;
+    const definitions = fetched.runInputDefs[0].inputs.map((input) => input.key);
     expect(definitions).toEqual(['bonus', 'arrears', 'other_deduction']);
+    // QA r1 #2: calculate answers with the same input definitions as GET, so the toggles stay.
+    expect(calculated.body.runInputDefs).toEqual(fetched.runInputDefs);
 
-    // Clearing an employee's inputs removes the one-off line.
+    // Clearing an employee's inputs removes the one-off line (a recalculation: same shape).
     const cleared = await act(created.id, 'calculate', { expectedRevision: calculated.body.revision, runInputs: { 'syn-user-01': {} } });
     expect(rowOf(cleared.body, 'syn-user-01').totals.net).toBe('765250.00');
+    expect(cleared.body.runInputDefs).toEqual(fetched.runInputDefs);
+
   });
 });
 
@@ -654,6 +659,15 @@ describe('pay runs on a replica set: the salary-profile run routes refuse templa
     expect((await approve(calculated.id, 'finA')).body.status).toBe('approved');
     await check(calculated.id, 'ownerA');
     expect(await Payslip.countDocuments({ payrollRunId: calculated.id })).toBe(2);
+
+    // Not a run id: 400 on every legacy write, never a CastError 500 (QA r1).
+    // (not-a-run-id is 12 characters, which isValidObjectId would accept.)
+    for (const id of ['bad-id', 'not-a-run-id']) {
+      for (const [method, action, body] of LEGACY) {
+        const response = await call(method, `/runs/${id}/${action}`, { user: 'ownerA', body });
+        expect({ id, action, status: response.status, code: response.body?.code }).toEqual({ id, action, status: 400, code: 'INVALID_RUN_ID' });
+      }
+    }
   });
 
   test('finance approvers cannot use the legacy routes at all (403 before the engine check)', async () => {
@@ -804,9 +818,10 @@ describe('pay runs on a replica set: lock-time checks (review S1, S3, S4)', () =
     expect(viaPayRuns.body.code).toBe('PAY_RUN_LATER_PERIOD_LOCKED');
     expect(viaPayRuns.body.error).toMatch(/February 2026/);
     expect(viaPayRuns.body.employees.map((employee) => employee.userId).sort()).toEqual(['syn-user-01', 'syn-user-02']);
+    // The legacy route does not retract template runs at all (QA r1 #3).
     const viaLegacy = await call('POST', `/runs/${january.id}/retract`, { user: 'ownerA', body: { comments: 'Wrong January figures' } });
     expect(viaLegacy.status).toBe(409);
-    expect(viaLegacy.body.code).toBe('PAY_RUN_LATER_PERIOD_LOCKED');
+    expect(viaLegacy.body.code).toBe('PAY_RUN_TEMPLATE_ENGINE');
     expect((await run(january.id)).body.status).toBe('approved');
     expect(await Payslip.countDocuments({ payrollRunId: january.id })).toBe(2);
 
@@ -816,13 +831,11 @@ describe('pay runs on a replica set: lock-time checks (review S1, S3, S4)', () =
     expect(await Payslip.countDocuments({ payrollRunId: { $in: [january.id, february.id] } })).toBe(0);
   });
 
-  test('R1: retracting January while February locks: never both, and February never counts a January that is gone (8 rounds, both retract routes)', async () => {
+  test('R1: retracting January while February locks: never both, and February never counts a January that is gone (8 rounds)', async () => {
     const outcomes = new Set();
-    // Even rounds retract through pay-runs, odd rounds through the legacy
-    // /api/payroll/runs/:id/retract (review N-d): both reach PayrollRetractionService.
-    const retract = (round, id) => (round % 2 === 0
-      ? act(id, 'retract', { comment: 'Redo January' }, 'ownerA')
-      : call('POST', `/runs/${id}/retract`, { user: 'ownerA', body: { comments: 'Redo January' } }));
+    // Template runs retract through pay-runs only; the legacy route refuses
+    // them before anything is read (QA r1 #3, tested below).
+    const retract = (_round, id) => act(id, 'retract', { comment: 'Redo January' }, 'ownerA');
     for (let round = 0; round < 8; round += 1) {
       for (const name of ['paytemplates', 'paytemplateversions', 'payrollprofiles', 'paytemplateassignmentguards', 'payslips',
         'paysetupchanges', 'payrollruns', 'payrollapprovalpolicies', 'payrollsequences']) {
@@ -836,7 +849,7 @@ describe('pay runs on a replica set: lock-time checks (review S1, S3, S4)', () =
         retract(round, january.id),
         act(february.id, 'approve', { expectedRevision: february.revision }, 'hrA2'),
       ]);
-      outcomes.add(`${round % 2 === 0 ? 'pay-runs' : 'legacy'} ${retracted.status}/${locked.status}`);
+      outcomes.add(`${retracted.status}/${locked.status}`);
       expect([retracted.status, locked.status]).not.toEqual([200, 200]);
       const januaryAfter = await PayrollRun.findById(january.id).lean();
       const februaryAfter = await PayrollRun.findById(february.id).lean();
@@ -856,8 +869,46 @@ describe('pay runs on a replica set: lock-time checks (review S1, S3, S4)', () =
     }
     // Both orders can win; what matters is that one always loses. Logged so a
     // run shows which orders and routes were actually exercised (review N-d).
-    console.info('R1 race outcomes (route retract/lock):', [...outcomes].sort().join(', '));
-    expect([...outcomes].every((outcome) => !outcome.endsWith(' 200/200'))).toBe(true);
+    console.info('R1 race outcomes (retract/lock):', [...outcomes].sort().join(', '));
+    expect([...outcomes].every((outcome) => outcome !== '200/200')).toBe(true);
+  });
+
+  test('QA r1 #3: the legacy retract refuses template runs and changes nothing; pay-runs retract moves the revision', async () => {
+    const template = await setUp();
+    const january = await submittedRun(template, { month: 1 });
+    expect((await approve(january.id, 'hrA2')).body.status).toBe('approved');
+    const before = await PayrollRun.findById(january.id).lean();
+
+    // No comment, no later month: the route that used to cancel it.
+    for (const body of [{}, { comments: 'Legacy retract' }]) {
+      const legacy = await call('POST', `/runs/${january.id}/retract`, { user: 'ownerA', body });
+      expect(legacy.status).toBe(409);
+      expect(legacy.body.code).toBe('PAY_RUN_TEMPLATE_ENGINE');
+    }
+    // The service itself refuses too, so the cycle retract path cannot either.
+    const retractionService = require('../PayrollRetractionService'); // the shared instance the cycle service uses
+    await expect(retractionService.retractRun({ runId: january.id, organizationId: ORG_A, adminId: 'owner-a', adminName: 'Owner', comments: 'x' }))
+      .rejects.toMatchObject({ statusCode: 409, code: 'PAY_RUN_TEMPLATE_ENGINE' });
+    const unchanged = await PayrollRun.findById(january.id).lean();
+    expect(unchanged.status).toBe('approved');
+    expect(unchanged.revision).toBe(before.revision);
+    expect(await Payslip.countDocuments({ payrollRunId: january.id })).toBe(2);
+
+    // A calculated template run: refused too, still calculated.
+    const february = await createRun(template, { month: 2 });
+    const calculated = await act(february.id, 'calculate', { expectedRevision: 0 });
+    expect(calculated.status).toBe(200);
+    const legacyCalculated = await call('POST', `/runs/${february.id}/retract`, { user: 'ownerA', body: { comments: 'Legacy retract' } });
+    expect(legacyCalculated.status).toBe(409);
+    expect(legacyCalculated.body.code).toBe('PAY_RUN_TEMPLATE_ENGINE');
+    expect((await PayrollRun.findById(february.id).lean()).status).toBe('calculated');
+
+    // The pay-runs route still retracts it, with a comment, and the revision moves on.
+    const retracted = await act(january.id, 'retract', { comment: 'Retracted for a correction' }, 'ownerA');
+    expect(retracted.status).toBe(200);
+    expect(retracted.body.status).toBe('cancelled');
+    expect(retracted.body.revision).toBeGreaterThan(before.revision);
+    expect(await Payslip.countDocuments({ payrollRunId: january.id })).toBe(0);
   });
 
   test('N3: an employee who moved to another template is not a leaver; one who left is', async () => {

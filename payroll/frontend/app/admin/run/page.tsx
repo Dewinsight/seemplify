@@ -9,6 +9,7 @@ import { AlertTriangle, ArrowRight, Calculator, FileStack, History, Loader2 } fr
 import { fieldClass } from '@/components/payTemplates/draft';
 import { listPayTemplates, PayTemplateSummary } from '@/lib/payTemplates';
 import { createPayRun, MONTHS, toPayRunError } from '@/lib/payRuns';
+import { useUserContext } from '@/lib/hooks';
 
 /**
  * Run payroll (SS-16 phase 4, spec 10 item 3): choose the month and the pay
@@ -25,6 +26,9 @@ function lastDayOf(year: number, month: number) {
 
 export default function RunPayrollPage() {
   const router = useRouter();
+  // Only HR creates runs (the API refuses everyone else). A finance approver
+  // reaching this page gets a pointer to their queue, not a form (QA r1).
+  const { isHRAdmin, isPayrollFinance, isLoading: userLoading } = useUserContext();
   const today = useMemo(() => new Date(), []);
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth() + 1);
@@ -100,6 +104,12 @@ export default function RunPayrollPage() {
         </div>
       ) : null}
 
+      {!userLoading && !isHRAdmin ? (
+        <p role="status" className="rounded-lg border border-zinc-700 bg-zinc-900/60 px-4 py-3 text-sm text-zinc-200">
+          Only HR can start a payroll run.{' '}
+          {isPayrollFinance ? <Link href="/admin/payroll-approvals" className="font-medium text-amber-300 underline underline-offset-2">Open Payroll approvals</Link> : null}
+        </p>
+      ) : (
       <form onSubmit={submit} noValidate className="space-y-6">
         <section aria-labelledby="period-title" className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 sm:p-5">
           <h2 id="period-title" className="text-base font-semibold text-zinc-100">Pay period</h2>
@@ -179,6 +189,7 @@ export default function RunPayrollPage() {
           </button>
         </div>
       </form>
+      )}
     </div>
   );
 }
