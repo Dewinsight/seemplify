@@ -164,10 +164,10 @@ const BANK_FORMATS = Object.freeze({
   standard_ng: Object.freeze({ key: 'standard_ng', label: 'Standard (Nigeria)', verified: true, columns: STANDARD_COLUMNS }),
   kuda_business: Object.freeze({
     key: 'kuda_business',
-    label: 'Kuda Business (unverified layout)',
+    label: 'Kuda Business (pending verification)',
     verified: KUDA_BUSINESS_PLACEHOLDER.verified,
     columns: KUDA_BUSINESS_PLACEHOLDER.columns,
-    note: 'This layout has not been checked against Kuda’s own template yet. Check it in Kuda Business with a small test upload before paying from it.',
+    note: 'Pending verification: this layout has not been checked against Kuda’s own template, so it cannot be used yet. It becomes available once the template is checked in and a 2-row test upload is accepted in Kuda Business.',
   }),
 });
 const DEFAULT_BANK_FORMAT = 'standard_ng';
@@ -187,6 +187,7 @@ function bankFileRows({ payslips, profileOf, payPeriod, narrationPrefix }) {
   const rows = [];
   const problems = [];
   const skipped = [];
+  const manual = [];
   const ordered = [...payslips].sort((left, right) => String(left.employeeSnapshot?.name || left.userId).localeCompare(String(right.employeeSnapshot?.name || right.userId)) || String(left.userId).localeCompare(String(right.userId)));
   let totalMinor = 0;
   for (const slip of ordered) {
@@ -205,7 +206,18 @@ function bankFileRows({ payslips, profileOf, payPeriod, narrationPrefix }) {
     }
     const bank = bankOf(account);
     if (!bank) {
-      problems.push({ userId: slip.userId, name, code: 'UNKNOWN_BANK_CODE', message: `“${account.bankName || 'The bank'}” has no CBN bank code on the Nigerian bank list.` });
+      // Review N5: banks without a CBN code (most fintech and microfinance
+      // banks use NIP codes only) cannot go in this file. They are left out
+      // and named, and the export needs HR to say they will pay them another
+      // way, instead of one such employee blocking everyone's pay.
+      manual.push({ userId: slip.userId, name, code: 'UNKNOWN_BANK_CODE', amount: minorText(netMinor), amountMinor: netMinor, message: `“${account.bankName || 'The bank'}” has no CBN bank code on the Nigerian bank list, so this payment is not in the file. Pay it another way.` });
+      continue;
+    }
+    // Review B2: a code that routes to one bank while the name says another is
+    // a typo or a tampered record; the bank file would pay the code's bank.
+    const named = BANK_BY_NAME.get(normalName(account.bankName));
+    if (named && named.code !== bank.code) {
+      problems.push({ userId: slip.userId, name, code: 'BANK_CODE_NAME_MISMATCH', message: `The bank code ${bank.code} is ${bank.name}, but the account says “${account.bankName}”. Correct the bank details, then retract and recalculate the run.` });
       continue;
     }
     const beneficiary = String(account.accountName || name).trim();
@@ -223,7 +235,8 @@ function bankFileRows({ payslips, profileOf, payPeriod, narrationPrefix }) {
       narration,
     });
   }
-  return { rows, problems, skipped, totalMinor, narration };
+  const manualMinor = manual.reduce((sum, item) => sum + item.amountMinor, 0);
+  return { rows, problems, skipped, manual, manualMinor, totalMinor, narration };
 }
 
 async function bankFileBytes(rows, { format = DEFAULT_BANK_FORMAT, fileType = 'csv', created } = {}) {
@@ -319,21 +332,40 @@ function remittanceSchedules({ payslips, payPeriod, remittedCodes = null }) {
  * the schedules' total equals the sum of that component over the run's
  * payslips, and the remitted tax equals the run's tax total. In kobo.
  */
-function reconcile(schedules, payslips, runSummaryTaxMinor) {
+/**
+ * Do the schedules add up to the run? Each remitted component is checked
+ * against two independent sources (review N1): the locked payslips' lines and
+ * the run's own calculated rows (`templateResults`, the figures approvers
+ * saw), and the tax total against the run summary. `runRows` may be omitted
+ * (then only the payslips are compared).
+ */
+function reconcile(schedules, payslips, runSummaryTaxMinor, runRows = null) {
   const fromPayslips = new Map();
   for (const slip of payslips) {
     for (const line of slip.lines || []) fromPayslips.set(line.code, (fromPayslips.get(line.code) || 0) + lineMinor(line));
   }
-  const components = schedules.components.map((component) => ({
-    code: component.code,
-    name: component.name,
-    scheduled: component.total,
-    run: minorText(fromPayslips.get(component.code) || 0),
-    matches: component.totalMinor === (fromPayslips.get(component.code) || 0),
-  }));
+  let fromRun = null;
+  if (Array.isArray(runRows)) {
+    fromRun = new Map();
+    for (const row of runRows) {
+      for (const line of row.lines || []) fromRun.set(line.code, (fromRun.get(line.code) || 0) + lineMinor(line));
+    }
+  }
+  const components = schedules.components.map((component) => {
+    const slips = fromPayslips.get(component.code) || 0;
+    const calculated = fromRun ? (fromRun.get(component.code) || 0) : slips;
+    return {
+      code: component.code,
+      name: component.name,
+      scheduled: component.total,
+      payslips: minorText(slips),
+      run: minorText(calculated),
+      matches: component.totalMinor === slips && component.totalMinor === calculated,
+    };
+  });
   const taxScheduled = schedules.components.filter((component) => component.kind === 'tax').reduce((sum, component) => sum + component.totalMinor, 0);
   const taxMatches = runSummaryTaxMinor === null || runSummaryTaxMinor === undefined ? true : taxScheduled === runSummaryTaxMinor;
-  return { components, tax: { scheduled: minorText(taxScheduled), run: runSummaryTaxMinor === null ? null : minorText(runSummaryTaxMinor || 0), matches: taxMatches }, matches: taxMatches && components.every((item) => item.matches) };
+  return { components, tax: { scheduled: minorText(taxScheduled), run: runSummaryTaxMinor === null || runSummaryTaxMinor === undefined ? null : minorText(runSummaryTaxMinor), matches: taxMatches }, matches: taxMatches && components.every((item) => item.matches) };
 }
 
 function scheduleFileName(base, payee, extension) {
@@ -404,7 +436,7 @@ function registerTable(payslips) {
 
 async function registerBytes(payslips, { fileType = 'csv', created } = {}) {
   const { columns, rows } = registerTable(payslips);
-  if (fileType === 'csv') return toCsv(columns, rows);
+  if (fileType === 'csv') return toCsv(columns, rows, { bom: true });
   return toXlsx([{ name: 'Payroll register', columns, rows }], { created });
 }
 

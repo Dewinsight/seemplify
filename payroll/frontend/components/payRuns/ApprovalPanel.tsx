@@ -34,6 +34,10 @@ export default function ApprovalPanel({ run, controller }: { run: PayRun; contro
   const [comment, setComment] = useState('');
   const [missingComment, setMissingComment] = useState(false);
   const [retracting, setRetracting] = useState(false);
+  // Review S2: once a bank file was made, retracting says it was not uploaded.
+  const exports = run.bankExports || [];
+  const [notUploaded, setNotUploaded] = useState(false);
+  const [missingNotUploaded, setMissingNotUploaded] = useState(false);
   const commentId = useId();
   const { actions } = run;
   const deciding = actions.canApprove || actions.canReject;
@@ -57,7 +61,12 @@ export default function ApprovalPanel({ run, controller }: { run: PayRun; contro
       document.getElementById(commentId)?.focus();
       return;
     }
-    if (await controller.retract(comment.trim())) { setComment(''); setRetracting(false); }
+    if (exports.length > 0 && !notUploaded) {
+      setMissingNotUploaded(true);
+      document.getElementById(`${commentId}-not-uploaded`)?.focus();
+      return;
+    }
+    if (await controller.retract(comment.trim(), exports.length > 0 && notUploaded)) { setComment(''); setRetracting(false); setNotUploaded(false); }
   }
 
   const levels = run.approval?.levels || [];
@@ -127,12 +136,27 @@ export default function ApprovalPanel({ run, controller }: { run: PayRun; contro
             />
             {missingComment ? <p id={`${commentId}-error`} className="mt-1 text-sm text-red-300">{retracting ? 'Say why the run is retracted.' : 'Tell HR what needs to change before you send it back.'}</p> : null}
           </div>
+          {retracting && exports.length > 0 ? (
+            <div className="rounded-lg border border-amber-500/50 pt-tone-warning bg-amber-950/30 px-3 py-2.5 text-sm text-amber-100">
+              <p>A bank file was made for this run ({exports.map((entry) => entry.exportId).join(', ')}). If it was uploaded to the bank, retracting and running again pays everyone twice.</p>
+              <label className="mt-2 flex min-h-11 items-start gap-2.5">
+                <input
+                  id={`${commentId}-not-uploaded`} type="checkbox" checked={notUploaded}
+                  onChange={(event) => { setNotUploaded(event.target.checked); if (event.target.checked) setMissingNotUploaded(false); }}
+                  aria-invalid={missingNotUploaded} aria-describedby={missingNotUploaded ? `${commentId}-not-uploaded-error` : undefined}
+                  className="mt-1 h-4 w-4 accent-amber-500"
+                />
+                <span>The bank file was not uploaded to the bank. This is recorded with the retraction.</span>
+              </label>
+              {missingNotUploaded ? <p id={`${commentId}-not-uploaded-error`} className="mt-1 font-medium text-red-300">Confirm the bank file was not uploaded, or keep the run.</p> : null}
+            </div>
+          ) : null}
           {retracting ? (
             <div className="flex flex-wrap gap-2">
               <button type="submit" aria-disabled={Boolean(controller.busy)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-red-500/60 px-4 text-sm font-semibold text-red-200 hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300">
                 {controller.busy === 'retract' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Undo2 className="h-4 w-4" aria-hidden="true" />} Retract run
               </button>
-              <button type="button" onClick={() => { setRetracting(false); setMissingComment(false); }} className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm text-zinc-300 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">Keep it</button>
+              <button type="button" onClick={() => { setRetracting(false); setMissingComment(false); setMissingNotUploaded(false); setNotUploaded(false); }} className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm text-zinc-300 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">Keep it</button>
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">

@@ -208,8 +208,28 @@ describe('bank upload file', () => {
     expect(afterFirst.body).toMatchObject({ status: 'exported', revision: run.revision + 1 });
     expect(afterFirst.body.bankExports).toEqual([expect.objectContaining({ exportId: 'PR-2026-01-001-B01', format: 'standard_ng', fileType: 'csv', fileSha256: sha, rowCount: 2, total: '1457110.00', createdBy: 'hr-a' })]);
 
-    // Re-export (XLSX this time): allowed and logged, the run stays exported.
-    const second = await bankFile(run.id, { expectedRevision: afterFirst.body.revision, fileType: 'xlsx' });
+    // Review N9: the export is in the run's history.
+    expect(afterFirst.body.history.filter((entry) => entry.action === 'exported')).toEqual([expect.objectContaining({ by: 'hr-a', comment: expect.stringContaining('PR-2026-01-001-B01') })]);
+    // Review S4: where each payment went, frozen (last 4 digits only).
+    const frozen = (await PayrollRun.findById(run.id).lean()).bankExports[0].payees;
+    expect(frozen).toEqual([
+      { userId: 'syn-user-01', bankCode: '058', bankName: 'GT Bank', accountLast4: '5678', amountMinor: 76525000 },
+      { userId: 'syn-user-02', bankCode: '058', bankName: 'GT Bank', accountLast4: '0042', amountMinor: 69186000 },
+    ]);
+
+    // Review B1: the unverified Kuda layout is refused, nothing logged.
+    const kuda = await bankFile(run.id, { expectedRevision: afterFirst.body.revision, fileType: 'csv', format: 'kuda_business', confirmReexport: true });
+    expect(kuda.status).toBe(409);
+    expect(kuda.body).toMatchObject({ code: 'PAY_RUN_FORMAT_UNVERIFIED', format: 'kuda_business' });
+
+    // Review S2: a second file needs an explicit confirmation, naming the first.
+    const unconfirmed = await bankFile(run.id, { expectedRevision: afterFirst.body.revision, fileType: 'xlsx' });
+    expect(unconfirmed.status).toBe(409);
+    expect(unconfirmed.body).toMatchObject({ code: 'PAY_RUN_REEXPORT_CONFIRM', lastExport: { exportId: 'PR-2026-01-001-B01', rowCount: 2, total: '1457110.00', createdByName: expect.any(String) } });
+    expect((await call('GET', `/pay-runs/${run.id}/outputs`)).body.bankFile.lastExport).toMatchObject({ exportId: 'PR-2026-01-001-B01' });
+
+    // Re-export (XLSX this time), confirmed: allowed and logged, the run stays exported.
+    const second = await bankFile(run.id, { expectedRevision: afterFirst.body.revision, fileType: 'xlsx', confirmReexport: true });
     expect(second.status).toBe(200);
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(second.bytes);
@@ -218,7 +238,10 @@ describe('bank upload file', () => {
     expect(row.getCell(6)).toMatchObject({ type: ExcelJS.ValueType.Number, value: 765250 });
     const stored = await PayrollRun.findById(run.id).lean();
     expect(stored.status).toBe('exported');
-    expect(stored.bankExports.map((entry) => [entry.exportId, entry.fileType, entry.totalMinor])).toEqual([['PR-2026-01-001-B01', 'csv', 145711000], ['PR-2026-01-001-B02', 'xlsx', 145711000]]);
+    expect(stored.bankExports.map((entry) => [entry.exportId, entry.fileType, entry.totalMinor, entry.reexportConfirmed])).toEqual([['PR-2026-01-001-B01', 'csv', 145711000, false], ['PR-2026-01-001-B02', 'xlsx', 145711000, true]]);
+    expect(stored.approvals.filter((entry) => entry.action === 'exported').map((entry) => entry.comments)).toEqual([
+      expect.stringContaining('PR-2026-01-001-B01'), expect.stringContaining('re-export confirmed after PR-2026-01-001-B01'),
+    ]);
   });
 
   test('double click / two people at once: exactly one export is logged, the other is told to reload', async () => {
@@ -237,20 +260,51 @@ describe('bank upload file', () => {
   test('refused, with names, when an included employee has no valid account; and when the account changed after approval', async () => {
     const template = await setUp();
     const run = await approvedRun(template);
-    // A bank the CBN list does not know.
-    await PayrollProfile.updateOne({ organizationId: ORG_A, userId: 'syn-user-02' }, { $set: { 'bankAccounts.0.bankName': 'Example Test Bank', 'bankAccounts.0.branchCode': '' } });
-    let refused = await bankFile(run.id, { expectedRevision: run.revision, fileType: 'csv' });
-    expect(refused.status).toBe(409);
-    expect(refused.body).toMatchObject({ code: 'PAY_RUN_BANK_ACCOUNTS', employees: [{ userId: 'syn-user-02', code: 'UNKNOWN_BANK_CODE' }] });
-    await PayrollProfile.updateOne({ organizationId: ORG_A, userId: 'syn-user-02' }, { $set: { 'bankAccounts.0.bankName': 'GT Bank', 'bankAccounts.0.branchCode': '058' } });
     // A different (valid) account than the one approvers saw.
     await PayrollProfile.updateOne({ organizationId: ORG_A, userId: 'syn-user-01' }, { $set: { 'bankAccounts.0.accountNumber': '0099999999' } });
-    refused = await bankFile(run.id, { expectedRevision: run.revision, fileType: 'csv' });
+    let refused = await bankFile(run.id, { expectedRevision: run.revision, fileType: 'csv' });
     expect(refused.status).toBe(409);
     expect(refused.body).toMatchObject({ code: 'PAY_RUN_BANK_ACCOUNTS', employees: [{ userId: 'syn-user-01', code: 'ACCOUNT_CHANGED_SINCE_APPROVAL' }] });
+    await PayrollProfile.updateOne({ organizationId: ORG_A, userId: 'syn-user-01' }, { $set: { 'bankAccounts.0.accountNumber': '0012345678' } });
+
+    // Review B2: only the routing code changes (to another real bank, with a
+    // matching name), number untouched: the file would pay another bank, so
+    // the payout hash catches it.
+    await PayrollProfile.updateOne({ organizationId: ORG_A, userId: 'syn-user-01' }, { $set: { 'bankAccounts.0.branchCode': '044', 'bankAccounts.0.bankName': 'Access Bank' } });
+    refused = await bankFile(run.id, { expectedRevision: run.revision, fileType: 'csv' });
+    expect(refused.body).toMatchObject({ code: 'PAY_RUN_BANK_ACCOUNTS', employees: [{ userId: 'syn-user-01', code: 'ACCOUNT_CHANGED_SINCE_APPROVAL' }] });
+    // Only the code, the name left as it was: refused as well.
+    await PayrollProfile.updateOne({ organizationId: ORG_A, userId: 'syn-user-01' }, { $set: { 'bankAccounts.0.bankName': 'GT Bank' } });
+    refused = await bankFile(run.id, { expectedRevision: run.revision, fileType: 'csv' });
+    expect(refused.body).toMatchObject({ code: 'PAY_RUN_BANK_ACCOUNTS', employees: [{ userId: 'syn-user-01' }] });
+    await PayrollProfile.updateOne({ organizationId: ORG_A, userId: 'syn-user-01' }, { $set: { 'bankAccounts.0.branchCode': '058' } });
+
     const stored = await PayrollRun.findById(run.id).lean();
     expect(stored).toMatchObject({ status: 'approved', revision: run.revision });
     expect(stored.bankExports || []).toHaveLength(0);
+  });
+
+  test('a bank without a CBN code: that payment is left out and named; the export needs HR to say they will pay it another way', async () => {
+    const template = await setUp();
+    const run = await approvedRun(template);
+    // Bayo's bank has no CBN code (a fintech bank, say) when he is approved.
+    await PayrollProfile.updateOne({ organizationId: ORG_A, userId: 'syn-user-02' }, { $set: { 'bankAccounts.0.bankName': 'Example Microfinance Bank', 'bankAccounts.0.branchCode': '' } });
+    const fresh = await approvedRun(template, { month: 2 });
+    const outputs = await call('GET', `/pay-runs/${fresh.id}/outputs`);
+    expect(outputs.body.bankFile).toMatchObject({ rowCount: 1, total: '765250.00', ready: true, manualTotal: '691860.00', manual: [{ userId: 'syn-user-02', code: 'UNKNOWN_BANK_CODE', amount: '691860.00' }] });
+    const refused = await bankFile(fresh.id, { expectedRevision: fresh.revision, fileType: 'csv' });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'PAY_RUN_MANUAL_PAYMENTS', employees: [{ userId: 'syn-user-02', amount: '691860.00' }] });
+    const file = await bankFile(fresh.id, { expectedRevision: fresh.revision, fileType: 'csv', acknowledgeManualPayments: true });
+    expect(file.status).toBe(200);
+    expect(file.bytes.toString('utf8').trim().split('\r\n')).toHaveLength(2);
+    const stored = await PayrollRun.findById(fresh.id).lean();
+    expect(stored.bankExports[0]).toMatchObject({ rowCount: 1, totalMinor: 76525000, manualCount: 1, manualTotalMinor: 69186000 });
+    expect(stored.approvals.find((entry) => entry.action === 'exported').comments).toMatch(/1 paid another way/);
+    // The January run was approved with the old bank: the changed bank is a changed payout.
+    const changed = await bankFile(run.id, { expectedRevision: run.revision, acknowledgeManualPayments: true });
+    expect(changed.status).toBe(409);
+    expect(changed.body).toMatchObject({ code: 'PAY_RUN_BANK_ACCOUNTS', employees: [{ userId: 'syn-user-02', code: 'ACCOUNT_CHANGED_SINCE_APPROVAL' }] });
   });
 
   test('before approval there is nothing to download; the narration prefix is the organization\'s', async () => {
@@ -261,6 +315,13 @@ describe('bank upload file', () => {
 
     expect((await call('PUT', '/pay-runs/output-settings', { body: { bankNarrationPrefix: 'Staff pay', expectedRevision: 0 } })).status).toBe(403); // HR, not owner
     expect((await call('PUT', '/pay-runs/output-settings', { user: 'ownerA', body: { bankNarrationPrefix: '=cmd', expectedRevision: 0 } })).status).toBe(400);
+    // Review B1: a layout pending verification cannot be the default.
+    const kuda = await call('PUT', '/pay-runs/output-settings', { user: 'ownerA', body: { defaultBankFormat: 'kuda_business', expectedRevision: 0 } });
+    expect(kuda.status).toBe(400);
+    expect(kuda.body.fieldErrors[0]).toMatchObject({ path: 'defaultBankFormat', code: 'FORMAT_UNVERIFIED' });
+    // One stored before this rule falls back to the standard layout.
+    await PayrollOutputSettings.create({ organizationId: ORG_B, defaultBankFormat: 'kuda_business', revision: 1 });
+    expect((await call('GET', '/pay-runs/output-settings', { user: 'hrB' })).body.settings.defaultBankFormat).toBe('standard_ng');
     const saved = await call('PUT', '/pay-runs/output-settings', { user: 'ownerA', body: { bankNarrationPrefix: 'Staff pay', expectedRevision: 0 } });
     expect(saved.status).toBe(200);
     expect(saved.body.settings).toMatchObject({ bankNarrationPrefix: 'Staff pay', revision: 1, narrationExample: 'Staff pay Jan 2026' });
@@ -404,7 +465,10 @@ describe('mark paid', () => {
 
     // Read-only: no export, no second mark, no retract, no recalculation.
     expect((await bankFile(run.id, { expectedRevision: paid.body.revision })).body.code).toBe('PAY_RUN_PAID');
-    expect((await act(run.id, 'mark-paid', { expectedRevision: paid.body.revision, paidAt: '2026-01-31' })).body.code).toBe('PAY_RUN_PAID');
+    // Review S1: marking a paid run again is a success (it finishes any payslips left), not an error.
+    const again = await act(run.id, 'mark-paid', { expectedRevision: run.revision, paidAt: '2026-02-02' });
+    expect(again.status).toBe(200);
+    expect(again.body).toMatchObject({ status: 'paid', alreadyPaid: true, revision: paid.body.revision, payment: { reference: 'KUDA-SYN-0001' } });
     expect((await act(run.id, 'retract', { comment: 'x' }, 'ownerA')).body.code).toBe('PAY_RUN_PAID');
     expect((await act(run.id, 'calculate', { expectedRevision: paid.body.revision })).body.code).toBe('PAY_RUN_LOCKED');
     // Downloads still work, and the employee still sees the (now paid) payslip.
@@ -412,16 +476,23 @@ describe('mark paid', () => {
     expect((await call('GET', '/my-payslips', { user: 'staffA' })).body[0].status).toBe('paid');
   });
 
-  test('concurrent marks: one wins, the others reload; payslips updated once', async () => {
+  test('concurrent marks: one wins; a late one is told it is already paid (or to reload); payslips updated once', async () => {
     const template = await setUp();
     const run = await approvedRun(template);
     const results = await Promise.all([
       act(run.id, 'mark-paid', { expectedRevision: run.revision, paidAt: '2026-01-31', paymentReference: 'A' }),
       act(run.id, 'mark-paid', { expectedRevision: run.revision, paidAt: '2026-01-30', paymentReference: 'B' }, 'hrA2'),
     ]);
-    expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+    // The one that marked it; the other either lost the race (409 conflict)
+    // or arrived after it and was answered "already paid" (review S1).
+    const winners = results.filter((result) => result.status === 200 && !result.body.alreadyPaid);
+    expect(winners).toHaveLength(1);
+    const winner = winners[0].body.payment.reference;
+    for (const other of results.filter((result) => result !== winners[0])) {
+      if (other.status === 200) expect(other.body).toMatchObject({ alreadyPaid: true, payment: { reference: winner } });
+      else expect(other.body.code).toBe('PAY_RUN_CONFLICT');
+    }
     const stored = await PayrollRun.findById(run.id).lean();
-    const winner = results.find((result) => result.status === 200).body.payment.reference;
     expect(stored.paymentReference).toBe(winner);
     expect((await Payslip.find({ payrollRunId: run.id }).lean()).every((slip) => slip.paymentDetails.bankReference === winner)).toBe(true);
     expect(stored.approvals.filter((entry) => entry.action === 'paid')).toHaveLength(1);
@@ -647,7 +718,7 @@ describe('reports', () => {
 
     // Downloads: finance may (report:export); the file matches the table.
     const csv = await call('GET', '/pay-reports/component-totals?from=2026-01&to=2026-02&component=paye&payee=LA&format=csv', { user: 'finA' });
-    expect(csv.bytes.toString('utf8')).toBe('Month,Component,Code,Kind,Payee,Employees,Amount\r\nJan 2026,PAYE tax,paye,tax,LA,1,142250.00\r\nFeb 2026,PAYE tax,paye,tax,LA,1,142250.00\r\n');
+    expect(csv.bytes.toString('utf8')).toBe('\uFEFFMonth,Component,Code,Kind,Payee,Employees,Amount\r\nJan 2026,PAYE tax,paye,tax,LA,1,142250.00\r\nFeb 2026,PAYE tax,paye,tax,LA,1,142250.00\r\n');
     const xlsx = await call('GET', '/pay-reports/payments?from=2026-01&to=2026-02&format=xlsx');
     expect(xlsx.headers.get('content-type')).toMatch(/spreadsheetml/);
     expect((await call('GET', '/pay-reports/payments?from=2026-03&to=2026-01')).status).toBe(400);
@@ -655,5 +726,88 @@ describe('reports', () => {
     const options = await call('GET', '/pay-reports/options', { user: 'finA' });
     expect(options.body.runs.map((run) => run.runNumber)).toEqual(expect.arrayContaining(['PR-2025-12-LEG', january.runNumber, february.runNumber]));
     expect(options.body.employees.map((person) => person.userId).sort()).toEqual(['syn-user-01', 'syn-user-02']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Review of d661abb9: paying twice, repair, reports of legacy states
+// ---------------------------------------------------------------------------
+
+describe('review fixes', () => {
+  test('S2: retracting a run whose bank file was made needs "not uploaded", which is recorded', async () => {
+    const template = await setUp();
+    const run = await approvedRun(template);
+    const exported = await bankFile(run.id, { expectedRevision: run.revision });
+    expect(exported.status).toBe(200);
+    const refused = await act(run.id, 'retract', { comment: 'Wrong bonus' }, 'ownerA');
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'PAY_RUN_RETRACT_EXPORTED', exports: ['PR-2026-01-001-B01'] });
+    expect((await PayrollRun.findById(run.id).lean()).status).toBe('exported');
+    const retracted = await act(run.id, 'retract', { comment: 'Wrong bonus', bankFileNotUploaded: true }, 'ownerA');
+    expect(retracted.status).toBe(200);
+    const stored = await PayrollRun.findById(run.id).lean();
+    expect(stored.status).toBe('cancelled');
+    expect(JSON.stringify(stored)).toContain('Bank file PR-2026-01-001-B01 confirmed not uploaded by');
+  });
+
+  test('S1: a run left paid with unpaid payslips is finished by marking it paid again', async () => {
+    const template = await setUp();
+    const run = await approvedRun(template);
+    // As a deadline between the two writes leaves it on a standalone server.
+    await PayrollRun.updateOne({ _id: run.id }, { $set: { status: 'paid', paidAt: new Date('2026-01-31'), paymentReference: 'SYN-REF-9' }, $inc: { revision: 1 } });
+    expect((await Payslip.find({ payrollRunId: run.id }).lean()).every((slip) => slip.status === 'approved')).toBe(true);
+    // A retry with the old revision (the answer was lost) still repairs.
+    const repaired = await act(run.id, 'mark-paid', { expectedRevision: run.revision, paidAt: '2026-01-31' });
+    expect(repaired.status).toBe(200);
+    expect(repaired.body).toMatchObject({ status: 'paid', alreadyPaid: true });
+    const slips = await Payslip.find({ payrollRunId: run.id }).lean();
+    expect(slips.every((slip) => slip.status === 'paid' && slip.paymentDetails.bankReference === 'SYN-REF-9')).toBe(true);
+    expect(new Date(slips[0].paymentDetails.paymentDate).toISOString().slice(0, 10)).toBe('2026-01-31');
+    // Staff still cannot.
+    expect((await act(run.id, 'mark-paid', { expectedRevision: run.revision, paidAt: '2026-01-31' }, 'staffA')).status).toBe(403);
+  });
+
+  test('N3: today in Lagos is not "in the future" just after midnight', () => {
+    const { readPaidAt } = require('../PayRunOutputService')._internal;
+    const run = { payPeriod: { startDate: new Date('2026-01-01') } };
+    // 23:30 UTC on 31 January is 00:30 on 1 February in Lagos.
+    expect(readPaidAt({ paidAt: '2026-02-01' }, run, new Date('2026-01-31T23:30:00Z')).errors).toEqual([]);
+    expect(readPaidAt({ paidAt: '2026-02-03' }, run, new Date('2026-01-31T23:30:00Z')).errors[0].code).toBe('IN_FUTURE');
+  });
+
+  test('S3 + S4: legacy runs part-paid or in payment are reported; Payments shows the account the file paid', async () => {
+    const template = await setUp();
+    const legacy = await PayrollRun.create({
+      runNumber: 'PR-2025-11-LEG', organizationId: ORG_A, status: 'partially_paid',
+      payPeriod: { type: 'monthly', month: 11, year: 2025, startDate: new Date('2025-11-01'), endDate: new Date('2025-11-30'), paymentDate: new Date('2025-11-30') },
+      createdBy: 'hr-a',
+    });
+    for (const [userId, status, net] of [['syn-user-01', 'processing', 500000], ['syn-user-02', 'disputed', 400000], ['syn-user-03', 'revised', 1]]) {
+      await Payslip.create({
+        payslipNumber: `PS-2025-11-${userId}`, payrollRunId: legacy._id, userId, organizationId: ORG_A,
+        payPeriod: { ...legacy.payPeriod.toObject() }, employeeSnapshot: { name: userId, employeeId: userId },
+        earnings: [{ type: 'basic', name: 'Basic salary', amount: net }], earningsSummary: { grossPay: net },
+        taxBreakdown: { netTaxableIncome: net, taxAmount: 0 }, netPay: net, currency: 'NGN', status,
+      });
+    }
+    const legacyRows = (await call('GET', '/pay-reports/payments?from=2025-11&to=2025-11')).body.rows;
+    expect(legacyRows.map((row) => [row.employee, row.runStatus, row.net]).sort()).toEqual([
+      ['syn-user-01', 'partially_paid', '500000.00'], ['syn-user-02', 'partially_paid', '400000.00'],
+    ]);
+    expect((await call('GET', '/pay-reports/annual-tax?taxYear=2025')).body.rows).toHaveLength(2);
+
+    const run = await approvedRun(template);
+    await bankFile(run.id, { expectedRevision: run.revision });
+    // Ada moves bank after the file went out.
+    await PayrollProfile.updateOne({ organizationId: ORG_A, userId: 'syn-user-01' }, { $set: { 'bankAccounts.0.accountNumber': '0099991111', 'bankAccounts.0.bankName': 'Access Bank', 'bankAccounts.0.branchCode': '044' } });
+    const rows = (await call('GET', '/pay-reports/payments?from=2026-01&to=2026-01')).body.rows;
+    expect(rows.find((row) => row.employee === 'Ada Fixture')).toMatchObject({ bank: 'GT Bank', account: '****5678', accountSource: 'PR-2026-01-001-B01'.replace(/^/, 'Bank file ') });
+  });
+
+  test('N7: run comparison only compares approved runs', async () => {
+    const template = await setUp();
+    const approved = await approvedRun(template);
+    const draft = await call('POST', '/pay-runs', { body: { year: 2026, month: 2, templateIds: [template.id] } });
+    expect((await call('GET', `/pay-reports/run-comparison?runA=${approved.id}&runB=${draft.body.id}`)).status).toBe(404);
   });
 });

@@ -151,6 +151,8 @@ const TemplateResultSchema = new Schema({
   ytdBeforeMinor: Schema.Types.Mixed,
   // Approved bank account and joining date the row was calculated with (review S4).
   payoutHash: String,
+  /** 1: account number, name, bank name (phase 4). 2: plus branchCode and the bank it routes to (phase 5 B2). */
+  payoutHashVersion: { type: Number, default: undefined },
   delta: {
     previousRunId: Schema.Types.ObjectId,
     previousPayslipId: Schema.Types.ObjectId,
@@ -178,6 +180,21 @@ const BankExportSchema = new Schema({
   createdBy: String,
   createdByName: String,
   createdAt: Date,
+  // Phase 5 review S2: a second file for the same run needs an explicit
+  // confirmation that the earlier one was not (or will not be) uploaded.
+  reexportConfirmed: Boolean,
+  // Review N5: employees left out (bank without a CBN code), paid another way.
+  manualCount: Number,
+  manualTotalMinor: Number,
+  // Review S4: where each payment in this file went, frozen at export (no full account number).
+  payees: [{
+    _id: false,
+    userId: String,
+    bankCode: String,
+    bankName: String,
+    accountLast4: String,
+    amountMinor: Number,
+  }],
 }, { _id: false });
 
 const ApprovalPolicySnapshotSchema = new Schema({

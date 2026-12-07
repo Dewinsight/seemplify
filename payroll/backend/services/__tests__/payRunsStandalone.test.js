@@ -98,7 +98,7 @@ async function submittedJanuary() {
   await PayrollProfile.insertMany(EMPLOYEES.map((employee) => ({
     userId: employee.userId, organizationId: ORG, basicSalary: 0, status: 'active',
     employeeInfo: { name: employee.name, email: `${employee.userId}@example.test`, employeeId: employee.employeeId, dateOfJoining: new Date('2024-03-01') },
-    bankAccounts: [{ isPrimary: true, accountName: 'Synthetic Account', accountNumber: `00000000${employee.employeeId.slice(-2)}`, bankName: 'Example Test Bank', isVerified: true }],
+    bankAccounts: [{ isPrimary: true, accountName: 'Synthetic Account', accountNumber: `00000000${employee.employeeId.slice(-2)}`, bankName: 'GT Bank', branchCode: '058', isVerified: true }],
   })));
   const template = (await call('POST', '/pay-templates', { body: { starter: 'ng-standard' } })).body.template;
   for (const employee of EMPLOYEES) {
@@ -290,8 +290,6 @@ describe('phase 5 outputs on a standalone server', () => {
     const { run } = await submittedJanuary();
     const approved = await call('POST', `/pay-runs/${run.id}/approve`, { user: 'hr2', body: { expectedRevision: run.revision } });
     expect(approved.status).toBe(200);
-    // A CBN code for the bank (not part of the payout hash, so the run stays valid).
-    await PayrollProfile.updateMany({ organizationId: ORG }, { $set: { 'bankAccounts.0.branchCode': '058' } });
     return approved.body;
   }
 
@@ -320,7 +318,7 @@ describe('phase 5 outputs on a standalone server', () => {
     expect(after.bankExports || []).toHaveLength(0);
   });
 
-  test('a deadline that passes during the paid write of the run: the payslips are not touched after it', async () => {
+  test('a deadline that passes during the paid write of the run: the payslips are not touched after it; marking paid again finishes them (review S1)', async () => {
     const run = await approvedJanuary();
     const deadline = deadlineThatExpiresOn(PayrollRun, 'findOneAndUpdate');
     const update = jest.spyOn(Payslip, 'updateMany');
@@ -329,6 +327,15 @@ describe('phase 5 outputs on a standalone server', () => {
     expect(deadline.stalled).toHaveBeenCalledTimes(1);
     expect(update).not.toHaveBeenCalled();
     expect(await Payslip.countDocuments({ payrollRunId: run.id, status: 'paid' })).toBe(0);
+    // The run's write did land: paid, its payslips not. A retry (same old
+    // revision, as after a lost answer) finishes them and answers 200.
+    update.mockRestore();
+    deadline.stalled.mockRestore();
+    expect((await PayrollRun.findById(run.id).lean()).status).toBe('paid');
+    const retry = await call('POST', `/pay-runs/${run.id}/mark-paid`, { body: { expectedRevision: run.revision, paidAt: '2026-01-31' } });
+    expect(retry.status).toBe(200);
+    expect(retry.body).toMatchObject({ status: 'paid', alreadyPaid: true });
+    expect(await Payslip.countDocuments({ payrollRunId: run.id, status: { $ne: 'paid' } })).toBe(0);
   });
 });
 

@@ -68,7 +68,7 @@ function respondError(res, error) {
   const status = error?.statusCode && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500;
   if (status >= 500 && error?.code !== 'PAY_TEMPLATE_UNAVAILABLE') console.error('[pay-runs]', error);
   const safe = status < 500 || (status === 503 && error?.code === 'PAY_TEMPLATE_UNAVAILABLE');
-  const { fieldErrors, employees, templates, currentRevision, runId } = error || {};
+  const { fieldErrors, employees, templates, currentRevision, runId, lastExport, exports, format } = error || {};
   return res.status(status).json({
     error: safe ? error.message : 'Payroll run request failed.',
     code: error?.code || 'PAY_RUN_ERROR',
@@ -78,6 +78,10 @@ function respondError(res, error) {
     ...(currentRevision !== undefined ? { currentRevision } : {}),
     ...(error?.status && status === 409 ? { status: error.status } : {}),
     ...(runId !== undefined ? { runId } : {}),
+    // Phase 5 review: what a refusal is about (the earlier bank file, the exports, the layout).
+    ...(status < 500 && lastExport ? { lastExport } : {}),
+    ...(status < 500 && Array.isArray(exports) ? { exports } : {}),
+    ...(status < 500 && typeof format === 'string' ? { format } : {}),
   });
 }
 

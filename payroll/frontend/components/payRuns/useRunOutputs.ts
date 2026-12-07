@@ -59,9 +59,13 @@ export function useRunOutputs(run: PayRun) {
       const failure = toPayRunError(caught, 'That did not work. Try again.');
       if (failure.code === 'PAY_RUN_CONFLICT') {
         setNotice({ kind: 'conflict', message: 'Someone else changed this run while you had it open. Reload it to see the latest version.' });
-      } else if (failure.code === 'PAY_RUN_BANK_ACCOUNTS' && failure.employees?.length) {
+      } else if ((failure.code === 'PAY_RUN_BANK_ACCOUNTS' || failure.code === 'PAY_RUN_MANUAL_PAYMENTS') && failure.employees?.length) {
         setNotice({ kind: 'blocked', message: failure.message, employees: failure.employees });
         void mutate();
+      } else if (failure.code === 'PAY_RUN_REEXPORT_CONFIRM' || failure.code === 'PAY_RUN_FORMAT_UNVERIFIED') {
+        // The page asks before sending these; the server saying so means the page was out of date.
+        setNotice({ kind: 'error', message: failure.message });
+        void Promise.all([refreshRun(), mutate()]);
       } else if (failure.status === 400 && failure.fieldErrors.length > 0) {
         setFieldErrors(Object.fromEntries(failure.fieldErrors.map((item) => [item.path, item.message])));
         setNotice({ kind: 'invalid', message: failure.message });
@@ -83,8 +87,13 @@ export function useRunOutputs(run: PayRun) {
       return `Downloaded ${file.filename}.`;
     });
 
-  const exportBank = (format: string, fileType: FileType) => perform('bank',
-    () => exportBankFile(run.id, { expectedRevision: run.revision, format, fileType }),
+  /**
+   * confirmReexport: the person saw the earlier export and confirmed it was
+   * not uploaded (review S2). acknowledgeManualPayments: they will pay the
+   * employees left out of the file another way (review N5).
+   */
+  const exportBank = (format: string, fileType: FileType, flags: { confirmReexport?: boolean; acknowledgeManualPayments?: boolean } = {}) => perform('bank',
+    () => exportBankFile(run.id, { expectedRevision: run.revision, format, fileType, ...flags }),
     async (file) => {
       saveDownload(file);
       await refreshRun();
@@ -93,9 +102,11 @@ export function useRunOutputs(run: PayRun) {
 
   const markPaid = (paidAt: string, paymentReference: string) => perform('paid',
     () => markRunPaid(run.id, { expectedRevision: run.revision, paidAt, ...(paymentReference ? { paymentReference } : {}) }),
-    async (next) => {
+    async ({ run: next, alreadyPaid }) => {
       await refreshRun(next);
-      return 'Marked paid. The payslips show as paid and the run is now read-only.';
+      return alreadyPaid
+        ? 'This run was already marked paid. Its payslips are now all shown as paid.'
+        : 'Marked paid. The payslips show as paid and the run is now read-only.';
     });
 
   const emailPayslips = () => perform('email', () => emailRunPayslips(run.id), async (result) => {

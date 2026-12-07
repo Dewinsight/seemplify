@@ -45,7 +45,13 @@ function cellText(column, value) {
   return String(value);
 }
 
-function toCsv(columns, rows) {
+/**
+ * `bom: true` starts the file with a UTF-8 byte order mark, so Excel reads
+ * "Adébáyọ̀" correctly (review N11). For files people open (reports, the
+ * register); never for upload files (bank, remittance), whose portals may
+ * read the mark as part of the first header.
+ */
+function toCsv(columns, rows, { bom = false } = {}) {
   const lines = [columns.map((column) => csvCell(column.header)).join(',')];
   for (const row of rows) {
     lines.push(columns.map((column) => {
@@ -55,7 +61,7 @@ function toCsv(columns, rows) {
       return csvCell(text, { safe: false });
     }).join(','));
   }
-  return Buffer.from(`${lines.join('\r\n')}\r\n`, 'utf8');
+  return Buffer.from(`${bom ? '﻿' : ''}${lines.join('\r\n')}\r\n`, 'utf8');
 }
 
 function sheetName(name, used) {

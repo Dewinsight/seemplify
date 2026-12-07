@@ -21,8 +21,17 @@ const PayrollProfile = require('../models/PayrollProfile');
 const { toCsv, toXlsx, downloadName, CONTENT_TYPES } = require('./payOutputFiles');
 const { minorText, toMinor, approvedAccountOf } = require('./payRunOutputs');
 
-const LOCKED = Object.freeze(['approved', 'exported', 'paid']);
-const RUN_STATUSES = Object.freeze(['approved', 'exported', 'paid']);
+/**
+ * Payslips and runs that count in reports (review S3, spec 9: legacy runs
+ * appear unchanged). Besides approved, exported and paid, the legacy engine
+ * leaves payslips `processing` (payment under way) or `disputed` (the
+ * employee raised a query; the money was still paid), and runs
+ * `processing_payment` or `partially_paid`. A `revised` payslip is left out:
+ * its replacement is the one that counts. Draft, pending and cancelled never
+ * count.
+ */
+const LOCKED = Object.freeze(['approved', 'exported', 'processing', 'paid', 'disputed']);
+const RUN_STATUSES = Object.freeze(['approved', 'exported', 'processing_payment', 'paid', 'partially_paid']);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MAX_PAYSLIPS = 20000;
@@ -70,7 +79,7 @@ function readYear(value, field = 'year') {
 function readStatuses(value) {
   if (!value) return [...RUN_STATUSES];
   const list = String(value).split(',').map((item) => item.trim()).filter(Boolean);
-  if (list.length === 0 || list.some((item) => !RUN_STATUSES.includes(item))) throw bad('status', 'Status is approved, exported or paid.');
+  if (list.length === 0 || list.some((item) => !RUN_STATUSES.includes(item))) throw bad('status', `Status is one of ${RUN_STATUSES.join(', ')}.`);
   return list;
 }
 
@@ -177,11 +186,18 @@ REPORTS.payments = {
     let totalMinor = 0;
     const rows = payslips.map((slip) => {
       const run = runById.get(String(slip.payrollRunId));
-      const account = accountOf.get(slip.userId);
       const last = (run.bankExports || [])[run.bankExports?.length - 1];
+      // Review S4: the account the bank file paid, frozen at export. Only
+      // where there is none (legacy runs, a run not exported yet, or someone
+      // paid another way) the current approved account, and the row says so.
+      const paidTo = (last?.payees || []).find((payee) => payee.userId === slip.userId);
+      const current = paidTo ? null : accountOf.get(slip.userId);
+      const number = String(current?.accountNumber || '');
+      const bank = paidTo ? paidTo.bankName : current?.bankName || '';
+      const account = paidTo ? `****${paidTo.accountLast4}` : number ? `****${number.slice(-4)}` : '';
+      const accountSource = paidTo ? `Bank file ${last.exportId}` : account ? 'Current account' : '';
       const net = toMinor(slip.netPay);
       totalMinor += net;
-      const number = String(account?.accountNumber || '');
       return {
         period: label(run.payPeriod),
         run: run.runNumber,
@@ -189,8 +205,9 @@ REPORTS.payments = {
         runStatus: run.status,
         employee: slip.employeeSnapshot?.name || slip.userId,
         employeeId: slip.employeeSnapshot?.employeeId || '',
-        bank: account?.bankName || '',
-        account: number ? `****${number.slice(-4)}` : '',
+        bank,
+        account,
+        accountSource,
         net: minorText(net),
         currency: slip.currency || '',
         bankFile: last ? `${last.exportId} (${last.format}${last.fileType ? `, ${last.fileType}` : ''})` : '',
@@ -208,6 +225,7 @@ REPORTS.payments = {
         { header: 'Employee ID', key: 'employeeId', type: 'text' },
         { header: 'Bank', key: 'bank', type: 'text' },
         { header: 'Account', key: 'account', type: 'text' },
+        { header: 'Account source', key: 'accountSource', type: 'text' },
         { header: 'Net pay', key: 'net', type: 'money' },
         { header: 'Currency', key: 'currency', type: 'text' },
         { header: 'Bank file', key: 'bankFile', type: 'text' },
@@ -319,12 +337,14 @@ REPORTS['annual-tax'] = {
       'userId payPeriod netPay lines templateRef earnings deductions employerContributions taxBreakdown earningsSummary employeeSnapshot');
     const people = new Map();
     for (const slip of payslips) {
-      const person = people.get(slip.userId) || { employee: slip.employeeSnapshot?.name || slip.userId, employeeId: slip.employeeSnapshot?.employeeId || '', taxId: '', gross: 0, taxable: 0, tax: 0, months: Array(12).fill(0) };
+      const person = people.get(slip.userId) || { employee: slip.employeeSnapshot?.name || slip.userId, employeeId: slip.employeeSnapshot?.employeeId || '', taxId: '', gross: 0, taxable: 0, tax: 0, untaxedMonths: 0, months: Array(12).fill(0) };
       const totals = totalsOf(slip);
       let taxable;
       if (slip.templateRef) {
         const taxLine = (slip.lines || []).find((line) => line.kind === 'tax');
         taxable = taxLine ? (taxLine.baseMinor ?? toMinor(taxLine.base)) : 0;
+        // Review N8: no tax line means no taxable figure, not "all relief".
+        if (!taxLine) person.untaxedMonths += 1;
         if (taxLine?.remittanceEmployeeId) person.taxId = taxLine.remittanceEmployeeId;
       } else {
         taxable = toMinor(slip.taxBreakdown?.netTaxableIncome ?? 0);
@@ -341,7 +361,7 @@ REPORTS['annual-tax'] = {
       taxTotal += person.tax;
       return {
         employee: person.employee, employeeId: person.employeeId, taxId: person.taxId,
-        gross: minorText(person.gross), reliefs: minorText(person.gross - person.taxable), taxable: minorText(person.taxable),
+        gross: minorText(person.gross), reliefs: person.untaxedMonths > 0 ? '' : minorText(person.gross - person.taxable), taxable: person.untaxedMonths > 0 && person.taxable === 0 ? '' : minorText(person.taxable),
         ...Object.fromEntries(person.months.map((minor, index) => [`m${index + 1}`, minorText(minor)])),
         total: minorText(person.tax),
       };
@@ -359,7 +379,7 @@ REPORTS['annual-tax'] = {
       ],
       rows,
       summary: [{ label: 'Employees', value: String(rows.length) }, { label: 'Tax', value: minorText(taxTotal), money: true }],
-      note: 'Reliefs are gross pay minus the taxable amount the tax was worked out on (pension, NHF, rent relief and other pre-tax items). Calendar tax year.',
+      note: 'Reliefs are gross pay minus the taxable amount the tax was worked out on (pension, NHF, rent relief and other pre-tax items). Calendar tax year. Reliefs are blank for anyone with a month whose pay template has no tax line.',
     };
   },
 };
@@ -375,10 +395,11 @@ REPORTS['run-comparison'] = {
     const runAId = readId(query.runA, 'runA');
     const runBId = readId(query.runB, 'runB');
     if (String(runAId) === String(runBId)) throw bad('runB', 'Choose two different runs.');
-    const runs = await PayrollRun.find({ organizationId, _id: { $in: [runAId, runBId] } }).select('runNumber engine status payPeriod templateResults.userId templateResults.delta').lean();
+    // Review N7: locked runs only; a draft would show everyone as a starter or leaver.
+    const runs = await PayrollRun.find({ organizationId, _id: { $in: [runAId, runBId] }, status: { $in: RUN_STATUSES } }).select('runNumber engine status payPeriod templateResults.userId templateResults.delta').lean();
     const runA = runs.find((run) => String(run._id) === String(runAId));
     const runB = runs.find((run) => String(run._id) === String(runBId));
-    if (!runA || !runB) throw new ReportError(404, 'PAY_RUN_NOT_FOUND', 'One of the runs does not exist, or belongs to another organization.');
+    if (!runA || !runB) throw new ReportError(404, 'PAY_RUN_NOT_FOUND', 'One of the runs does not exist, is not approved yet, or belongs to another organization.');
     const fields = 'userId payrollRunId netPay lines templateRef templateInputsHash earnings deductions employerContributions taxBreakdown earningsSummary employeeSnapshot payPeriod';
     const slipsA = await lockedPayslips(organizationId, { payrollRunId: runA._id }, fields);
     const slipsB = await lockedPayslips(organizationId, { payrollRunId: runB._id }, fields);
@@ -460,7 +481,7 @@ async function reportResponse(organizationId, key, query = {}) {
     return { json: { ...report, rows: report.rows.slice(0, PAGE_ROWS), rowCount: report.rows.length, truncated: report.rows.length > PAGE_ROWS } };
   }
   const stamp = new Date().toISOString().slice(0, 10);
-  const bytes = format === 'csv' ? toCsv(report.columns, report.rows) : await toXlsx([{ name: report.title, columns: report.columns, rows: report.rows }]);
+  const bytes = format === 'csv' ? toCsv(report.columns, report.rows, { bom: true }) : await toXlsx([{ name: report.title, columns: report.columns, rows: report.rows }]);
   return { file: { bytes, contentType: CONTENT_TYPES[format], fileName: downloadName(`${key}-${stamp}.${format}`) } };
 }
 

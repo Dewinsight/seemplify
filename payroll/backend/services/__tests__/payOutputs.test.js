@@ -97,7 +97,9 @@ describe('bank upload file: standard_ng', () => {
       slip('syn-b', 'Short Number', [], 100),
       slip('syn-c', 'Unknown Bank', [], 100),
       slip('syn-d', 'Not Approved', [], 100),
+      slip('syn-e', 'Mismatched Bank', [], 100),
     ];
+    const gtb = outputs.NIGERIAN_BANKS.find((bank) => bank.code === '058');
     const plan = outputs.bankFileRows({
       payslips: people,
       payPeriod: PERIOD,
@@ -105,16 +107,34 @@ describe('bank upload file: standard_ng', () => {
         ['syn-b', account('12345678')],
         ['syn-c', account('0123456789', { bankName: 'Example Test Bank', branchCode: '999' })],
         ['syn-d', account('0123456789', { isVerified: false })],
+        // Review B2: the code routes to Access Bank (044), the name says GTBank.
+        ['syn-e', account('0123456789', { bankName: gtb.name, branchCode: '044' })],
       ]),
     });
     expect(plan.rows).toEqual([]);
-    // In name order: No Account, Not Approved, Short Number, Unknown Bank.
+    // In name order: Mismatched Bank, No Account, Not Approved, Short Number.
     expect(plan.problems.map((problem) => [problem.userId, problem.code])).toEqual([
+      ['syn-e', 'BANK_CODE_NAME_MISMATCH'],
       ['syn-a', 'NO_APPROVED_BANK_ACCOUNT'],
       ['syn-d', 'NO_APPROVED_BANK_ACCOUNT'],
       ['syn-b', 'INVALID_ACCOUNT_NUMBER'],
-      ['syn-c', 'UNKNOWN_BANK_CODE'],
     ]);
+    // Review N5: a bank without a CBN code does not block everyone: it is
+    // left out of the file and named, to be paid another way.
+    expect(plan.manual).toEqual([expect.objectContaining({ userId: 'syn-c', code: 'UNKNOWN_BANK_CODE', amount: '1.00', amountMinor: 100 })]);
+    expect(plan.manualMinor).toBe(100);
+  });
+
+  test('a bank without a CBN code leaves only that employee out', () => {
+    const plan = outputs.bankFileRows({
+      payslips: [slip('syn-a', 'Ada Fixture', [], 76525000), slip('syn-c', 'Unknown Bank', [], 100)],
+      payPeriod: PERIOD,
+      profileOf: new Map([['syn-a', account('0012345678')], ['syn-c', account('0123456789', { bankName: 'Example Microfinance', branchCode: '' })]]),
+    });
+    expect(plan.problems).toEqual([]);
+    expect(plan.rows.map((row) => row.userId)).toEqual(['syn-a']);
+    expect(plan.totalMinor).toBe(76525000);
+    expect(plan.manual.map((item) => item.userId)).toEqual(['syn-c']);
   });
 
   test('narration: "<prefix> Mon YYYY", at most 30 characters, configurable prefix', () => {
@@ -145,23 +165,29 @@ describe('bank upload file: kuda_business (placeholder)', () => {
     expect(outputs.BANK_FORMATS.kuda_business.note).toMatch(/not been checked/);
   });
 
-  test('once Kuda\'s downloaded template is checked in, the mapping must match its headers exactly', async () => {
-    const dir = path.join(__dirname, 'fixtures');
-    const fixture = ['kuda-bulk-template.csv', 'kuda-bulk-template.xlsx'].map((name) => path.join(dir, name)).find((file) => fs.existsSync(file));
+  // OWED BY THE USER (spec 7.2, 12): Kuda's own bulk-transfer template, saved
+  // as fixtures/kuda-bulk-template.csv or .xlsx. Until it is there this test
+  // is reported as SKIPPED (by name), never as a pass; the layout stays
+  // unusable (export and default refused, see payRunOutputsReplicaSet).
+  const kudaFixture = ['kuda-bulk-template.csv', 'kuda-bulk-template.xlsx'].map((name) => path.join(__dirname, 'fixtures', name)).find((file) => fs.existsSync(file));
+  (kudaFixture ? test : test.skip)('OWED BY USER: Kuda template fixture: the mapping matches its headers exactly', async () => {
     const mapping = outputs.KUDA_BUSINESS_PLACEHOLDER.columns.map((column) => column.header);
-    if (!fixture) {
-      // Owed by the user (spec 7.2, 12): no template yet, so the mapping stays a placeholder.
-      expect(outputs.KUDA_BUSINESS_PLACEHOLDER.verified).toBe(false);
-      return;
-    }
     let headers;
-    if (fixture.endsWith('.csv')) headers = fs.readFileSync(fixture, 'utf8').replace(/^﻿/, '').split(/\r?\n/)[0].split(',').map((cell) => cell.replace(/^"|"$/g, '').trim());
+    if (kudaFixture.endsWith('.csv')) headers = fs.readFileSync(kudaFixture, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)[0].split(',').map((cell) => cell.replace(/^"|"$/g, '').trim());
     else {
       const workbook = new ExcelJS.Workbook();
-      await workbook.xlsx.readFile(fixture);
+      await workbook.xlsx.readFile(kudaFixture);
       headers = workbook.worksheets[0].getRow(1).values.slice(1).map((cell) => String(cell).trim());
     }
     expect(mapping).toEqual(headers);
+  });
+
+  test('the Kuda layout cannot be marked verified without its template fixture', () => {
+    if (!kudaFixture) {
+      expect(outputs.KUDA_BUSINESS_PLACEHOLDER.verified).toBe(false);
+      expect(outputs.BANK_FORMATS.kuda_business.verified).toBe(false);
+      expect(outputs.BANK_FORMATS.kuda_business.label).toMatch(/pending verification/);
+    }
   });
 
   test('writes the placeholder columns in their order', async () => {
@@ -269,5 +295,29 @@ describe('file writers', () => {
     const csv = files.toCsv([{ header: 'Name', key: 'name', type: 'text' }, { header: 'Amount', key: 'amount', type: 'money' }], [{ name: '@SUM(A1)', amount: '-100.00' }, { name: "'+x", amount: '1.00' }]);
     expect(csv.toString('utf8')).toBe("Name,Amount\r\n'@SUM(A1),-100.00\r\n''+x,1.00\r\n");
     expect(files.downloadName('bank "x"/../y.csv')).toBe('bank--x--..-y.csv');
+  });
+});
+
+describe('CSV byte order mark (review N11)', () => {
+  const { toCsv } = require('../payOutputFiles');
+  const columns = [{ header: 'Employee', key: 'name', type: 'text' }];
+  test('report and register CSVs start with a BOM so Excel reads accents; upload files never do', async () => {
+    const report = toCsv(columns, [{ name: 'Adébáyọ̀' }], { bom: true });
+    expect([...report.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    expect(report.toString('utf8')).toBe('﻿Employee\r\nAdébáyọ̀\r\n');
+    const register = await outputs.registerBytes([], { fileType: 'csv' });
+    expect([...register.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    expect([...toCsv(columns, [{ name: 'x' }]).subarray(0, 3)]).not.toEqual([0xef, 0xbb, 0xbf]);
+  });
+});
+
+describe('payslip email (review N12)', () => {
+  test('a link only: no net pay or other amount in the subject, text or HTML', () => {
+    const { payslipEmail } = require('../PayRunOutputService')._internal;
+    const message = payslipEmail({ employeeSnapshot: { name: 'Ada <Fixture>' }, payPeriod: { year: 2026, month: 1 }, netPay: 765250, currency: 'NGN' }, 'https://payroll.example.test/');
+    const all = `${message.subject}\n${message.text}\n${message.html}`;
+    expect(all).not.toMatch(/765|NGN|net pay/i);
+    expect(message.text).toContain('https://payroll.example.test/payslips');
+    expect(message.html).toContain('Ada &lt;Fixture&gt;');
   });
 });

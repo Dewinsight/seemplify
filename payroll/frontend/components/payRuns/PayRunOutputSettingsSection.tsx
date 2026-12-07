@@ -88,9 +88,9 @@ export default function PayRunOutputSettingsSection() {
         <div>
           <label htmlFor="default-bank-format" className="text-sm font-medium text-zinc-200">Default layout</label>
           <select id="default-bank-format" value={currentFormat} disabled={!canEdit} onChange={(event) => { setFormat(event.target.value); setStatus(null); }} className={`${fieldClass} mt-1.5`}>
-            {settings.formats.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+            {settings.formats.map((item) => <option key={item.key} value={item.key} disabled={!item.verified}>{item.label}</option>)}
           </select>
-          <p className="mt-1 text-xs text-zinc-400">Whoever downloads the bank file can still pick the other layout.</p>
+          <p className="mt-1 text-xs text-zinc-400">Whoever downloads the bank file can pick another verified layout. A layout pending verification cannot be used until the bank’s own template is checked and a test upload is accepted.</p>
         </div>
         {canEdit ? (
           <div className="md:col-span-2 flex flex-wrap items-center gap-3">

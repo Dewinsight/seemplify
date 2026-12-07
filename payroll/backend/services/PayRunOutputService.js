@@ -35,8 +35,8 @@ const mailClient = require('./mailClient');
 
 const { PayRunError } = payRunService;
 const {
-  loadRun, transition, wrongStatus, assertRevision, requireRevision, serializeRun, payoutHashOf, money, sha256,
-  canMarkPaid, OUTPUT_STATUSES, PAYABLE_STATUSES, invalid,
+  loadRun, transition, wrongStatus, assertRevision, requireRevision, serializeRun, payoutChanged, money, sha256,
+  mayMarkPaid, OUTPUT_STATUSES, PAYABLE_STATUSES, invalid,
 } = payRunService._internal;
 const { inTransaction, writeDeadline } = paySetupService._internal;
 
@@ -50,7 +50,8 @@ const SLIP_STATUSES = Object.freeze(['approved', 'exported', 'processing', 'paid
 function serializeSettings(doc) {
   return {
     bankNarrationPrefix: doc?.bankNarrationPrefix || outputs.DEFAULT_NARRATION_PREFIX,
-    defaultBankFormat: doc?.defaultBankFormat || outputs.DEFAULT_BANK_FORMAT,
+    // A stored default that is not (or no longer) verified falls back to the standard layout (review B1).
+    defaultBankFormat: outputs.BANK_FORMATS[doc?.defaultBankFormat]?.verified ? doc.defaultBankFormat : outputs.DEFAULT_BANK_FORMAT,
     revision: doc?.revision || 0,
     narrationExample: outputs.narrationFor({ year: 2026, month: 1 }, doc?.bankNarrationPrefix),
     narrationPrefixMax: outputs.NARRATION_PREFIX_MAX,
@@ -78,7 +79,10 @@ async function saveSettings(organizationId, body = {}, actor = {}, { deadline = 
     } else set.bankNarrationPrefix = body.bankNarrationPrefix.trim();
   }
   if (body.defaultBankFormat !== undefined) {
-    if (!outputs.BANK_FORMATS[body.defaultBankFormat]) errors.push({ path: 'defaultBankFormat', field: 'defaultBankFormat', code: 'INVALID', message: 'Choose a bank file layout.' });
+    const chosen = outputs.BANK_FORMATS[body.defaultBankFormat];
+    if (!chosen) errors.push({ path: 'defaultBankFormat', field: 'defaultBankFormat', code: 'INVALID', message: 'Choose a bank file layout.' });
+    // Review B1: a layout not yet checked against the bank's template cannot be the default.
+    else if (!chosen.verified) errors.push({ path: 'defaultBankFormat', field: 'defaultBankFormat', code: 'FORMAT_UNVERIFIED', message: `${chosen.label} is pending verification against the bank’s own template, so it cannot be the default yet.` });
     else set.defaultBankFormat = body.defaultBankFormat;
   }
   if (errors.length > 0) throw invalid(errors);
@@ -134,17 +138,21 @@ async function profilesOf(organizationId, userIds, session = null) {
  *   retract and recalculate (the phase 4 payout hash).
  */
 async function bankPlan(run, session = null) {
-  const [payslips, settings] = await Promise.all([runPayslips(run, session), getSettings(run.organizationId, session)]);
+  // One after the other: a transaction session takes one operation at a time (review N2).
+  const payslips = await runPayslips(run, session);
+  const settings = await getSettings(run.organizationId, session);
   const profileOf = await profilesOf(run.organizationId, payslips.map((slip) => slip.userId), session);
   const plan = outputs.bankFileRows({ payslips, profileOf, payPeriod: run.payPeriod, narrationPrefix: settings.bankNarrationPrefix });
   const rowOf = new Map((run.templateResults || []).map((row) => [row.userId, row]));
   const blocked = new Set(plan.problems.map((problem) => problem.userId));
-  for (const row of plan.rows) {
+  // Paid by file or another way: either way the approvers approved paying
+  // the account they saw (review B2, N5).
+  for (const row of [...plan.rows, ...plan.manual]) {
     const result = rowOf.get(row.userId);
-    if (result?.payoutHash && payoutHashOf(profileOf.get(row.userId)) !== result.payoutHash && !blocked.has(row.userId)) {
+    if (result?.payoutHash && payoutChanged(result, profileOf.get(row.userId)) && !blocked.has(row.userId)) {
       plan.problems.push({
         userId: row.userId,
-        name: row.beneficiaryName,
+        name: row.beneficiaryName || row.name,
         code: 'ACCOUNT_CHANGED_SINCE_APPROVAL',
         message: 'The approved bank account changed after this run was calculated. Retract the run and recalculate it, so approvers see the new account.',
       });
@@ -171,7 +179,10 @@ async function schedulesOf(run, payslips) {
   const schedules = outputs.remittanceSchedules({ payslips, payPeriod: run.payPeriod, remittedCodes });
   const taxMinor = payslips.reduce((sum, slip) => sum + (slip.lines || []).filter((line) => line.kind === 'tax').reduce((total, line) => total + outputs.lineMinor(line), 0), 0);
   const runTaxMinor = run.summary?.totalTaxWithheld === undefined ? null : outputs.toMinor(run.summary.totalTaxWithheld);
-  const reconciliation = outputs.reconcile(schedules, payslips, runTaxMinor);
+  // The rows the payslips were locked from: included and not blocked (approval refuses blocked rows).
+  const excluded = new Set(run.excludedUserIds || []);
+  const runRows = (run.templateResults || []).filter((row) => !excluded.has(row.userId) && row.status !== 'blocked');
+  const reconciliation = outputs.reconcile(schedules, payslips, runTaxMinor, runRows);
   reconciliation.payslipTax = outputs.minorText(taxMinor);
   return { schedules, reconciliation };
 }
@@ -206,7 +217,10 @@ async function getOutputs(organizationId, runId, actor = {}) {
       narration: plan.narration,
       problems: plan.problems,
       skipped: plan.skipped,
+      manual: plan.manual.map(({ userId, name, code, message, amount }) => ({ userId, name, code, message, amount })),
+      manualTotal: outputs.minorText(plan.manualMinor),
       ready: plan.problems.length === 0 && plan.rows.length > 0,
+      lastExport: exportSummary((run.bankExports || [])[(run.bankExports || []).length - 1]),
     },
     remittance: {
       payees: schedules.payees.map((group) => ({ payee: group.payee, unassigned: group.unassigned, rowCount: group.rowCount, total: group.total, components: group.components.map(({ code, total }) => ({ code, total })) })),
@@ -283,12 +297,33 @@ function readFormat(value, fallback) {
   return format;
 }
 
+/** The last export, as the re-export warning names it. */
+function exportSummary(entry) {
+  if (!entry) return null;
+  return {
+    exportId: entry.exportId,
+    createdAt: entry.createdAt,
+    createdByName: entry.createdByName || entry.createdBy || '',
+    rowCount: entry.rowCount,
+    total: outputs.minorText(entry.totalMinor ?? Math.round(Number(entry.total || 0) * 100)),
+  };
+}
+
 /**
- * POST /:id/bank-file { format?, fileType, expectedRevision }: the file, and a
- * log entry on the run. Approved or exported runs only (a paid run is
- * read-only). Refused, with the employees named, when anyone included lacks
- * a valid approved account. The revision makes a double click or two people
- * exporting at once safe: one export is logged, the other is told to reload.
+ * POST /:id/bank-file { format?, fileType, expectedRevision, confirmReexport?,
+ * acknowledgeManualPayments? }: the file, and a log entry on the run.
+ * Approved or exported runs only (a paid run is read-only). Refused:
+ * - with the employees named, when anyone included lacks a valid approved
+ *   account, or their account changed since approval;
+ * - in a layout that is not verified against the bank's own template (review
+ *   B1: the Kuda placeholder stays unusable until the user's template and
+ *   test upload are in);
+ * - a second file for the run, unless confirmReexport is true (review S2:
+ *   uploading both pays everyone twice), with the earlier export named;
+ * - when some payments cannot be in the file (bank without a CBN code),
+ *   unless acknowledgeManualPayments is true (review N5).
+ * The revision makes a double click or two people exporting at once safe:
+ * one export is logged, the other is told to reload.
  */
 async function exportBankFile(organizationId, runId, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
   deadline.kind = deadline.kind || 'payRun';
@@ -297,16 +332,31 @@ async function exportBankFile(organizationId, runId, body = {}, actor = {}, { de
   return inTransaction(deadline, 'payRun', async (session, beforeWrite) => {
     const run = await loadRun(organizationId, runId, session);
     assertRevision(run, expectedRevision);
-    if (run.status === 'paid') throw new PayRunError(409, 'PAY_RUN_PAID', 'This run is paid, so it is read-only. Download the files you need from the export log.', { currentRevision: run.revision || 0, status: run.status });
+    const where = { currentRevision: run.revision || 0, status: run.status };
+    if (run.status === 'paid') throw new PayRunError(409, 'PAY_RUN_PAID', 'This run is paid, so it is read-only. Download the files you need from the export log.', where);
     if (!PAYABLE_STATUSES.includes(run.status)) throw wrongStatus(run);
     const plan = await bankPlan(run, session);
     const format = readFormat(body.format, plan.settings.defaultBankFormat);
+    if (!outputs.BANK_FORMATS[format].verified) {
+      throw new PayRunError(409, 'PAY_RUN_FORMAT_UNVERIFIED', `The ${outputs.BANK_FORMATS[format].label} layout has not been checked against the bank’s own template yet, so it cannot be used. Use the Standard layout.`, { ...where, format });
+    }
     if (plan.problems.length > 0) {
       throw new PayRunError(409, 'PAY_RUN_BANK_ACCOUNTS', `${plan.problems.length} ${plan.problems.length === 1 ? 'employee needs' : 'employees need'} a valid approved bank account before the bank file can be made.`, {
-        employees: plan.problems, currentRevision: run.revision || 0, status: run.status,
+        ...where, employees: plan.problems,
       });
     }
-    if (plan.rows.length === 0) throw new PayRunError(409, 'PAY_RUN_NOTHING_TO_PAY', 'Nobody in this run has net pay above zero, so there is no bank file.');
+    if (plan.rows.length === 0) throw new PayRunError(409, 'PAY_RUN_NOTHING_TO_PAY', 'Nobody in this run can be paid by bank file (no net pay, or no bank with a CBN code).', where);
+    const previous = (run.bankExports || [])[(run.bankExports || []).length - 1];
+    if (previous && body.confirmReexport !== true) {
+      throw new PayRunError(409, 'PAY_RUN_REEXPORT_CONFIRM', `A bank file was already made for this run (${previous.exportId}). If it was uploaded, uploading another pays everyone twice. Confirm that the earlier file was not uploaded, or will not be.`, {
+        ...where, lastExport: exportSummary(previous),
+      });
+    }
+    if (plan.manual.length > 0 && body.acknowledgeManualPayments !== true) {
+      throw new PayRunError(409, 'PAY_RUN_MANUAL_PAYMENTS', `${plan.manual.length} ${plan.manual.length === 1 ? 'payment is' : 'payments are'} not in the bank file because the bank has no CBN code. Confirm you will pay ${plan.manual.length === 1 ? 'it' : 'them'} another way.`, {
+        ...where, employees: plan.manual.map(({ userId, name, code, message, amount }) => ({ userId, name, code, message, amount })),
+      });
+    }
     // The bytes before the write: nothing slow is left once it commits (review S-1).
     const created = run.approvedAt ? new Date(run.approvedAt) : new Date();
     const bytes = await outputs.bankFileBytes(plan.rows, { format, fileType, created });
@@ -322,10 +372,23 @@ async function exportBankFile(organizationId, runId, body = {}, actor = {}, { de
       createdBy: actor.userId,
       createdByName: actor.name || '',
       createdAt: now,
+      reexportConfirmed: Boolean(previous),
+      manualCount: plan.manual.length,
+      manualTotalMinor: plan.manualMinor,
+      payees: plan.rows.map((row) => ({ userId: row.userId, bankCode: row.bankCode, bankName: row.bankName, accountLast4: row.accountNumber.slice(-4), amountMinor: row.amountMinor })),
     };
+    const note = [
+      `Bank file ${entry.exportId} (${format}, ${fileType}): ${entry.rowCount} payments, ${outputs.minorText(entry.totalMinor)}`,
+      previous ? `re-export confirmed after ${previous.exportId}` : '',
+      plan.manual.length ? `${plan.manual.length} paid another way (no CBN code)` : '',
+    ].filter(Boolean).join('; ');
     beforeWrite();
     const updated = await transition(run, {
-      $push: { bankExports: entry },
+      $push: {
+        bankExports: entry,
+        // Review N9: every export is in the run's history, with who and what.
+        approvals: { action: 'exported', actionBy: actor.userId, actionByName: actor.name || '', actionByRole: (actor.roles || []).join(','), comments: note, level: 0, submission: run.submission || 0, actionAt: now },
+      },
       $set: { status: 'exported', ...(run.exportedAt ? {} : { exportedAt: now }) },
     }, session);
     return {
@@ -342,17 +405,18 @@ async function exportBankFile(organizationId, runId, body = {}, actor = {}, { de
 // Mark paid (a write)
 // ---------------------------------------------------------------------------
 
-function readPaidAt(body, run) {
+function readPaidAt(body, run, now = new Date()) {
   const raw = typeof body?.paidAt === 'string' ? body.paidAt.trim() : '';
   const date = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T00:00:00.000Z`) : null;
   const errors = [];
   if (!date || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== raw) {
     errors.push({ path: 'paidAt', field: 'paidAt', code: 'INVALID', message: 'Enter the date the bank paid, as YYYY-MM-DD.' });
   } else {
-    const tomorrow = new Date();
-    tomorrow.setUTCHours(0, 0, 0, 0);
-    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-    if (date >= tomorrow) errors.push({ path: 'paidAt', field: 'paidAt', code: 'IN_FUTURE', message: 'The paid date cannot be in the future.' });
+    // Review N3: the page offers the browser's own "today", which runs ahead
+    // of UTC (Lagos by an hour, some zones by up to 14). A date that is today
+    // anywhere on Earth is not in the future.
+    const latestToday = new Date(now.getTime() + 14 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    if (raw > latestToday) errors.push({ path: 'paidAt', field: 'paidAt', code: 'IN_FUTURE', message: 'The paid date cannot be in the future.' });
     if (run?.payPeriod?.startDate && date < new Date(run.payPeriod.startDate)) {
       errors.push({ path: 'paidAt', field: 'paidAt', code: 'BEFORE_PERIOD', message: 'The paid date cannot be before the pay period starts.' });
     }
@@ -383,12 +447,24 @@ async function markPaid(organizationId, runId, body = {}, actor = {}, { deadline
   const { reference, error: referenceError } = readReference(body);
   return inTransaction(deadline, 'payRun', async (session, beforeWrite) => {
     const run = await loadRun(organizationId, runId, session);
-    assertRevision(run, expectedRevision);
-    if (run.status === 'paid') throw new PayRunError(409, 'PAY_RUN_PAID', 'This run is already marked paid.', { currentRevision: run.revision || 0, status: run.status });
-    if (!PAYABLE_STATUSES.includes(run.status)) throw wrongStatus(run);
-    if (!canMarkPaid(run, actor)) {
+    if (!mayMarkPaid(run, actor)) {
       throw new PayRunError(403, 'PAY_RUN_MARK_PAID_REQUIRED', 'Marking a run paid needs payroll run permission, or the run’s final approval level.', { currentRevision: run.revision || 0, status: run.status });
     }
+    if (run.status === 'paid') {
+      // Review S1: already paid (a retry after a lost answer, or a deadline
+      // that passed between the run and its payslips on a standalone
+      // server). Finish the payslips with the run's own paid date and
+      // reference, and answer as a success: marking paid is idempotent.
+      beforeWrite();
+      await Payslip.updateMany(
+        { organizationId, payrollRunId: run._id, status: { $in: ['approved', 'exported', 'processing'] } },
+        { $set: { status: 'paid', 'paymentDetails.method': 'bank_transfer', 'paymentDetails.paymentDate': run.paidAt, 'paymentDetails.bankReference': run.paymentReference || '', lastModifiedBy: actor.userId } },
+        { session },
+      );
+      return { ...serializeRun(run, actor), alreadyPaid: true };
+    }
+    assertRevision(run, expectedRevision);
+    if (!PAYABLE_STATUSES.includes(run.status)) throw wrongStatus(run);
     const { date, errors } = readPaidAt(body, run);
     if (referenceError) errors.push(referenceError);
     if (errors.length > 0) throw invalid(errors);
@@ -424,15 +500,19 @@ function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 }
 
+/**
+ * The payslip email: a link to My payslips, no amounts (review N12). Email is
+ * often forwarded, synced to phones and kept by mail providers; the pay
+ * itself stays behind the employee's sign-in.
+ */
 function payslipEmail(slip, payrollUrl) {
   const name = slip.employeeSnapshot?.name || 'there';
   const period = outputs.periodLabel(slip.payPeriod);
-  const net = `${slip.currency || 'NGN'} ${Number(slip.netPay || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const link = `${String(payrollUrl || '').replace(/\/+$/, '')}/payslips`;
   return {
     subject: `Your payslip for ${period}`,
-    html: `<html><body style="font-family: Arial, sans-serif; line-height: 1.5;"><h2>Payslip available</h2><p>Hi ${escapeHtml(name)},</p><p>Your payslip for <strong>${escapeHtml(period)}</strong> is ready.</p><p><strong>Net pay:</strong> ${escapeHtml(net)}</p><p><a href="${escapeHtml(link)}">View your payslip</a></p></body></html>`,
-    text: `Hi ${name}, your payslip for ${period} is ready. Net pay: ${net}. View it at ${link}`,
+    html: `<html><body style="font-family: Arial, sans-serif; line-height: 1.5;"><h2>Payslip available</h2><p>Hi ${escapeHtml(name)},</p><p>Your payslip for <strong>${escapeHtml(period)}</strong> is ready.</p><p><a href="${escapeHtml(link)}">View your payslip</a></p></body></html>`,
+    text: `Hi ${name}, your payslip for ${period} is ready. View it at ${link}`,
   };
 }
 

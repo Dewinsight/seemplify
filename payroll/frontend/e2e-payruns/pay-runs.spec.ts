@@ -245,6 +245,16 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
+/**
+ * Screenshots for the QA rerun: written only when E2E_SCREENSHOT_DIR is set
+ * (outside the repository), one per project, theme and step.
+ */
+async function shot(page: Page, testInfo: TestInfo, theme: string, name: string) {
+  const dir = process.env.E2E_SCREENSHOT_DIR;
+  if (!dir) return;
+  await page.screenshot({ path: path.join(dir, `${testInfo.project.name}-${theme}-${name}.png`), fullPage: true });
+}
+
 /** The download a click starts, read whole. */
 async function downloadOf(page: Page, click: () => Promise<unknown>) {
   const [download] = await Promise.all([page.waitForEvent('download'), click()]);
@@ -301,11 +311,20 @@ for (const theme of ['light', 'dark'] as const) {
     await hr.getByRole('radio', { name: 'CSV' }).first().focus();
     await hr.keyboard.press('ArrowRight');
     await expect(hr.getByRole('radio', { name: 'XLSX' }).first()).toBeChecked();
-    // The Kuda layout is marked unverified.
-    await hr.getByRole('radio', { name: /Kuda Business/ }).check();
+    // Review B1: the Kuda layout is shown pending verification and cannot be chosen.
+    await expect(hr.getByRole('radio', { name: /Kuda Business/ })).toBeDisabled();
+    await expect(hr.getByText('Pending verification', { exact: true })).toBeVisible();
     await expect(hr.getByTestId('bank-format-unverified')).toBeVisible();
-    await hr.getByRole('radio', { name: /Standard/ }).check();
-    const xlsx = await downloadOf(hr, () => hr.getByRole('button', { name: 'Download bank file' }).click());
+    await expect(hr.getByRole('radio', { name: /Standard/ })).toBeChecked();
+    // Review S2: a second file names the first and asks before it is made.
+    await expect(hr.getByTestId('bank-file-previous')).toContainText(/-B01/);
+    await hr.getByRole('button', { name: 'Make another bank file' }).click();
+    const again = hr.getByRole('dialog');
+    await expect(again).toContainText(/-B01/);
+    await expect(again).toContainText('pays everyone twice');
+    await expectNoAxeViolations(hr, `re-export dialog (${theme})`, 'dialog');
+    await shot(hr, testInfo, theme, 'reexport-dialog');
+    const xlsx = await downloadOf(hr, () => again.getByRole('button', { name: 'Make another file' }).click());
     expect(xlsx.name).toMatch(/\.xlsx$/);
     expect(xlsx.bytes.subarray(0, 2).toString('latin1')).toBe('PK');
     await expect(hr.getByTestId('export-log').locator('tbody tr')).toHaveCount(2, { timeout: 20_000 });
@@ -318,6 +337,24 @@ for (const theme of ['light', 'dark'] as const) {
     const payslips = await downloadOf(hr, () => hr.getByRole('button', { name: 'Payslip PDFs (ZIP)' }).click());
     expect(payslips.bytes.subarray(0, 2).toString('latin1')).toBe('PK');
 
+    await shot(hr, testInfo, theme, 'outputs-exported');
+
+    // Review S2: the owner retracting an exported run must say the file was not uploaded.
+    const ownerContext = await personContext(browser, testInfo, OWNER, theme);
+    const owner = await openPage(ownerContext);
+    await owner.goto(runPath);
+    await owner.getByRole('button', { name: 'Retract this run' }).click();
+    await expect(owner.getByText(/If it was uploaded to the bank, retracting and running again pays everyone twice/)).toBeVisible();
+    await owner.getByLabel(/^Comment/).fill('Checking the guard only.');
+    await owner.getByRole('button', { name: 'Retract run' }).click();
+    await expect(owner.getByText('Confirm the bank file was not uploaded, or keep the run.')).toBeVisible();
+    await expect(owner.getByRole('checkbox', { name: /bank file was not uploaded/ })).toBeFocused();
+    await expectNoAxeViolations(owner, `retract exported (${theme})`, 'aside[aria-labelledby="approval-title"]');
+    await shot(owner, testInfo, theme, 'retract-exported-guard');
+    await owner.getByRole('button', { name: 'Keep it' }).click();
+    await expect(owner.getByTestId('run-status')).toHaveText('Exported');
+    await ownerContext.close();
+
     // Mark paid, with a bank reference, after a confirmation.
     await hr.getByLabel('Bank reference').fill('SYN-REF-0001');
     await hr.getByRole('button', { name: 'Mark paid', exact: true }).click();
@@ -328,10 +365,11 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(hr.getByTestId('run-status')).toHaveText('Paid', { timeout: 20_000 });
     await expect(hr.getByTestId('run-paid-summary')).toContainText('SYN-REF-0001');
     // Read-only: no new bank file, no retract; the files still download.
-    await expect(hr.getByRole('button', { name: 'Download bank file' })).toHaveCount(0);
+    await expect(hr.getByRole('button', { name: /bank file/i })).toHaveCount(0);
     await expect(hr.getByRole('button', { name: 'Retract this run' })).toHaveCount(0);
     await expect(hr.getByRole('button', { name: 'Payroll register CSV' })).toBeVisible();
     await expectNoAxeViolations(hr, `paid run (${theme})`, '[data-testid="run-outputs"]');
+    await shot(hr, testInfo, theme, 'outputs-paid');
     await hrContext.close();
 
     // Finance: the reports page shows the run reports; Payments has the reference.
@@ -347,6 +385,8 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(table.getByRole('cell', { name: 'SYN-REF-0001' }).first()).toBeVisible();
     await expect(table.getByRole('cell', { name: '765,250.00' })).toBeVisible();
     await expectNoAxeViolations(finance, `pay reports (${theme})`, '[data-testid="pay-reports"]');
+    await expect(table.getByRole('cell', { name: /^Bank file .*-B02$/ }).first()).toBeVisible();
+    await shot(finance, testInfo, theme, 'reports-payments');
     const report = await downloadOf(finance, () => reports.getByRole('button', { name: 'Download CSV' }).click());
     expect(report.bytes.toString('utf8')).toContain('SYN-REF-0001');
     // Keyboard: the report buttons are reachable and pressable.

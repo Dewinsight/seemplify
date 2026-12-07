@@ -128,7 +128,7 @@ export function usePayRun(id: string) {
 
   const cancel = () => perform('cancel', (current) => cancelPayRun(id, { expectedRevision: current.revision }), () => 'Run cancelled.');
 
-  const retract = (comment: string) => perform('retract', () => retractPayRun(id, comment),
+  const retract = (comment: string, bankFileNotUploaded = false) => perform('retract', () => retractPayRun(id, comment, bankFileNotUploaded),
     (next) => `Run retracted. ${next.retraction?.deletedPayslips ?? 0} payslips removed.`);
 
   async function reload() {

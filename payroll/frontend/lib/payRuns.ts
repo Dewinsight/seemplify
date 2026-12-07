@@ -166,6 +166,7 @@ export type PayRunApiError = ReturnType<typeof toApiError> & {
   currentRevision?: number;
   runId?: string | null;
   runStatus?: string;
+  lastExport?: LastExport;
 };
 
 export function toPayRunError(error: unknown, fallback: string): PayRunApiError {
@@ -177,6 +178,7 @@ export function toPayRunError(error: unknown, fallback: string): PayRunApiError 
     currentRevision: typeof data.currentRevision === 'number' ? data.currentRevision : undefined,
     runId: typeof data.runId === 'string' ? data.runId : undefined,
     runStatus: typeof data.status === 'string' ? data.status : undefined,
+    lastExport: isObject(data.lastExport) ? (data.lastExport as LastExport) : undefined,
   };
 }
 
@@ -234,8 +236,9 @@ export async function cancelPayRun(id: string, body: Decision) {
   return asRun((await api.post(`${BASE}/${encodeURIComponent(id)}/cancel`, body)).data);
 }
 
-export async function retractPayRun(id: string, comment: string) {
-  return asRun((await api.post(`${BASE}/${encodeURIComponent(id)}/retract`, { comment })).data);
+/** bankFileNotUploaded: required once a bank file was made (review S2); recorded with the retraction. */
+export async function retractPayRun(id: string, comment: string, bankFileNotUploaded = false) {
+  return asRun((await api.post(`${BASE}/${encodeURIComponent(id)}/retract`, { comment, ...(bankFileNotUploaded ? { bankFileNotUploaded: true } : {}) })).data);
 }
 
 export async function getApprovalPolicy() {
@@ -266,6 +269,10 @@ export type OutputSettings = {
 
 export type BankFileProblem = { userId: string; name: string; code: string; message: string };
 
+export type ManualPayment = BankFileProblem & { amount: string };
+
+export type LastExport = { exportId: string; createdAt: string; createdByName: string; rowCount: number; total: string };
+
 export type RunOutputs = {
   runId: string;
   status: PayRunStatus;
@@ -277,7 +284,11 @@ export type RunOutputs = {
     narration: string;
     problems: BankFileProblem[];
     skipped: Array<{ userId: string; name: string; reason: string }>;
+    /** Left out of the file (bank without a CBN code): paid another way, acknowledged at export. */
+    manual: ManualPayment[];
+    manualTotal: string;
     ready: boolean;
+    lastExport: LastExport | null;
   };
   remittance: {
     payees: Array<{ payee: string; unassigned: boolean; rowCount: number; total: string; components: Array<{ code: string; total: string }> }>;
@@ -321,14 +332,31 @@ function fileOf(response: { data: unknown; headers?: Record<string, unknown> }, 
 
 const runPath = (id: string) => `${BASE}/${encodeURIComponent(id)}`;
 
+const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * Review S5: every part of the answer the panel reads, checked before it
+ * renders; a partial body (a proxy, an older backend) is an ordinary error.
+ */
+function isRunOutputs(data: unknown): data is RunOutputs {
+  if (!isObject(data)) return false;
+  const { settings, bankFile, remittance, payslips, exports } = data as Record<string, unknown>;
+  if (!isObject(settings) || !Array.isArray(settings.formats) || typeof settings.defaultBankFormat !== 'string') return false;
+  if (!isObject(bankFile) || !Array.isArray(bankFile.problems) || !Array.isArray(bankFile.skipped) || typeof bankFile.ready !== 'boolean') return false;
+  if (!isObject(remittance) || !Array.isArray(remittance.payees) || !isObject(remittance.reconciliation)) return false;
+  if (!isObject(payslips) || !isObject(payslips.email) || typeof payslips.count !== 'number') return false;
+  return Array.isArray(exports);
+}
+
 export async function getRunOutputs(id: string) {
-  const data = (await api.get(`${runPath(id)}/outputs`)).data as RunOutputs | null;
-  if (!data || !data.bankFile || !data.remittance || !Array.isArray(data.exports)) unexpectedAnswer();
-  return data;
+  const data = (await api.get(`${runPath(id)}/outputs`)).data as unknown;
+  if (!isRunOutputs(data)) unexpectedAnswer();
+  // Older answers (before the review) have no manual list or last export.
+  return { ...data, bankFile: { ...data.bankFile, manual: Array.isArray(data.bankFile.manual) ? data.bankFile.manual : [], manualTotal: data.bankFile.manualTotal || '0.00', lastExport: data.bankFile.lastExport ?? null } };
 }
 
 /** Make (and log) the bank file. The first export moves the run to Exported. */
-export async function exportBankFile(id: string, body: { expectedRevision: number; format: string; fileType: FileType }) {
+export async function exportBankFile(id: string, body: { expectedRevision: number; format: string; fileType: FileType; confirmReexport?: boolean; acknowledgeManualPayments?: boolean }) {
   const response = await withJsonError(api.post(`${runPath(id)}/bank-file`, body, { responseType: 'blob' }));
   const revision = Number(response.headers?.['x-run-revision']);
   return {
@@ -354,11 +382,14 @@ export async function downloadPayslipsZip(id: string) {
 }
 
 export async function markRunPaid(id: string, body: { expectedRevision: number; paidAt: string; paymentReference?: string }) {
-  return asRun((await api.post(`${runPath(id)}/mark-paid`, body)).data);
+  const data = (await api.post(`${runPath(id)}/mark-paid`, body)).data as (PayRun & { alreadyPaid?: boolean }) | null;
+  return { run: asRun(data), alreadyPaid: Boolean(data?.alreadyPaid) };
 }
 
 export async function emailRunPayslips(id: string) {
-  return (await api.post(`${runPath(id)}/payslips/email`, {})).data as EmailResult;
+  const data = (await api.post(`${runPath(id)}/payslips/email`, {})).data as unknown;
+  if (!isObject(data) || typeof data.sent !== 'number' || typeof data.total !== 'number') unexpectedAnswer();
+  return data as EmailResult;
 }
 
 export async function getOutputSettings() {
@@ -368,7 +399,9 @@ export async function getOutputSettings() {
 }
 
 export async function saveOutputSettings(body: { bankNarrationPrefix?: string; defaultBankFormat?: string; expectedRevision: number }) {
-  return (await api.put(`${BASE}/output-settings`, body)).data as { settings: OutputSettings };
+  const data = (await api.put(`${BASE}/output-settings`, body)).data as unknown;
+  if (!isObject(data) || !isObject(data.settings) || !Array.isArray(data.settings.formats)) unexpectedAnswer();
+  return data as { settings: OutputSettings };
 }
 
 /** Hand a Blob to the browser as a download. */

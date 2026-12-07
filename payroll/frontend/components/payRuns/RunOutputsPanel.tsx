@@ -126,12 +126,32 @@ function BankFileCard({ run, controller }: { run: PayRun; controller: RunOutputs
   const { outputs, busy } = controller;
   const [format, setFormat] = useState<string | null>(null);
   const [fileType, setFileType] = useState<FileType>('csv');
+  const [manualAcknowledged, setManualAcknowledged] = useState(false);
+  const [missingAcknowledgement, setMissingAcknowledgement] = useState(false);
+  const [confirmingReexport, setConfirmingReexport] = useState(false);
+  const acknowledgeId = useId();
   if (!outputs) return null;
   const { bankFile, settings } = outputs;
+  // Review B1: a layout pending verification is shown, never chosen.
+  const usable = settings.formats.filter((item) => item.verified);
   const chosen = format ?? settings.defaultBankFormat;
-  const layout = settings.formats.find((item) => item.key === chosen) || settings.formats[0];
+  const layout = usable.find((item) => item.key === chosen) || usable[0];
   const canExport = Boolean(run.actions.canExportBankFile);
   const currency = run.totals.currency;
+  const previous = bankFile.lastExport;
+  const manual = bankFile.manual;
+
+  function download() {
+    if (!layout) return;
+    if (manual.length > 0 && !manualAcknowledged) {
+      setMissingAcknowledgement(true);
+      document.getElementById(acknowledgeId)?.focus();
+      return;
+    }
+    // Review S2: a second file for the run is asked about first.
+    if (previous) { setConfirmingReexport(true); return; }
+    void controller.exportBank(layout.key, fileType, { acknowledgeManualPayments: manual.length > 0 });
+  }
 
   return (
     <section aria-labelledby="bank-file-title" className={card}>
@@ -148,6 +168,17 @@ function BankFileCard({ run, controller }: { run: PayRun; controller: RunOutputs
         <div><dt className="text-xs uppercase tracking-wide text-zinc-400">Total</dt><dd className="mt-0.5 font-mono tabular-nums text-zinc-100" data-testid="bank-file-total">{formatPayrollMoney(bankFile.total, currency)}</dd></div>
         <div className="col-span-2 sm:col-span-1"><dt className="text-xs uppercase tracking-wide text-zinc-400">Narration</dt><dd className="mt-0.5 break-words font-mono text-zinc-100">{bankFile.narration}</dd></div>
       </dl>
+
+      {manual.length > 0 ? (
+        <div className="mt-4 rounded-lg border border-amber-500/50 pt-tone-warning bg-amber-950/30 px-3 py-2.5 text-sm text-amber-100" data-testid="bank-file-manual">
+          <p className="flex items-start gap-2 font-medium"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            Not in the file: {manual.length} {manual.length === 1 ? 'payment' : 'payments'}, {formatPayrollMoney(bankFile.manualTotal, currency)}. {manual.length === 1 ? 'Their bank has' : 'Their banks have'} no CBN code, so pay {manual.length === 1 ? 'it' : 'them'} another way.
+          </p>
+          <ul className="mt-1.5 list-disc space-y-0.5 pl-6 text-xs">
+            {manual.map((item) => <li key={item.userId}><span className="font-medium">{item.name}</span>: {formatPayrollMoney(item.amount, currency)}. {item.message}</li>)}
+          </ul>
+        </div>
+      ) : null}
 
       {bankFile.skipped.length > 0 ? (
         <p className="mt-3 text-xs text-zinc-400">Left out with no net pay: {bankFile.skipped.map((item) => item.name).join(', ')}.</p>
@@ -170,36 +201,79 @@ function BankFileCard({ run, controller }: { run: PayRun; controller: RunOutputs
             <legend className="text-sm font-medium text-zinc-200">Layout</legend>
             <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
               {settings.formats.map((item) => (
-                <label key={item.key} className={`flex min-h-11 cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-amber-400 ${
-                  chosen === item.key ? 'border-amber-400/70 bg-amber-500/5 text-zinc-100' : 'border-zinc-700 text-zinc-300 hover:border-zinc-500'
+                <label key={item.key} className={`flex min-h-11 items-start gap-2.5 rounded-lg border px-3 py-2 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-amber-400 ${
+                  !item.verified ? 'cursor-not-allowed border-dashed border-zinc-700 text-zinc-400'
+                    : layout?.key === item.key ? 'cursor-pointer border-amber-400/70 bg-amber-500/5 text-zinc-100' : 'cursor-pointer border-zinc-700 text-zinc-300 hover:border-zinc-500'
                 }`}>
-                  <input type="radio" name="bank-format" value={item.key} checked={chosen === item.key} onChange={() => setFormat(item.key)} className="mt-1 accent-amber-500" />
+                  <input
+                    type="radio" name="bank-format" value={item.key} checked={item.verified && layout?.key === item.key} disabled={!item.verified}
+                    onChange={() => setFormat(item.key)} aria-describedby={!item.verified ? `bank-format-${item.key}-note` : undefined}
+                    className="mt-1 accent-amber-500"
+                  />
                   <span className="min-w-0">
-                    <span className="block font-medium">{item.label}</span>
-                    {!item.verified ? <span className="mt-0.5 inline-block rounded-full border border-amber-500/60 px-2 py-0.5 text-xs font-medium text-amber-300">Unverified</span> : null}
+                    <span className="block font-medium">{item.label.replace(/\s*\(pending verification\)$/i, '')}</span>
+                    {!item.verified ? <span className="mt-0.5 inline-block rounded-full border border-amber-500/60 px-2 py-0.5 text-xs font-medium text-amber-300">Pending verification</span> : null}
                   </span>
                 </label>
               ))}
             </div>
           </fieldset>
-          {layout && !layout.verified ? (
-            <p className="flex items-start gap-2 rounded-lg border border-amber-500/50 pt-tone-warning bg-amber-950/30 px-3 py-2 text-sm text-amber-100" data-testid="bank-format-unverified">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{layout.note}
+          {settings.formats.filter((item) => !item.verified).map((item) => (
+            <p key={item.key} id={`bank-format-${item.key}-note`} className="flex items-start gap-2 text-xs text-zinc-400" data-testid="bank-format-unverified">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />{item.note}
             </p>
+          ))}
+          {manual.length > 0 ? (
+            <div>
+              <label className="flex min-h-11 items-start gap-2.5 text-sm text-zinc-200">
+                <input
+                  id={acknowledgeId} type="checkbox" checked={manualAcknowledged}
+                  onChange={(event) => { setManualAcknowledged(event.target.checked); if (event.target.checked) setMissingAcknowledgement(false); }}
+                  aria-invalid={missingAcknowledgement} aria-describedby={missingAcknowledgement ? `${acknowledgeId}-error` : undefined}
+                  className="mt-1 h-4 w-4 accent-amber-500"
+                />
+                <span>I will pay the {manual.length} {manual.length === 1 ? 'payment' : 'payments'} not in this file another way.</span>
+              </label>
+              {missingAcknowledgement ? <p id={`${acknowledgeId}-error`} className="text-sm text-red-300">Tick this to make the file without {manual.length === 1 ? 'that payment' : 'those payments'}.</p> : null}
+            </div>
           ) : null}
           <div className="flex flex-wrap items-end gap-4">
             <FileTypeChoice name="bank-file-type" label="File" value={fileType} onChange={setFileType} />
             <button
               type="button"
-              onClick={() => void controller.exportBank(layout?.key || chosen, fileType)}
-              disabled={!bankFile.ready}
-              aria-disabled={Boolean(busy) || !bankFile.ready}
-              className={primaryButton}
+              onClick={download}
+              disabled={!bankFile.ready || !layout}
+              aria-disabled={Boolean(busy) || !bankFile.ready || !layout}
+              className={previous ? secondaryButton : primaryButton}
             >
-              <Spinner on={busy === 'bank'} icon={Download} /> Download bank file
+              <Spinner on={busy === 'bank'} icon={Download} /> {previous ? 'Make another bank file' : 'Download bank file'}
             </button>
           </div>
-          <p className="text-xs text-zinc-400">Each download is logged below. The first one marks the run as exported.</p>
+          {previous ? (
+            <p className="text-sm text-amber-200" data-testid="bank-file-previous">
+              Already made: {previous.exportId} by {previous.createdByName || 'someone'} on {when(previous.createdAt)}, {previous.rowCount} payments, {formatPayrollMoney(previous.total, currency)}. Upload only one file to the bank.
+            </p>
+          ) : (
+            <p className="text-xs text-zinc-400">Each download is logged below. The first one marks the run as exported.</p>
+          )}
+          <ConfirmDialog
+            open={confirmingReexport}
+            title="Make a second bank file?"
+            confirmLabel="Make another file"
+            cancelLabel="Keep the earlier one"
+            busy={busy === 'bank'}
+            onConfirm={async () => {
+              if (!layout) return;
+              await controller.exportBank(layout.key, fileType, { confirmReexport: true, acknowledgeManualPayments: manual.length > 0 });
+              setConfirmingReexport(false);
+            }}
+            onClose={() => setConfirmingReexport(false)}
+          >
+            {previous ? <>
+              {previous.exportId} was made by {previous.createdByName || 'someone'} on {when(previous.createdAt)}: {previous.rowCount} payments, {formatPayrollMoney(previous.total, currency)}.
+              {' '}If it was uploaded to the bank, uploading this one as well pays everyone twice. Only go on if the earlier file was not, and will not be, uploaded. This is recorded in the run’s history.
+            </> : null}
+          </ConfirmDialog>
         </div>
       ) : run.status === 'paid' ? (
         <p className="mt-4 border-t border-zinc-800 pt-4 text-sm text-zinc-400">This run is paid, so no new bank file can be made. Earlier exports are listed in the export log.</p>
@@ -426,7 +500,7 @@ function ExportLog({ run }: { run: PayRun }) {
                 <tr key={entry.exportId}>
                   <th scope="row" className="py-2 pr-3 text-left font-mono font-medium text-zinc-100">
                     {entry.exportId}
-                    <span className="block text-xs font-normal text-zinc-400" title={`SHA-256 ${entry.fileSha256}`}>sha256 {entry.fileSha256.slice(0, 12)}…</span>
+                    {entry.fileSha256 ? <span className="block text-xs font-normal text-zinc-400" title={`SHA-256 ${entry.fileSha256}`}>sha256 {entry.fileSha256.slice(0, 12)}…</span> : null}
                   </th>
                   <td className="px-3 py-2 text-zinc-300">{entry.format === 'kuda_business' ? 'Kuda Business' : 'Standard'}{entry.fileType ? ` · ${entry.fileType.toUpperCase()}` : ''}</td>
                   <td className="px-3 py-2 text-right font-mono tabular-nums text-zinc-300">{entry.rowCount}</td>

@@ -72,7 +72,8 @@ function Filters({ controller }: { controller: PayReportsController }) {
           {month('to', 'To')}
           {field('status', 'Run status', select('status', [
             { value: 'approved', label: 'Approved' }, { value: 'exported', label: 'Exported' }, { value: 'paid', label: 'Paid' },
-          ], 'Approved, exported or paid'))}
+            { value: 'processing_payment', label: 'Paying (salary-profile runs)' }, { value: 'partially_paid', label: 'Partly paid (salary-profile runs)' },
+          ], 'Any approved run'))}
         </>
       ) : null}
       {key === 'component-totals' ? (
