@@ -67,7 +67,7 @@ const EmployeeBreakdownSchema = new Schema({
 const ApprovalEntrySchema = new Schema({
   action: {
     type: String,
-    enum: ['submitted', 'approved', 'rejected', 'revised', 'finalized', 'retracted', 'cancelled'],
+    enum: ['submitted', 'approved', 'rejected', 'revised', 'finalized', 'retracted', 'cancelled', 'exported', 'paid'],
     required: true
   },
   actionBy: { type: String, required: true },
@@ -170,10 +170,13 @@ const RunInputSchema = new Schema({
 const BankExportSchema = new Schema({
   exportId: String,
   format: String,
+  fileType: String, // csv | xlsx (SS-16 phase 5)
   fileSha256: String,
   rowCount: Number,
   total: Number,
+  totalMinor: Number,
   createdBy: String,
+  createdByName: String,
   createdAt: Date,
 }, { _id: false });
 
@@ -406,6 +409,7 @@ const PayrollRunSchema = new Schema({
   // Phase 5 (bank file, mark paid); declared now so later phases need no migration.
   bankExports: { type: [BankExportSchema], default: undefined },
   paidBy: String,
+  paidByName: String,
   paymentReference: String,
 
   // Payment batch reference

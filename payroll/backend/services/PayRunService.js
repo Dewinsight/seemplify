@@ -1322,10 +1322,35 @@ function serializeLevelState(run, actor) {
   };
 }
 
+const OUTPUT_STATUSES = Object.freeze(['approved', 'exported', 'paid']);
+const PAYABLE_STATUSES = Object.freeze(['approved', 'exported']);
+
+/**
+ * Phase 5 (spec 7.5): who may mark a run paid. Run-execute permission
+ * (payrollrun:execute, an HR administrator), or an approver of the run's
+ * final approval level (the "Payroll finance approver" in "HR reviews,
+ * Finance approves").
+ */
+function canMarkPaid(run, actor) {
+  if (!PAYABLE_STATUSES.includes(run.status) || !actor.canView) return false;
+  if (actor.isHRAdmin && actor.canExecute) return true;
+  const levels = run.approvalPolicySnapshot?.levels || [];
+  const last = levels[levels.length - 1];
+  if (!last || !actor.canApprove) return false;
+  const roles = new Set(actor.roles || []);
+  return (last.roles || []).some((role) => roles.has(role));
+}
+
 function actionsFor(run, actor) {
   const approve = run.status === 'pending_approval' ? decisionFor(run, actor) : null;
   const reject = run.status === 'pending_approval' ? decisionFor(run, actor, { forReject: true }) : null;
+  const outputs = OUTPUT_STATUSES.includes(run.status);
   return {
+    // Phase 5 outputs: finance may download (spec 8), never write pay.
+    canDownload: outputs && Boolean(actor.canExport),
+    canExportBankFile: PAYABLE_STATUSES.includes(run.status) && Boolean(actor.canExport),
+    canMarkPaid: canMarkPaid(run, actor),
+    canEmailPayslips: outputs && Boolean(actor.isHRAdmin),
     canEdit: actor.isHRAdmin && EDITABLE_STATUSES.includes(run.status),
     canSubmit: actor.isHRAdmin && run.status === 'calculated',
     canCancel: actor.isHRAdmin && EDITABLE_STATUSES.includes(run.status),
@@ -1378,6 +1403,24 @@ function serializeRunHeader(run, actor) {
     submittedByName: run.submittedByName || null,
     submittedAt: run.submittedAt || null,
     approvedAt: run.approvedAt || null,
+    exportedAt: run.exportedAt || null,
+    payment: run.status === 'paid' ? {
+      paidAt: run.paidAt || null,
+      paidBy: run.paidBy || null,
+      paidByName: run.paidByName || null,
+      reference: run.paymentReference || '',
+    } : null,
+    bankExports: (run.bankExports || []).map((entry) => ({
+      exportId: entry.exportId,
+      format: entry.format,
+      fileType: entry.fileType || null,
+      fileSha256: entry.fileSha256,
+      rowCount: entry.rowCount,
+      total: entry.totalMinor !== undefined && entry.totalMinor !== null ? money(entry.totalMinor) : money(toMinor(entry.total)),
+      createdBy: entry.createdBy,
+      createdByName: entry.createdByName || '',
+      createdAt: entry.createdAt,
+    })).reverse(),
     approval: serializeLevelState(run, actor),
     actions: actionsFor(run, actor),
   };
@@ -1523,5 +1566,9 @@ module.exports = {
   getRun,
   listRuns,
   PayRunError,
-  _internal: { INPUT_DEFS_ANSWER_MARGIN_MS, decisionFor, computeRun, ytdFrom, payslipFor, summaryOf, readPeriod, preTaxCodes, DELTA_REASON_LABELS, readBefore },
+  _internal: {
+    // Phase 5 (PayRunOutputService) shares the run contract.
+    loadRun, transition, wrongStatus, assertRevision, requireRevision, serializeRun, payoutHashOf, money, toMinor, sha256,
+    canMarkPaid, OUTPUT_STATUSES, PAYABLE_STATUSES, periodLabel, invalid,
+    INPUT_DEFS_ANSWER_MARGIN_MS, decisionFor, computeRun, ytdFrom, payslipFor, summaryOf, readPeriod, preTaxCodes, DELTA_REASON_LABELS, readBefore },
 };

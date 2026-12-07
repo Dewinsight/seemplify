@@ -43,6 +43,7 @@ const MOUNTS = [
   ['/api/payroll/banking', '../../routes/banking'],
   ['/api/payroll/dependents', '../../routes/dependents'],
   ['/api/payroll/reports', '../../routes/reports'],
+  ['/api/payroll/pay-reports', '../../routes/payReports'], // read only (SS-16 phase 5)
   ['/api/payroll/salary-grades', '../../routes/salary-grades'],
   ['/api/payroll/currencies', '../../routes/currencies'],
   ['/api/payroll/tax', '../../routes/tax'],

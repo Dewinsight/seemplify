@@ -430,6 +430,23 @@ const PayslipSchema = new Schema({
   },
   // Hash of the employee-scope inputs used (no values): "input changed" on the next run.
   templateInputsHash: String,
+  // Payslip email (SS-16 phase 5, spec 7.4). One claim per payslip, so two
+  // senders never both send: 'sending' is claimed with a conditional update,
+  // and the mail API gets the same idempotency key on every retry.
+  emailDelivery: {
+    type: new Schema({
+      status: { type: String, enum: ['sending', 'sent', 'failed', 'no_email'] },
+      idempotencyKey: String,
+      to: String,
+      attempts: { type: Number, default: 0 },
+      claimedAt: Date,
+      claimedBy: String,
+      sentAt: Date,
+      messageId: String,
+      lastError: String,
+    }, { _id: false }),
+    default: undefined,
+  },
 
   // Flags
   isReissued: { type: Boolean, default: false },

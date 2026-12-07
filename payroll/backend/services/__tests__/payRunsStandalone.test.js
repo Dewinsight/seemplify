@@ -276,3 +276,59 @@ describe('pay runs on a standalone server', () => {
     expect(await Payslip.countDocuments({ payrollRunId: run.id })).toBe(2);
   });
 });
+
+/**
+ * SS-16 phase 5 on a standalone server: the bank file log and mark paid are
+ * writes too. Two at once: one wins. A deadline that has passed: nothing
+ * more is written (every write right after beforeWrite()).
+ */
+describe('phase 5 outputs on a standalone server', () => {
+  const outputService = require('../PayRunOutputService');
+  const hrActor = () => describeActor({ session: { user: USERS.hr } });
+
+  async function approvedJanuary() {
+    const { run } = await submittedJanuary();
+    const approved = await call('POST', `/pay-runs/${run.id}/approve`, { user: 'hr2', body: { expectedRevision: run.revision } });
+    expect(approved.status).toBe(200);
+    // A CBN code for the bank (not part of the payout hash, so the run stays valid).
+    await PayrollProfile.updateMany({ organizationId: ORG }, { $set: { 'bankAccounts.0.branchCode': '058' } });
+    return approved.body;
+  }
+
+  test('two exports and two marks at once: one of each wins; payslips paid once', async () => {
+    const run = await approvedJanuary();
+    const exports = await Promise.all([0, 1].map(() => call('POST', `/pay-runs/${run.id}/bank-file`, { body: { expectedRevision: run.revision, fileType: 'csv' } })));
+    expect(exports.map((result) => result.status).sort()).toEqual([200, 409]);
+    const exported = await PayrollRun.findById(run.id).lean();
+    expect(exported).toMatchObject({ status: 'exported', revision: run.revision + 1 });
+    expect(exported.bankExports).toHaveLength(1);
+    const update = jest.spyOn(Payslip, 'updateMany');
+    const marks = await Promise.all(['hr', 'hr2'].map((user) => call('POST', `/pay-runs/${run.id}/mark-paid`, { user, body: { expectedRevision: exported.revision, paidAt: '2026-01-31' } })));
+    expect(marks.map((result) => result.status).sort()).toEqual([200, 409]);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(await Payslip.countDocuments({ payrollRunId: run.id, status: 'paid' })).toBe(2);
+  });
+
+  test('a deadline passed during the bank file reads writes no export log', async () => {
+    const run = await approvedJanuary();
+    const deadline = deadlineThatExpiresOn(PayrollProfile, 'find');
+    await expect(outputService.exportBankFile(ORG, run.id, { expectedRevision: run.revision }, hrActor(), { deadline }))
+      .rejects.toMatchObject({ statusCode: 503, code: 'PAY_TEMPLATE_UNAVAILABLE', cause: { outcome: 'not_saved' } });
+    expect(deadline.stalled).toHaveBeenCalled();
+    const after = await PayrollRun.findById(run.id).lean();
+    expect(after).toMatchObject({ status: 'approved', revision: run.revision });
+    expect(after.bankExports || []).toHaveLength(0);
+  });
+
+  test('a deadline that passes during the paid write of the run: the payslips are not touched after it', async () => {
+    const run = await approvedJanuary();
+    const deadline = deadlineThatExpiresOn(PayrollRun, 'findOneAndUpdate');
+    const update = jest.spyOn(Payslip, 'updateMany');
+    await expect(outputService.markPaid(ORG, run.id, { expectedRevision: run.revision, paidAt: '2026-01-31' }, hrActor(), { deadline }))
+      .rejects.toMatchObject(UNCONFIRMED_503);
+    expect(deadline.stalled).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
+    expect(await Payslip.countDocuments({ payrollRunId: run.id, status: 'paid' })).toBe(0);
+  });
+});
+

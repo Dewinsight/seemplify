@@ -91,7 +91,7 @@ app.use(cors({
   },
   credentials: true,
   // Pay setup CSV downloads: the file name, and whether the file was capped.
-  exposedHeaders: ['Content-Disposition', 'X-Pay-Setup-Rows-Capped'],
+  exposedHeaders: ['Content-Disposition', 'X-Pay-Setup-Rows-Capped', 'X-Export-Id', 'X-File-Sha256', 'X-Run-Revision'],
 }));
 // Preserve the exact webhook bytes for the IdP V2 delivery signature.
 app.use(express.json({
@@ -150,6 +150,7 @@ app.use('/api/payroll/employer-entities', require('./routes/employer-entities'))
 app.use('/api/payroll/pay-templates', require('./routes/payTemplates'));
 app.use('/api/payroll/pay-setup', require('./routes/paySetup'));
 app.use('/api/payroll/pay-runs', require('./routes/payRuns'));
+app.use('/api/payroll/pay-reports', require('./routes/payReports'));
 app.use('/api/payroll', require('./routes/payrollCycles'));
 app.use('/api/payroll', require('./routes/payroll'));
 app.use('/api/compensation', require('./routes/compensation'));
