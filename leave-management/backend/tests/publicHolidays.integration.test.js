@@ -861,6 +861,22 @@ describe('public holidays administration API', () => {
         ]);
         expect(await IntegrationDelivery.countDocuments({ event: 'holiday.cancelled' })).toBe(1);
       });
+
+      test('a CSV import saves nothing and queues no attendance events when its audit fails', async () => {
+        quietErrors();
+        jest.spyOn(AuditLog, 'log').mockRejectedValueOnce(new Error('audit store unavailable'));
+        const csv = ['date,name', '2026-06-12,Democracy Day', '2026-10-02,Company Holiday'].join('\r\n');
+
+        const failed = await api('post', '/holidays/import').send({ year: 2026, csv });
+        expect(failed.status).toBe(500);
+        expect(await storedHolidays()).toEqual([]);
+        expect(await IntegrationDelivery.countDocuments({ event: 'holiday.updated' })).toBe(0);
+
+        const retry = await api('post', '/holidays/import').send({ year: 2026, csv });
+        expect(retry.status).toBe(201);
+        expect(await storedHolidays()).toHaveLength(2);
+        expect(await AuditLog.countDocuments({ action: 'public_holidays_imported' })).toBe(1);
+      });
     });
 
     test('a timestamp without a zone is refused; one with an offset keeps its UTC day', async () => {
