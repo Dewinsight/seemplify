@@ -68,7 +68,7 @@ const { emailService } = require('../services/emailService');
 
 // Helper to get user info from session
 // SS-16 phase 6: legacy run writes are refused once the organization is on Pay Templates.
-const { requireLegacyEngine, requireRetractableAfterSwitch, createLegacyRun, insertRun } = require('../services/payrollEngine');
+const { requireLegacyEngine, requireRetractableAfterSwitch, createLegacyRun, insertRun, resolveEngine, legacyPayFingerprint } = require('../services/payrollEngine');
 const { IN_FLIGHT_LEGACY_RUN_STATUSES } = require('../services/legacyPayrollMapping');
 
 const getUserInfo = (req) => ({
@@ -1418,6 +1418,7 @@ router.put('/profiles/:userId', requireHRAdmin, async (req, res) => {
     if (!profile) {
       return res.status(404).json({ error: 'Profile not found' });
     }
+    const payBefore = legacyPayFingerprint(profile);
 
     // Track salary changes
     if (basicSalary !== undefined) {
@@ -1510,6 +1511,16 @@ router.put('/profiles/:userId', requireHRAdmin, async (req, res) => {
       applyPayrollSyncFromMember(profile, syncedMember, { importLegacyBanking: bankAccounts === undefined });
     }
     profile.payrollFlags = normalizePayrollFlagsPayload(payrollFlags, profile.basicSalary, profile.payrollFlags, profile.workTerms);
+
+    // Delta review N-4: on Pay templates the salary profile's pay fields are
+    // history; template payroll never reads them. Refuse a change rather than
+    // accept one that pays nothing. Other fields (bank, employer, notes) still save.
+    if (legacyPayFingerprint(profile) !== payBefore && (await resolveEngine(organizationId)).engine === 'templates') {
+      return res.status(409).json({
+        error: "This organisation pays from Pay templates now. Change this employee's pay in Pay setup; the salary profile's pay fields are kept as history and are not used.",
+        code: 'PAYROLL_PROFILE_PAY_ON_TEMPLATES',
+      });
+    }
 
     const automationResult = await payrollCountryAutomationService.reconcileProfile(profile, organizationId, {
       countryHint: taxAssignment?.workCountryCode

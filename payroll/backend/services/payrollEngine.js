@@ -231,7 +231,36 @@ async function legacyProfileScope(organizationId, session = null) {
   return { $or: clauses };
 }
 
+// The salary-profile fields legacy payroll pays from (delta review N-4).
+const LEGACY_PAY_PATHS = ['basicSalary', 'currency', 'payFrequency', 'compensationBasis', 'workTerms', 'allowances', 'benefits', 'benefitItems', 'recurringDeductions', 'taxConfig', 'statutoryContributions'];
+// Bookkeeping inside those fields that pays nothing.
+const NOT_PAY_KEYS = new Set(['_id', 'id', 'createdAt', 'updatedAt', 'taxValidation', 'withholdingReviewedBy', 'withholdingReviewedByName', 'withholdingReviewedAt']);
+
+function payComparable(value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (value instanceof Date) return value.toISOString();
+  if (value?._bsontype === 'ObjectId' || value?._bsontype === 'Decimal128') return String(value);
+  if (Array.isArray(value)) return value.length === 0 ? null : value.map(payComparable);
+  if (typeof value === 'object') {
+    const out = {};
+    for (const key of Object.keys(value).sort()) {
+      if (NOT_PAY_KEYS.has(key)) continue;
+      const item = payComparable(value[key]);
+      if (item !== null) out[key] = item;
+    }
+    return Object.keys(out).length === 0 ? null : out;
+  }
+  return value;
+}
+
+/** What a salary profile pays from, comparable before and after an edit (ids and validation metadata left out). */
+function legacyPayFingerprint(profile) {
+  const plain = typeof profile?.toObject === 'function' ? profile.toObject({ depopulate: true }) : (profile || {});
+  return JSON.stringify(LEGACY_PAY_PATHS.map((path) => payComparable(plain[path])));
+}
+
 module.exports = {
+  legacyPayFingerprint,
   resolveEngine,
   defaultEngine,
   assertLegacyEngine,

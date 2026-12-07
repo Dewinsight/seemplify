@@ -708,8 +708,12 @@ describe('delta review NB1: a salary-profile change between apply and the switch
     expect(refreshed.body.result).toMatchObject({ assigned: 0, refreshed: 1, remaining: 0 });
     expect(await basicOf('syn-mig-02')).toBe('260000.00');
     const record = await PaySetupChange.findOne({ organizationId: ORG_T, userId: 'syn-mig-02', source: 'legacy_migration', action: 'update' }).lean();
-    expect(record.legacySource.hash).toMatch(/^[a-f0-9]{64}$/);
+    // Keyed HMACs (delta review N-2): not the value, and not an unkeyed digest a guess could be checked against.
+    expect(record.legacySource).toMatchObject({ keyId: expect.stringMatching(/^[a-f0-9]{16}$/), view: expect.stringMatching(/^[a-f0-9]{64}$/) });
     expect(JSON.stringify(record.legacySource)).not.toContain('260000');
+    const unkeyed = crypto.createHash('sha256').update('syn-mig-02|input|basic|"260000.00"').digest('hex').slice(0, 32);
+    expect(record.legacySource.inputs.basic).toMatch(/^[a-f0-9]{32}$/);
+    expect(record.legacySource.inputs.basic).not.toBe(unkeyed);
     expect((await step('apply')).body.result).toMatchObject({ refreshed: 0 });
 
     // The last locked run predates the raise, so it no longer matches; the next legacy run does.
@@ -757,6 +761,80 @@ describe('delta review NB1: a salary-profile change between apply and the switch
     const again = (await step('reconcile')).body.reconciliation;
     expect(driftOf(again, 'syn-mig-02')).toEqual([expect.objectContaining({ field: 'input.basic', message: expect.stringContaining('Set it in Pay setup') })]);
     expect(again.ok).toBe(false);
+  });
+});
+
+describe('delta review of 95c3c831: what counts as a salary-profile change', () => {
+  const differencesOf = (reconciliation, userId) => (reconciliation.results.find((row) => row.userId === userId)?.differences || []);
+
+  test('S-1: opening an employee\'s salary profile after reconcile does not make it stale', async () => {
+    await seedOrg(ORG_T);
+    await step('apply');
+    expect((await step('reconcile')).body.reconciliation.ok).toBe(true);
+    const before = await PayrollProfile.findOne({ organizationId: ORG_T, userId: 'syn-mig-01' }).lean();
+    expect((await call('GET', '/profiles/syn-mig-01', { user: 'hrT' })).status).toBe(200);
+    // The view saved the profile (validation metadata), which pays nothing.
+    const after = await PayrollProfile.findOne({ organizationId: ORG_T, userId: 'syn-mig-01' }).lean();
+    expect(JSON.stringify(after.taxConfig)).not.toBe(JSON.stringify(before.taxConfig));
+    expect((await switchNow()).status).toBe(200);
+  });
+
+  test('S-2: a pension opt-out after reconcile blocks the switch until apply again accepts it', async () => {
+    await seedOrg(ORG_T);
+    await step('apply');
+    expect((await step('reconcile')).body.reconciliation.ok).toBe(true);
+    expect((await call('PUT', '/profiles/syn-mig-01', { user: 'hrT', body: { statutoryContributions: { pensionOptIn: false } } })).status).toBe(200);
+    expect((await switchNow()).body.blockers.map((blocker) => blocker.code)).toEqual(['RECONCILIATION_STALE']);
+
+    const again = (await step('reconcile')).body.reconciliation;
+    expect(again.ok).toBe(false);
+    expect(differencesOf(again, 'syn-mig-01')).toEqual([expect.objectContaining({ field: 'note.PENSION_OPT_OUT', message: expect.stringContaining('apply again to accept') })]);
+    expect((await switchNow()).status).toBe(409);
+
+    const applied = (await step('apply')).body.result;
+    expect(applied).toMatchObject({ refreshed: 0, acceptedCount: 1, accepted: [expect.objectContaining({ userId: 'syn-mig-01', notes: [expect.stringContaining('Pension opt-out')] })] });
+    expect((await step('reconcile')).body.reconciliation.ok).toBe(true);
+    expect((await switchNow()).status).toBe(200);
+  });
+
+  test('S-2: a pay-frequency change after apply blocks the switch', async () => {
+    await seedOrg(ORG_T);
+    await step('apply');
+    expect((await call('PUT', '/profiles/syn-mig-03', { user: 'hrT', body: { payFrequency: 'weekly' } })).status).toBe(200);
+    const reconciliation = (await step('reconcile')).body.reconciliation;
+    expect(reconciliation.ok).toBe(false);
+    expect(differencesOf(reconciliation, 'syn-mig-03')).toEqual([expect.objectContaining({ field: 'note.PAY_FREQUENCY' })]);
+    expect((await switchNow()).body.blockers.map((blocker) => blocker.code)).toEqual(['NOT_RECONCILED']);
+  });
+
+  test('N-1 and N-4: the switch writes the migrated profiles; after it, salary-profile pay changes are refused and other edits still save', async () => {
+    await seedOrg(ORG_T);
+    await step('apply');
+    await step('reconcile');
+    expect((await switchNow()).status).toBe(200);
+    const migrated = await PayrollProfile.find({ organizationId: ORG_T, 'payTemplate.templateId': { $exists: true } }).lean();
+    expect(migrated.length).toBe(3);
+    expect(migrated.every((profile) => profile.payTemplate.engineSwitchedAt instanceof Date)).toBe(true);
+
+    const raise = await call('PUT', '/profiles/syn-mig-02', { user: 'hrT', body: { basicSalary: 260000 } });
+    expect(raise.status).toBe(409);
+    expect(raise.body.code).toBe('PAYROLL_PROFILE_PAY_ON_TEMPLATES');
+    expect((await PayrollProfile.findOne({ organizationId: ORG_T, userId: 'syn-mig-02' }).lean()).basicSalary).toBe(250000);
+    // The editor sends every field back: the same pay saves.
+    expect((await call('PUT', '/profiles/syn-mig-02', { user: 'hrT', body: { basicSalary: 250000, notes: 'Synthetic note' } })).status).toBe(200);
+    expect((await PayrollProfile.findOne({ organizationId: ORG_T, userId: 'syn-mig-02' }).lean()).notes).toBe('Synthetic note');
+  });
+
+  test('N-2: the signing key comes from its secret file or variable, and production refuses to run without one', () => {
+    const { migrationKey, MIGRATION_KEY_NAME } = require('../PayrollMigrationService')._internal;
+    expect(MIGRATION_KEY_NAME).toBe('PAYROLL_MIGRATION_HMAC_SECRET');
+    expect(() => migrationKey({ NODE_ENV: 'production' })).toThrow(expect.objectContaining({ code: 'PAYROLL_MIGRATION_KEY_MISSING', statusCode: 503 }));
+    expect(() => migrationKey({ NODE_ENV: 'production', PAYROLL_MIGRATION_HMAC_SECRET: 'short' })).toThrow(expect.objectContaining({ code: 'PAYROLL_MIGRATION_KEY_INVALID' }));
+    const synthetic = crypto.randomBytes(24).toString('hex');
+    expect(migrationKey({ NODE_ENV: 'production', PAYROLL_MIGRATION_HMAC_SECRET: synthetic })).toBe(synthetic);
+    // Outside production, one random key per process.
+    expect(migrationKey({})).toBe(migrationKey({}));
+    expect(migrationKey({})).toMatch(/^[a-f0-9]{64}$/);
   });
 });
 

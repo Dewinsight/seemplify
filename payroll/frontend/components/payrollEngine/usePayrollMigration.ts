@@ -75,9 +75,12 @@ export function usePayrollMigration() {
     const refreshed = result.refreshed > 0
       ? ` Brought salary profile changes over for ${result.refreshed} employee${result.refreshed === 1 ? '' : 's'}.`
       : '';
+    const accepted = result.acceptedCount > 0
+      ? ` Accepted salary profile changes the templates cannot carry for ${result.acceptedCount} employee${result.acceptedCount === 1 ? '' : 's'}: ${result.accepted.map((row) => row.name).join(', ')}${result.acceptedCount > result.accepted.length ? ' and others' : ''}. Check their pay setup.`
+      : '';
     return result.remaining > 0
-      ? `Moved ${result.assigned} employees.${refreshed} ${result.remaining} are left: apply again to continue.`
-      : `Templates ready and ${result.assigned} employees moved.${refreshed} Reconcile next.`;
+      ? `Moved ${result.assigned} employees.${refreshed}${accepted} ${result.remaining} are left: apply again to continue.`
+      : `Templates ready and ${result.assigned} employees moved.${refreshed}${accepted} Reconcile next.`;
   });
 
   const reconcile = () => perform('reconcile', reconcileMigration, (result) => {

@@ -108,6 +108,9 @@ export type ApplySummary = {
   alreadyOnTemplate: number;
   /** Employees whose stored inputs took a salary-profile change made after apply (delta review NB1). */
   refreshed: number;
+  /** Salary-profile changes the templates cannot carry, accepted by this apply (delta review S-2). */
+  accepted: Array<{ userId: string; name: string; notes: string[] }>;
+  acceptedCount: number;
   cannotAssign: Array<{ userId: string; name: string; errors: Array<{ message: string }> }>;
   cannotAssignCount: number;
   remaining: number;
@@ -332,6 +335,11 @@ function applySummary(value: unknown): ApplySummary | null {
     assigned: count(value.assigned),
     alreadyOnTemplate: count(value.alreadyOnTemplate),
     refreshed: count(value.refreshed),
+    accepted: list(value.accepted, (row) => ({
+      userId: text(row.userId), name: text(row.name, text(row.userId, 'Unnamed employee')),
+      notes: Array.isArray(row.notes) ? row.notes.filter((note): note is string => typeof note === 'string') : [],
+    })),
+    acceptedCount: count(value.acceptedCount),
     cannotAssign,
     cannotAssignCount: typeof value.cannotAssignCount === 'number' ? count(value.cannotAssignCount) : cannotAssign.length,
     remaining: count(value.remaining),

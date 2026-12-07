@@ -197,7 +197,12 @@ export function ReconciliationView({ reconciliation, title = 'Reconciliation' }:
             <tbody className="divide-y divide-zinc-800">
               {different.flatMap((row, rowIndex) => row.differences.map((diff, index) => (
                 <tr key={`${rowIndex}-${index}`}>
-                  <td className="break-words py-2 pr-3 text-zinc-200">{index === 0 ? row.name : ''}</td>
+                  <td className="break-words py-2 pr-3 text-zinc-200">
+                    {index === 0 ? row.name : ''}
+                    {index === 0 ? row.notes.filter((note) => note.code === 'REFRESHED_AFTER_PAYSLIP').map((note) => (
+                      <span key={note.code} className="mt-1 block text-xs text-zinc-400">{note.message}</span>
+                    )) : null}
+                  </td>
                   <td className="py-2 pr-3 text-zinc-400">{diff.label}</td>
                   <td className="px-3 py-2 text-right font-mono tabular-nums text-zinc-300">{grouped(diff.legacy)}</td>
                   <td className="px-3 py-2 text-right font-mono tabular-nums text-zinc-300">{grouped(diff.template)}</td>

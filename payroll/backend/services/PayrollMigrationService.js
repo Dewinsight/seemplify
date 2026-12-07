@@ -50,6 +50,7 @@
  */
 
 const crypto = require('crypto');
+const fs = require('fs');
 const mongoose = require('mongoose');
 const PayTemplate = require('../models/PayTemplate');
 const PayrollProfile = require('../models/PayrollProfile');
@@ -215,27 +216,65 @@ function assertOnLegacy(setting) {
 // The legacy salary-profile fields the migration maps from (and legacy runs pay from).
 const LEGACY_PAY_FIELDS = 'basicSalary currency payFrequency compensationBasis workTerms allowances benefitItems recurringDeductions taxConfig statutoryContributions';
 const PROFILE_MIGRATION_FIELDS = `${PROFILE_FIELDS} ${LEGACY_PAY_FIELDS}`;
-// What the switch's staleness check needs (delta review NN5): no stored inputs, no employee details.
-const DIGEST_FIELDS = `userId payTemplate paySetupRevision ${LEGACY_PAY_FIELDS}`;
+// What the staleness check on the status page needs (delta review NN5, N-3): no legacy pay fields at all.
+const DIGEST_FIELDS = 'userId payTemplate paySetupRevision';
 
 // ---------------------------------------------------------------------------
-// The legacy source of the stored inputs (delta review NB1)
+// The legacy source of the stored inputs (delta reviews NB1, S-1, S-2, N-2)
 //
 // Until the switch, legacy runs pay from the salary profile; after it,
 // template runs pay from the inputs apply stored. A salary-profile change
 // between apply and the switch (PUT /profiles/:userId, an approved
-// compensation revision) must not be lost. Apply records, on each
-// legacy_migration pay setup record, a hash of the legacy fields and a hash
-// per input of what it mapped from them (hashes only: a sensitive input's
-// value is never written to the history). Then:
-// - reconcile lists every input the legacy profile now maps differently
-//   from what is stored, as a difference ("salary profile changed after
-//   apply"), unless the stored input already has the new value;
-// - the reconciliation digest includes the legacy hash, so a change after
-//   reconciling makes it stale and the switch refuses;
-// - apply again brings such changes over, input by input, where HR has not
-//   changed that stored input since (otherwise it stays listed for HR).
+// compensation revision) must not be lost.
+//
+// What is compared is the employee's "pay view": what the mapping makes of
+// the salary profile for their template (the input values, and the notes on
+// what the template cannot carry: pay frequency, benefits, exemptions,
+// employee-paid tax, loan balances, a pension opt-out). Not the raw
+// documents: viewing a profile rewrites tax validation metadata and subdocument
+// ids, which pay nothing (S-1).
+//
+// Apply records, on each legacy_migration pay setup record, keyed HMACs
+// (HMAC-SHA256 with the server's PAYROLL_MIGRATION_HMAC_SECRET) of the whole
+// view, of each input and of each note. The values themselves are not
+// stored; without the key the HMACs cannot be checked against guesses (N-2).
+// Then:
+// - reconcile lists every input the profile now maps differently, unless the
+//   stored input already has the new value, and every note added or removed
+//   since apply (S-2), as differences that block the switch;
+// - the reconciliation records a digest of everyone's view; a change after
+//   reconciling makes it stale, and the switch (which recomputes it) refuses;
+// - apply again brings changed inputs over where HR has not changed that
+//   stored input since, and accepts the notes (listing them in its summary).
 // ---------------------------------------------------------------------------
+
+const MIGRATION_KEY_NAME = 'PAYROLL_MIGRATION_HMAC_SECRET';
+let devMigrationKey = null;
+
+/**
+ * The HMAC key, from `<name>_FILE` (a root-only file under
+ * /opt/seemplify/secrets in production) or `<name>`. Outside production a
+ * missing key is a random one per process: a restart between apply and the
+ * switch then asks for the migration to be applied again.
+ */
+function migrationKey(env = process.env) {
+  const file = String(env[`${MIGRATION_KEY_NAME}_FILE`] || '').trim();
+  const value = file ? fs.readFileSync(file, 'utf8').trim() : String(env[MIGRATION_KEY_NAME] || '').trim();
+  if (value) {
+    if (value.length < 32) {
+      throw new PayrollMigrationError(503, 'PAYROLL_MIGRATION_KEY_INVALID', `The migration signing key (${MIGRATION_KEY_NAME}) is too short. Ask the administrator to provision a key of at least 32 characters.`);
+    }
+    return value;
+  }
+  if (env.NODE_ENV === 'production') {
+    throw new PayrollMigrationError(503, 'PAYROLL_MIGRATION_KEY_MISSING', `The migration is not configured on this server: its signing key (${MIGRATION_KEY_NAME}) is missing. Ask the administrator to provision it.`);
+  }
+  if (!devMigrationKey) devMigrationKey = crypto.randomBytes(32).toString('hex');
+  return devMigrationKey;
+}
+
+const mac = (text) => crypto.createHmac('sha256', migrationKey()).update(text).digest('hex');
+const migrationKeyId = () => mac('payroll-migration-key-id').slice(0, 16);
 
 /** JSON with sorted keys, ids and dates as strings: the same data always gives the same text. */
 function canonical(value) {
@@ -250,61 +289,104 @@ function canonical(value) {
   return JSON.stringify(value);
 }
 
-const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
+const PENSION_OPT_OUT_NOTE = 'PENSION_OPT_OUT|Opted out of pension in the salary profile. The template charges pension to everyone on it.';
+const NOTE_LABELS = {
+  PAY_BASIS: 'Pay basis', PAY_FREQUENCY: 'Pay frequency', ALLOWANCE_TAX_TREATMENT: 'Allowance tax treatment', BENEFIT: 'Benefit',
+  LOAN_BALANCE: 'Loan balance', EMPLOYEE_RESPONSIBLE_TAX: 'Employee-paid tax', STATUTORY_EXEMPTION: 'Statutory exemption', PENSION_OPT_OUT: 'Pension opt-out',
+};
 
-/** A hash of everything on the salary profile legacy payroll pays from. */
-function legacySourceHash(profile) {
-  const fields = {};
-  for (const field of LEGACY_PAY_FIELDS.split(' ')) fields[field] = profile[field];
-  return sha(canonical(fields));
+/** What the mapping makes of the salary profile for `template`: input values and notes ("CODE|message"), sorted. */
+function legacyView(profile, template) {
+  const { values, unmapped } = mapping.inputsFromProfile(profile, template);
+  const notes = unmapped.map((item) => `${item.code}|${item.message}`);
+  if (profile.statutoryContributions?.pensionOptIn === false) notes.push(PENSION_OPT_OUT_NOTE);
+  return { values: validatePayInputs(template, values, { unknown: 'drop' }).values, notes: [...new Set(notes)].sort() };
 }
 
-const inputHash = (userId, key, value) => sha(`${userId}|${key}|${canonical(value)}`).slice(0, 32);
+const viewMac = (userId, view) => mac(`${userId}|view|${canonical(view)}`);
+const inputMac = (userId, key, value) => mac(`${userId}|input|${key}|${canonical(value)}`).slice(0, 32);
+const noteMac = (userId, note) => mac(`${userId}|note|${note}`).slice(0, 32);
 
-/** The inputs the legacy profile maps to now, as the template validates them. */
-function mappedInputs(profile, template) {
-  return validatePayInputs(template, mapping.inputsFromProfile(profile, template).values, { unknown: 'drop' }).values;
-}
-
-/** What apply records about the legacy source (on the legacy_migration record). */
-function legacySourceRecord(profile, values) {
+/** What apply records about the legacy source (on the legacy_migration record): HMACs only. */
+function legacySourceRecord(profile, view) {
   return {
-    hash: legacySourceHash(profile),
-    inputs: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, inputHash(profile.userId, key, value)])),
+    keyId: migrationKeyId(),
+    view: viewMac(profile.userId, view),
+    inputs: Object.fromEntries(Object.entries(view.values).map(([key, value]) => [key, inputMac(profile.userId, key, value)])),
+    notes: view.notes.map((note) => noteMac(profile.userId, note)).sort(),
   };
 }
 
 /**
- * The inputs whose legacy source changed since apply recorded it and whose
- * stored value is not the new one. `refreshable`: the stored value is still
- * what apply stored (HR has not changed it), so apply again may replace it.
+ * What changed in the salary profile since apply recorded it.
+ * - kind 'input': an input now maps to `now` and the stored value is not
+ *   `now`. `refreshable`: the stored value is still what apply stored (HR has
+ *   not changed it), so apply again may replace it.
+ * - kind 'note': something the template cannot carry was added or removed.
+ *   Apply again accepts it.
+ * - kind 'rekey': the record was made with another key (or by an earlier
+ *   build), so nothing can be checked: undo the migration and apply again.
+ * No record (an employee HR put on a migrated template by hand): no drift;
+ * their stored inputs are HR's own (delta review N-6, a documented limit).
  */
-function legacyDrift(profile, record, template) {
+function legacyDrift(profile, record, template, view = null) {
   const source = record?.legacySource;
-  if (!source?.hash || legacySourceHash(profile) === source.hash) return [];
-  const now = mappedInputs(profile, template);
+  if (!source) return [];
+  if (!source.view || source.keyId !== migrationKeyId()) {
+    return [{ kind: 'rekey', key: '*', label: 'Salary profile check', refreshable: false }];
+  }
+  const current = view || legacyView(profile, template);
+  if (viewMac(profile.userId, current) === source.view) return [];
   const stored = plainInputs(profile.payInputs);
   const recorded = source.inputs || {};
   const defs = new Map((template.inputs || []).map((def) => [def.key, def]));
   const drift = [];
-  for (const key of [...new Set([...Object.keys(now), ...Object.keys(recorded)])].sort()) {
-    if (inputHash(profile.userId, key, now[key]) === recorded[key]) continue; // maps as it did at apply
-    if (canonical(stored[key]) === canonical(now[key])) continue; // already brought over
+  for (const key of [...new Set([...Object.keys(current.values), ...Object.keys(recorded)])].sort()) {
+    const now = current.values[key];
+    if (inputMac(profile.userId, key, now) === recorded[key]) continue; // maps as it did at apply
+    if (recorded[key] === undefined && now === undefined) continue;
+    if (canonical(stored[key]) === canonical(now)) continue; // already brought over
     const def = defs.get(key) || {};
     drift.push({
+      kind: 'input',
       key,
       label: def.label || key,
       sensitive: Boolean(def.sensitive),
-      now: now[key],
+      now,
       stored: stored[key],
-      refreshable: inputHash(profile.userId, key, stored[key]) === recorded[key],
+      refreshable: inputMac(profile.userId, key, stored[key]) === recorded[key],
     });
   }
+  const recordedNotes = new Set(source.notes || []);
+  const currentNotes = new Map(current.notes.map((note) => [noteMac(profile.userId, note), note]));
+  for (const [hash, note] of currentNotes) {
+    if (recordedNotes.has(hash)) continue;
+    const [code, ...rest] = note.split('|');
+    drift.push({ kind: 'note', key: code, label: NOTE_LABELS[code] || code, message: rest.join('|'), added: true, refreshable: true });
+  }
+  const removed = [...recordedNotes].filter((hash) => !currentNotes.has(hash)).length;
+  if (removed > 0) drift.push({ kind: 'note', key: 'removed', label: 'Salary profile setting', removed, refreshable: true });
   return drift;
 }
 
 /** A drift item as a reconciliation difference (no value of a sensitive input). */
 function driftDifference(item) {
+  if (item.kind === 'rekey') {
+    return {
+      field: 'legacySource',
+      label: 'Salary profile check',
+      message: 'This server cannot check what changed in the salary profile since apply (the migration was applied with another signing key). Undo the migration and apply it again.',
+    };
+  }
+  if (item.kind === 'note') {
+    return {
+      field: `note.${item.key}`,
+      label: `${item.label}: salary profile changed after apply`,
+      message: item.added
+        ? `${item.message} This changed after apply. Change the employee's pay setup or the template to match, then apply again to accept it.`
+        : `${item.removed} salary-profile ${item.removed === 1 ? 'setting' : 'settings'} the template could not carry ${item.removed === 1 ? 'was' : 'were'} removed after apply. Check the employee's pay setup, then apply again to accept it.`,
+    };
+  }
   const money = (value) => (value === undefined || value === null || item.sensitive ? undefined : String(value));
   return {
     field: `input.${item.key}`,
@@ -322,12 +404,12 @@ async function legacyRecordsOf(organizationId, templateIds, userIds, deadline, s
   if (templateIds.length === 0 || userIds.length === 0) return new Map();
   const records = await read(deadline, PaySetupChange.find({
     organizationId, source: 'legacy_migration', templateId: { $in: templateIds }, userId: { $in: userIds },
-  }).select('userId templateId legacySource createdAt revision').sort({ createdAt: -1, revision: -1 }).session(session).lean());
+  }).select('userId templateId action legacySource createdAt revision').sort({ createdAt: -1, revision: -1 }).session(session).lean());
   const latest = new Map();
   for (const record of records) if (!latest.has(record.userId)) latest.set(record.userId, record);
   return latest;
 }
-const PAYSLIP_FIELDS = 'userId payrollRunId status currency payPeriod earnings deductions employerContributions earningsSummary netPay taxBreakdown.jurisdictionConfigId taxBreakdown.jurisdictionVersionId employeeSnapshot.name';
+const PAYSLIP_FIELDS = 'userId payrollRunId status createdAt currency payPeriod earnings deductions employerContributions earningsSummary netPay taxBreakdown.jurisdictionConfigId taxBreakdown.jurisdictionVersionId employeeSnapshot.name';
 
 /** Unfinished legacy runs and cycles: they block the switch. */
 async function inFlightLegacy(organizationId, deadline, session = null) {
@@ -574,7 +656,7 @@ function reconcileRows({ rows, templates, period }) {
   const results = [];
   const notChecked = [];
   const ordered = [...rows].sort((a, b) => a.row.userId.localeCompare(b.row.userId));
-  for (const { row, group, payslip, employeeInputs, drift = [] } of ordered) {
+  for (const { row, group, payslip, employeeInputs, drift = [], refreshedAt = null } of ordered) {
     const driftDifferences = drift.map(driftDifference);
     if (!payslip && driftDifferences.length > 0) {
       // No payslip to compare with, but the stored inputs are already behind the salary profile (NB1).
@@ -593,6 +675,8 @@ function reconcileRows({ rows, templates, period }) {
       period: { year: payslip.payPeriod?.year, month: payslip.payPeriod?.month },
     });
     const comparison = mapping.compareToLegacy(payslip, result, group.reconcile?.taxCodes || ['paye']);
+    // Delta review N-5: say why a payslip older than a refresh no longer matches.
+    const refreshedAfter = !comparison.ok && refreshedAt && payslip.createdAt && new Date(refreshedAt) > new Date(payslip.createdAt);
     results.push({
       userId: row.userId,
       name: row.name,
@@ -603,7 +687,9 @@ function reconcileRows({ rows, templates, period }) {
       legacy: comparison.legacy,
       template: comparison.template,
       differences: [...driftDifferences, ...comparison.differences],
-      notes,
+      notes: refreshedAfter
+        ? [{ code: 'REFRESHED_AFTER_PAYSLIP', message: 'Apply again brought a salary-profile change over after this payslip, so it no longer matches. It should match the next locked legacy run.' }, ...notes]
+        : notes,
     });
   }
   const noHistory = !period;
@@ -733,7 +819,7 @@ async function assignBatch(organizationId, templateId, rows, actor, deadline) {
         plan,
         record: {
           ...changeRecord(profile, { source: 'legacy_migration', action: plan.action, template, diff: plan.diff, actorId: actor.userId }),
-          legacySource: legacySourceRecord(profile, mappedInputs(profile, template)),
+          legacySource: legacySourceRecord(profile, legacyView(profile, template)),
         },
       });
       outcome.assigned.push(row.userId);
@@ -744,11 +830,12 @@ async function assignBatch(organizationId, templateId, rows, actor, deadline) {
 }
 
 /**
- * Delta review NB1: bring salary-profile changes made since apply over to the
- * stored inputs of the employees apply put on a migrated template, input by
- * input, where HR has not changed that input in Pay setup since. Inputs HR did
- * change keep their per-input hash, and the profile keeps the old legacy hash
- * while any remain, so reconcile keeps listing them.
+ * Delta reviews NB1 and S-2: bring salary-profile changes made since apply
+ * over to the stored inputs of the employees apply put on a migrated
+ * template, input by input, where HR has not changed that input in Pay setup
+ * since, and accept added or removed notes (what the template cannot carry),
+ * listing them. Inputs HR did change keep their HMAC, and the profile keeps
+ * the old view HMAC while any remain, so reconcile keeps listing them.
  */
 async function refreshBatch(organizationId, userIds, templateIds, actor, deadline) {
   const now = new Date();
@@ -759,52 +846,66 @@ async function refreshBatch(organizationId, userIds, templateIds, actor, deadlin
     const profiles = await PayrollProfile.find({ organizationId, userId: { $in: userIds } })
       .select(PROFILE_MIGRATION_FIELDS).session(session).lean();
     const records = await legacyRecordsOf(organizationId, templateIds, userIds, deadline, session);
-    const outcome = { refreshed: [], invalid: [] };
+    const outcome = { refreshed: [], accepted: [], invalid: [] };
     const plans = [];
     for (const profile of profiles) {
       const template = templates.get(String(profile.payTemplate?.templateId || ''));
       const record = records.get(profile.userId);
       if (!template || !record) continue;
-      const drift = legacyDrift(profile, record, template);
-      const refresh = drift.filter((item) => item.refreshable);
-      if (refresh.length === 0) continue;
-      const inputs = { ...plainInputs(profile.payInputs) };
-      for (const item of refresh) {
-        if (item.now === undefined) delete inputs[item.key];
-        else inputs[item.key] = item.now;
+      const view = legacyView(profile, template);
+      const drift = legacyDrift(profile, record, template, view);
+      const refreshInputs = drift.filter((item) => item.kind === 'input' && item.refreshable);
+      const notes = drift.filter((item) => item.kind === 'note');
+      if (refreshInputs.length === 0 && notes.length === 0) continue;
+      let plan = { action: 'update', diff: [], template };
+      if (refreshInputs.length > 0) {
+        const inputs = { ...plainInputs(profile.payInputs) };
+        for (const item of refreshInputs) {
+          if (item.now === undefined) delete inputs[item.key];
+          else inputs[item.key] = item.now;
+        }
+        plan = planProfileChange(profile, template, { inputs, unknownInputs: 'drop', actorId: actor.userId, now });
+        if (plan.action === 'invalid') {
+          outcome.invalid.push({ userId: profile.userId, name: employeeName(profile), errors: plan.errors.map((error) => ({ code: error.code, message: error.message })) });
+          continue;
+        }
       }
-      const plan = planProfileChange(profile, template, { inputs, unknownInputs: 'drop', actorId: actor.userId, now });
-      if (plan.action === 'invalid') {
-        outcome.invalid.push({ userId: profile.userId, name: employeeName(profile), errors: plan.errors.map((error) => ({ code: error.code, message: error.message })) });
-        continue;
+      if (!plan.update) {
+        // Only notes to accept: a pay setup revision with no input change, so the record has its place in the history.
+        plan = { ...plan, action: 'update', diff: [], update: { $set: { paySetupUpdatedAt: now, paySetupUpdatedBy: actor.userId || null }, $inc: { paySetupRevision: 1 } } };
       }
-      // Refreshed and unchanged inputs take the new hash; conflicting ones keep theirs.
-      const mapped = mappedInputs(profile, template);
-      const conflicts = new Set(drift.filter((item) => !item.refreshable).map((item) => item.key));
-      const fresh = legacySourceRecord(profile, mapped);
-      const inputsHashes = { ...fresh.inputs };
+      // Refreshed and unchanged inputs take the new HMAC; conflicting ones keep theirs.
+      const conflicts = new Set(drift.filter((item) => item.kind === 'input' && !item.refreshable).map((item) => item.key));
+      const fresh = legacySourceRecord(profile, view);
+      const inputs = { ...fresh.inputs };
       for (const key of conflicts) {
-        if (record.legacySource?.inputs?.[key] === undefined) delete inputsHashes[key];
-        else inputsHashes[key] = record.legacySource.inputs[key];
+        if (record.legacySource.inputs?.[key] === undefined) delete inputs[key];
+        else inputs[key] = record.legacySource.inputs[key];
       }
-      const legacySource = { hash: conflicts.size > 0 ? record.legacySource.hash : fresh.hash, inputs: inputsHashes };
-      if (!plan.update) continue;
+      const legacySource = { ...fresh, inputs, view: conflicts.size > 0 ? record.legacySource.view : fresh.view };
       plans.push({
         profile,
         plan,
         record: {
-          ...changeRecord(profile, { source: 'legacy_migration', action: plan.action, template, diff: plan.diff, actorId: actor.userId }),
+          ...changeRecord(profile, { source: 'legacy_migration', action: 'update', template, diff: plan.diff, actorId: actor.userId }),
           legacySource,
         },
       });
-      outcome.refreshed.push(profile.userId);
+      if (refreshInputs.length > 0) outcome.refreshed.push(profile.userId);
+      if (notes.length > 0) {
+        outcome.accepted.push({
+          userId: profile.userId,
+          name: employeeName(profile),
+          notes: notes.map((item) => (item.added ? `${item.label}: ${item.message}` : `${item.label}: ${item.removed} removed`)),
+        });
+      }
     }
     await applyUpdates(plans, session, beforeWrite, { source: 'legacy_migration', actorId: actor.userId });
     return outcome;
   });
 }
 
-/** Employees apply put on a migrated template whose salary profile changed since in a way apply can bring over. */
+/** Employees apply put on a migrated template whose salary profile changed since in a way apply can bring over or accept. */
 async function refreshCandidates(organizationId, setting, deadline) {
   const { templates, userIds } = await migratedState(organizationId, setting, deadline);
   if (templates.length === 0 || userIds.length === 0) return { templateIds: [], userIds: [] };
@@ -850,9 +951,11 @@ async function apply(organizationId, actor = {}, { deadline = writeDeadline(), l
       }
     }
     const refreshed = [];
+    const accepted = [];
     for (let index = 0; index < refreshNow.length; index += ASSIGN_BATCH) {
       const batch = await refreshBatch(organizationId, refreshNow.slice(index, index + ASSIGN_BATCH), due.templateIds, actor, deadline);
       refreshed.push(...batch.refreshed);
+      accepted.push(...batch.accepted);
       outcome.invalid.push(...batch.invalid);
     }
 
@@ -867,17 +970,20 @@ async function apply(organizationId, actor = {}, { deadline = writeDeadline(), l
       assigned: outcome.assigned.length,
       alreadyOnTemplate: outcome.already.length,
       refreshed: refreshed.length,
+      // Salary-profile changes the templates cannot carry, accepted by this apply (delta review S-2).
+      accepted: accepted.slice(0, 50),
+      acceptedCount: accepted.length,
       cannotAssign: outcome.invalid,
       remaining,
     };
     const statusUpdate = setting.migration?.status === 'not_started' || setting.migration?.status === 'aborted'
-      || outcome.assigned.length > 0 || newTemplates.length > 0 || refreshed.length > 0
+      || outcome.assigned.length > 0 || newTemplates.length > 0 || refreshed.length > 0 || accepted.length > 0
       ? { 'migration.status': 'applied' } : {};
     await finishStep(organizationId, token, deadline, {
       $set: { ...statusUpdate, 'migration.lastApply': summary },
       $addToSet: { 'migration.templates': { $each: newTemplates }, 'migration.assignedUserIds': { $each: outcome.assigned } },
       $push: pushHistory(historyEntry('apply', actor, remaining > 0 ? 'partial' : 'applied', {
-        assigned: summary.assigned, refreshed: summary.refreshed, templatesCreated: summary.templatesCreated, cannotAssign: outcome.invalid.length, remaining,
+        assigned: summary.assigned, refreshed: summary.refreshed, accepted: accepted.length, templatesCreated: summary.templatesCreated, cannotAssign: outcome.invalid.length, remaining,
       })),
     });
     return summary;
@@ -919,16 +1025,30 @@ async function migratedProfiles(organizationId, templates, deadline, session = n
 }
 
 /**
- * Who is on a migrated template, on which one, at which pay setup revision,
- * and what their salary profile says. Any pay setup change (an input edited,
- * someone put on or taken off, review B3) or salary-profile change (delta
- * review NB1) changes it, so a reconciliation made before it is stale.
+ * Who is on a migrated template, on which one, at which pay setup revision.
+ * Any pay setup change (an input edited, someone put on or taken off, review
+ * B3) changes it, so a reconciliation made before it is stale.
  */
 function inputsDigestOf(profiles) {
   const rows = profiles
-    .map((profile) => `${profile.userId}|${String(profile.payTemplate?.templateId || '')}|${Number(profile.paySetupRevision || 0)}|${legacySourceHash(profile)}`)
+    .map((profile) => `${profile.userId}|${String(profile.payTemplate?.templateId || '')}|${Number(profile.paySetupRevision || 0)}`)
     .sort();
   return crypto.createHash('sha256').update(rows.join('\n')).digest('hex');
+}
+
+/**
+ * Everyone's pay view (delta reviews NB1, S-1): a salary-profile change that
+ * pays differently changes it; viewing a profile does not. Needs the legacy
+ * pay fields, so only reconcile and the switch compute it, not the status page (N-3).
+ */
+function legacyDigestOf(profiles, templatesById) {
+  const rows = profiles
+    .map((profile) => {
+      const template = templatesById.get(String(profile.payTemplate?.templateId || ''));
+      return `${profile.userId}|${template ? viewMac(profile.userId, legacyView(profile, template)) : ''}`;
+    })
+    .sort();
+  return mac(rows.join('\n'));
 }
 
 async function reconcile(organizationId, actor = {}, { deadline = writeDeadline() } = {}) {
@@ -967,6 +1087,7 @@ async function reconcile(organizationId, actor = {}, { deadline = writeDeadline(
         payslip: payslips.get(profile.userId),
         employeeInputs: plainInputs(profile.payInputs),
         drift: legacyDrift(profile, records.get(profile.userId), group.content),
+        refreshedAt: records.get(profile.userId)?.action === 'update' ? records.get(profile.userId).createdAt : null,
       });
     }
     const templateRows = templates.map((template) => ({
@@ -979,6 +1100,7 @@ async function reconcile(organizationId, actor = {}, { deadline = writeDeadline(
       by: actor.name || actor.userId || null,
       templateVersions: templates.map((template) => ({ templateId: String(template._id), version: template.version, name: template.name })),
       inputsDigest: inputsDigestOf(profiles),
+      legacyDigest: legacyDigestOf(profiles, new Map(templates.map((template) => [String(template._id), template]))),
     };
     await finishStep(organizationId, token, deadline, {
       $set: { 'migration.status': reconciliation.ok ? 'reconciled' : 'mismatch', 'migration.reconciliation': reconciliation },
@@ -1116,7 +1238,11 @@ function samePeriod(left, right) {
  * Why the organization cannot switch right now: [{ code, message }].
  * Empty means it can. Reads only (inside the switch transaction when `session` is set).
  */
-async function switchBlockers(organizationId, setting, deadline, session = null) {
+/**
+ * `full`: also recompute everyone's pay view against the reconciliation (the
+ * switch does; the status page does not load legacy pay fields, N-3).
+ */
+async function switchBlockers(organizationId, setting, deadline, session = null, { full = false } = {}) {
   const blockers = [];
   if (setting?.engine === 'templates') {
     blockers.push({ code: 'ALREADY_TEMPLATES', message: 'This organisation already runs payroll on Pay templates.' });
@@ -1136,9 +1262,11 @@ async function switchBlockers(organizationId, setting, deadline, session = null)
     if (changed.length > 0 || now.size !== (reconciliation.templateVersions || []).length) {
       blockers.push({ code: 'RECONCILIATION_STALE', message: `${changed.map((item) => `“${item.name}”`).join(', ') || 'A migrated template'} changed after the reconciliation. Reconcile again.` });
     }
-    const profiles = await migratedProfiles(organizationId, templates, deadline, session);
+    const profiles = await migratedProfiles(organizationId, templates, deadline, session, full ? PROFILE_MIGRATION_FIELDS : DIGEST_FIELDS);
     if (inputsDigestOf(profiles) !== reconciliation.inputsDigest) {
       blockers.push({ code: 'RECONCILIATION_STALE', message: 'An employee’s pay setup on a migrated template changed after the reconciliation. Reconcile again.' });
+    } else if (full && legacyDigestOf(profiles, new Map(templates.map((template) => [String(template._id), template]))) !== reconciliation.legacyDigest) {
+      blockers.push({ code: 'RECONCILIATION_STALE', message: 'An employee’s salary profile changed after the reconciliation in a way that pays differently. Reconcile again.' });
     }
     const period = await lastLegacyPeriod(organizationId, deadline, session);
     if (!samePeriod(period, reconciliation.period)) {
@@ -1187,7 +1315,7 @@ async function switchEngine(organizationId, actor = {}, body = {}, { deadline = 
     // (review N3): a pay setup change on them committing meanwhile conflicts.
     const migrated = await migratedState(organizationId, setting, deadline, session);
     await touchGuards(organizationId, migrated.templates.map((template) => template._id), session, 'engine-switch');
-    const { blockers } = await switchBlockers(organizationId, setting, deadline, session);
+    const { blockers } = await switchBlockers(organizationId, setting, deadline, session, { full: true });
     if (blockers.length > 0) {
       throw new PayrollMigrationError(409, 'PAYROLL_SWITCH_BLOCKED', blockers[0].message, { blockers });
     }
@@ -1218,6 +1346,16 @@ async function switchEngine(organizationId, actor = {}, body = {}, { deadline = 
     if (result.matchedCount !== 1) {
       throw new PayrollMigrationError(409, 'PAYROLL_SWITCH_STALE', 'Someone else changed the migration at the same moment. Reload and check before switching.');
     }
+    // Delta review N-1: write every migrated profile in this transaction. A
+    // salary-profile save that committed after this transaction read them now
+    // conflicts, so the switch retries, sees the change, and refuses as stale;
+    // one that comes later lands after the switch, where PUT /profiles refuses
+    // pay changes (N-4).
+    await PayrollProfile.updateMany(
+      { organizationId, 'payTemplate.templateId': { $in: migrated.templates.map((template) => template._id) } },
+      { $set: { 'payTemplate.engineSwitchedAt': now } },
+      { session },
+    );
     return { engine: 'templates', switchedAt: now.toISOString(), switchedBy: actor.name || actor.userId || null, revision: expectedRevision + 1 };
   });
 }
@@ -1271,7 +1409,7 @@ async function status(organizationId, actor = {}) {
  */
 function reconciliationView(reconciliation, canManage) {
   if (canManage) return reconciliation;
-  const { results, notChecked, inputsDigest, ...counts } = reconciliation;
+  const { results, notChecked, inputsDigest, legacyDigest, ...counts } = reconciliation;
   return { ...counts, results: [], notChecked: [], detailHidden: true };
 }
 
@@ -1289,5 +1427,5 @@ module.exports = {
   switchEngine,
   PayrollMigrationError,
   PaySetupError,
-  _internal: { buildPlan, reportOf, reconcileRows, switchBlockers, writeDeadline, LEASE_MS, APPLY_LIMIT },
+  _internal: { buildPlan, reportOf, reconcileRows, switchBlockers, writeDeadline, migrationKey, MIGRATION_KEY_NAME, LEASE_MS, APPLY_LIMIT },
 };
