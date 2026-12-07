@@ -33,9 +33,14 @@ const Schema = mongoose.Schema;
  * turns the duplicate key error into a PayTemplateConflictError instead, and
  * the archive loop retries on that (delta review N-a).
  *
- * Writers: single and bulk assignment, CSV import, the hard delete, and the
+ * Writers: single and bulk assignment, CSV import, the hard delete, the
  * archive (phase 3 review N-8), so an archive and an assignment cannot both
- * commit either.
+ * commit either, and pay runs: `run-lock` (the final approval, for the run's
+ * templates) and `run-retract` (retracting a template run, for every template
+ * a later month's lock for the same people could use; SS-16 phase 4 R1).
+ * So a retraction also conflicts with assignment, import, archive and delete
+ * of those templates; all of them retry, so the cost is an extra retry. A
+ * retraction touching a hard-deleted template upserts a harmless orphan guard.
  *
  * On a standalone server (local development only) there are no transactions,
  * and touch() is not called.

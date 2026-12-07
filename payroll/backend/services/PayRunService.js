@@ -1217,7 +1217,8 @@ async function lockRun(run, entry, session, beforeWrite) {
  * never removes payslips another approval wrote (reviews S2, N-C). Not when
  * this attempt's own final transition did reach the server (the driver threw
  * after the write): the run is locked with these payslips (review N5). Only
- * before the deadline: no write after a 503.
+ * before the deadline, checked again right before the delete: no write
+ * after a 503 (review S1).
  *
  * Known gap (review N2, standalone only): a deadline that passes while the
  * payslips are being inserted leaves them with a run still waiting, since
@@ -1231,6 +1232,7 @@ async function cleanUpStandalone(holder, docs, attempt, beforeWrite) {
     beforeWrite();
     const current = await PayrollRun.findOne({ _id: holder._id }).select('status lockAttempt').lean();
     if (current && LOCKED_RUN_STATUSES.includes(current.status) && current.lockAttempt === attempt) return;
+    beforeWrite(); // the read above may have outlasted the deadline (review S1)
     await Payslip.deleteMany({ organizationId: holder.organizationId, _id: { $in: docs.map((doc) => doc._id) } });
   } catch (error) { /* past the deadline: leave it; the run is still waiting and the 503 says so */ }
 }

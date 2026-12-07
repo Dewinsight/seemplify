@@ -113,10 +113,10 @@ async function submittedJanuary() {
   return { template, run: submitted.body };
 }
 
-/** A deadline that passes the moment `model.method` is called, as if the database stalled there. */
-
 /** The 503 after a guarded write went out: "may or may not have been saved" (review N1). */
 const UNCONFIRMED_503 = { statusCode: 503, code: 'PAY_TEMPLATE_UNAVAILABLE', cause: { outcome: 'unknown' } };
+
+/** A deadline that passes the moment `model.method` is called, as if the database stalled there. */
 function deadlineThatExpiresOn(model, method) {
   const deadline = PayTemplate.createWriteDeadline(PayTemplate.db);
   let expired = false;
@@ -240,5 +240,39 @@ describe('pay runs on a standalone server', () => {
     expect(failed.status).toBe(409);
     const left = await mongoose.connection.db.collection('payslips').find({ payrollRunId: new mongoose.Types.ObjectId(run.id) }).toArray();
     expect(left.map((slip) => String(slip._id))).toEqual([String(foreign._id)]);
+  });
+
+  test('review S1: a cleanup whose run read outlasts the deadline deletes nothing once the deadline has passed', async () => {
+    const { run } = await submittedJanuary();
+    const deadline = PayTemplate.createWriteDeadline(PayTemplate.db);
+    let expired = false;
+    let transitionFailed = false;
+    const original = deadline.expired.bind(deadline);
+    deadline.expired = () => expired || original();
+    const realUpdate = PayrollRun.findOneAndUpdate.bind(PayrollRun);
+    let calls = 0;
+    jest.spyOn(PayrollRun, 'findOneAndUpdate').mockImplementation((...args) => {
+      calls += 1;
+      // The claim succeeds; the final transition finds the run moved on, so the cleanup runs.
+      if (calls === 2) { transitionFailed = true; return { lean: async () => null }; }
+      return realUpdate(...args);
+    });
+    const realFindOne = PayrollRun.findOne;
+    let readsAfterFailure = 0;
+    const cleanupRead = jest.spyOn(PayrollRun, 'findOne').mockImplementation(function stalled(...args) {
+      // First read: transition() loads the run for the conflict answer. Second:
+      // the cleanup's run read, which stalls past the deadline.
+      if (transitionFailed) { readsAfterFailure += 1; if (readsAfterFailure === 2) expired = true; }
+      return realFindOne.apply(this, args);
+    });
+    const deleteMany = jest.spyOn(Payslip, 'deleteMany');
+    await expect(payRunService.approveRun(ORG, run.id, { expectedRevision: run.revision }, describeActor({ session: { user: USERS.hr2 } }), { deadline }))
+      .rejects.toMatchObject({ statusCode: 409 });
+    expect(transitionFailed).toBe(true);
+    expect(cleanupRead).toHaveBeenCalled();
+    expect(readsAfterFailure).toBe(2);
+    expect(deleteMany).not.toHaveBeenCalled();
+    // Left for the manual repair the N2 note describes; never deleted after the answer went out.
+    expect(await Payslip.countDocuments({ payrollRunId: run.id })).toBe(2);
   });
 });

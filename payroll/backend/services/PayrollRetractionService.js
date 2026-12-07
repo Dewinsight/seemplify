@@ -144,18 +144,15 @@ class PayrollRetractionService {
       { session }
     ).lean();
 
-    // R1: the guards of every template a later lock for these people could use.
-    const PayTemplateAssignmentGuard = require('../models/PayTemplateAssignmentGuard');
+    // R1: the guards of every template a later lock for these people could use
+    // (the lock writes the same guards, so the two write-conflict).
+    const { touchGuards } = require('./PaySetupService')._internal;
     const guardIds = [...new Set([
       ...own.map((slip) => String(slip.templateRef.templateId)),
       ...later.map((slip) => String(slip.templateRef.templateId)),
       ...openLater.flatMap((other) => (other.payTemplateRefs || []).map((ref) => String(ref.templateId))),
-    ])].sort();
-    if (session) {
-      for (const id of guardIds) {
-        await PayTemplateAssignmentGuard.touch({ organizationId, templateId: new this.mongoose.Types.ObjectId(id), kind: 'run-retract' }, session);
-      }
-    }
+    ])];
+    await touchGuards(organizationId, guardIds, session, 'run-retract');
 
     // N4: each payslip's own template says where its tax year starts; block
     // when either side's tax year puts the later month with this one.

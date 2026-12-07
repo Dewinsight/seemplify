@@ -816,8 +816,13 @@ describe('pay runs on a replica set: lock-time checks (review S1, S3, S4)', () =
     expect(await Payslip.countDocuments({ payrollRunId: { $in: [january.id, february.id] } })).toBe(0);
   });
 
-  test('R1: retracting January while February locks: never both, and February never counts a January that is gone (8 rounds)', async () => {
+  test('R1: retracting January while February locks: never both, and February never counts a January that is gone (8 rounds, both retract routes)', async () => {
     const outcomes = new Set();
+    // Even rounds retract through pay-runs, odd rounds through the legacy
+    // /api/payroll/runs/:id/retract (review N-d): both reach PayrollRetractionService.
+    const retract = (round, id) => (round % 2 === 0
+      ? act(id, 'retract', { comment: 'Redo January' }, 'ownerA')
+      : call('POST', `/runs/${id}/retract`, { user: 'ownerA', body: { comments: 'Redo January' } }));
     for (let round = 0; round < 8; round += 1) {
       for (const name of ['paytemplates', 'paytemplateversions', 'payrollprofiles', 'paytemplateassignmentguards', 'payslips',
         'paysetupchanges', 'payrollruns', 'payrollapprovalpolicies', 'payrollsequences']) {
@@ -828,10 +833,10 @@ describe('pay runs on a replica set: lock-time checks (review S1, S3, S4)', () =
       expect((await approve(january.id, 'hrA2')).body.status).toBe('approved');
       const february = await submittedRun(template, { month: 2 });
       const [retracted, locked] = await Promise.all([
-        act(january.id, 'retract', { comment: 'Redo January' }, 'ownerA'),
+        retract(round, january.id),
         act(february.id, 'approve', { expectedRevision: february.revision }, 'hrA2'),
       ]);
-      outcomes.add(`${retracted.status}/${locked.status}`);
+      outcomes.add(`${round % 2 === 0 ? 'pay-runs' : 'legacy'} ${retracted.status}/${locked.status}`);
       expect([retracted.status, locked.status]).not.toEqual([200, 200]);
       const januaryAfter = await PayrollRun.findById(january.id).lean();
       const februaryAfter = await PayrollRun.findById(february.id).lean();
@@ -849,8 +854,10 @@ describe('pay runs on a replica set: lock-time checks (review S1, S3, S4)', () =
         expect(await Payslip.countDocuments({ payrollRunId: february.id })).toBe(0);
       }
     }
-    // Both orders can win; what matters is that one always loses.
-    expect([...outcomes].every((outcome) => outcome !== '200/200')).toBe(true);
+    // Both orders can win; what matters is that one always loses. Logged so a
+    // run shows which orders and routes were actually exercised (review N-d).
+    console.info('R1 race outcomes (route retract/lock):', [...outcomes].sort().join(', '));
+    expect([...outcomes].every((outcome) => !outcome.endsWith(' 200/200'))).toBe(true);
   });
 
   test('N3: an employee who moved to another template is not a leaver; one who left is', async () => {
