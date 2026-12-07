@@ -461,6 +461,11 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
   // Standalone (no session): nothing is sent until the first write below, so
   // the phase stays 'before-write' through the reads.
   const unguarded = !session;
+  // A caller's first step inside the transaction (phase 3 review N-8: the
+  // archive writes the assignment guard and re-checks its rules here).
+  if (session && typeof this.$locals.payTemplateInTransaction === 'function') {
+    await this.$locals.payTemplateInTransaction(session);
+  }
 
   if (!this.isNew) {
     // Refuse a stale copy before writing a snapshot of it. The update itself is
@@ -755,6 +760,7 @@ module.exports.supportsTransactions = supportsTransactions;
 module.exports.startSessionWithin = startSessionWithin;
 module.exports.createWriteDeadline = createWriteDeadline;
 module.exports.raceDeadline = raceDeadline;
+module.exports.commitBeforeDeadline = commitBeforeDeadline; // phase 3: assignment and import transactions
 module.exports.isConcurrencyConflict = isConcurrencyConflict;
 module.exports.writeGuard = Object.freeze({
   installPayTemplateWriteGuard,
