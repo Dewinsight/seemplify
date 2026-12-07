@@ -64,7 +64,7 @@ async function logLeaveTypeChanged({ action, policy, leaveType, user, req, previ
   });
 }
 
-async function logPublicHolidayChanged({ action, policy, holiday, user, req, previousState, details, metadata }) {
+async function logPublicHolidayChanged({ action, policy, holiday, user, req, previousState, details, metadata, session }) {
   return logAudit({
     action,
     resourceType: 'PublicHoliday',
@@ -79,6 +79,7 @@ async function logPublicHolidayChanged({ action, policy, holiday, user, req, pre
     previousState,
     newState: holiday?.toObject ? holiday.toObject() : holiday,
     required: true,
+    session,
   });
 }
 
