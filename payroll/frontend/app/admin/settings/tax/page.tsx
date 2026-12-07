@@ -5,7 +5,6 @@ import { AlertTriangle, CheckCircle2, Copy, ExternalLink, Loader2, LockKeyhole, 
 
 import {
   TaxFieldDefinition,
-  TaxCertificationReviewRole,
   TaxJurisdictionBacklogGroup,
   TaxJurisdictionDetail,
   TaxJurisdictionVersion,
@@ -15,18 +14,12 @@ import {
   listTaxJurisdictionBacklog,
   listTaxJurisdictions,
   previewTaxJurisdiction,
-  publishTaxJurisdictionVersion,
   describeTaxFieldCurrency,
   resolveTaxFieldCurrencyCode,
-  submitTaxCertificationReview,
-  authorizeTaxReviewer,
-  revokeTaxReviewer,
-  runTaxAutomatedTechnicalReview,
   updateTaxJurisdiction,
 } from '@/lib/payrollTax';
 import { formatPayrollMoney } from '@/lib/payrollMoney';
-import api from '@/lib/api';
-import { useUserContext } from '@/lib/hooks';
+import Link from 'next/link';
 import {
   StructuredRuleEditor,
   incomeTaxDefaults,
@@ -68,11 +61,6 @@ const parseOptions = (value: string) => value.split('\n').map((line) => line.tri
 const lines = (values?: string[]) => (values || []).join('\n');
 const parseLines = (value: string) => value.split('\n').map((line) => line.trim()).filter(Boolean);
 const emptyField = (): TaxFieldDefinition => ({ key: '', label: '', type: 'text', required: false, defaultValue: '', options: [] });
-const defaultReviewerExpiry = () => {
-  const expiry = new Date();
-  expiry.setFullYear(expiry.getFullYear() + 1);
-  return expiry.toISOString().slice(0, 10);
-};
 
 type NewPackDraft = {
   backlogKey: string;
@@ -161,14 +149,7 @@ const taxCatalogueKind = (jurisdiction: TaxJurisdictionDetail): TaxCatalogueKind
   return 'jurisdiction';
 };
 
-const reviewRoleLabel = (role: TaxCertificationReviewRole) => ({
-  tax_law: 'Tax law',
-  payroll_calculation: 'Payroll calculation',
-  independent_qa: 'Independent QA',
-}[role]);
-
 export default function TaxSettingsPage() {
-  const { user, organization: currentOrganization } = useUserContext();
   const [jurisdictions, setJurisdictions] = useState<TaxJurisdictionDetail[]>([]);
   const [selected, setSelected] = useState<TaxJurisdictionDetail | null>(null);
   const [selectedVersionId, setSelectedVersionId] = useState('');
@@ -196,49 +177,12 @@ export default function TaxSettingsPage() {
   const [previewing, setPreviewing] = useState(false);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
-  const [reviewDraft, setReviewDraft] = useState<{
-    role: TaxCertificationReviewRole;
-    decision: 'approved' | 'changes_requested' | 'rejected';
-    sourceReferencesText: string;
-    fixtureRunReference: string;
-    notes: string;
-  }>({
-    role: 'tax_law',
-    decision: 'approved',
-    sourceReferencesText: '',
-    fixtureRunReference: '',
-    notes: '',
-  });
-  const [organizationMembers, setOrganizationMembers] = useState<Array<{ userId: string; name: string; email: string }>>([]);
-  const [reviewerDraft, setReviewerDraft] = useState({
-    userId: '',
-    roles: ['payroll_calculation'] as TaxCertificationReviewRole[],
-    credentialType: 'internal_appointment' as 'professional_license' | 'professional_membership' | 'engagement' | 'internal_appointment',
-    credentialReference: '',
-    expiresAt: defaultReviewerExpiry(),
-    notes: '',
-  });
-
   const selectedVersion = selected?.versions?.find((version) => version._id === selectedVersionId)
     || selected?.versions?.find((version) => version._id === selected?.publishedVersionId)
     || selected?.versions?.[0]
     || null;
-  const latestAutomatedReview = selectedVersion?.automatedTechnicalReviews?.[
-    (selectedVersion.automatedTechnicalReviews?.length || 1) - 1
-  ] || null;
-  const platformRelease = selectedVersion?.certification?.platformRelease || selectedVersion?.platformRelease || null;
-  const isPlatformRelease = selectedVersion?.certification?.certificationMode === 'platform_release' || !!platformRelease;
   const canManage = selected?.scope === 'organization';
   const canEdit = canManage && selectedVersion?.status !== 'published' && selectedVersion?.status !== 'archived';
-  const currentUserId = String(user?.sub || user?.id || '').trim();
-  const canManageReviewerRegistry = canManage && ['owner', 'admin'].includes(currentOrganization?.role || '');
-  const currentReviewAuthorization = selected?.reviewTeam?.find((authorization) => (
-    authorization.userId === currentUserId
-    && authorization.status === 'active'
-    && authorization.roles.includes(reviewDraft.role)
-    && !!authorization.expiresAt
-    && new Date(authorization.expiresAt).getTime() > Date.now()
-  )) || null;
   const newPackNeedsSubdivision = ['subdivision', 'local'].includes(newPackDraft.jurisdictionLevel);
   const newPackNeedsLocality = newPackDraft.jurisdictionLevel === 'local';
   const canCreateNewPack = !!(
@@ -272,33 +216,19 @@ export default function TaxSettingsPage() {
     const defaults: Record<string, any> = {};
     for (const field of version?.fieldDefinitions || []) defaults[field.key] = field.defaultValue ?? (field.type === 'boolean' ? false : '');
     setPreviewFields(defaults);
-    setReviewDraft((current) => ({
-      ...current,
-      sourceReferencesText: (version?.sourceLinks || [])
-        .filter((source) => source.isPrimary !== false && source.authorityType !== 'secondary')
-        .map((source) => source.label)
-        .join('\n'),
-    }));
   };
 
   const loadData = useCallback(async (nextId?: string) => {
     setLoading(true);
     setError('');
     try {
-      const [summaries, membersResponse, rolloutBacklog] = await Promise.all([
+      const [summaries, rolloutBacklog] = await Promise.all([
         listTaxJurisdictions(),
-        api.get('/payroll/idp/members').catch(() => null),
         listTaxJurisdictionBacklog().catch(() => []),
       ]);
       const details = await Promise.all(summaries.map((summary) => getTaxJurisdiction(summary._id)));
       setJurisdictions(details);
       setBacklogGroups(Array.isArray(rolloutBacklog) ? rolloutBacklog : []);
-      const members = Array.isArray(membersResponse?.data?.members) ? membersResponse.data.members : [];
-      setOrganizationMembers(members.map((member: any) => ({
-        userId: String(member?.sub || member?.id || '').trim(),
-        name: String(member?.name || member?.displayName || [member?.given_name, member?.family_name].filter(Boolean).join(' ') || member?.email || '').trim(),
-        email: String(member?.email || '').trim(),
-      })).filter((member: { userId: string; name: string }) => member.userId && member.name));
       const requested = new URLSearchParams(window.location.search);
       const requestedJurisdiction = details.find((item) => item._id === requested.get('jurisdiction'))
         || details.find((item) => item.countryCode === requested.get('country'));
@@ -469,125 +399,6 @@ export default function TaxSettingsPage() {
     } finally { setSaving(false); }
   };
 
-  const publishVersion = async () => {
-    if (!selected?._id || !selectedVersionId || !canEdit) return;
-    setSaving(true); setError(''); setFeedback('');
-    try {
-      await publishTaxJurisdictionVersion(selected._id, selectedVersionId);
-      await loadData(selected._id);
-      setFeedback('Published the selected version.');
-    } catch (publishError: any) {
-      const details = publishError?.response?.data?.details;
-      setError([
-        publishError?.response?.data?.error || 'Failed to publish the selected version',
-        ...(Array.isArray(details) ? details : []),
-      ].join(' '));
-    } finally { setSaving(false); }
-  };
-
-  const runAutomatedTechnicalReview = async () => {
-    if (!selected?._id || !selectedVersionId || !canEdit) return;
-    setSaving(true); setError(''); setFeedback('');
-    try {
-      const result = await runTaxAutomatedTechnicalReview(selected._id, selectedVersionId, {
-        summary: 'Deterministic technical gates requested from the tax rule editor.',
-      });
-      await loadData(selected._id);
-      setFeedback(result.evidence.objectiveStatus === 'passed'
-        ? 'Objective technical gates passed. Human legal, payroll, QA, and publisher approvals are still required.'
-        : 'Technical review recorded failures. The pack remains blocked.');
-    } catch (reviewError: any) {
-      const details = reviewError?.response?.data?.details;
-      setError([
-        reviewError?.response?.data?.error || 'Failed to run automated technical gates',
-        ...(Array.isArray(details) ? details : []),
-      ].join(' '));
-    } finally { setSaving(false); }
-  };
-
-  const submitReview = async () => {
-    if (!selected?._id || !selectedVersionId || !canEdit) return;
-    if (!currentReviewAuthorization) {
-      setError(`You do not have an active reviewer authorization for ${reviewRoleLabel(reviewDraft.role)}.`);
-      return;
-    }
-    setSaving(true); setError(''); setFeedback('');
-    try {
-      await submitTaxCertificationReview(selected._id, selectedVersionId, {
-        role: reviewDraft.role,
-        decision: reviewDraft.decision,
-        sourceReferences: parseLines(reviewDraft.sourceReferencesText),
-        fixtureRunReference: reviewDraft.fixtureRunReference,
-        notes: reviewDraft.notes,
-      });
-      await loadData(selected._id);
-      setReviewDraft((current) => ({
-        ...current,
-        fixtureRunReference: '',
-        notes: '',
-      }));
-      setFeedback('Certification review recorded against the current rule content.');
-    } catch (reviewError: any) {
-      const details = reviewError?.response?.data?.details;
-      setError([
-        reviewError?.response?.data?.error || 'Failed to record certification review',
-        ...(Array.isArray(details) ? details : []),
-      ].join(' '));
-    } finally { setSaving(false); }
-  };
-
-  const authorizeReviewer = async () => {
-    if (!selected?._id || !reviewerDraft.userId || reviewerDraft.roles.length === 0) return;
-    const member = organizationMembers.find((entry) => entry.userId === reviewerDraft.userId);
-    if (!member) return;
-    if (member.userId === currentUserId) {
-      setError('You cannot verify your own tax reviewer authorization.');
-      return;
-    }
-    if (!reviewerDraft.expiresAt || new Date(reviewerDraft.expiresAt).getTime() <= Date.now()) {
-      setError('Reviewer authorization requires a future expiry date.');
-      return;
-    }
-    if (reviewerDraft.roles.includes('tax_law') && reviewerDraft.credentialType === 'internal_appointment') {
-      setError('Tax-law reviewers require a professional credential or external engagement.');
-      return;
-    }
-    setSaving(true); setError(''); setFeedback('');
-    try {
-      await authorizeTaxReviewer(selected._id, {
-        userId: member.userId,
-        roles: reviewerDraft.roles,
-        credentialType: reviewerDraft.credentialType,
-        credentialReference: reviewerDraft.credentialReference,
-        expiresAt: reviewerDraft.expiresAt || null,
-        notes: reviewerDraft.notes,
-      });
-      await loadData(selected._id);
-      setReviewerDraft((current) => ({
-        ...current,
-        userId: '',
-        credentialReference: '',
-        expiresAt: defaultReviewerExpiry(),
-        notes: '',
-      }));
-      setFeedback('Reviewer authorization added for this jurisdiction.');
-    } catch (authorizationError: any) {
-      setError(authorizationError?.response?.data?.error || 'Failed to authorize reviewer');
-    } finally { setSaving(false); }
-  };
-
-  const revokeReviewer = async (authorizationId: string) => {
-    if (!selected?._id || !window.confirm('Revoke this reviewer authorization? Existing reviews will stop counting for publication.')) return;
-    setSaving(true); setError(''); setFeedback('');
-    try {
-      await revokeTaxReviewer(selected._id, authorizationId);
-      await loadData(selected._id);
-      setFeedback('Reviewer authorization revoked.');
-    } catch (revokeError: any) {
-      setError(revokeError?.response?.data?.error || 'Failed to revoke reviewer authorization');
-    } finally { setSaving(false); }
-  };
-
   const runPreview = async () => {
     setPreviewing(true); setError('');
     try {
@@ -650,6 +461,11 @@ export default function TaxSettingsPage() {
           <button onClick={cloneSelected} disabled={!selected?._id || saving} className="px-3 py-2 rounded-lg bg-amber-600 text-white text-sm flex items-center gap-2"><Copy className="w-4 h-4" />{selected?.scope === 'global' ? 'Customize copy' : 'Clone selected'}</button>
         </div>
       </div>
+      <p role="note" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+        Tax rules here are used only by the legacy payroll engine. New payroll is set up in{' '}
+        <Link href="/admin/settings/pay-templates" className="font-medium underline underline-offset-2">Pay templates</Link>, and an organisation owner can{' '}
+        <Link href="/admin/settings/payroll-engine" className="font-medium underline underline-offset-2">move payroll to Pay templates</Link>. Reviewer sign-off and publishing of tax packs have been retired.
+      </p>
       {feedback ? <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">{feedback}</div> : null}
       {error ? <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</div> : null}
       {showNewPackForm ? (
@@ -803,12 +619,11 @@ export default function TaxSettingsPage() {
             <>
               <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 space-y-4">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <div><h2 className="text-lg font-semibold text-zinc-100">{selected.displayName}</h2><p className="text-sm text-zinc-500 mt-1">{selected.scope === 'global' ? 'Published platform packs are protected. Create an editable organization copy to customize fields, formulas, and advanced rules.' : 'Organization-owned rule. Owners and administrators publish reviewed versions.'}</p></div>
+                  <div><h2 className="text-lg font-semibold text-zinc-100">{selected.displayName}</h2><p className="text-sm text-zinc-500 mt-1">{selected.scope === 'global' ? 'Published platform packs are protected. Create an editable organization copy to customize fields, formulas, and advanced rules.' : 'Organization-owned rule. Kept for the legacy payroll engine and the payslips it already produced.'}</p></div>
                   {canManage ? (
                     <div className="flex items-center gap-2 flex-wrap">
                       <button onClick={newDraftVersion} disabled={saving} className="px-3 py-2 rounded-lg bg-zinc-800 text-zinc-200 text-sm disabled:opacity-50">New Draft Version</button>
                       <button onClick={saveChanges} disabled={!canEdit || saving} className="px-3 py-2 rounded-lg bg-zinc-800 text-zinc-200 text-sm flex items-center gap-2"><Save className="w-4 h-4" />Save</button>
-                      <button onClick={publishVersion} disabled={!canEdit || saving || !selectedVersionId} className="px-3 py-2 rounded-lg bg-emerald-600 text-white text-sm flex items-center gap-2"><CheckCircle2 className="w-4 h-4" />Publish</button>
                     </div>
                   ) : (
                     <div className="flex flex-wrap items-center gap-2">
@@ -878,37 +693,6 @@ export default function TaxSettingsPage() {
                       Published versions are immutable. Create a new draft version to change dates, coverage, sources, or formulas.
                     </div>
                   ) : null}
-
-                  <div className="mt-4 border-y border-zinc-800 py-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <h4 className="text-sm font-medium text-zinc-200">Automated technical gates</h4>
-                        <p className="mt-1 text-xs text-zinc-500">Machine evidence checks sources, formula safety, fixture execution, liabilities, tenant scope, and immutability. Organization-authored packs still require independent human certification.</p>
-                      </div>
-                      {canEdit ? <button type="button" onClick={runAutomatedTechnicalReview} disabled={saving} className="rounded-lg border border-zinc-700 px-3 py-2 text-sm text-zinc-300 disabled:opacity-50">Run technical gates</button> : null}
-                    </div>
-                    {latestAutomatedReview ? (
-                      <div className="mt-3 text-sm text-zinc-400">
-                        <p>
-                          {latestAutomatedReview.objectiveStatus === 'passed' ? 'Objective gates passed' : 'Objective gates failed'}
-                          {' / '}{latestAutomatedReview.generatedByAI ? 'AI-assisted evidence' : 'Deterministic evidence'}
-                          {' / '}{isPlatformRelease ? 'production release approved' : 'human certification still required'}
-                        </p>
-                        {latestAutomatedReview.unresolvedLegalContradictions?.length ? (
-                          <ul className="mt-2 border-l-2 border-red-500/60 pl-3 text-sm text-red-200">
-                            {latestAutomatedReview.unresolvedLegalContradictions.map((issue) => <li key={issue}>{issue}</li>)}
-                          </ul>
-                        ) : null}
-                        {latestAutomatedReview.checks.some((check) => check.status === 'failed') ? (
-                          <ul className="mt-2 space-y-1 text-xs text-amber-200/80">
-                            {latestAutomatedReview.checks.filter((check) => check.status === 'failed').map((check) => (
-                              <li key={check.code}>{check.code.replaceAll('_', ' ')}: {(check.details || []).join(' ')}</li>
-                            ))}
-                          </ul>
-                        ) : null}
-                      </div>
-                    ) : <p className="mt-3 text-xs text-zinc-600">No automated technical evidence has been recorded for this version.</p>}
-                  </div>
 
                   <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
                     <div><dt className="text-zinc-500">Version</dt><dd className="mt-0.5 text-zinc-200">V{selectedVersion.versionNumber} · {selectedVersion.status || 'draft'}</dd></div>
@@ -1019,183 +803,6 @@ export default function TaxSettingsPage() {
                           <textarea rows={3} value={draft.supportedSubdivisionsText} onChange={(event) => setDraft({ ...draft, supportedSubdivisionsText: event.target.value })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100" />
                         </label>
                       </div>
-                    </div>
-                  ) : null}
-                </section>
-              ) : null}
-              {selectedVersion && !isPlatformRelease ? (
-                <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5" aria-labelledby="tax-review-team">
-                  <div className="border-b border-zinc-800 pb-4">
-                    <h3 id="tax-review-team" className="text-base font-semibold text-zinc-100">Jurisdiction review team</h3>
-                    <p className="mt-1 text-sm text-zinc-400">An owner or administrator verifies who may review this jurisdiction. Authorizations are time-limited, cannot be self-verified, and are checked again when a pack is published.</p>
-                    <p className="mt-2 text-xs text-zinc-500">Reviews inherit the credential stored here. Expiry or revocation makes the linked review ineligible; tax-law authorization requires a professional credential or external engagement.</p>
-                  </div>
-                  {selected.reviewTeam?.length ? (
-                    <div className="mt-4 overflow-x-auto">
-                      <table className="w-full min-w-[720px] border-collapse text-left text-sm">
-                        <thead><tr className="border-b border-zinc-800 text-zinc-500"><th className="px-2 py-2 font-medium">Reviewer</th><th className="px-2 py-2 font-medium">Responsibilities</th><th className="px-2 py-2 font-medium">Credential</th><th className="px-2 py-2 font-medium">Expiry</th><th className="px-2 py-2 font-medium">Status</th><th className="px-2 py-2 font-medium"></th></tr></thead>
-                        <tbody>
-                          {selected.reviewTeam.map((authorization) => (
-                            <tr key={authorization._id} className="border-b border-zinc-800/70 last:border-0">
-                              <td className="px-2 py-3"><span className="block text-zinc-200">{authorization.name}</span><span className="block text-xs text-zinc-500">Verified by {authorization.verifiedBy?.name || '—'}</span></td>
-                              <td className="px-2 py-3 text-zinc-400">{authorization.roles.map(reviewRoleLabel).join(', ')}</td>
-                              <td className="px-2 py-3 text-zinc-400"><span className="block">{authorization.credentialReference}</span><span className="block text-xs text-zinc-500">{authorization.credentialType.replace(/_/g, ' ')}</span></td>
-                              <td className="px-2 py-3 text-zinc-500">{authorization.expiresAt ? new Date(authorization.expiresAt).toLocaleDateString() : 'Missing expiry'}</td>
-                              <td className="px-2 py-3 text-zinc-400">{authorization.status === 'revoked' ? 'Revoked' : (!authorization.expiresAt || new Date(authorization.expiresAt).getTime() <= Date.now() ? 'Expired' : 'Active')}</td>
-                              <td className="px-2 py-3 text-right">{canManageReviewerRegistry && authorization.status === 'active' ? <button onClick={() => revokeReviewer(authorization._id)} disabled={saving} className="rounded-lg border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-300 hover:border-red-500/50 hover:text-red-200">Revoke</button> : null}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : <p className="mt-4 text-sm text-zinc-500">No reviewer has been authorized for this jurisdiction.</p>}
-
-                  {canManageReviewerRegistry ? (
-                    <div className="mt-5 border-t border-zinc-800 pt-5">
-                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                        <label className="text-sm text-zinc-400">Organization member
-                          <select value={reviewerDraft.userId} onChange={(event) => setReviewerDraft({ ...reviewerDraft, userId: event.target.value })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100">
-                            <option value="">Select a member</option>
-                            {organizationMembers.filter((member) => member.userId !== currentUserId).map((member) => <option key={member.userId} value={member.userId}>{member.name}{member.email ? ` · ${member.email}` : ''}</option>)}
-                          </select>
-                        </label>
-                        <label className="text-sm text-zinc-400">Credential type
-                          <select value={reviewerDraft.credentialType} onChange={(event) => {
-                            const credentialType = event.target.value as typeof reviewerDraft.credentialType;
-                            setReviewerDraft({
-                              ...reviewerDraft,
-                              credentialType,
-                              roles: credentialType === 'internal_appointment'
-                                ? reviewerDraft.roles.filter((role) => role !== 'tax_law')
-                                : reviewerDraft.roles,
-                            });
-                          }} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100">
-                            <option value="professional_license">Professional licence</option><option value="professional_membership">Professional membership</option><option value="engagement">External engagement</option><option value="internal_appointment" disabled={reviewerDraft.roles.includes('tax_law')}>Internal appointment</option>
-                          </select>
-                        </label>
-                        <fieldset className="md:col-span-2">
-                          <legend className="text-sm text-zinc-400">Authorized responsibilities</legend>
-                          <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
-                            {(['tax_law', 'payroll_calculation', 'independent_qa'] as TaxCertificationReviewRole[]).map((role) => (
-                              <label key={role} className="inline-flex items-center gap-2 text-sm text-zinc-300"><input type="checkbox" disabled={role === 'tax_law' && reviewerDraft.credentialType === 'internal_appointment'} checked={reviewerDraft.roles.includes(role)} onChange={(event) => setReviewerDraft({ ...reviewerDraft, roles: event.target.checked ? [...reviewerDraft.roles, role] : reviewerDraft.roles.filter((entry) => entry !== role) })} className="h-4 w-4 rounded border-zinc-700 bg-zinc-950" />{reviewRoleLabel(role)}</label>
-                            ))}
-                          </div>
-                        </fieldset>
-                        <label className="text-sm text-zinc-400">Credential or appointment reference
-                          <input value={reviewerDraft.credentialReference} onChange={(event) => setReviewerDraft({ ...reviewerDraft, credentialReference: event.target.value })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100" />
-                        </label>
-                        <label className="text-sm text-zinc-400">Authorization expiry
-                          <input type="date" value={reviewerDraft.expiresAt} onChange={(event) => setReviewerDraft({ ...reviewerDraft, expiresAt: event.target.value })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100" />
-                        </label>
-                        <label className="text-sm text-zinc-400 md:col-span-2">Authorization notes
-                          <textarea rows={2} value={reviewerDraft.notes} onChange={(event) => setReviewerDraft({ ...reviewerDraft, notes: event.target.value })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100" />
-                        </label>
-                      </div>
-                      <button onClick={authorizeReviewer} disabled={saving || !reviewerDraft.userId || !reviewerDraft.credentialReference || !reviewerDraft.expiresAt || reviewerDraft.roles.length === 0} className="mt-4 rounded-lg bg-zinc-100 px-3 py-2 text-sm font-medium text-zinc-950 disabled:opacity-50">Authorize reviewer</button>
-                    </div>
-                  ) : null}
-                </section>
-              ) : null}
-              {selectedVersion ? (
-                <section className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5" aria-labelledby="tax-certification-review">
-                  <div className="flex flex-col gap-3 border-b border-zinc-800 pb-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div>
-                      <h3 id="tax-certification-review" className="text-base font-semibold text-zinc-100">{isPlatformRelease ? 'Platform release certification' : 'Certification reviews'}</h3>
-                      <p className="mt-1 text-sm text-zinc-400">{isPlatformRelease ? 'This built-in pack is certified by its immutable production release evidence and deterministic fixture suite.' : 'Runnable packs require separate law, calculation, and QA approvals for the exact content hash. The publisher must be a fourth person.'}</p>
-                    </div>
-                    <span className={`self-start rounded-md border px-2.5 py-1 text-xs font-medium ${selectedVersion.certification?.ready ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200' : 'border-zinc-700 bg-zinc-950 text-zinc-300'}`}>
-                      {selectedVersion.certification?.ready ? (isPlatformRelease ? 'Published and certified' : 'Review complete') : 'Review incomplete'}
-                    </span>
-                  </div>
-
-                  {isPlatformRelease ? (
-                    <dl className="mt-4 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
-                      <div><dt className="text-zinc-500">Release ID</dt><dd className="mt-1 font-mono text-xs text-zinc-200">{platformRelease?.releaseId || 'Recorded with pack'}</dd></div>
-                      <div><dt className="text-zinc-500">Released</dt><dd className="mt-1 text-zinc-200">{platformRelease?.releasedAt ? new Date(platformRelease.releasedAt).toLocaleString() : 'Recorded with pack'}</dd></div>
-                      <div><dt className="text-zinc-500">Evidence</dt><dd className="mt-1 text-zinc-200">{platformRelease?.evidenceReference || 'Immutable platform release'}</dd></div>
-                      <div><dt className="text-zinc-500">Fixture suite</dt><dd className="mt-1 text-zinc-200">{platformRelease?.fixtureSuite || 'Deterministic payroll fixtures passed'}</dd></div>
-                    </dl>
-                  ) : (
-                  <div className="mt-4 overflow-x-auto">
-                    <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-                      <thead>
-                        <tr className="border-b border-zinc-800 text-zinc-500">
-                          <th className="px-2 py-2 font-medium">Review</th>
-                          <th className="px-2 py-2 font-medium">Decision</th>
-                          <th className="px-2 py-2 font-medium">Reviewer</th>
-                          <th className="px-2 py-2 font-medium">Recorded</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(['tax_law', 'payroll_calculation', 'independent_qa'] as TaxCertificationReviewRole[]).map((role) => {
-                          const review = selectedVersion.certification?.reviews?.find((entry) => entry.role === role);
-                          return (
-                            <tr key={role} className="border-b border-zinc-800/70 last:border-0">
-                              <td className="px-2 py-3 text-zinc-200">{reviewRoleLabel(role)}</td>
-                              <td className="px-2 py-3 text-zinc-400">{review?.decision?.replace('_', ' ') || 'Not submitted'}</td>
-                              <td className="px-2 py-3 text-zinc-400">{review?.reviewer?.name || '—'}</td>
-                              <td className="px-2 py-3 text-zinc-500">{review?.reviewedAt ? new Date(review.reviewedAt).toLocaleString() : '—'}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  )}
-
-                  {selectedVersion.certification?.problems?.length ? (
-                    <ul className="mt-4 space-y-1 border-l-2 border-amber-500/60 pl-3 text-sm text-amber-100/80">
-                      {selectedVersion.certification.problems.map((problem) => <li key={problem}>{problem}</li>)}
-                    </ul>
-                  ) : null}
-                  {selectedVersion.certification?.staleReviewCount ? (
-                    <p className="mt-3 text-xs text-zinc-500">{selectedVersion.certification.staleReviewCount} earlier review{selectedVersion.certification.staleReviewCount === 1 ? '' : 's'} no longer matches this rule content.</p>
-                  ) : null}
-
-                  {canEdit ? (
-                    <div className="mt-5 border-t border-zinc-800 pt-5">
-                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                        <label className="text-sm text-zinc-400">Review responsibility
-                          <select value={reviewDraft.role} onChange={(event) => setReviewDraft({ ...reviewDraft, role: event.target.value as TaxCertificationReviewRole })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100">
-                            <option value="tax_law">Tax law</option>
-                            <option value="payroll_calculation">Payroll calculation</option>
-                            <option value="independent_qa">Independent QA</option>
-                          </select>
-                        </label>
-                        <label className="text-sm text-zinc-400">Decision
-                          <select value={reviewDraft.decision} onChange={(event) => setReviewDraft({ ...reviewDraft, decision: event.target.value as typeof reviewDraft.decision })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100">
-                            <option value="approved">Approved</option>
-                            <option value="changes_requested">Changes requested</option>
-                            <option value="rejected">Rejected</option>
-                          </select>
-                        </label>
-                        <label className="text-sm text-zinc-400 md:col-span-2">Credential inherited from reviewer registry
-                          <input
-                            value={currentReviewAuthorization ? `${currentReviewAuthorization.credentialReference} (${currentReviewAuthorization.credentialType.replace(/_/g, ' ')})` : 'No active authorization for this responsibility'}
-                            readOnly
-                            aria-readonly="true"
-                            className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-zinc-400"
-                          />
-                          {currentReviewAuthorization?.expiresAt ? <span className="mt-1.5 block text-xs text-zinc-500">Authorization expires {new Date(currentReviewAuthorization.expiresAt).toLocaleDateString()} and will be checked again at publication.</span> : null}
-                        </label>
-                        {reviewDraft.role === 'tax_law' ? (
-                          <label className="text-sm text-zinc-400 md:col-span-2">Registered source labels (one per line)
-                            <textarea rows={3} value={reviewDraft.sourceReferencesText} onChange={(event) => setReviewDraft({ ...reviewDraft, sourceReferencesText: event.target.value })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100" />
-                          </label>
-                        ) : null}
-                        {reviewDraft.role === 'independent_qa' ? (
-                          <label className="text-sm text-zinc-400 md:col-span-2">Certified fixture-run reference
-                            <input value={reviewDraft.fixtureRunReference} onChange={(event) => setReviewDraft({ ...reviewDraft, fixtureRunReference: event.target.value })} placeholder="CI run, signed report, or test artifact ID" className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100" />
-                          </label>
-                        ) : null}
-                        <label className="text-sm text-zinc-400 md:col-span-2">Review notes
-                          <textarea rows={3} value={reviewDraft.notes} onChange={(event) => setReviewDraft({ ...reviewDraft, notes: event.target.value })} className="mt-1.5 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-zinc-100" />
-                        </label>
-                      </div>
-                      {!currentReviewAuthorization ? <p className="mt-4 text-sm text-amber-200">An owner or administrator must add an active authorization for this responsibility before you can submit a review.</p> : null}
-                      <button onClick={submitReview} disabled={saving || !currentReviewAuthorization} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-zinc-100 px-3 py-2 text-sm font-medium text-zinc-950 disabled:opacity-50">
-                        <ShieldCheck className="h-4 w-4" />Record review
-                      </button>
                     </div>
                   ) : null}
                 </section>

@@ -308,82 +308,9 @@ export async function createTaxJurisdictionVersion(id: string, payload: Record<s
   return response.data?.version as TaxJurisdictionVersion;
 }
 
-export async function publishTaxJurisdictionVersion(id: string, versionId: string) {
-  const response = await api.post(`/payroll/tax/jurisdictions/${id}/publish`, { versionId });
-  return response.data?.jurisdiction as TaxJurisdictionDetail;
-}
-
 export async function listTaxJurisdictionBacklog() {
   const response = await api.get('/payroll/tax/jurisdiction-backlog');
   return response.data?.groups as TaxJurisdictionBacklogGroup[];
-}
-
-export async function getTaxCertificationReviewContext(id: string, versionId: string) {
-  const response = await api.get(
-    `/payroll/tax/jurisdictions/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/review-context`
-  );
-  return response.data as TaxCertificationReviewContext;
-}
-
-export async function submitTaxCertificationReview(
-  id: string,
-  versionId: string,
-  payload: {
-    role: TaxCertificationReviewRole;
-    decision: 'approved' | 'changes_requested' | 'rejected';
-    sourceReferences?: string[];
-    fixtureRunReference?: string;
-    notes?: string;
-  }
-) {
-  const response = await api.post(`/payroll/tax/jurisdictions/${id}/versions/${versionId}/reviews`, payload);
-  return response.data as { success: true; version: TaxJurisdictionVersion; certification: TaxCertificationStatus };
-}
-
-export async function runTaxAutomatedTechnicalReview(
-  id: string,
-  versionId: string,
-  payload: {
-    summary?: string;
-    aiAssessment?: {
-      provider: string;
-      model: string;
-      promptVersion?: string;
-      outputDigestSha256: string;
-      summary?: string;
-      unresolvedLegalContradictions?: string[];
-    };
-  } = {}
-) {
-  const response = await api.post(
-    `/payroll/tax/jurisdictions/${id}/versions/${versionId}/automated-review`,
-    payload
-  );
-  return response.data as {
-    success: true;
-    evidence: NonNullable<TaxJurisdictionVersion['automatedTechnicalReviews']>[number];
-    certification: TaxCertificationStatus;
-  };
-}
-
-export async function authorizeTaxReviewer(
-  id: string,
-  payload: {
-    userId: string;
-    roles: TaxCertificationReviewRole[];
-    credentialType: TaxReviewerAuthorization['credentialType'];
-    credentialReference: string;
-    expiresAt?: string | null;
-    notes?: string;
-  }
-) {
-  const response = await api.post(`/payroll/tax/jurisdictions/${id}/reviewers`, payload);
-  return response.data as { success: true; reviewTeam: TaxReviewerAuthorization[] };
-}
-
-export async function revokeTaxReviewer(id: string, authorizationId: string) {
-  const response = await api.post(`/payroll/tax/jurisdictions/${id}/reviewers/${authorizationId}/revoke`);
-  return response.data as { success: true; reviewTeam: TaxReviewerAuthorization[] };
 }
 
 export async function previewTaxJurisdiction(payload: TaxRulePreviewRequest) {

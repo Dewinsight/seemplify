@@ -33,7 +33,8 @@ const PaySetupChangeSchema = new Schema({
   revision: { type: Number, required: true, min: 1 },
   source: {
     type: String,
-    enum: ['employee', 'unassign', 'bulk_assign', 'bulk_unassign', 'import'],
+    // legacy_migration / legacy_migration_abort: SS-16 phase 6, the move from the legacy salary profile.
+    enum: ['employee', 'unassign', 'bulk_assign', 'bulk_unassign', 'import', 'legacy_migration', 'legacy_migration_abort'],
     required: true,
   },
   action: { type: String, enum: ['assign', 'update', 'unassign'], required: true },

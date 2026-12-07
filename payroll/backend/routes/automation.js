@@ -6,6 +6,7 @@ const employerEntityService = require('../services/PayrollEmployerEntityService'
 const { createVerifier } = require('../services/automationHubSecurity');
 const { exactApprovalCompensation, exactApprovalMarker, hasExactApproval, revision, totalsHash } = require('../services/payrollAutomationContract');
 
+const { resolveEngine, TEMPLATES_MESSAGE } = require('../services/payrollEngine');
 const router = express.Router();
 router.use(createVerifier());
 
@@ -29,6 +30,9 @@ router.post('/payroll.finalize_run', async (req, res) => {
     if (!run) return res.status(404).json({ error: 'Payroll run not found', code: 'PAYROLL_RUN_NOT_FOUND' });
     // Pay template runs are approved only through /api/payroll/pay-runs (SS-16 phase 4).
     if (run.engine === 'templates') return res.status(409).json({ error: 'Pay template runs are approved in Payroll approvals, not by automation.', code: 'PAY_RUN_TEMPLATE_ENGINE' });
+    // SS-16 phase 6: an organization on Pay Templates finalizes no legacy run.
+    const { engine } = await resolveEngine(organizationId);
+    if (engine === 'templates') return res.status(409).json({ error: TEMPLATES_MESSAGE, code: 'PAYROLL_ENGINE_TEMPLATES' });
     const approvalMarker = exactApprovalMarker(input.approvalId);
     const existingExactApproval = hasExactApproval(run, approvalMarker);
     if (['exported', 'paid'].includes(run.status) && existingExactApproval) {

@@ -33,6 +33,8 @@ const ALLOWED_DEDUCTION_TYPES = new Set([
   'other',
 ]);
 
+const { resolveEngine, assertLegacyEngine } = require('./payrollEngine');
+
 function roundMoney(amount, precision = 2) {
   const n = Number(amount || 0);
   const factor = 10 ** precision;
@@ -442,6 +444,10 @@ class PayrollEngineService {
     const normalizedMonth = Number(month);
     const normalizedYear = Number(year);
 
+    // SS-16 phase 6: the monthly scheduler starts no legacy run for an organization on Pay Templates.
+    const { engine } = await resolveEngine(organizationId);
+    if (engine === 'templates') return { skipped: true, reason: 'This organization runs payroll on Pay templates', code: 'PAYROLL_ENGINE_TEMPLATES' };
+
     const runFrequency = 'monthly';
     const exists = await PayrollRun.existsForPeriod(organizationId, normalizedYear, normalizedMonth, { type: runFrequency });
     if (exists) {
@@ -530,6 +536,8 @@ class PayrollEngineService {
     if (String(run.organizationId) !== String(organizationId)) {
       throw new Error('Organization mismatch for payroll run');
     }
+    // Defence in depth for SS-16 phase 6 (the routes refuse first).
+    await assertLegacyEngine(organizationId);
 
     const { settings = {}, payPeriod } = run;
     if (!run.employerEntityId) {

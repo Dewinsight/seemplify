@@ -10,6 +10,8 @@
     "test:rs": "jest --runInBand --config jest.replicaset.config.js",
     "policies:seed": "node scripts/seedDefaultPolicies.js",
     "check:pay-template-keys": "node scripts/checkReservedPayTemplateInputKeys.js",
+    "check:payroll-engines": "node scripts/checkPayrollEngines.js",
+    "migrate:pay-templates": "node scripts/migrateTaxPacksToPayTemplates.js",
     "test:tax": "jest --runInBand services/__tests__/taxJurisdictionService.test.js services/__tests__/TaxJurisdictionDynamicPacks.test.js services/__tests__/taxPreviewMatrix.test.js services/__tests__/StatutoryMoneyService.test.js services/__tests__/StatutoryLiabilityLedgerService.test.js services/__tests__/StatutoryYearToDateService.test.js services/__tests__/TaxAdapterCandidateRegistry.test.js services/__tests__/TaxJurisdictionRolloutInventory.test.js services/__tests__/UnitedKingdomPaye2026Service.test.js services/__tests__/GhanaPayroll2026Service.test.js services/__tests__/Kenya2026PayrollAdapter.test.js services/__tests__/Nigeria2026PayrollAdapter.test.js services/__tests__/USFederalPayrollAdapter2026.test.js services/__tests__/Canada2026OntarioPayrollAdapter.test.js services/__tests__/SouthAfrica2027PayrollAdapter.test.js",
     "report:tax-preview": "node scripts/runTaxPreviewMatrix.js && node scripts/renderTaxCertificationReport.js"
   },

@@ -228,21 +228,24 @@ test('configures every supported tax rule shape without raw JSON', async ({ page
   expect(browserErrors).toEqual([]);
 });
 
-test('shows a published platform pack as fully payroll-ready without human review placeholders', async ({ page }) => {
+test('shows a published platform pack as payroll-ready; the retired certification workflow is gone (SS-16 phase 6)', async ({ page }) => {
   await page.goto('/admin/settings/tax');
   await dismissPageGuide(page);
+
+  await expect(page.getByRole('note').filter({ hasText: 'used only by the legacy payroll engine' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'move payroll to Pay templates' })).toHaveAttribute('href', '/admin/settings/payroll-engine');
 
   const platformPack = page.getByRole('button', { name: /Nigeria statutory platform release/i });
   await expect(platformPack).toContainText('Payroll ready');
   await platformPack.click();
 
   await expect(page.getByText('Published platform pack', { exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Platform release certification' })).toBeVisible();
-  await expect(page.getByText('Published and certified')).toBeVisible();
-  await expect(page.getByText('production release approved')).toBeVisible();
-  await expect(page.getByText('PAYROLL-NG-2026-RELEASE')).toBeVisible();
-  await expect(page.getByText('Not submitted')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Jurisdiction review team' })).toHaveCount(0);
+  for (const heading of ['Platform release certification', 'Certification reviews', 'Jurisdiction review team', 'Automated technical gates']) {
+    await expect(page.getByRole('heading', { name: heading })).toHaveCount(0);
+  }
+  for (const button of ['Publish', 'Run technical gates', 'Record review', 'Authorize reviewer']) {
+    await expect(page.getByRole('button', { name: button, exact: true })).toHaveCount(0);
+  }
 });
 
 test('keeps every payroll jurisdiction in the ready list and moves non-runnable resources out of it', async ({ page }) => {

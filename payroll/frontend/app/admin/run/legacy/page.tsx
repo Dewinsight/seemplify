@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import api, { authApi, handleAuthCallback, isAuthenticated } from '@/lib/api';
 import { listPayrollEmployerEntities, PayrollEmployerEntity } from '@/lib/payrollEmployerEntities';
+import LegacyEngineNotice from '@/components/payrollEngine/LegacyEngineNotice';
 
 const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 type PreflightAction = 'employer' | 'tax' | 'cycles' | 'work_inputs' | 'period';
@@ -127,6 +128,7 @@ export default function AdminPayrollRunPage() {
     <Link href="/admin/cycles" className="inline-flex items-center gap-1 text-sm text-zinc-400 hover:text-zinc-100"><ArrowLeft className="h-4 w-4" /> Payroll cycles</Link>
     <h1 className="mt-3 text-2xl font-semibold text-zinc-100">Create payroll cycle</h1>
     <p className="mt-1 text-sm text-zinc-500">Salary-profile payroll (legal employers and statutory packs). Employees on a pay template are paid from <Link href="/admin/run" className="text-amber-400 underline underline-offset-2">Run payroll</Link>. Calculate one statutory run per selected legal employer, then review and release them together.</p><Link href="/admin/settings/payroll-workflow" className="mt-2 inline-block text-sm text-amber-400">Approval and accounting settings</Link>
+    <LegacyEngineNotice />
     {error && <div role="alert" className="mt-6 border border-red-500/30 bg-red-950/20 px-4 py-3 text-sm text-red-200">{error}</div>}
 
     <section className="mt-6 border border-zinc-800 bg-zinc-900/50 p-5"><h2 id="payroll-period" tabIndex={-1} className="font-medium text-zinc-100">Period</h2><div className="mt-4 grid gap-4 sm:grid-cols-4">

@@ -111,7 +111,8 @@ app.set('trust proxy', 1);
 // a pay template write answers in time even when the database stops answering.
 // Employee pay setup writes (phase 3: assignment, import) use the same deadline.
 // Pay template runs (phase 4: create, calculate, submit, approve, reject) too.
-const PAY_TEMPLATE_WRITE_PATHS = ['/api/payroll/pay-templates', '/api/payroll/pay-setup', '/api/payroll/pay-runs'];
+// The legacy -> Pay Templates migration and the engine switch (phase 6) too.
+const PAY_TEMPLATE_WRITE_PATHS = ['/api/payroll/pay-templates', '/api/payroll/pay-setup', '/api/payroll/pay-runs', '/api/payroll/engine'];
 app.use(PAY_TEMPLATE_WRITE_PATHS, require('./middleware/payTemplateWriteDeadline'));
 
 const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/payroll-management';
@@ -151,6 +152,7 @@ app.use('/api/payroll/pay-templates', require('./routes/payTemplates'));
 app.use('/api/payroll/pay-setup', require('./routes/paySetup'));
 app.use('/api/payroll/pay-runs', require('./routes/payRuns'));
 app.use('/api/payroll/pay-reports', require('./routes/payReports'));
+app.use('/api/payroll/engine', require('./routes/payrollEngine'));
 app.use('/api/payroll', require('./routes/payrollCycles'));
 app.use('/api/payroll', require('./routes/payroll'));
 app.use('/api/compensation', require('./routes/compensation'));

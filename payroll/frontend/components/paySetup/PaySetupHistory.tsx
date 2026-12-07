@@ -16,7 +16,7 @@ type Change = { field: string; label: string; before: string | null; after: stri
 type Entry = {
   id: string;
   revision: number;
-  source: 'employee' | 'unassign' | 'bulk_assign' | 'bulk_unassign' | 'import';
+  source: 'employee' | 'unassign' | 'bulk_assign' | 'bulk_unassign' | 'import' | 'legacy_migration' | 'legacy_migration_abort';
   action: 'assign' | 'update' | 'unassign';
   template: { id: string; name: string; version: number } | null;
   changes: Change[];
@@ -30,6 +30,8 @@ const SOURCE_LABELS: Record<Entry['source'], string> = {
   bulk_assign: 'Bulk assign',
   bulk_unassign: 'Bulk remove',
   import: 'CSV import',
+  legacy_migration: 'Moved from salary profile',
+  legacy_migration_abort: 'Migration undone',
 };
 const ACTION_LABELS: Record<Entry['action'], string> = { assign: 'Assigned', update: 'Updated', unassign: 'Removed' };
 

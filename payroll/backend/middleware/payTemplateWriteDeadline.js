@@ -50,6 +50,11 @@ function isPayRun(req) {
   return /\/pay-runs$/.test(req.baseUrl || '');
 }
 
+// SS-16 phase 6: the legacy -> Pay Templates migration and the engine switch.
+function isPayrollEngine(req) {
+  return /\/payroll\/engine$/.test(req.baseUrl || '');
+}
+
 function isWrite(req) {
   if (!WRITE_METHODS.has(req.method) || /\/preview\/?$/.test(req.path)) return false;
   // A run retraction keeps the existing PayrollRetractionService semantics
@@ -60,6 +65,7 @@ function isWrite(req) {
 
 /** Which "not saved" wording a timeout uses (PayTemplateService UNAVAILABLE_MESSAGES). */
 function kindOf(req) {
+  if (isPayrollEngine(req)) return /^\/switch\/?$/.test(req.path) ? 'engineSwitch' : 'migration';
   if (isPayRun(req)) return /^\/approval-policy\/?$/.test(req.path) ? 'payRunPolicy' : 'payRun';
   if (isPaySetup(req)) {
     if (/^\/import\/commit\/?$/.test(req.path)) return 'import';
