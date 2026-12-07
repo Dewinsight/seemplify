@@ -108,47 +108,78 @@ class PayrollRetractionService {
    * cumulative PAYE and YTD. Retracting this month first would leave those
    * figures wrong with nothing to show it: retract the later month first.
    * Both retract routes (pay runs and the salary-profile one) come here.
+   *
+   * Review R1: a final approval of a later month reads this month's payslips
+   * and writes only its own documents, so the two would never conflict on
+   * their own (write skew). Both now write the same template guards: the
+   * one that commits second gets a write conflict, retries, and sees the
+   * other (this one then refuses; the lock then answers PAY_RUN_YTD_CHANGED).
    */
   async assertNoLaterTemplateMonth(run, session) {
     const { year, month } = run.payPeriod || {};
+    const organizationId = run.organizationId;
     const own = await this.Payslip.find(
-      { payrollRunId: run._id, organizationId: run.organizationId, 'templateRef.templateId': { $exists: true } },
+      { payrollRunId: run._id, organizationId, 'templateRef.templateId': { $exists: true } },
       'userId templateRef',
       { session }
     ).lean();
     if (own.length === 0 || !year || !month) return;
-    const PayTemplate = require('../models/PayTemplate');
-    const templateIds = [...new Set(own.map((slip) => String(slip.templateRef.templateId)))];
-    const templates = await PayTemplate.find({ _id: { $in: templateIds }, organizationId: run.organizationId }, '_id taxYear', { session }).lean();
-    const startOf = new Map(templates.map((template) => [String(template._id), template.taxYear?.startMonth || 1]));
-    const taxYearOf = (y, m, start) => (m >= start ? y : y - 1);
-    const startByUser = new Map(own.map((slip) => [slip.userId, startOf.get(String(slip.templateRef.templateId)) || 1]));
+    const userIds = [...new Set(own.map((slip) => slip.userId))];
+    const window = { 'payPeriod.year': { $gte: year, $lte: year + 1 } };
     const later = await this.Payslip.find(
       {
-        organizationId: run.organizationId,
-        userId: { $in: [...startByUser.keys()] },
+        organizationId,
+        userId: { $in: userIds },
         payrollRunId: { $ne: run._id },
         'templateRef.templateId': { $exists: true },
         status: { $in: ['approved', 'exported', 'processing', 'paid', 'disputed', 'revised'] },
-        'payPeriod.year': { $gte: year, $lte: year + 1 },
+        ...window,
       },
-      'userId payPeriod',
+      'userId payPeriod templateRef',
       { session }
     ).lean();
+    const openLater = await this.PayrollRun.find(
+      { organizationId, engine: 'templates', _id: { $ne: run._id }, status: { $in: ['calculated', 'pending_approval'] }, 'templateResults.userId': { $in: userIds }, ...window },
+      'payTemplateRefs.templateId',
+      { session }
+    ).lean();
+
+    // R1: the guards of every template a later lock for these people could use.
+    const PayTemplateAssignmentGuard = require('../models/PayTemplateAssignmentGuard');
+    const guardIds = [...new Set([
+      ...own.map((slip) => String(slip.templateRef.templateId)),
+      ...later.map((slip) => String(slip.templateRef.templateId)),
+      ...openLater.flatMap((other) => (other.payTemplateRefs || []).map((ref) => String(ref.templateId))),
+    ])].sort();
+    if (session) {
+      for (const id of guardIds) {
+        await PayTemplateAssignmentGuard.touch({ organizationId, templateId: new this.mongoose.Types.ObjectId(id), kind: 'run-retract' }, session);
+      }
+    }
+
+    // N4: each payslip's own template says where its tax year starts; block
+    // when either side's tax year puts the later month with this one.
+    const PayTemplate = require('../models/PayTemplate');
+    const templates = await PayTemplate.find({ _id: { $in: guardIds }, organizationId }, '_id taxYear', { session }).lean();
+    const startOf = new Map(templates.map((template) => [String(template._id), template.taxYear?.startMonth || 1]));
+    const taxYearOf = (y, m, start) => (m >= start ? y : y - 1);
+    const ownStartByUser = new Map(own.map((slip) => [slip.userId, startOf.get(String(slip.templateRef.templateId)) || 1]));
     const blocking = later.filter((slip) => {
-      const start = startByUser.get(slip.userId);
       const isLater = slip.payPeriod.year > year || (slip.payPeriod.year === year && slip.payPeriod.month > month);
-      return isLater && taxYearOf(slip.payPeriod.year, slip.payPeriod.month, start) === taxYearOf(year, month, start);
+      if (!isLater) return false;
+      return [ownStartByUser.get(slip.userId), startOf.get(String(slip.templateRef.templateId)) || 1]
+        .some((start) => taxYearOf(slip.payPeriod.year, slip.payPeriod.month, start) === taxYearOf(year, month, start));
     });
     if (blocking.length > 0) {
       const first = blocking.sort((a, b) => (a.payPeriod.year - b.payPeriod.year) || (a.payPeriod.month - b.payPeriod.month))[0];
       const label = new Date(Date.UTC(first.payPeriod.year, first.payPeriod.month - 1, 1)).toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+      const people = [...new Set(blocking.map((slip) => slip.userId))];
       const error = payrollRetractionError(
-        `${label} is already approved for ${new Set(blocking.map((slip) => slip.userId)).size === 1 ? 'someone' : 'people'} in this run, and its tax counts this month. Retract the later month first.`,
+        `${label} is already approved for ${people.length === 1 ? 'someone' : 'people'} in this run, and its tax counts this month. Retract the later month first.`,
         409,
         'PAY_RUN_LATER_PERIOD_LOCKED'
       );
-      error.employees = [...new Set(blocking.map((slip) => slip.userId))].map((userId) => ({ userId }));
+      error.employees = people.map((userId) => ({ userId }));
       throw error;
     }
   }

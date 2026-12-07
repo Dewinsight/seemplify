@@ -1156,9 +1156,10 @@ async function lockRun(run, entry, session, beforeWrite) {
   // Review S2: on a standalone server (no transaction) claim the run first, so
   // a concurrent final approval loses here, before writing any payslip.
   let holder = run;
+  const attempt = session ? null : crypto.randomUUID();
   if (!session) {
     beforeWrite();
-    holder = await transition(run, { $set: { lockAttempt: crypto.randomUUID() } }, null);
+    holder = await transition(run, { $set: { lockAttempt: attempt } }, null);
   }
   beforeWrite();
   const first = await reserveSequence(`payslip:${organizationId}:${periodKey(year, month)}`, paidRows.length, session);
@@ -1174,7 +1175,7 @@ async function lockRun(run, entry, session, beforeWrite) {
   try {
     inserted = await Payslip.insertMany(docs, { session, ordered: true });
   } catch (error) {
-    if (!session) await cleanUpStandalone(holder, docs, beforeWrite);
+    if (!session) await cleanUpStandalone(holder, docs, attempt, beforeWrite);
     if (error?.code === 11000 && /template_payslip_period_unique/.test(String(error.message))) {
       throw new PayRunError(409, 'PAY_RUN_EMPLOYEE_ALREADY_PAID', 'Someone in this run already has a payslip for this month from another run. Reject this run so HR can recalculate it.');
     }
@@ -1205,7 +1206,7 @@ async function lockRun(run, entry, session, beforeWrite) {
       $push: { approvals: entry },
     }, session);
   } catch (error) {
-    if (!session) await cleanUpStandalone(holder, docs, beforeWrite);
+    if (!session) await cleanUpStandalone(holder, docs, attempt, beforeWrite);
     throw error;
   }
 }
@@ -1213,12 +1214,23 @@ async function lockRun(run, entry, session, beforeWrite) {
 /**
  * Standalone server only (local development): undo the payslips of a lock that
  * did not complete: exactly the documents this attempt tried to insert, so it
- * never removes payslips another approval wrote (reviews S2, N-C). Only before
- * the deadline: no write after a 503.
+ * never removes payslips another approval wrote (reviews S2, N-C). Not when
+ * this attempt's own final transition did reach the server (the driver threw
+ * after the write): the run is locked with these payslips (review N5). Only
+ * before the deadline: no write after a 503.
+ *
+ * Known gap (review N2, standalone only): a deadline that passes while the
+ * payslips are being inserted leaves them with a run still waiting, since
+ * nothing may be written after the 503. Retries then answer
+ * PAY_RUN_EMPLOYEE_ALREADY_PAID; delete that run's payslips by hand
+ * (db.payslips.deleteMany({ payrollRunId })) and approve again. Replica sets
+ * are not affected: the insert is in the transaction.
  */
-async function cleanUpStandalone(holder, docs, beforeWrite) {
+async function cleanUpStandalone(holder, docs, attempt, beforeWrite) {
   try {
     beforeWrite();
+    const current = await PayrollRun.findOne({ _id: holder._id }).select('status lockAttempt').lean();
+    if (current && LOCKED_RUN_STATUSES.includes(current.status) && current.lockAttempt === attempt) return;
     await Payslip.deleteMany({ organizationId: holder.organizationId, _id: { $in: docs.map((doc) => doc._id) } });
   } catch (error) { /* past the deadline: leave it; the run is still waiting and the 503 says so */ }
 }

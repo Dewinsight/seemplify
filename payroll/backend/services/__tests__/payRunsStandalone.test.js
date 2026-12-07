@@ -21,6 +21,7 @@ const PayrollRun = require('../../models/PayrollRun');
 const Payslip = require('../../models/Payslip');
 const PayrollApprovalPolicy = require('../../models/PayrollApprovalPolicy');
 const PayTemplateAssignmentGuard = require('../../models/PayTemplateAssignmentGuard');
+const { describeActor } = require('../payRunAccess');
 const PayrollSequence = require('../../models/PayrollSequence');
 const payTemplatesRouter = require('../../routes/payTemplates');
 const paySetupRouter = require('../../routes/paySetup');
@@ -112,14 +113,17 @@ async function submittedJanuary() {
   return { template, run: submitted.body };
 }
 
-/** A deadline that passes the moment `trigger` reads, as if the database stalled there. */
+/** A deadline that passes the moment `model.method` is called, as if the database stalled there. */
+
+/** The 503 after a guarded write went out: "may or may not have been saved" (review N1). */
+const UNCONFIRMED_503 = { statusCode: 503, code: 'PAY_TEMPLATE_UNAVAILABLE', cause: { outcome: 'unknown' } };
 function deadlineThatExpiresOn(model, method) {
   const deadline = PayTemplate.createWriteDeadline(PayTemplate.db);
   let expired = false;
   const original = deadline.expired.bind(deadline);
   deadline.expired = () => expired || original();
   const real = model[method];
-  jest.spyOn(model, method).mockImplementation(function stalled(...args) { expired = true; return real.apply(this, args); });
+  deadline.stalled = jest.spyOn(model, method).mockImplementation(function stalled(...args) { expired = true; return real.apply(this, args); });
   return deadline;
 }
 
@@ -166,7 +170,8 @@ describe('pay runs on a standalone server', () => {
     const { template } = await submittedJanuary();
     const sequencesBefore = await mongoose.connection.db.collection('payrollsequences').find().toArray();
     const deadline = deadlineThatExpiresOn(PayTemplate, 'find');
-    await expect(payRunService.createRun(ORG, { year: 2026, month: 2, templateIds: [template.id] }, { userId: 'hr-s', name: 'HR' }, { deadline })).rejects.toBeTruthy();
+    await expect(payRunService.createRun(ORG, { year: 2026, month: 2, templateIds: [template.id] }, { userId: 'hr-s', name: 'HR' }, { deadline })).rejects.toMatchObject({ statusCode: 503, code: 'PAY_TEMPLATE_UNAVAILABLE', cause: { outcome: 'not_saved' } });
+    expect(deadline.stalled).toHaveBeenCalled();
     expect(await mongoose.connection.db.collection('payrollsequences').find().toArray()).toEqual(sequencesBefore);
     expect(await PayrollRun.countDocuments({ 'payPeriod.month': 2 })).toBe(0);
   });
@@ -176,19 +181,22 @@ describe('pay runs on a standalone server', () => {
     const before = await PayrollRun.findById(run.id).lean();
     const sequencesBefore = await mongoose.connection.db.collection('payrollsequences').find().toArray();
     const deadline = deadlineThatExpiresOn(PayTemplateVersion, 'find');
-    await expect(payRunService.approveRun(ORG, run.id, { expectedRevision: run.revision }, { userId: 'hr-s2', name: 'HR Two', roles: ['hr_manager'], orgRole: 'hr_manager' }, { deadline })).rejects.toBeTruthy();
+    await expect(payRunService.approveRun(ORG, run.id, { expectedRevision: run.revision }, describeActor({ session: { user: USERS.hr2 } }), { deadline })).rejects.toMatchObject({ statusCode: 503, code: 'PAY_TEMPLATE_UNAVAILABLE', cause: { outcome: 'not_saved' } });
+    expect(deadline.stalled).toHaveBeenCalled();
     expect(await mongoose.connection.db.collection('payrollsequences').find().toArray()).toEqual(sequencesBefore);
     const after = await PayrollRun.findById(run.id).lean();
     expect({ status: after.status, revision: after.revision, lockAttempt: after.lockAttempt }).toEqual({ status: before.status, revision: before.revision, lockAttempt: before.lockAttempt });
     expect(await Payslip.countDocuments({ payrollRunId: run.id })).toBe(0);
   });
 
-  const hr2 = { userId: 'hr-s2', name: 'HR Two', roles: ['hr_manager'], orgRole: 'hr_manager' };
+  // The actor the route builds from the session, so the approval policy accepts it.
+  const hr2 = describeActor({ session: { user: USERS.hr2 } });
 
   test('D1: a deadline that passes during the run number write: the run itself is not created', async () => {
     const { template } = await submittedJanuary();
     const deadline = deadlineThatExpiresOn(PayrollSequence, 'findOneAndUpdate');
-    await expect(payRunService.createRun(ORG, { year: 2026, month: 2, templateIds: [template.id] }, { userId: 'hr-s', name: 'HR' }, { deadline })).rejects.toBeTruthy();
+    await expect(payRunService.createRun(ORG, { year: 2026, month: 2, templateIds: [template.id] }, { userId: 'hr-s', name: 'HR' }, { deadline })).rejects.toMatchObject(UNCONFIRMED_503);
+    expect(deadline.stalled).toHaveBeenCalledTimes(1);
     expect(await PayrollRun.countDocuments({ 'payPeriod.month': 2 })).toBe(0);
   });
 
@@ -196,7 +204,12 @@ describe('pay runs on a standalone server', () => {
     const { run } = await submittedJanuary();
     const sequencesBefore = await mongoose.connection.db.collection('payrollsequences').find().toArray();
     const deadline = deadlineThatExpiresOn(PayrollRun, 'findOneAndUpdate');
-    await expect(payRunService.approveRun(ORG, run.id, { expectedRevision: run.revision }, hr2, { deadline })).rejects.toBeTruthy();
+    await expect(payRunService.approveRun(ORG, run.id, { expectedRevision: run.revision }, hr2, { deadline })).rejects.toMatchObject(UNCONFIRMED_503);
+    expect(deadline.stalled).toHaveBeenCalledTimes(1);
+    // The claim went out (it was the stalled write), and nothing after it did.
+    const claimed = await PayrollRun.findById(run.id).lean();
+    expect(claimed.lockAttempt).toEqual(expect.any(String));
+    expect(claimed.revision).toBe(run.revision + 1);
     expect(await mongoose.connection.db.collection('payrollsequences').find().toArray()).toEqual(sequencesBefore);
     expect(await Payslip.countDocuments({ payrollRunId: run.id })).toBe(0);
     expect((await PayrollRun.findById(run.id).lean()).status).toBe('pending_approval');
@@ -205,7 +218,8 @@ describe('pay runs on a standalone server', () => {
   test('D1: a deadline that passes during the payslip number write: no payslip, the run still waits', async () => {
     const { run } = await submittedJanuary();
     const deadline = deadlineThatExpiresOn(PayrollSequence, 'findOneAndUpdate');
-    await expect(payRunService.approveRun(ORG, run.id, { expectedRevision: run.revision }, hr2, { deadline })).rejects.toBeTruthy();
+    await expect(payRunService.approveRun(ORG, run.id, { expectedRevision: run.revision }, hr2, { deadline })).rejects.toMatchObject(UNCONFIRMED_503);
+    expect(deadline.stalled).toHaveBeenCalledTimes(1);
     expect(await Payslip.countDocuments({ payrollRunId: run.id })).toBe(0);
     expect((await PayrollRun.findById(run.id).lean()).status).toBe('pending_approval');
   });

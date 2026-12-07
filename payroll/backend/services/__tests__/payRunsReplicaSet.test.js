@@ -816,6 +816,43 @@ describe('pay runs on a replica set: lock-time checks (review S1, S3, S4)', () =
     expect(await Payslip.countDocuments({ payrollRunId: { $in: [january.id, february.id] } })).toBe(0);
   });
 
+  test('R1: retracting January while February locks: never both, and February never counts a January that is gone (8 rounds)', async () => {
+    const outcomes = new Set();
+    for (let round = 0; round < 8; round += 1) {
+      for (const name of ['paytemplates', 'paytemplateversions', 'payrollprofiles', 'paytemplateassignmentguards', 'payslips',
+        'paysetupchanges', 'payrollruns', 'payrollapprovalpolicies', 'payrollsequences']) {
+        await mongoose.connection.db.collection(name).deleteMany({});
+      }
+      const template = await setUp();
+      const january = await submittedRun(template, { month: 1 });
+      expect((await approve(january.id, 'hrA2')).body.status).toBe('approved');
+      const february = await submittedRun(template, { month: 2 });
+      const [retracted, locked] = await Promise.all([
+        act(january.id, 'retract', { comment: 'Redo January' }, 'ownerA'),
+        act(february.id, 'approve', { expectedRevision: february.revision }, 'hrA2'),
+      ]);
+      outcomes.add(`${retracted.status}/${locked.status}`);
+      expect([retracted.status, locked.status]).not.toEqual([200, 200]);
+      const januaryAfter = await PayrollRun.findById(january.id).lean();
+      const februaryAfter = await PayrollRun.findById(february.id).lean();
+      if (februaryAfter.status === 'approved') {
+        // February counted January: January must still be there, payslips and all.
+        expect(retracted.body.code).toBe('PAY_RUN_LATER_PERIOD_LOCKED');
+        expect(januaryAfter.status).toBe('approved');
+        expect(await Payslip.countDocuments({ payrollRunId: january.id })).toBe(2);
+        // February's tax took January's into its year to date.
+        const ada = februaryAfter.templateResults.find((row) => row.userId === 'syn-user-01');
+        expect(ada.ytdBeforeMinor).toMatchObject({ tax: 14225000, periods: 1 });
+      } else {
+        expect(januaryAfter.status).toBe('cancelled');
+        expect(['PAY_RUN_YTD_CHANGED', 'PAY_RUN_CONFLICT']).toContain(locked.body.code);
+        expect(await Payslip.countDocuments({ payrollRunId: february.id })).toBe(0);
+      }
+    }
+    // Both orders can win; what matters is that one always loses.
+    expect([...outcomes].every((outcome) => outcome !== '200/200')).toBe(true);
+  });
+
   test('N3: an employee who moved to another template is not a leaver; one who left is', async () => {
     const template = await setUp();
     const other = await createTemplate('Synthetic Contractors');
