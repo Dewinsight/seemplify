@@ -60,7 +60,7 @@ router.get('/accounting-deliveries/:id/download', async (req, res) => {
   }
 });
 
-router.post('/cycles/preflight', requireHRAdmin, async (req, res) => {
+router.post('/cycles/preflight', payrollWriteLimiter, requireHRAdmin, async (req, res) => {
   try { res.json(await cycleService.preflight({ organizationId: actor(req).organizationId, ...req.body })); }
   catch (error) { errorResponse(res, error); }
 });
@@ -153,7 +153,7 @@ router.post('/cycles/:id/approve-and-release', payrollWriteLimiter, requireHRAdm
   } catch (error) { errorResponse(res, error); }
 });
 
-router.post('/cycles/:id/reject', requireHRAdmin, async (req, res) => {
+router.post('/cycles/:id/reject', payrollWriteLimiter, requireHRAdmin, async (req, res) => {
   try { res.json({ success: true, cycle: await cycleService.reject(req.params.id, actor(req), req.body?.comments) }); }
   catch (error) { errorResponse(res, error); }
 });
@@ -164,7 +164,7 @@ router.post('/cycles/:id/retract', payrollWriteLimiter, requireHRAdmin, requireO
   } catch (error) { errorResponse(res, error); }
 });
 
-router.post('/cycles/:id/resend-accounting', requireHRAdmin, async (req, res) => {
+router.post('/cycles/:id/resend-accounting', payrollWriteLimiter, requireHRAdmin, async (req, res) => {
   try {
     const currentActor = actor(req);
     const requestKey = String(req.get('Idempotency-Key') || req.body?.idempotencyKey || '').trim();
@@ -173,7 +173,7 @@ router.post('/cycles/:id/resend-accounting', requireHRAdmin, async (req, res) =>
   } catch (error) { errorResponse(res, error); }
 });
 
-router.post('/accounting-deliveries/:id/revoke', requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
+router.post('/accounting-deliveries/:id/revoke', payrollWriteLimiter, requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
   try {
     const currentActor = actor(req);
     const delivery = await PayrollDelivery.findOneAndUpdate(
@@ -192,7 +192,7 @@ router.get('/approval-policies', requireHRAdmin, async (req, res) => {
   catch (error) { errorResponse(res, error); }
 });
 
-router.post('/approval-policies', requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
+router.post('/approval-policies', payrollWriteLimiter, requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
   try {
     const currentActor = actor(req);
     if (req.body?.isDefault) await PayrollApprovalPolicy.updateMany({ organizationId: currentActor.organizationId, appliesTo: { $ne: 'template_runs' } }, { $set: { isDefault: false } });
@@ -201,7 +201,7 @@ router.post('/approval-policies', requireHRAdmin, requireOrganizationAdmin, asyn
   } catch (error) { errorResponse(res, error); }
 });
 
-router.put('/approval-policies/:id', requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
+router.put('/approval-policies/:id', payrollWriteLimiter, requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
   try {
     const currentActor = actor(req);
     if (req.body?.isDefault) await PayrollApprovalPolicy.updateMany({ organizationId: currentActor.organizationId, _id: { $ne: req.params.id }, appliesTo: { $ne: 'template_runs' } }, { $set: { isDefault: false } });
@@ -215,7 +215,7 @@ router.put('/approval-policies/:id', requireHRAdmin, requireOrganizationAdmin, a
   } catch (error) { errorResponse(res, error); }
 });
 
-router.delete('/approval-policies/:id', requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
+router.delete('/approval-policies/:id', payrollWriteLimiter, requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
   try {
     const policy = await PayrollApprovalPolicy.findOneAndUpdate(
       { _id: req.params.id, organizationId: actor(req).organizationId, isDefault: false, appliesTo: { $ne: 'template_runs' } },
@@ -231,14 +231,14 @@ router.get('/accounting-contacts', requireHRAdmin, async (req, res) => {
   catch (error) { errorResponse(res, error); }
 });
 
-router.post('/accounting-contacts', requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
+router.post('/accounting-contacts', payrollWriteLimiter, requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
   try {
     const currentActor = actor(req);
     res.status(201).json(await PayrollAccountingContact.create({ ...req.body, organizationId: currentActor.organizationId, createdBy: currentActor.userId, updatedBy: currentActor.userId }));
   } catch (error) { errorResponse(res, error); }
 });
 
-router.put('/accounting-contacts/:id', requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
+router.put('/accounting-contacts/:id', payrollWriteLimiter, requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
   try {
     const currentActor = actor(req);
     const contact = await PayrollAccountingContact.findOneAndUpdate(
@@ -251,7 +251,7 @@ router.put('/accounting-contacts/:id', requireHRAdmin, requireOrganizationAdmin,
   } catch (error) { errorResponse(res, error); }
 });
 
-router.delete('/accounting-contacts/:id', requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
+router.delete('/accounting-contacts/:id', payrollWriteLimiter, requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
   try {
     const contact = await PayrollAccountingContact.findOneAndUpdate(
       { _id: req.params.id, organizationId: actor(req).organizationId }, { $set: { active: false } }, { new: true }
@@ -261,7 +261,7 @@ router.delete('/accounting-contacts/:id', requireHRAdmin, requireOrganizationAdm
   } catch (error) { errorResponse(res, error); }
 });
 
-router.post('/accounting-contacts/:id/test', requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
+router.post('/accounting-contacts/:id/test', payrollWriteLimiter, requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
   try {
     const contact = await PayrollAccountingContact.findOne({ _id: req.params.id, organizationId: actor(req).organizationId, active: true });
     if (!contact) return res.status(404).json({ error: 'Active accounting contact not found.' });

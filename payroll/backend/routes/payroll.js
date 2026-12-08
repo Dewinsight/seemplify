@@ -72,7 +72,7 @@ const { emailService } = require('../services/emailService');
 const { requireLegacyEngine, requireRetractableAfterSwitch, createLegacyRun, insertRun, legacyPayFingerprint } = require('../services/payrollEngine');
 const { IN_FLIGHT_LEGACY_RUN_STATUSES } = require('../services/legacyPayrollMapping');
 // Legacy /runs writes read the database in their guards and handlers (CodeQL js/missing-rate-limiting).
-const { payrollWriteLimiter } = require('../middleware/rateLimiter');
+const { payrollProfileWriteLimiter, payrollWriteLimiter } = require('../middleware/rateLimiter');
 
 const getUserInfo = (req) => ({
   userId: req.session?.user?.sub || req.session?.user?.id,
@@ -1175,7 +1175,7 @@ router.get('/profiles/:userId', requireHRAdmin, async (req, res) => {
  * POST /api/payroll/profiles/:userId/tax-preview
  * Preview tax and statutory calculations for the current profile form state
  */
-router.post('/profiles/:userId/tax-preview', requireHRAdmin, async (req, res) => {
+router.post('/profiles/:userId/tax-preview', payrollProfileWriteLimiter, requireHRAdmin, async (req, res) => {
   try {
     const { organizationId } = getUserInfo(req);
     const profile = await PayrollProfile.findOne({
@@ -1364,7 +1364,7 @@ router.post('/profiles/:userId/tax-preview', requireHRAdmin, async (req, res) =>
  * PUT /api/payroll/profiles/:userId
  * Update user's payroll profile (HR Admin only)
  */
-router.put('/profiles/:userId', requireHRAdmin, async (req, res) => {
+router.put('/profiles/:userId', payrollProfileWriteLimiter, requireHRAdmin, async (req, res) => {
   try {
     const { organizationId, organizationName, userId: adminId, name: adminName } = getUserInfo(req);
     const accessToken = getIdpAccessToken(req);
@@ -1689,11 +1689,11 @@ async function syncPayrollProfileFromIdp(req, res) {
  * Initialize or refresh payroll configuration for an existing IDP member.
  * Body: { userId: "<idp_sub>" }
  */
-router.post('/profiles/sync-from-idp', requireHRAdmin, syncPayrollProfileFromIdp);
+router.post('/profiles/sync-from-idp', payrollProfileWriteLimiter, requireHRAdmin, syncPayrollProfileFromIdp);
 
 // Compatibility alias for already-deployed clients. It retains the same
 // IDP-membership verification and cannot create a payroll-only employee.
-router.post('/profiles/import-from-idp', requireHRAdmin, (req, res) => {
+router.post('/profiles/import-from-idp', payrollProfileWriteLimiter, requireHRAdmin, (req, res) => {
   res.set('Deprecation', 'true');
   res.set('Link', '</api/payroll/profiles/sync-from-idp>; rel="successor-version"');
   return syncPayrollProfileFromIdp(req, res);

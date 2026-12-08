@@ -40,10 +40,20 @@ function createPayrollWriteLimiter(options = {}) {
 // One shared budget for both payroll write routers.
 const payrollWriteLimiter = createPayrollWriteLimiter();
 
+// Payroll profile saves get their own, larger budget. The employees page loads up
+// to 1000 profiles and reconciles each one's payroll flags with its own
+// PUT /profiles/:userId, all at once, so a large organisation can send several
+// hundred saves on one page load. A separate store keeps that burst from using up
+// the run and cycle budget above, and the ceiling still stops scripted hammering.
+const PAYROLL_PROFILE_WRITE_MAX = 1200;
+const payrollProfileWriteLimiter = createPayrollWriteLimiter({ max: PAYROLL_PROFILE_WRITE_MAX });
+
 module.exports = {
   PAYROLL_WRITE_WINDOW_MS,
   PAYROLL_WRITE_MAX,
+  PAYROLL_PROFILE_WRITE_MAX,
   createPayrollWriteLimiter,
   payrollRateLimitKey,
+  payrollProfileWriteLimiter,
   payrollWriteLimiter,
 };
