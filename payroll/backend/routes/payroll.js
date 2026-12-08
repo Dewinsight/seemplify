@@ -4,6 +4,7 @@ const axios = require('axios');
 const PayrollRun = require('../models/PayrollRun');
 const Payslip = require('../models/Payslip');
 const PayrollProfile = require('../models/PayrollProfile');
+const PayrollEngineSetting = require('../models/PayrollEngineSetting');
 const CompensationRequest = require('../models/CompensationRequest');
 const PayrollEngineService = require('../services/PayrollEngineService');
 const taxService = require('../services/TaxCalculationService');
@@ -67,6 +68,10 @@ const { requireAuth, requireHRAdmin, requireManager, requirePermission } = requi
 const { emailService } = require('../services/emailService');
 
 // Helper to get user info from session
+// SS-16 phase 6: legacy run writes are refused once the organization is on Pay Templates.
+const { requireLegacyEngine, requireRetractableAfterSwitch, createLegacyRun, insertRun, legacyPayFingerprint } = require('../services/payrollEngine');
+const { IN_FLIGHT_LEGACY_RUN_STATUSES } = require('../services/legacyPayrollMapping');
+
 const getUserInfo = (req) => ({
   userId: req.session?.user?.sub || req.session?.user?.id,
   organizationId: req.currentOrganization?.id || req.session?.currentOrganizationId,
@@ -1390,20 +1395,8 @@ router.put('/profiles/:userId', requireHRAdmin, async (req, res) => {
     const normalizedBasicSalary = Math.max(0, toNumber(basicSalary, 0));
     let syncedMember = null;
 
-    if (idpProfileSync !== undefined) {
-      if (!accessToken) {
-        return res.status(502).json({ error: 'Identity Provider sync is currently unavailable' });
-      }
-
-      try {
-        syncedMember = await updateIdpMemberPayrollSync(accessToken, organizationId, req.params.userId, idpProfileSync);
-      } catch (syncErr) {
-        console.error('Update IDP Member Payroll Sync Error:', syncErr?.response?.data || syncErr.message || syncErr);
-        const statusCode = isIdpUpstreamAuthFailure(syncErr) ? 502 : (syncErr?.response?.status || 500);
-        return res.status(statusCode).json({
-          error: getIdpProxyErrorMessage(syncErr, 'Failed to update employee profile in Identity Provider')
-        });
-      }
+    if (idpProfileSync !== undefined && !accessToken) {
+      return res.status(502).json({ error: 'Identity Provider sync is currently unavailable' });
     }
 
     let profile = await PayrollProfile.findOne({
@@ -1414,6 +1407,7 @@ router.put('/profiles/:userId', requireHRAdmin, async (req, res) => {
     if (!profile) {
       return res.status(404).json({ error: 'Profile not found' });
     }
+    const payBefore = legacyPayFingerprint(profile);
 
     // Track salary changes
     if (basicSalary !== undefined) {
@@ -1502,10 +1496,40 @@ router.put('/profiles/:userId', requireHRAdmin, async (req, res) => {
     if (taxAssignment !== undefined) {
       profile.taxAssignment = { ...(profile.taxAssignment?.toObject?.() || profile.taxAssignment || {}), ...(taxAssignment || {}) };
     }
+    profile.payrollFlags = normalizePayrollFlagsPayload(payrollFlags, profile.basicSalary, profile.payrollFlags, profile.workTerms);
+
+    // Delta reviews N-4, S-A, S-B, S-D: once this organisation has switched to
+    // Pay templates, the salary profile's pay is history that template payroll
+    // never reads. Refuse a change to what it pays (the mapping's pay view, so
+    // the editor saving the same pay back is not a change) rather than accept
+    // one that pays nothing; other fields (bank, employer, notes) still save.
+    // Only an explicit switch counts, not the default rule for an
+    // organisation without an engine setting. Checked before the Identity
+    // sync, so a refused save changes nothing anywhere.
+    const idpTaxId = String(idpProfileSync?.taxInfo?.taxId || '').trim();
+    const edited = profile.toObject({ depopulate: true });
+    const payAfter = legacyPayFingerprint(idpTaxId ? { ...edited, taxConfig: { ...(edited.taxConfig || {}), taxId: idpTaxId } } : edited);
+    if (payAfter !== payBefore && (await PayrollEngineSetting.findOne({ organizationId }).select('engine').lean())?.engine === 'templates') {
+      return res.status(409).json({
+        error: "This organisation pays from Pay templates now. Change this employee's pay in Pay setup; the salary profile's pay fields are kept as history and are not used.",
+        code: 'PAYROLL_PROFILE_PAY_ON_TEMPLATES',
+      });
+    }
+
+    if (idpProfileSync !== undefined) {
+      try {
+        syncedMember = await updateIdpMemberPayrollSync(accessToken, organizationId, req.params.userId, idpProfileSync);
+      } catch (syncErr) {
+        console.error('Update IDP Member Payroll Sync Error:', syncErr?.response?.data || syncErr.message || syncErr);
+        const statusCode = isIdpUpstreamAuthFailure(syncErr) ? 502 : (syncErr?.response?.status || 500);
+        return res.status(statusCode).json({
+          error: getIdpProxyErrorMessage(syncErr, 'Failed to update employee profile in Identity Provider')
+        });
+      }
+    }
     if (syncedMember) {
       applyPayrollSyncFromMember(profile, syncedMember, { importLegacyBanking: bankAccounts === undefined });
     }
-    profile.payrollFlags = normalizePayrollFlagsPayload(payrollFlags, profile.basicSalary, profile.payrollFlags, profile.workTerms);
 
     const automationResult = await payrollCountryAutomationService.reconcileProfile(profile, organizationId, {
       countryHint: taxAssignment?.workCountryCode
@@ -1888,7 +1912,7 @@ router.get('/runs/:id', requireHRAdmin, async (req, res) => {
  * POST /api/payroll/runs
  * Create and process a new payroll run
  */
-router.post('/runs', requireHRAdmin, async (req, res) => {
+router.post('/runs', requireHRAdmin, requireLegacyEngine, async (req, res) => {
   let createdRun = null;
   try {
     const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
@@ -2018,7 +2042,10 @@ router.post('/runs', requireHRAdmin, async (req, res) => {
       createdByName: adminName
     });
 
-    await run.save();
+    // SS-16 phase 6 (review S1): the insert is conditional on the engine in
+    // its own write, so it cannot slip in beside a switch.
+    // insertRun: a fresh insert on each transaction attempt (delta review NN3).
+    await createLegacyRun(organizationId, insertRun(run));
     createdRun = run;
 
     // =====================================================
@@ -2088,7 +2115,9 @@ async function refuseTemplateRun(req, res, next) {
       return res.status(400).json({ error: 'That is not a payroll run id.', code: 'INVALID_RUN_ID' });
     }
     const run = await PayrollRun.findOne({ _id: req.params.id, organizationId }).select('engine').lean();
-    if (run?.engine === 'templates') {
+    // A run that does not exist (or is another organisation's) is 404, before the engine check (QA ph6 N4).
+    if (!run) return res.status(404).json({ error: 'Payroll run not found' });
+    if (run.engine === 'templates') {
       return res.status(409).json({
         error: 'This run uses pay templates. Open it from Payroll runs or Payroll approvals.',
         code: 'PAY_RUN_TEMPLATE_ENGINE',
@@ -2107,7 +2136,7 @@ async function refuseTemplateRun(req, res, next) {
  * This exists because payroll profiles/requests often change after an initial calculation.
  * Allowed only before submission for approval.
  */
-router.post('/runs/:id/recalculate', requireHRAdmin, refuseTemplateRun, async (req, res) => {
+router.post('/runs/:id/recalculate', requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
   let run = null;
   try {
     const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
@@ -2156,7 +2185,7 @@ router.post('/runs/:id/recalculate', requireHRAdmin, refuseTemplateRun, async (r
  * PUT /api/payroll/runs/:id/work-inputs
  * Revise period work records and immediately recalculate draft payroll.
  */
-router.put('/runs/:id/work-inputs', requireHRAdmin, refuseTemplateRun, async (req, res) => {
+router.put('/runs/:id/work-inputs', requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
     const run = await PayrollRun.findOne({ _id: req.params.id, organizationId });
@@ -2198,7 +2227,7 @@ router.put('/runs/:id/work-inputs', requireHRAdmin, refuseTemplateRun, async (re
  * POST /api/payroll/runs/:id/submit-for-approval
  * Submit payroll run for approval
  */
-router.post('/runs/:id/submit-for-approval', requireHRAdmin, refuseTemplateRun, async (req, res) => {
+router.post('/runs/:id/submit-for-approval', requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
 
@@ -2257,7 +2286,7 @@ router.post('/runs/:id/submit-for-approval', requireHRAdmin, refuseTemplateRun, 
  * POST /api/payroll/runs/:id/approve
  * Approve payroll run
  */
-router.post('/runs/:id/approve', requireHRAdmin, refuseTemplateRun, async (req, res) => {
+router.post('/runs/:id/approve', requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
 
@@ -2446,7 +2475,7 @@ async function finalizePayrollRun(runId, organizationId, adminId, adminName, com
  * POST /api/payroll/runs/:id/finalize
  * Finalize/export payroll run (HR Admin only)
  */
-router.post('/runs/:id/finalize', requireHRAdmin, refuseTemplateRun, async (req, res) => {
+router.post('/runs/:id/finalize', requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName } = getUserInfo(req);
     const run = await finalizePayrollRun(req.params.id, organizationId, adminId, adminName, req.body?.comments);
@@ -2465,7 +2494,7 @@ router.post('/runs/:id/finalize', requireHRAdmin, refuseTemplateRun, async (req,
  * POST /api/payroll/runs/:id/process-payment
  * Legacy alias for finalize (no actual payout processing)
  */
-router.post('/runs/:id/process-payment', requireHRAdmin, refuseTemplateRun, async (req, res) => {
+router.post('/runs/:id/process-payment', requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName } = getUserInfo(req);
     const run = await finalizePayrollRun(req.params.id, organizationId, adminId, adminName, req.body?.comments);
@@ -2486,7 +2515,7 @@ router.post('/runs/:id/process-payment', requireHRAdmin, refuseTemplateRun, asyn
  *
  * Restricted to organization owner/admin only.
  */
-router.post('/runs/:id/retract', requireOrganizationAdminOnly, refuseTemplateRun, async (req, res) => {
+router.post('/runs/:id/retract', requireOrganizationAdminOnly, refuseTemplateRun, requireRetractableAfterSwitch(PayrollRun, IN_FLIGHT_LEGACY_RUN_STATUSES), async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName } = getUserInfo(req);
     const result = await retractPayrollRun(

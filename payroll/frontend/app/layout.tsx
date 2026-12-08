@@ -37,6 +37,7 @@ import {
   ChevronRight,
   Contact,
   FileStack,
+  ArrowRightLeft,
 } from 'lucide-react';
 
 function cn(...classes: (string | boolean | undefined)[]) {
@@ -264,7 +265,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       items: [
         { name: 'Pay Templates', href: '/admin/settings/pay-templates', icon: FileStack },
         { name: 'Legal Employers', href: '/admin/settings/employer-entities', icon: Building2 },
-        { name: 'Tax Rules', href: '/admin/settings/tax', icon: Calculator },
+        { name: 'Move to Pay templates', href: '/admin/settings/payroll-engine', icon: ArrowRightLeft },
+        { name: 'Tax Rules (legacy)', href: '/admin/settings/tax', icon: Calculator },
         { name: 'Currencies', href: '/admin/currencies', icon: Coins },
       ],
     },

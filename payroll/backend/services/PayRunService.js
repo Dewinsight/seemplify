@@ -41,6 +41,7 @@ const paySetupService = require('./PaySetupService');
 const policyService = require('./PayRunApprovalPolicyService');
 const retractionService = require('./PayrollRetractionService');
 const { bankOf, accountProblem } = require('./payRunOutputs');
+const { resolveEngine } = require('./payrollEngine');
 
 const { minorToString } = engineInternal;
 const {
@@ -236,6 +237,21 @@ function readPeriod(body) {
  * POST / { year, month, paymentDate?, templateIds }: a draft run. One live
  * run per template and period (409 PAY_RUN_EXISTS names the existing run).
  */
+/**
+ * A template the legacy migration made pays nobody through a template run
+ * until the organization switches (SS-16 phase 6, review B2): before the
+ * switch its employees are still paid by legacy runs, so a template run
+ * would pay them twice.
+ */
+async function assertNotMigrationPending(organizationId, templates, session) {
+  const migrated = templates.find((template) => template.migrationSourceKey);
+  if (!migrated) return;
+  const { engine } = await resolveEngine(organizationId, { session });
+  if (engine === 'templates') return;
+  throw new PayRunError(409, 'PAY_TEMPLATE_MIGRATION_PENDING',
+    `“${migrated.name}” was made by the move to Pay templates. Its employees are paid by salary-profile runs until the organisation owner switches payroll to Pay templates.`);
+}
+
 async function createRun(organizationId, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
   deadline.kind = deadline.kind || 'payRun';
   const period = readPeriod(body);
@@ -248,6 +264,7 @@ async function createRun(organizationId, body = {}, actor = {}, { deadline = wri
       }
       const archived = templates.find((template) => template.status !== 'active');
       if (archived) throw new PayRunError(409, 'PAY_TEMPLATE_ARCHIVED', `“${archived.name}” is archived, so it can’t be run.`);
+      await assertNotMigrationPending(organizationId, templates, session);
       const currencies = [...new Set(templates.map((template) => template.currency))];
       if (currencies.length > 1) {
         throw invalid([{ path: 'templateIds', field: 'templateIds', code: 'MIXED_CURRENCY', message: 'Choose pay templates that pay in the same currency, or run them separately.' }]);
@@ -544,6 +561,7 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
   if (templates.length !== templateIds.length) {
     throw new PayRunError(409, 'PAY_TEMPLATE_GONE', 'A pay template of this run was deleted. Cancel this run and create a new one.');
   }
+  await assertNotMigrationPending(organizationId, templates, session);
   const templatesById = new Map(templates.map((template) => [String(template._id), template]));
   const profiles = await PayrollProfile.find({
     organizationId,

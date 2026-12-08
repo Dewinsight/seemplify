@@ -436,6 +436,17 @@ const UNAVAILABLE_MESSAGES = {
     notSaved: 'The payroll database did not answer in time, so the payroll run was not changed. Reload it and try again.',
     unknown: 'We could not confirm whether the payroll run changed. Reload it to check before trying again.',
   },
+  // SS-16 phase 6: moving from legacy payroll to Pay Templates. A step can
+  // save part of its work (a template, a batch of employees) before it stops,
+  // and every step is safe to run again, so both outcomes say the same.
+  migration: {
+    notSaved: 'The payroll database did not answer in time, so this step stopped. Anything it had already saved is kept. Run the step again to continue.',
+    unknown: 'The payroll database did not answer in time, so this step stopped. Anything it had already saved is kept. Run the step again to continue.',
+  },
+  engineSwitch: {
+    notSaved: 'The payroll database did not answer in time, so the organisation was not switched. Try again in a moment.',
+    unknown: 'We could not confirm whether the organisation was switched. Reload this page to check before trying again.',
+  },
   // The pay run approval settings.
   payRunPolicy: {
     notSaved: 'The payroll database did not answer in time, so the approval settings were not saved. Try again in a moment.',
@@ -556,7 +567,7 @@ function blankTemplate() {
  * Create from `{ starter: 'ng-standard', name? }`, from a blank template
  * (`{ starter: 'blank' }` or no starter), or from a full body.
  */
-async function create(organizationId, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
+async function create(organizationId, body = {}, actor = {}, { deadline = writeDeadline(), migrationSourceKey = undefined } = {}) {
   let content;
   if (body.starter && body.starter !== 'blank') {
     const starter = STARTER_TEMPLATES[body.starter];
@@ -578,6 +589,8 @@ async function create(organizationId, body = {}, actor = {}, { deadline = writeD
     status: 'active',
     createdBy: actor.userId || null,
     updatedBy: actor.userId || null,
+    // Only the legacy migration (SS-16 phase 6) passes this; never read from the body.
+    ...(migrationSourceKey ? { migrationSourceKey } : {}),
   });
   await saveTemplate(template, deadline);
   return serializeTemplate(template);

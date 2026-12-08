@@ -33,7 +33,8 @@ const PaySetupChangeSchema = new Schema({
   revision: { type: Number, required: true, min: 1 },
   source: {
     type: String,
-    enum: ['employee', 'unassign', 'bulk_assign', 'bulk_unassign', 'import'],
+    // legacy_migration / legacy_migration_abort: SS-16 phase 6, the move from the legacy salary profile.
+    enum: ['employee', 'unassign', 'bulk_assign', 'bulk_unassign', 'import', 'legacy_migration', 'legacy_migration_abort'],
     required: true,
   },
   action: { type: String, enum: ['assign', 'update', 'unassign'], required: true },
@@ -42,6 +43,9 @@ const PaySetupChangeSchema = new Schema({
   templateVersion: { type: Number, default: null },
   changes: { type: [ChangeSchema], default: [] },
   actorId: { type: String, default: null },
+  // legacy_migration only (SS-16 phase 6, delta review NB1): hashes of the legacy salary
+  // profile and of each input mapped from it at apply. Hashes only, never values.
+  legacySource: { type: Schema.Types.Mixed, default: undefined },
 }, {
   timestamps: { createdAt: true, updatedAt: false },
   minimize: false,

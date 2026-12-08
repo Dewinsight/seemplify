@@ -484,6 +484,33 @@ const guides: RouteGuideMatcher[] = [
     },
   },
   {
+    pattern: /^\/admin\/settings\/payroll-engine$/,
+    guide: {
+      id: 'admin-payroll-engine',
+      title: 'Move to Pay Templates Guide',
+      audience: 'Organisation owners',
+      summary: 'Moves payroll from salary profiles and tax rules to pay templates. Past legacy runs and payslips are never changed, and nothing switches until you say so.',
+      steps: [
+        'Run the dry run. It shows the templates and employee setups it would make, and checks them against your last paid legacy run. It changes nothing.',
+        'Apply. Templates are made and employees are moved onto them. Legacy payroll keeps working. Apply again if some employees are left.',
+        'Reconcile. Each employee is paid on the template for your last locked legacy month and compared to the kobo: net pay, PAYE and employer cost.',
+        'Finish or cancel any unfinished legacy run, then switch. The switch cannot be undone.',
+      ],
+      checks: [
+        'The reconciliation says it reconciles, with no differences listed.',
+        'No employee is left without a template.',
+      ],
+      tips: [
+        'If something does not match, fix the template or the employee setup and reconcile again, or undo the migration and start over.',
+        'Only the organisation owner can run these steps. HR can follow progress on this page.',
+      ],
+      related: [
+        { href: '/admin/settings/pay-templates', label: 'Pay templates' },
+        { href: '/admin/runs', label: 'Payroll runs' },
+      ],
+    },
+  },
+  {
     pattern: /^\/admin\/settings\/tax$/,
     guide: {
       id: 'admin-tax-settings',

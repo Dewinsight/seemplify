@@ -1158,5 +1158,7 @@ module.exports = {
     planImport, planHashOf, fileHashOf, assignmentStatus, inTransaction, unavailable,
     // Shared with PayRunService (SS-16 phase 4): one write contract.
     readBefore, isUnavailable, writeDeadline, toObjectId, touchGuards, templateInputs, plainInputs, plainOpening,
+    // Shared with PayrollMigrationService (SS-16 phase 6): the same assignment rules and history.
+    planProfileChange, applyUpdates, changeRecord, unassignRecord, revisionFilter, PROFILE_FIELDS,
   },
 };
