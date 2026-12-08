@@ -7,6 +7,8 @@ const deliveryService = require('../services/PayrollAccountingDeliveryService');
 const employerEntityService = require('../services/PayrollEmployerEntityService');
 const { emailService } = require('../services/emailService');
 const { requireHRAdmin } = require('../middleware/rbac');
+// Cycle writes read the database in their guards and handlers (CodeQL js/missing-rate-limiting).
+const { payrollWriteLimiter } = require('../middleware/rateLimiter');
 // SS-16 phase 6: no new legacy cycle work once the organization is on Pay Templates.
 const { requireLegacyEngine, requireOwnRecord, requireRetractableAfterSwitch } = require('../services/payrollEngine');
 const { IN_FLIGHT_CYCLE_STATUSES } = require('../services/legacyPayrollMapping');
@@ -63,7 +65,7 @@ router.post('/cycles/preflight', requireHRAdmin, async (req, res) => {
   catch (error) { errorResponse(res, error); }
 });
 
-router.post('/cycles', requireHRAdmin, requireLegacyEngine, async (req, res) => {
+router.post('/cycles', payrollWriteLimiter, requireHRAdmin, requireLegacyEngine, async (req, res) => {
   try {
     const result = await cycleService.create({ ...req.body, idempotencyKey: req.get('Idempotency-Key') || req.body?.idempotencyKey }, actor(req));
     res.status(result.idempotent ? 200 : 201).json({ success: true, ...result });
@@ -93,12 +95,12 @@ router.get('/cycles/:id', requireHRAdmin, async (req, res) => {
   } catch (error) { errorResponse(res, error); }
 });
 
-router.post('/cycles/:id/recalculate-failed', requireHRAdmin, ownCycle, requireLegacyEngine, async (req, res) => {
+router.post('/cycles/:id/recalculate-failed', payrollWriteLimiter, requireHRAdmin, ownCycle, requireLegacyEngine, async (req, res) => {
   try { res.json({ success: true, cycle: await cycleService.recalculateFailed(req.params.id, actor(req), req.body) }); }
   catch (error) { errorResponse(res, error); }
 });
 
-router.post('/cycles/:id/submit', requireHRAdmin, ownCycle, requireLegacyEngine, async (req, res) => {
+router.post('/cycles/:id/submit', payrollWriteLimiter, requireHRAdmin, ownCycle, requireLegacyEngine, async (req, res) => {
   try {
     const currentActor = actor(req);
     let cycle = await cycleService.submit(req.params.id, currentActor, req.body?.comments);
@@ -128,7 +130,7 @@ router.post('/cycles/:id/submit', requireHRAdmin, ownCycle, requireLegacyEngine,
   catch (error) { errorResponse(res, error); }
 });
 
-router.post('/cycles/:id/approve-and-release', requireHRAdmin, ownCycle, requireLegacyEngine, async (req, res) => {
+router.post('/cycles/:id/approve-and-release', payrollWriteLimiter, requireHRAdmin, ownCycle, requireLegacyEngine, async (req, res) => {
   try {
     const currentActor = actor(req);
     const result = await cycleService.approveAndRelease(
@@ -156,7 +158,7 @@ router.post('/cycles/:id/reject', requireHRAdmin, async (req, res) => {
   catch (error) { errorResponse(res, error); }
 });
 
-router.post('/cycles/:id/retract', requireHRAdmin, requireOrganizationAdmin, requireRetractableAfterSwitch(PayrollCycle, IN_FLIGHT_CYCLE_STATUSES), async (req, res) => {
+router.post('/cycles/:id/retract', payrollWriteLimiter, requireHRAdmin, requireOrganizationAdmin, requireRetractableAfterSwitch(PayrollCycle, IN_FLIGHT_CYCLE_STATUSES), async (req, res) => {
   try {
     res.json({ success: true, ...(await cycleService.retractChildren(req.params.id, actor(req), req.body?.runIds, req.body?.comments)) });
   } catch (error) { errorResponse(res, error); }

@@ -71,6 +71,8 @@ const { emailService } = require('../services/emailService');
 // SS-16 phase 6: legacy run writes are refused once the organization is on Pay Templates.
 const { requireLegacyEngine, requireRetractableAfterSwitch, createLegacyRun, insertRun, legacyPayFingerprint } = require('../services/payrollEngine');
 const { IN_FLIGHT_LEGACY_RUN_STATUSES } = require('../services/legacyPayrollMapping');
+// Legacy /runs writes read the database in their guards and handlers (CodeQL js/missing-rate-limiting).
+const { payrollWriteLimiter } = require('../middleware/rateLimiter');
 
 const getUserInfo = (req) => ({
   userId: req.session?.user?.sub || req.session?.user?.id,
@@ -1912,7 +1914,7 @@ router.get('/runs/:id', requireHRAdmin, async (req, res) => {
  * POST /api/payroll/runs
  * Create and process a new payroll run
  */
-router.post('/runs', requireHRAdmin, requireLegacyEngine, async (req, res) => {
+router.post('/runs', payrollWriteLimiter, requireHRAdmin, requireLegacyEngine, async (req, res) => {
   let createdRun = null;
   try {
     const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
@@ -2136,7 +2138,7 @@ async function refuseTemplateRun(req, res, next) {
  * This exists because payroll profiles/requests often change after an initial calculation.
  * Allowed only before submission for approval.
  */
-router.post('/runs/:id/recalculate', requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
+router.post('/runs/:id/recalculate', payrollWriteLimiter, requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
   let run = null;
   try {
     const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
@@ -2185,7 +2187,7 @@ router.post('/runs/:id/recalculate', requireHRAdmin, refuseTemplateRun, requireL
  * PUT /api/payroll/runs/:id/work-inputs
  * Revise period work records and immediately recalculate draft payroll.
  */
-router.put('/runs/:id/work-inputs', requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
+router.put('/runs/:id/work-inputs', payrollWriteLimiter, requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
     const run = await PayrollRun.findOne({ _id: req.params.id, organizationId });
@@ -2227,7 +2229,7 @@ router.put('/runs/:id/work-inputs', requireHRAdmin, refuseTemplateRun, requireLe
  * POST /api/payroll/runs/:id/submit-for-approval
  * Submit payroll run for approval
  */
-router.post('/runs/:id/submit-for-approval', requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
+router.post('/runs/:id/submit-for-approval', payrollWriteLimiter, requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
 
@@ -2286,7 +2288,7 @@ router.post('/runs/:id/submit-for-approval', requireHRAdmin, refuseTemplateRun, 
  * POST /api/payroll/runs/:id/approve
  * Approve payroll run
  */
-router.post('/runs/:id/approve', requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
+router.post('/runs/:id/approve', payrollWriteLimiter, requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
 
@@ -2475,7 +2477,7 @@ async function finalizePayrollRun(runId, organizationId, adminId, adminName, com
  * POST /api/payroll/runs/:id/finalize
  * Finalize/export payroll run (HR Admin only)
  */
-router.post('/runs/:id/finalize', requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
+router.post('/runs/:id/finalize', payrollWriteLimiter, requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName } = getUserInfo(req);
     const run = await finalizePayrollRun(req.params.id, organizationId, adminId, adminName, req.body?.comments);
@@ -2494,7 +2496,7 @@ router.post('/runs/:id/finalize', requireHRAdmin, refuseTemplateRun, requireLega
  * POST /api/payroll/runs/:id/process-payment
  * Legacy alias for finalize (no actual payout processing)
  */
-router.post('/runs/:id/process-payment', requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
+router.post('/runs/:id/process-payment', payrollWriteLimiter, requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName } = getUserInfo(req);
     const run = await finalizePayrollRun(req.params.id, organizationId, adminId, adminName, req.body?.comments);
@@ -2515,7 +2517,7 @@ router.post('/runs/:id/process-payment', requireHRAdmin, refuseTemplateRun, requ
  *
  * Restricted to organization owner/admin only.
  */
-router.post('/runs/:id/retract', requireOrganizationAdminOnly, refuseTemplateRun, requireRetractableAfterSwitch(PayrollRun, IN_FLIGHT_LEGACY_RUN_STATUSES), async (req, res) => {
+router.post('/runs/:id/retract', payrollWriteLimiter, requireOrganizationAdminOnly, refuseTemplateRun, requireRetractableAfterSwitch(PayrollRun, IN_FLIGHT_LEGACY_RUN_STATUSES), async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName } = getUserInfo(req);
     const result = await retractPayrollRun(
