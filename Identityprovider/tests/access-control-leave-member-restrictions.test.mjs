@@ -517,3 +517,33 @@ test('deleting an inactive override brings the global role back, so no products 
   assert.ok(!('appIds' in events[0]))
   assert.ok(leaveWouldSignOut(events[0]))
 })
+
+// QA m1: a pre-v7 build sharing the database rewrites the version to 6 while
+// the roles stay restricted. Re-marking it v7 must have no side effects.
+test('re-marking a downgraded policy as v7 sends no webhook, no claims bump and no audit', async (t) => {
+  t.mock.method(console, 'warn', () => {})
+  const first = { schemaVersion: 6, revision: 30, roles: v6Roles(), async save() { return this } }
+  t.mock.method(AccessControlPolicy, 'findOne', async () => first)
+  let invalidations = 0
+  t.mock.method(Account, 'updateMany', async () => { invalidations += 1; return { modifiedCount: 1 } })
+  const audits = []
+  t.mock.method(AccessControlAuditEvent, 'create', async (doc) => { audits.push(doc); return doc })
+  let organizationLookups = 0
+  t.mock.method(Organization, 'find', () => { organizationLookups += 1; return { select: () => ({ lean: async () => [{ _id: 'org-synthetic-a' }] }) } })
+  const migrated = await getOrCreateGlobalAccessPolicy()
+  await waitForSchemaMigrationFanout()
+  assert.equal(migrated.schemaVersion, 7)
+  assert.deepEqual([invalidations, audits.length, organizationLookups], [1, 1, 1], 'the real migration has its side effects once')
+
+  // What a v6 build does to a v7 policy: version 7 -> 6, revision +1, roles kept.
+  migrated.schemaVersion = 6
+  migrated.revision += 1
+  const restrictedRoles = structuredClone(migrated.roles)
+  const remarked = await getOrCreateGlobalAccessPolicy()
+  await waitForSchemaMigrationFanout()
+  assert.equal(remarked.schemaVersion, 7)
+  assert.equal(remarked.revision, 32, 'revision is not bumped again')
+  assert.deepEqual(remarked.roles, restrictedRoles)
+  assert.deepEqual([invalidations, audits.length, organizationLookups], [1, 1, 1], 'no second claims bump, audit or sign-out wave')
+  assert.ok(console.warn.mock.calls.some(call => /nothing to migrate/.test(String(call.arguments[0]))))
+})

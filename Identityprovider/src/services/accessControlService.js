@@ -472,6 +472,25 @@ export async function getOrCreateGlobalAccessPolicy() {
       mergedRoles = upgradeLeaveMemberRestrictions(mergedRoles)
       leaveRemovals = describeLeaveMemberRestrictionRemovals(beforeLeave, mergedRoles)
     }
+    // A pre-v7 build that shares this database rewrites the version to 6
+    // while leaving the roles restricted. Re-marking that policy as v7 removes
+    // nothing, so it must not bump claims, write an audit event or send a
+    // sign-out wave: otherwise two builds on one database would sign every
+    // organization out of Leave on every flip.
+    const nothingToMigrate = schemaUpgrade && persistedVersion >= 6 &&
+      mergedRoles.length === policy.roles.length &&
+      Object.keys(leaveRemovals || {}).length === 0
+    if (nothingToMigrate) {
+      policy.schemaVersion = ACCESS_CONTROL_SCHEMA_VERSION
+      try {
+        await policy.save()
+      } catch (error) {
+        if (error?.name === 'VersionError') continue
+        throw error
+      }
+      console.warn(`Access-control policy was at schema v${persistedVersion} with nothing to migrate; re-marked v${ACCESS_CONTROL_SCHEMA_VERSION} without side effects. An older IdP build may be using this database.`)
+      return policy
+    }
     if (mergedRoles.length !== policy.roles.length || schemaUpgrade) {
       const fromVersion = persistedVersion
       policy.roles = mergedRoles

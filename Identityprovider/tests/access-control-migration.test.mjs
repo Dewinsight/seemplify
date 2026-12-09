@@ -55,8 +55,13 @@ test('concurrent schema migration reloads winner instead of exposing VersionErro
 test('migration conflict reload preserves the concurrently changed custom role', async (t) => {
   const custom = { key: 'custom_assessor', name: 'Concurrent custom assessor', description: '', grants: [{ appId: 'performance-management', permissions: ['competency.assessment.edit'] }], denies: [], locked: false }
   let reads = 0, saves = 0
-  const fresh = { schemaVersion: ACCESS_CONTROL_SCHEMA_VERSION - 1, revision: 15, roles: [...DEFAULT_ACCESS_ROLES, custom], async save() { saves += 1; return this } }
-  t.mock.method(AccessControlPolicy, 'findOne', async () => ++reads === 1 ? { schemaVersion: ACCESS_CONTROL_SCHEMA_VERSION - 1, revision: 14, roles: DEFAULT_ACCESS_ROLES, async save() { const error = new Error('Concurrent role edit'); error.name = 'VersionError'; throw error } } : fresh)
+  // A genuine pre-v7 policy (staff still hold a Leave admin permission), so the
+  // reload exercises a real migration rather than a no-op re-mark.
+  const preV7Roles = () => structuredClone(DEFAULT_ACCESS_ROLES).map(role => role.key === 'employee'
+    ? { ...role, grants: [...role.grants, { appId: 'leave-management', permissions: ['manage_policies'] }] }
+    : role)
+  const fresh = { schemaVersion: ACCESS_CONTROL_SCHEMA_VERSION - 1, revision: 15, roles: [...preV7Roles(), custom], async save() { saves += 1; return this } }
+  t.mock.method(AccessControlPolicy, 'findOne', async () => ++reads === 1 ? { schemaVersion: ACCESS_CONTROL_SCHEMA_VERSION - 1, revision: 14, roles: preV7Roles(), async save() { const error = new Error('Concurrent role edit'); error.name = 'VersionError'; throw error } } : fresh)
   t.mock.method(Account, 'updateMany', async () => ({ modifiedCount: 1 }))
   const result = await getOrCreateGlobalAccessPolicy()
   assert.equal(result.revision, 16)
