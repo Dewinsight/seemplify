@@ -5,6 +5,7 @@ import { AccessControlAuditEvent } from '../models/AccessControlAuditEvent.js'
 import {
   ACCESS_CONTROL_SCHEMA_VERSION,
   DEFAULT_ACCESS_ROLES,
+  LEAVE_MEMBER_RESTRICTED_PERMISSIONS,
   PRODUCT_PERMISSION_CATALOG,
   getKnownAppIds,
   getKnownPermissionIds,
@@ -199,6 +200,41 @@ export function upgradeManagerCyclePermission(roles) {
   })
 }
 
+// Built-in roles whose Leave defaults came from memberGrants, which held every
+// Leave permission before schema v7.
+const LEAVE_MEMBER_ROLE_KEYS = Object.freeze([
+  'employee', 'recruiter', 'interviewer', 'line_manager', 'team_lead', 'department_head'
+])
+const LEAVE_MANAGER_ROLE_KEYS = new Set(['line_manager', 'team_lead', 'department_head'])
+
+// v7 removes only the Leave over-grant. It is targeted, not a product refresh:
+// every other Leave id, every deny, custom roles, organization overrides and
+// member grants are left as persisted. A manager role gets approve_leaves back
+// only if it held it before, so a deliberate global removal stays removed.
+export function upgradeLeaveMemberRestrictions(roles) {
+  const restricted = new Set(LEAVE_MEMBER_RESTRICTED_PERMISSIONS)
+  return roles.map(role => {
+    const result = cloneRole(role)
+    if (!result.locked || !LEAVE_MEMBER_ROLE_KEYS.includes(result.key)) return result
+    const leaveRows = result.grants.filter(row => row.appId === 'leave-management')
+    if (!leaveRows.length) return result
+    const heldApprove = leaveRows.some(row => (row.permissions || []).includes('approve_leaves'))
+    const grants = []
+    for (const row of result.grants) {
+      if (row.appId !== 'leave-management') { grants.push(row); continue }
+      const permissions = (row.permissions || []).filter(id => !restricted.has(id))
+      if (permissions.length) grants.push({ ...row, permissions })
+    }
+    if (heldApprove && LEAVE_MANAGER_ROLE_KEYS.has(result.key)) {
+      const row = grants.find(entry => entry.appId === 'leave-management')
+      if (row) row.permissions = uniqueStrings([...row.permissions, 'approve_leaves'])
+      else grants.push({ appId: 'leave-management', permissions: ['approve_leaves'] })
+    }
+    result.grants = grants
+    return result
+  })
+}
+
 export function mergeDefaultRoles(existingRoles = [], { refreshLocked = false, refreshAppIds = null } = {}) {
   const roles = (existingRoles || []).map((role) => cloneRole(role.toObject ? role.toObject() : role))
   for (const defaultRole of DEFAULT_ACCESS_ROLES) {
@@ -268,6 +304,8 @@ export async function getOrCreateGlobalAccessPolicy() {
     // v6 adds only the requested manager cycle grant. Preserve all persisted
     // product policies, deliberate denies, custom roles and role metadata.
     if (schemaUpgrade && policy.schemaVersion < 6) mergedRoles = upgradeManagerCyclePermission(mergedRoles)
+    // v7 removes the Leave administration over-grant from member-based roles.
+    if (schemaUpgrade && policy.schemaVersion < 7) mergedRoles = upgradeLeaveMemberRestrictions(mergedRoles)
     if (mergedRoles.length !== policy.roles.length || schemaUpgrade) {
       policy.roles = mergedRoles
       policy.schemaVersion = ACCESS_CONTROL_SCHEMA_VERSION

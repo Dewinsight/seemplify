@@ -18,7 +18,7 @@ test('schema five upgrade adds only manager cycle setup and preserves deliberate
   t.mock.method(Account, 'updateMany', async () => { invalidations++; return { modifiedCount: 1 } })
   const result = await getOrCreateGlobalAccessPolicy()
   const updated = result.roles.find(role => role.key === 'line_manager')
-  assert.equal(result.schemaVersion, 6)
+  assert.equal(result.schemaVersion, ACCESS_CONTROL_SCHEMA_VERSION)
   assert.equal(result.revision, 13)
   assert.deepEqual(updated.grants[0].permissions, ['review:conduct:direct_reports', 'competency.cycle.manage'])
   assert.deepEqual(updated.grants[1], manager.grants[1])
@@ -98,7 +98,7 @@ test('schema four Performance overgrants are removed by locked-role refresh and 
     return { modifiedCount: 3 }
   })
   const migrated = await getOrCreateGlobalAccessPolicy()
-  assert.equal(migrated.schemaVersion, 6)
+  assert.equal(migrated.schemaVersion, ACCESS_CONTROL_SCHEMA_VERSION)
   assert.equal(migrated.revision, 24)
   const employee = migrated.roles.find(role => role.key === 'employee')
   const performance = employee.grants.find(row => row.appId === 'performance-management').permissions
