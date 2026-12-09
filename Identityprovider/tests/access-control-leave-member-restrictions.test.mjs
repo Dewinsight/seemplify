@@ -14,9 +14,15 @@ import {
   getKnownPermissionIds
 } from '../src/config/accessControlCatalog.js'
 import {
+  changedPermissionAppIds,
+  deleteOrganizationRoleOverride,
   getOrCreateGlobalAccessPolicy,
+  saveGlobalRole,
+  saveMemberAccessControl,
+  saveOrganizationRoleOverride,
   resolveOrganizationAuthorization,
-  upgradeLeaveMemberRestrictions
+  upgradeLeaveMemberRestrictions,
+  waitForSchemaMigrationFanout
 } from '../src/services/accessControlService.js'
 
 // File-wide model-boundary defaults; individual tests override them.
@@ -219,8 +225,9 @@ test('the v7 migration notifies every active organization so products drop cache
   process.env.IDP_WEBHOOK_SECRET = 'idp-leave-v7-migration-test-secret-32chars'
   const bodies = []
   global.fetch = async (url, init) => {
-    bodies.push({ url: String(url), payload: JSON.parse(init.body) })
-    return new Response('{"received":true}', { status: 202, headers: { 'content-type': 'application/json' } })
+    const payload = JSON.parse(init.body)
+    bodies.push({ url: String(url), payload })
+    return new Response(JSON.stringify({ received: true, event: payload.event, eventId: payload.eventId }), { status: 202, headers: { 'content-type': 'application/json' } })
   }
   try {
     t.mock.method(Organization, 'find', (filter) => {
@@ -229,12 +236,18 @@ test('the v7 migration notifies every active organization so products drop cache
     })
     t.mock.method(AccessControlPolicy, 'findOne', async () => ({ schemaVersion: 6, revision: 2, roles: v6Roles(), async save() { return this } }))
     t.mock.method(Account, 'updateMany', async () => ({ modifiedCount: 1 }))
-    await getOrCreateGlobalAccessPolicy()
+    let fanoutQueued = false
+    const policy = await getOrCreateGlobalAccessPolicy()
+    // The fan-out runs after the triggering request returns (review N2).
+    assert.equal(policy.schemaVersion, 7)
+    await waitForSchemaMigrationFanout().then(() => { fanoutQueued = true })
+    assert.ok(fanoutQueued)
     const leave = bodies.filter(body => body.payload.event === 'organization.access_control.updated' && /:5002\//.test(body.url))
     assert.equal(leave.length, 1, 'Leave receives the access-control event')
     assert.equal(leave[0].payload.data.organizationId, 'org-synthetic-a')
     assert.equal(leave[0].payload.data.source, 'global')
     assert.equal(leave[0].payload.data.action, 'schema.migrated')
+    assert.ok(!('appIds' in leave[0].payload.data), 'schema.migrated stays organization-wide')
   } finally {
     global.fetch = priorFetch
     if (priorSecret === undefined) delete process.env.IDP_WEBHOOK_SECRET
@@ -357,4 +370,99 @@ test('pre-deploy report lists only members who did Leave admin and lose it in v7
   const orgB = report.find(row => row.organizationId === 'org-b')
   assert.equal(orgB.hasHrManagerOrAdmin, false)
   assert.deepEqual(orgB.affectedActors.map(actor => [actor.email, actor.actions]), [['lead@example.test', 1]])
+})
+
+// Review N1: access-control webhooks say who and which products changed, so
+// Leave signs out only what the change can affect.
+async function captureAccessControlEvents(t, run) {
+  const priorSecret = process.env.IDP_WEBHOOK_SECRET
+  const priorFetch = global.fetch
+  process.env.IDP_WEBHOOK_SECRET = 'idp-leave-v7-scope-test-secret-32-chars'
+  const events = []
+  global.fetch = async (url, init) => {
+    const payload = JSON.parse(init.body)
+    if (/:5002\//.test(String(url)) && payload.event === 'organization.access_control.updated') events.push(payload.data)
+    return new Response(JSON.stringify({ received: true, event: payload.event, eventId: payload.eventId }), { status: 202, headers: { 'content-type': 'application/json' } })
+  }
+  t.mock.method(AccessControlPolicy, 'findOne', async () => ({ schemaVersion: 7, revision: 50, roles: structuredClone(DEFAULT_ACCESS_ROLES), async save() { return this } }))
+  t.mock.method(Account, 'updateMany', async () => ({ modifiedCount: 1 }))
+  t.mock.method(Account, 'findById', () => ({ select: () => ({ lean: async () => ({ sub: 'sub-synthetic-member' }) }) }))
+  t.mock.method(Organization, 'find', () => ({ select: () => ({ lean: async () => [{ _id: 'org-synthetic-a' }] }) }))
+  t.mock.method(Organization, 'updateMany', async () => ({ modifiedCount: 0 }))
+  try {
+    await run()
+  } finally {
+    global.fetch = priorFetch
+    if (priorSecret === undefined) delete process.env.IDP_WEBHOOK_SECRET
+    else process.env.IDP_WEBHOOK_SECRET = priorSecret
+  }
+  return events
+}
+
+const actor = { _id: '64b0000000000000000000ac', email: 'admin@example.test', sub: 'sub-admin' }
+const syntheticOrganization = (overrides = []) => ({
+  _id: 'org-synthetic-a', name: 'Synthetic A',
+  members: [{ account: '64b0000000000000000000a1', status: 'active', role: 'staff', accessControl: { roleKeys: [], grants: [], denies: [] } }],
+  accessControl: { revision: 4, roleOverrides: overrides },
+  async save() { return this }
+})
+
+test('changedPermissionAppIds reports only products whose grants or denies differ', () => {
+  assert.deepEqual(changedPermissionAppIds(
+    { grants: [{ appId: 'payroll-management', permissions: ['a'] }, { appId: LEAVE, permissions: ['view_own_leaves'] }], denies: [] },
+    { grants: [{ appId: 'payroll-management', permissions: ['a', 'b'] }, { appId: LEAVE, permissions: ['view_own_leaves'] }], denies: [{ appId: 'identity', permissions: ['x'] }] }
+  ), ['identity', 'payroll-management'])
+  assert.deepEqual(changedPermissionAppIds({ grants: [{ appId: LEAVE, permissions: ['a', 'b'] }] }, { grants: [{ appId: LEAVE, permissions: ['b', 'a'] }] }), [])
+})
+
+test('a member permission change is member-scoped with the subject and the changed products', async (t) => {
+  const organization = syntheticOrganization()
+  const events = await captureAccessControlEvents(t, () => saveMemberAccessControl({
+    organization, accountId: '64b0000000000000000000a1', actor,
+    input: { roleKeys: [], grants: [{ appId: 'payroll-management', permissions: ['payslip:view:own'] }], denies: [] }
+  }))
+  assert.equal(events.length, 1)
+  assert.equal(events[0].scope, 'member')
+  assert.equal(events[0].subject, 'sub-synthetic-member')
+  assert.deepEqual(events[0].appIds, ['payroll-management'])
+})
+
+test('a member role-key change is member-scoped but names no products (any may change)', async (t) => {
+  const organization = syntheticOrganization([{ roleKey: 'leave_coordinator', grants: [], denies: [], isActive: true }])
+  const events = await captureAccessControlEvents(t, () => saveMemberAccessControl({
+    organization, accountId: '64b0000000000000000000a1', actor, input: { roleKeys: ['leave_coordinator'], grants: [], denies: [] }
+  }))
+  assert.equal(events[0].scope, 'member')
+  assert.ok(!('appIds' in events[0]))
+})
+
+test('an organization override change names only the products it changed', async (t) => {
+  const organization = syntheticOrganization([{ roleKey: 'employee', grants: [{ appId: 'performance-management', permissions: ['okr:view:team'] }], denies: [], isActive: true }])
+  const events = await captureAccessControlEvents(t, () => saveOrganizationRoleOverride({
+    organization, actor,
+    input: { key: 'employee', grants: [{ appId: 'performance-management', permissions: ['okr:view:team'] }, { appId: LEAVE, permissions: ['manage_policies'] }], denies: [] }
+  }))
+  assert.equal(events[0].scope, 'organization')
+  assert.deepEqual(events[0].appIds, [LEAVE])
+})
+
+test('removing an override that members were assigned is organization-wide for every product', async (t) => {
+  const organization = syntheticOrganization([{ roleKey: 'leave_coordinator', grants: [{ appId: 'payroll-management', permissions: ['a'] }], denies: [], isActive: true }])
+  organization.members[0].accessControl.roleKeys = ['leave_coordinator']
+  const events = await captureAccessControlEvents(t, () => deleteOrganizationRoleOverride({ organization, key: 'leave_coordinator', actor }))
+  assert.equal(events[0].scope, 'organization')
+  assert.ok(!('appIds' in events[0]))
+})
+
+test('a global role edit names its changed products, and a source-role change names none', async (t) => {
+  const performanceOnly = await captureAccessControlEvents(t, async () => {
+    const employee = DEFAULT_ACCESS_ROLES.find(role => role.key === 'employee')
+    await saveGlobalRole({ ...structuredClone(employee), grants: [...employee.grants.filter(row => row.appId !== 'performance-management'), { appId: 'performance-management', permissions: ['okr:view:own'] }] }, actor)
+  })
+  assert.equal(performanceOnly[0].source, 'global')
+  assert.deepEqual(performanceOnly[0].appIds, ['performance-management'])
+
+  const custom = { key: 'synthetic_custom', name: 'Synthetic', sourceOrganizationRoles: [], sourceTeamRoles: [], grants: [{ appId: 'payroll-management', permissions: ['payslip:view:own'] }], denies: [] }
+  const created = await captureAccessControlEvents(t, () => saveGlobalRole(custom, actor))
+  assert.deepEqual(created[0].appIds, ['payroll-management'])
 })

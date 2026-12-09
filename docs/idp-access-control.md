@@ -80,7 +80,16 @@ The winning writer then:
 
 1. bumps every account's `authorizationRevision` (retried 3 times; a final failure is logged at error level and recorded in the audit event as `claimsInvalidated: false`);
 2. writes a global `AccessControlAuditEvent` with `actorType: system`, `action: schema.migrated`, and `metadata.leaveMemberRestrictions`, listing, per role, the removed ids and the previous Leave grant rows;
-3. sends `organization.access_control.updated` (`source: global`, `action: schema.migrated`) for every organization with an active member. Leave handles it by deleting every Leave session holding claims for that organization, so users sign in again and receive the new matrix. Without it, Leave sessions would keep the old matrix for up to one day.
+3. sends `organization.access_control.updated` (`source: global`, `action: schema.migrated`, no `appIds`) for every organization with an active member. Leave handles it by deleting every Leave session holding claims for that organization, so users sign in again and receive the new matrix. Without it, Leave sessions would keep the old matrix for up to one day. This fan-out (one durable outbox record per organization) is started after the save and is not awaited, so the request that triggered the migration does not wait for it.
+
+### Access-control webhook scope (all changes, not only v7)
+
+`organization.access_control.updated` carries:
+
+- `scope`: `member` with `subject` (the member's OIDC subject) when one member's roles or permissions changed; otherwise `organization`;
+- `appIds`: the products whose permissions changed. It is omitted when the change can reach any product: a role's source roles or active state changed, a member's assigned roles changed, an assigned override was removed, or the schema migrated.
+
+Leave acts only when `appIds` is missing or includes `leave-management` or `identity` (Leave HR authority reads Identity `members.manage`). It signs out only the subject for a member-scoped change and the whole organization otherwise. An event without these fields, from an older IdP, is handled organization-wide.
 
 The schema check only upgrades (`<`), so a newer build never rewrites a policy back down. Builds before v7 still use `!==`: see Rollback.
 

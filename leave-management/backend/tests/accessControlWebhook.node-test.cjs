@@ -58,39 +58,114 @@ test('organization filter escapes the id instead of treating it as a pattern', (
   assert.equal(regex.test('{"id":".*"}'), true);
 });
 
-test('the IdP webhook route drops Leave sessions on organization.access_control.updated', async () => {
+// The session exactly as routes/auth.js stores it after OIDC sign-in,
+// serialized the way connect-mongo stores it (JSON string).
+function realSession({ sub, organizations, currentOrganizationId }) {
+  const userinfo = { sub, email: `${sub}@example.test`, name: 'Synthetic', organizations, currentOrganization: organizations[0] };
+  return JSON.stringify({
+    cookie: { originalMaxAge: 86400000, httpOnly: true, path: '/' },
+    user: {
+      id: sub, email: userinfo.email, name: userinfo.name, organizations, teams: [],
+      currentOrganization: organizations[0], accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh',
+      idToken: 'synthetic-id', tokenExpiry: 1_900_000_000, userinfo,
+    },
+    currentOrganizationId,
+  });
+}
+
+test('filters match the real routes/auth.js session shape', async () => {
+  const org = (id) => ({ id, name: `Org ${id.slice(-2)}`, role: 'staff', appPermissions: { 'leave-management': ['view_own_leaves'] } });
+  const collection = fakeCollection([
+    { _id: 'a-staff', session: realSession({ sub: 'sub-a-staff', organizations: [org(orgA)], currentOrganizationId: orgA }) },
+    { _id: 'a-hr', session: realSession({ sub: 'sub-a-hr', organizations: [org(orgA)], currentOrganizationId: orgA }) },
+    { _id: 'b-only', session: realSession({ sub: 'sub-b', organizations: [org(orgB)], currentOrganizationId: orgB }) },
+    { _id: 'both-on-b', session: realSession({ sub: 'sub-both', organizations: [org(orgB), org(orgA)], currentOrganizationId: orgB }) },
+  ]);
+  sessionStore.initSessionStore({ collection });
+  assert.equal(await sessionStore.invalidateUserSessions('sub-a-staff'), 1);
+  assert.deepEqual(collection.docs.map((doc) => doc._id), ['a-hr', 'b-only', 'both-on-b']);
+  assert.equal(await sessionStore.invalidateOrganizationSessions(orgA), 2);
+  assert.deepEqual(collection.docs.map((doc) => doc._id), ['b-only']);
+});
+
+function loadWebhookRoute({ invalidateOrganizationSessions } = {}) {
   const backend = path.resolve(__dirname, '..');
   const stub = (relative, exports) => {
     const resolved = require.resolve(path.join(backend, relative));
     require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports };
   };
-  const invalidated = [];
+  const calls = { organization: [], user: [], receipts: [] };
   stub('services/sessionStore.js', {
-    invalidateOrganizationSessions: async (organizationId) => { invalidated.push(organizationId); return 2; },
-    invalidateUserSessions: async () => 0,
+    invalidateOrganizationSessions: invalidateOrganizationSessions
+      || (async (organizationId) => { calls.organization.push(organizationId); return 2; }),
+    invalidateUserSessions: async (subject) => { calls.user.push(subject); return 1; },
   });
   stub('services/idpWebhookSecurity.js', { verifyIdpWebhook: () => ({ ok: true }) });
-  const receipts = [];
   stub('services/idpWebhookReceiptService.js', {
     claimIdpWebhookEvent: async () => ({ claimed: true, duplicate: false }),
-    markIdpWebhookProcessed: async () => receipts.push('processed'),
-    markIdpWebhookFailed: async () => receipts.push('failed'),
+    markIdpWebhookProcessed: async () => calls.receipts.push('processed'),
+    markIdpWebhookFailed: async () => calls.receipts.push('failed'),
   });
   stub('services/websocketService.js', { notifyUserLogout() {} });
-  const router = require(path.join(backend, 'routes/webhooks.js'));
+  const routePath = require.resolve(path.join(backend, 'routes/webhooks.js'));
+  delete require.cache[routePath];
+  const router = require(routePath);
   const layer = router.stack.find((entry) => entry.route?.path === '/idp');
   const handlers = layer.route.stack.map((entry) => entry.handle);
   const handler = handlers[handlers.length - 1];
+  const send = async (data) => {
+    const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; }, set() {} };
+    const quiet = [console.log, console.error];
+    console.log = () => {}; console.error = () => {};
+    try {
+      await handler({ body: { eventId: `evt-${Math.random()}`, event: 'organization.access_control.updated', data } }, res);
+    } finally {
+      [console.log, console.error] = quiet;
+    }
+    return res;
+  };
+  return { send, calls, router };
+}
 
-  const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; }, set() {} };
-  const consoleLog = console.log;
-  console.log = () => {};
-  try {
-    await handler({ body: { eventId: 'evt-synthetic-1', event: 'organization.access_control.updated', data: { organizationId: orgA, source: 'global', action: 'schema.migrated' } } }, res);
-  } finally {
-    console.log = consoleLog;
-  }
+test('a member-scoped change signs out only that member', async () => {
+  const { send, calls } = loadWebhookRoute();
+  const res = await send({ organizationId: orgA, scope: 'member', subject: 'sub-a-staff', appIds: ['payroll-management', 'leave-management'], action: 'member_access.updated' });
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(invalidated, [orgA]);
-  assert.deepEqual(receipts, ['processed']);
+  assert.deepEqual(calls.user, ['sub-a-staff']);
+  assert.deepEqual(calls.organization, []);
+  assert.deepEqual(calls.receipts, ['processed']);
+});
+
+test('a role change that touches only another product signs nobody out', async () => {
+  const { send, calls } = loadWebhookRoute();
+  await send({ organizationId: orgA, source: 'global', scope: 'organization', appIds: ['performance-management'], action: 'role.updated' });
+  await send({ organizationId: orgA, scope: 'member', subject: 'sub-a-staff', appIds: ['payroll-management'], action: 'member_access.updated' });
+  await send({ organizationId: orgA, scope: 'organization', appIds: [], action: 'role_override.updated' });
+  assert.deepEqual(calls.user, []);
+  assert.deepEqual(calls.organization, []);
+  assert.deepEqual(calls.receipts, ['processed', 'processed', 'processed']);
+});
+
+test('a Leave or Identity role change signs out the organization', async () => {
+  const { send, calls } = loadWebhookRoute();
+  await send({ organizationId: orgA, scope: 'organization', appIds: ['leave-management'], action: 'role_override.updated' });
+  await send({ organizationId: orgB, source: 'global', scope: 'organization', appIds: ['identity'], action: 'role.updated' });
+  assert.deepEqual(calls.organization, [orgA, orgB]);
+  assert.deepEqual(calls.user, []);
+});
+
+test('old-shape events, role changes with unknown apps and schema.migrated are organization-wide', async () => {
+  const { send, calls } = loadWebhookRoute();
+  await send({ organizationId: orgA, action: 'member_access.updated', targetType: 'member', targetKey: 'acct-1' });
+  await send({ organizationId: orgA, source: 'global', scope: 'organization', action: 'schema.migrated' });
+  await send({ organizationId: orgA, scope: 'member', action: 'member_access.updated' });
+  assert.deepEqual(calls.organization, [orgA, orgA, orgA]);
+  assert.deepEqual(calls.user, []);
+});
+
+test('a failing organization invalidation returns 500 and marks the receipt failed', async () => {
+  const { send, calls } = loadWebhookRoute({ invalidateOrganizationSessions: async () => { throw new Error('session store down'); } });
+  const res = await send({ organizationId: orgA, scope: 'organization', appIds: ['leave-management'] });
+  assert.equal(res.statusCode, 500);
+  assert.deepEqual(calls.receipts, ['failed']);
 });
