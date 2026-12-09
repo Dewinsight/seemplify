@@ -877,27 +877,49 @@ function auditEntry(action, req, details) {
   return { action, performedBy: req.user.id, performedByName: req.user.name, performedAt: new Date(), details };
 }
 
-function isDecisionConflict(error) {
-  return error?.code === 112
-    || error?.codeName === 'WriteConflict'
-    || (typeof error?.hasErrorLabel === 'function' && error.hasErrorLabel('TransientTransactionError'))
+// Another writer changed the same document inside a transaction.
+function isWriteConflict(error) {
+  return error?.code === 112 || error?.codeName === 'WriteConflict';
+}
+
+function isTransientTransactionError(error) {
+  return (typeof error?.hasErrorLabel === 'function' && error.hasErrorLabel('TransientTransactionError'))
     || (Array.isArray(error?.errorLabels) && error.errorLabels.includes('TransientTransactionError'));
 }
 
+const ALREADY_DECIDED_MESSAGE = 'This request was already decided by someone else. Reload to see its status.';
+
 /**
- * Move a pending request to `approved` / `rejected` exactly once (M-1).
+ * Move a request from one status to the next exactly once (M-1, N-M1).
  *
- * The status change is one conditional findOneAndUpdate on
- * {_id, organizationId, status: 'pending'}: when the line manager and HR act
- * at the same moment only one update matches, and only that caller touches
- * the balance. On a replica set the claim and the balance share a
- * transaction. On standalone MongoDB (no transactions) a failed balance write
- * puts the request back to pending, guarded on this decision's own marker so
- * it can never undo someone else's.
+ * The status change is one conditional findOneAndUpdate on {_id,
+ * organizationId, status: fromStatus, numberOfDays, ...extraFilter}: when
+ * the line manager, HR and the requester act at the same moment only one
+ * update matches, and only that caller touches the balance. numberOfDays in
+ * the filter makes a change computed from a stale charge (for example a
+ * holiday correction that committed in between) fail instead of applying
+ * twice. On a replica set the claim and the balance share a transaction. On
+ * standalone MongoDB (no transactions) a failed balance write puts the
+ * request back, guarded on this change's own marker so it can never undo
+ * someone else's.
  */
-async function decidePendingRequest(leaveRequest, req, { set, unsetOnUndo, auditEntries, applyToBalance }) {
+async function claimTransition(leaveRequest, req, {
+  fromStatus = 'pending',
+  extraFilter = {},
+  conflictMessage = ALREADY_DECIDED_MESSAGE,
+  set,
+  unsetOnUndo,
+  auditEntries,
+  applyToBalance,
+}) {
   const decidedAt = set.decidedAt;
-  const claimFilter = { _id: leaveRequest._id, organizationId: req.organizationId, status: 'pending' };
+  const claimFilter = {
+    _id: leaveRequest._id,
+    organizationId: req.organizationId,
+    status: fromStatus,
+    numberOfDays: leaveRequest.numberOfDays,
+    ...extraFilter,
+  };
   const update = { $set: { ...set.fields, updatedAt: decidedAt }, $push: { auditLog: { $each: auditEntries } } };
   const balanceFilter = {
     userId: leaveRequest.userId,
@@ -909,9 +931,7 @@ async function decidePendingRequest(leaveRequest, req, { set, unsetOnUndo, audit
   try {
     outcome = await persistence.runWithTransactionFallback(async (session) => {
       const claimed = await LeaveRequest.findOneAndUpdate(claimFilter, update, { new: true, session: session || undefined });
-      if (!claimed) {
-        throw new AppError('This request was already decided by someone else. Reload to see its status.', 409, 'ALREADY_DECIDED');
-      }
+      if (!claimed) throw new AppError(conflictMessage, 409, 'ALREADY_DECIDED');
       try {
         let balanceQuery = LeaveBalance.findOne(balanceFilter);
         if (session) balanceQuery = balanceQuery.session(session);
@@ -925,13 +945,20 @@ async function decidePendingRequest(leaveRequest, req, { set, unsetOnUndo, audit
             await LeaveRequest.updateOne(
               { _id: leaveRequest._id, status: set.fields.status, [set.markerPath]: set.markerValue },
               {
-                $set: { status: 'pending', numberOfDays: leaveRequest.numberOfDays, updatedAt: new Date() },
+                $set: { status: fromStatus, numberOfDays: leaveRequest.numberOfDays, updatedAt: new Date() },
                 $unset: unsetOnUndo,
                 $pull: { auditLog: { performedAt: decidedAt, performedBy: req.user.id } },
               }
             );
           } catch (undoError) {
             error.undoError = undoError;
+            // N-L1: the request keeps its new status but the balance was not
+            // changed. Record it (ids and messages only) so it can be repaired.
+            console.error(
+              'Leave request ' + leaveRequest._id + ': status set to ' + set.fields.status
+              + ' but the balance update failed and the undo also failed; request and balance disagree.',
+              { balanceError: error?.message, undoError: undoError?.message }
+            );
           }
         }
         throw error;
@@ -939,11 +966,21 @@ async function decidePendingRequest(leaveRequest, req, { set, unsetOnUndo, audit
       return claimed;
     });
   } catch (error) {
-    if (isDecisionConflict(error)) {
-      throw new AppError('This request was already decided by someone else. Reload to see its status.', 409, 'ALREADY_DECIDED');
-    }
     if (error?.code === 11000 && /approvalIdempotencyKey/.test(String(error?.message))) {
       throw new AppError('This idempotency key was already used for another request.', 409, 'IDEMPOTENCY_KEY_REUSED');
+    }
+    // N-L3: a write conflict means someone else changed the request (their
+    // transaction may not have committed yet, so do not re-read to decide).
+    if (isWriteConflict(error)) throw new AppError(conflictMessage, 409, 'ALREADY_DECIDED');
+    if (isTransientTransactionError(error)) {
+      // Any other transient error (step-down, network) aborted our
+      // transaction: say "try again" unless the request has since moved on.
+      const current = await LeaveRequest.findById(leaveRequest._id).select('status numberOfDays').lean().catch(() => null);
+      const unchanged = current && current.status === fromStatus && current.numberOfDays === leaveRequest.numberOfDays;
+      if (unchanged) {
+        throw new AppError('Leave could not save this change just now. Nothing was changed; try again.', 503, 'TRY_AGAIN');
+      }
+      throw new AppError(conflictMessage, 409, 'ALREADY_DECIDED');
     }
     throw error;
   }
@@ -1011,7 +1048,7 @@ router.post('/:id/approve',
     auditEntries.push(auditEntry('approved', req, `Approved by ${req.user.name} (${approvalContext.reason})`));
     auditEntries.forEach((entry) => { entry.performedAt = decidedAt; });
 
-    const approvedRequest = await decidePendingRequest(leaveRequest, req, {
+    const approvedRequest = await claimTransition(leaveRequest, req, {
       set: {
         decidedAt,
         markerPath: 'approvedBy.approvedAt',
@@ -1073,7 +1110,7 @@ router.post('/:id/reject',
     }
 
     const decidedAt = new Date();
-    const rejectedRequest = await decidePendingRequest(leaveRequest, req, {
+    const rejectedRequest = await claimTransition(leaveRequest, req, {
       set: {
         decidedAt,
         markerPath: 'rejectedBy.rejectedAt',
@@ -1120,6 +1157,9 @@ router.post('/:id/reject',
 router.delete('/:id', asyncHandler(async (req, res) => {
   const { reason } = req.body;
 
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new AppError('Leave request not found', 404, 'NOT_FOUND');
+  }
   const leaveRequest = await LeaveRequest.findById(req.params.id);
 
   if (!leaveRequest) {
@@ -1137,68 +1177,61 @@ router.delete('/:id', asyncHandler(async (req, res) => {
   }
 
   const previousStatus = leaveRequest.status;
-
-  const session = await mongoose.startSession();
-  session.startTransaction();
-
-  try {
-    // Get balance
-    const balance = await LeaveBalance.findOne({
-      userId: leaveRequest.userId,
-      organizationId: leaveRequest.organizationId,
-      year: new Date(leaveRequest.startDate).getFullYear(),
-    }).session(session);
-
-    if (balance) {
+  const decidedAt = new Date();
+  // N-M1: the same conditional claim as approve/reject. The cancel only wins
+  // if the request is still in the status the requester saw (and, for an
+  // approved request, still the same approval), so it can never overwrite an
+  // approval or rejection made at the same moment, and the balance changes once.
+  const cancelledRequest = await claimTransition(leaveRequest, req, {
+    fromStatus: previousStatus,
+    extraFilter: {
+      userId: String(req.user.id),
+      ...(previousStatus === 'approved' ? { 'approvedBy.approvedAt': leaveRequest.approvedBy?.approvedAt } : {}),
+    },
+    conflictMessage: 'This request changed while you were cancelling it. Reload to see its status.',
+    set: {
+      decidedAt,
+      markerPath: 'cancelledBy.cancelledAt',
+      markerValue: decidedAt,
+      fields: {
+        status: 'cancelled',
+        cancelledBy: {
+          userId: req.user.id,
+          userName: req.user.name,
+          cancelledAt: decidedAt,
+          cancellationReason: reason,
+        },
+      },
+    },
+    unsetOnUndo: { cancelledBy: '' },
+    auditEntries: [{ ...auditEntry('cancelled', req, reason || 'Cancelled by requester'), performedAt: decidedAt }],
+    applyToBalance: (balance, claimed) => {
+      if (!balance) return false;
       if (previousStatus === 'pending') {
         // Release reservation
-        balance.releaseReservation(leaveRequest.leaveType, leaveRequest.numberOfDays);
+        balance.releaseReservation(claimed.leaveType, claimed.numberOfDays);
       } else if (previousStatus === 'approved') {
         // Restore used balance
-        balance.restoreBalance(leaveRequest.leaveType, leaveRequest.numberOfDays);
+        balance.restoreBalance(claimed.leaveType, claimed.numberOfDays);
       }
-      await balance.save({ session });
-    }
-
-    // Update request
-    leaveRequest.status = 'cancelled';
-    leaveRequest.cancelledBy = {
-      userId: req.user.id,
-      userName: req.user.name,
-      cancelledAt: new Date(),
-      cancellationReason: reason,
-    };
-
-    leaveRequest.addAuditLog(
-      'cancelled',
-      req.user.id,
-      req.user.name,
-      reason || 'Cancelled by requester'
-    );
-
-    await leaveRequest.save({ session });
-    await session.commitTransaction();
-  } catch (error) {
-    await session.abortTransaction();
-    throw error;
-  } finally {
-    session.endSession();
-  }
+      return true;
+    },
+  });
 
   // Log audit
-  await logLeaveRequestCancelled(leaveRequest, req.user, req, reason);
-  await queueLeaveEvent(leaveRequest, 'leave.cancelled');
+  await logLeaveRequestCancelled(cancelledRequest, req.user, req, reason);
+  await queueLeaveEvent(cancelledRequest, 'leave.cancelled');
 
   // Email notifications
   const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
-  if (policy.notifyApproversOnRequest && leaveRequest.assignedApprover?.userEmail) {
-    await emailService.sendLeaveRequestCancelled(leaveRequest);
+  if (policy.notifyApproversOnRequest && cancelledRequest.assignedApprover?.userEmail) {
+    await emailService.sendLeaveRequestCancelled(cancelledRequest);
   }
-  if (leaveRequest.reliever?.userEmail) await emailService.sendRelieverUpdate(leaveRequest, 'cancelled');
+  if (cancelledRequest.reliever?.userEmail) await emailService.sendRelieverUpdate(cancelledRequest, 'cancelled');
 
   res.json({
     success: true,
-    request: leaveRequest,
+    request: cancelledRequest,
   });
 }));
 

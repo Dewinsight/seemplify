@@ -836,6 +836,83 @@ describe('SS-6 leave approval routing API', () => {
         }
       });
 
+      const cancel = (id, user) => request(app)
+        .delete(`/api/leave-requests/${id}`).set('x-test-user', user).send({ reason: 'Plans changed' });
+
+      test.each([['replica-set transaction', false], ['standalone MongoDB', true]])('requester cancel vs approve (%s): one wins, balance consistent', async (_label, standalone) => {
+        if (standalone) forceStandalone();
+        const id = await seedPending('plat', { rule: 'parent_team_manager', approverId: 'sub-eng' });
+        const [cancelled, approved] = await Promise.all([cancel(id, 'plat'), approve(id, 'eng')]);
+        expect([cancelled.status, approved.status].filter((status) => status === 200)).toHaveLength(1);
+        const stored = await LeaveRequest.findById(id).lean();
+        const balance = await annual('plat');
+        if (approved.status === 200) {
+          expect(stored.status).toBe('approved');
+          expect(stored.cancelledBy?.userId).toBeUndefined();
+          expect(balance).toEqual({ used: 1, pending: 0 });
+        } else {
+          expect(stored.status).toBe('cancelled');
+          expect(stored.approvedBy?.userId).toBeUndefined();
+          expect(balance).toEqual({ used: 0, pending: 0 });
+        }
+      });
+
+      test('cancel after approval wins only against that same approval, and restores the days once (standalone)', async () => {
+        forceStandalone();
+        const id = await seedPending('plat', { rule: 'parent_team_manager', approverId: 'sub-eng' });
+        expect((await approve(id, 'eng')).status).toBe(200);
+        expect(await annual('plat')).toEqual({ used: 1, pending: 0 });
+        const responses = await Promise.all([cancel(id, 'plat'), cancel(id, 'plat')]);
+        expect(responses.filter((response) => response.status === 200)).toHaveLength(1);
+        expect((await LeaveRequest.findById(id)).status).toBe('cancelled');
+        expect(await annual('plat')).toEqual({ used: 0, pending: 0 });
+      });
+
+      test('N-L2: a decision computed from a stale charge is refused (numberOfDays changed in between)', async () => {
+        const id = await seedPending('plat', { rule: 'parent_team_manager', approverId: 'sub-eng' });
+        const original = LeaveRequest.findById.bind(LeaveRequest);
+        // The approver loads the request; a holiday correction then commits before the claim.
+        spy(LeaveRequest, 'findById').mockImplementationOnce((...args) => {
+          const query = original(...args);
+          return query.then(async (doc) => {
+            await LeaveRequest.collection.updateOne({ _id: doc._id }, { $set: { numberOfDays: 0.5 } });
+            return doc;
+          });
+        });
+        const response = await approve(id, 'eng');
+        expect(response.status).toBe(409);
+        expect(response.body.code).toBe('ALREADY_DECIDED');
+        const stored = await LeaveRequest.findById(id).lean();
+        expect(stored.status).toBe('pending');
+        expect(await annual('plat')).toEqual({ used: 0, pending: 1 });
+      });
+
+      test('N-L3: a transient transaction error leaves the request as it was and says try again (503), not "already decided"', async () => {
+        const id = await seedPending('plat', { rule: 'parent_team_manager', approverId: 'sub-eng' });
+        spy(persistence, 'runWithTransactionFallback').mockImplementation(async () => {
+          const error = new Error('not primary (test)');
+          error.errorLabels = ['TransientTransactionError'];
+          throw error;
+        });
+        const response = await approve(id, 'eng');
+        expect(response.status).toBe(503);
+        expect(response.body.code).toBe('TRY_AGAIN');
+        expect((await LeaveRequest.findById(id)).status).toBe('pending');
+      });
+
+      test('N-L1: standalone, balance and undo both fail: the disagreement is logged at error level', async () => {
+        forceStandalone();
+        const id = await seedPending('plat', { rule: 'parent_team_manager', approverId: 'sub-eng' });
+        await LeaveBalance.deleteMany({ userId: 'sub-plat' });
+        spy(LeaveRequest, 'updateOne').mockRejectedValue(new Error('connection lost (test)'));
+        const consoleError = spy(console, 'error').mockImplementation(() => {});
+        const response = await approve(id, 'eng');
+        expect(response.status).toBe(404);
+        const logged = consoleError.mock.calls.map((args) => String(args[0]));
+        expect(logged.some((line) => line.includes(id) && line.includes('request and balance disagree'))).toBe(true);
+        expect(JSON.stringify(consoleError.mock.calls)).not.toContain('@example.com');
+      });
+
       test('standalone: when the balance write fails, the claim is undone and the request stays pending', async () => {
         forceStandalone();
         const id = await seedPending('plat', { rule: 'parent_team_manager', approverId: 'sub-eng' });

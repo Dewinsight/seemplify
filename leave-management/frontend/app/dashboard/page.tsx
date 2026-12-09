@@ -10,7 +10,7 @@ import LeaveBalanceCard, { BalanceSummary } from '@/components/LeaveBalanceCard'
 import LeaveRequestCard from '@/components/LeaveRequestCard';
 import { leaveBalancesApi, leaveRequestsApi } from '@/lib/api';
 import { LeaveBalance, LeaveEntitlementAdjustment, LeaveRequest } from '@/types';
-import { formatDate, getEntitlementAdjustmentLabel } from '@/lib/utils';
+import { canApproveLeave, formatDate, getEntitlementAdjustmentLabel } from '@/lib/utils';
 import { exitLeaveToHub } from '@/lib/productExit';
 
 export default function DashboardPage() {
@@ -20,6 +20,8 @@ export default function DashboardPage() {
   const [summary, setSummary] = useState<any>(null);
   const [recentRequests, setRecentRequests] = useState<LeaveRequest[]>([]);
   const [pendingApprovals, setPendingApprovals] = useState<LeaveRequest[]>([]);
+  // Approval UI and the approvals API only for people Identity lets approve leave.
+  const canApprove = canApproveLeave(currentOrganization);
   const [entitlementHistory, setEntitlementHistory] = useState<LeaveEntitlementAdjustment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -44,10 +46,14 @@ export default function DashboardPage() {
         setSummary(summaryRes.summary);
         setRecentRequests(requestsRes.requests);
         setEntitlementHistory((historyRes.adjustments || []).slice(0, 5));
-        try {
-          const approvalsRes = await leaveRequestsApi.getApprovals({ limit: 5 });
-          setPendingApprovals(approvalsRes.requests);
-        } catch {
+        if (canApprove) {
+          try {
+            const approvalsRes = await leaveRequestsApi.getApprovals({ limit: 5 });
+            setPendingApprovals(approvalsRes.requests);
+          } catch {
+            setPendingApprovals([]);
+          }
+        } else {
           setPendingApprovals([]);
         }
       } catch (requestError: any) {
@@ -58,7 +64,7 @@ export default function DashboardPage() {
       }
     };
     fetchData();
-  }, [isAuthenticated]);
+  }, [canApprove, isAuthenticated]);
 
   if (authLoading || loading) {
     return <Layout><div className="flex h-64 items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--suite-line)] border-t-[var(--suite-accent)]" /></div></Layout>;
@@ -81,7 +87,7 @@ export default function DashboardPage() {
   const actions = [
     { title: 'Request leave', copy: 'Submit time away with dates, reason, and the right approval route.', href: '/leave-requests/new', icon: FileText, meta: 'New request' },
     { title: 'My requests', copy: 'Review submitted leave, approval progress, and previous decisions.', href: '/leave-requests', icon: TrendingUp, meta: `${recentRequests.length} recent` },
-    { title: 'Approvals', copy: 'Review requests assigned through your team or management role.', href: '/approvals', icon: CheckSquare, meta: `${pendingApprovals.length} pending` },
+    ...(canApprove ? [{ title: 'Approvals', copy: 'Review requests assigned through your team or management role.', href: '/approvals', icon: CheckSquare, meta: `${pendingApprovals.length} pending` }] : []),
     { title: 'My calendar', copy: 'See your approved and pending leave requests by date.', href: '/calendar', icon: Calendar, meta: 'Open calendar' },
   ];
 
@@ -104,9 +110,9 @@ export default function DashboardPage() {
               </div>
               <a href={process.env.NEXT_PUBLIC_IDP_URL || 'http://localhost:4000'} onClick={(event) => { event.preventDefault(); void exitLeaveToHub(process.env.NEXT_PUBLIC_IDP_URL || 'http://localhost:4000'); }} className="suite-button-secondary"><LayoutGrid className="h-4 w-4" /> App Hub</a>
             </div>
-            <div className="mt-4 grid grid-cols-2 gap-4 border-t pt-3" style={{ borderColor: 'var(--suite-line)' }}>
+            <div className={`mt-4 grid ${canApprove ? 'grid-cols-2' : 'grid-cols-1'} gap-4 border-t pt-3`} style={{ borderColor: 'var(--suite-line)' }}>
               <div><p className="suite-label">Available</p><p className="text-sm font-semibold">{summary?.totalAvailable || 0} days</p></div>
-              <div><p className="suite-label">Awaiting review</p><p className="text-sm font-semibold">{pendingApprovals.length}</p></div>
+              {canApprove && <div><p className="suite-label">Awaiting review</p><p className="text-sm font-semibold">{pendingApprovals.length}</p></div>}
             </div>
           </div>
         </header>
@@ -158,7 +164,7 @@ export default function DashboardPage() {
           </div>
         </section>
 
-        {pendingApprovals.length > 0 && (
+        {canApprove && pendingApprovals.length > 0 && (
           <section className="suite-section">
             <div className="suite-section-heading"><div><h2 className="suite-section-title">Waiting for your decision</h2><p className="suite-section-copy">Requests routed to you as a manager or approver.</p></div><Link href="/approvals" className="suite-button-secondary">Open approvals <ArrowRight className="h-4 w-4" /></Link></div>
             <div className="suite-panel overflow-hidden">{pendingApprovals.map((request) => <LeaveRequestCard key={request._id} request={request} showUser compact />)}</div>

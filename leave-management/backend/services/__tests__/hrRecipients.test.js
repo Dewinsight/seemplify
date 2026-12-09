@@ -39,6 +39,26 @@ describe('resolveHrRecipients', () => {
     ]);
   });
 
+  test('never emails someone whose Identity app access excludes Leave', () => {
+    const leaveOnly = { mode: 'selected', appIds: ['leave-management'] };
+    const payrollOnly = { mode: 'selected', appIds: ['payroll-management'] };
+    const directory = { memberships: [
+      member('hr1', 'hr_manager', { appAccess: payrollOnly }),
+      member('hr2', 'hr_manager', { appAccess: leaveOnly }),
+      member('hr3', 'hr_manager', { appAccess: { mode: 'all', appIds: [] } }),
+    ] };
+    expect(resolveHrRecipients(directory, 'sub-x').map((r) => r.userEmail)).toEqual(['hr2@example.com', 'hr3@example.com']);
+  });
+
+  test('the requester is the only HR manager: fall back to admins/owners who can use Leave', () => {
+    const directory = { memberships: [
+      member('hr', 'hr_manager'),
+      member('admin', 'admin', { appAccess: { mode: 'selected', appIds: ['payroll-management'] } }),
+      member('owner', 'owner'),
+    ] };
+    expect(resolveHrRecipients(directory, 'sub-hr').map((r) => r.userEmail)).toEqual(['owner@example.com']);
+  });
+
   test('no directory (Identity unavailable): nobody extra', () => {
     expect(resolveHrRecipients(null, 'sub-dev')).toEqual([]);
     expect(resolveHrRecipients({ memberships: [member('dev', 'staff')] }, 'sub-x')).toEqual([]);

@@ -8,7 +8,7 @@ import LeaveRequestCard from '@/components/LeaveRequestCard';
 import { leaveRequestsApi } from '@/lib/api';
 import { LeaveRequest } from '@/types';
 import { canApproveLeave } from '@/lib/utils';
-import { CheckSquare, AlertCircle } from 'lucide-react';
+import { CheckSquare, AlertCircle, Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert } from '@/components/ui/alert';
@@ -21,6 +21,8 @@ export default function ApprovalsPage() {
   const [pendingRequests, setPendingRequests] = useState<LeaveRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Not having the approve permission is a normal state, not an error.
+  const [noAccess, setNoAccess] = useState(false);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
 
@@ -40,7 +42,8 @@ export default function ApprovalsPage() {
       if (!isAuthenticated) return;
       if (!canApprove) {
         setPendingRequests([]);
-        setError('You do not have permission to approve leave requests');
+        setError(null);
+        setNoAccess(true);
         setLoading(false);
         return;
       }
@@ -48,12 +51,14 @@ export default function ApprovalsPage() {
       try {
         setLoading(true);
         setError(null);
+        setNoAccess(false);
         const response = await leaveRequestsApi.getApprovals({ page, limit: 10 });
         setPendingRequests(response.requests);
         setTotalPages(response.pagination.pages);
       } catch (err: any) {
         if (err.response?.status === 403) {
-          setError('You do not have permission to approve leave requests');
+          setPendingRequests([]);
+          setNoAccess(true);
         } else {
           setError(err.response?.data?.error || 'Failed to load pending approvals');
         }
@@ -129,6 +134,17 @@ export default function ApprovalsPage() {
           </div>
         </div>
 
+        {/* No approve permission: information, not a warning */}
+        {noAccess && (
+          <Alert variant="default" role="status" className="flex items-start gap-2" data-testid="approvals-no-access">
+            <Info className="h-5 w-5 mt-0.5 flex-shrink-0" />
+            <div className="text-sm">
+              Approving leave is not part of your access in this organization. If you should approve leave,
+              ask your HR team or an administrator to grant it in Seemplify Identity.
+            </div>
+          </Alert>
+        )}
+
         {/* Error message */}
         {error && (
           <Alert variant="warning" className="flex items-start gap-2">
@@ -142,7 +158,7 @@ export default function ApprovalsPage() {
           <div className="flex items-center justify-center h-64">
             <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary-600"></div>
           </div>
-        ) : !canApprove ? null : pendingRequests.length === 0 ? (
+        ) : (!canApprove || noAccess) ? null : pendingRequests.length === 0 ? (
           <div className="bg-card/80 dark:bg-white/5 backdrop-blur-sm rounded-2xl shadow-lg border border-border dark:border-slate-200/5 p-12 text-center">
             <CheckSquare className="h-16 w-16 text-emerald-500 mx-auto mb-4" />
             <h3 className="text-lg font-semibold text-foreground dark:text-slate-200 mb-2">All caught up!</h3>
