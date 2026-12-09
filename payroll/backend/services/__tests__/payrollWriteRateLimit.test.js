@@ -3,11 +3,15 @@
 // write limiter, and the limiter must answer 429 past its budget.
 const express = require('express');
 
-// The real routers get a tiny, always-on limiter so the test can reach the 429
-// (the shared instance skips itself under NODE_ENV=test).
+// The real routers get tiny, always-on limiters so the test can reach the 429
+// (the shared instances skip themselves under NODE_ENV=test).
 jest.mock('../../middleware/rateLimiter', () => {
   const actual = jest.requireActual('../../middleware/rateLimiter');
-  return { ...actual, payrollWriteLimiter: actual.createPayrollWriteLimiter({ max: 2, skip: () => false }) };
+  return {
+    ...actual,
+    payrollWriteLimiter: actual.createPayrollWriteLimiter({ max: 2, skip: () => false }),
+    payrollProfileWriteLimiter: actual.createPayrollWriteLimiter({ max: 3, skip: () => false }),
+  };
 });
 
 // Every request is refused by auth, so no handler touches the database: the
@@ -22,7 +26,12 @@ jest.mock('../../middleware/rbac', () => {
   };
 });
 
-const { createPayrollWriteLimiter, payrollRateLimitKey, payrollWriteLimiter } = require('../../middleware/rateLimiter');
+const {
+  createPayrollWriteLimiter,
+  payrollProfileWriteLimiter,
+  payrollRateLimitKey,
+  payrollWriteLimiter,
+} = require('../../middleware/rateLimiter');
 const payrollRouter = require('../../routes/payroll');
 const payrollCyclesRouter = require('../../routes/payrollCycles');
 
@@ -40,7 +49,40 @@ const FLAGGED_ROUTES = [
   [payrollCyclesRouter, 'post', '/cycles/:id/submit'],
   [payrollCyclesRouter, 'post', '/cycles/:id/approve-and-release'],
   [payrollCyclesRouter, 'post', '/cycles/:id/retract'],
+  // Sweep after CodeQL #2019: the other database-backed payroll writes.
+  [payrollCyclesRouter, 'post', '/cycles/preflight'],
+  [payrollCyclesRouter, 'post', '/cycles/:id/reject'],
+  [payrollCyclesRouter, 'post', '/cycles/:id/resend-accounting'],
+  [payrollCyclesRouter, 'post', '/accounting-deliveries/:id/revoke'],
+  [payrollCyclesRouter, 'post', '/approval-policies'],
+  [payrollCyclesRouter, 'put', '/approval-policies/:id'],
+  [payrollCyclesRouter, 'delete', '/approval-policies/:id'],
+  [payrollCyclesRouter, 'post', '/accounting-contacts'],
+  [payrollCyclesRouter, 'put', '/accounting-contacts/:id'],
+  [payrollCyclesRouter, 'delete', '/accounting-contacts/:id'],
+  [payrollCyclesRouter, 'post', '/accounting-contacts/:id/test'],
 ];
+
+// Profile saves (CodeQL #2019, PUT /profiles/:userId) use their own, larger
+// budget: the employees page saves every row's payroll flags in one burst.
+const PROFILE_ROUTES = [
+  [payrollRouter, 'put', '/profiles/:userId'],
+  [payrollRouter, 'post', '/profiles/:userId/tax-preview'],
+  [payrollRouter, 'post', '/profiles/sync-from-idp'],
+  [payrollRouter, 'post', '/profiles/import-from-idp'],
+];
+
+// Writes that only proxy to the Identity Provider or answer 410 never touch the
+// payroll database and stay unlimited here.
+const UNLIMITED_WRITES = [
+  [payrollRouter, 'post', '/idp/teams/:teamId/members'],
+  [payrollRouter, 'post', '/idp/onboarding/assign'],
+  [payrollRouter, 'post', '/idp/onboarding/members/:memberId/reminder'],
+  [payrollRouter, 'patch', '/idp/onboarding/members/:memberId/status'],
+  [payrollRouter, 'post', '/profiles'],
+];
+
+const WRITE_METHODS = ['post', 'put', 'patch', 'delete'];
 
 async function listen(app) {
   const server = await new Promise(resolve => {
@@ -67,6 +109,32 @@ describe('payroll write rate limiting', () => {
     }
   );
 
+  test.each(PROFILE_ROUTES.map(([router, method, path]) => [method.toUpperCase(), path, router]))(
+    '%s %s runs the payroll profile write limiter first',
+    (method, path, router) => {
+      const layer = routeLayer(router, method.toLowerCase(), path);
+      expect(layer).toBeDefined();
+      expect(layer.route.stack[0].handle).toBe(payrollProfileWriteLimiter);
+    }
+  );
+
+  test('every write route in both routers is either limited first or a known exception', () => {
+    const covered = new Set([...FLAGGED_ROUTES, ...PROFILE_ROUTES, ...UNLIMITED_WRITES]
+      .map(([, method, path]) => `${method} ${path}`));
+    const writes = [payrollRouter, payrollCyclesRouter].flatMap(router => router.stack
+      .filter(layer => layer.route)
+      .flatMap(layer => WRITE_METHODS
+        .filter(method => layer.route.methods[method])
+        .map(method => ({ key: `${method} ${layer.route.path}`, first: layer.route.stack[0].handle }))));
+    expect(writes.length).toBeGreaterThan(0);
+    for (const { key, first } of writes) {
+      expect(covered.has(key) ? key : `unlisted write route: ${key}`).toBe(key);
+      const limited = first === payrollWriteLimiter || first === payrollProfileWriteLimiter;
+      const exempt = UNLIMITED_WRITES.some(([, method, path]) => `${method} ${path}` === key);
+      expect(`${key}: ${limited ? 'limited' : 'unlimited'}`).toBe(`${key}: ${exempt ? 'unlimited' : 'limited'}`);
+    }
+  });
+
   test('a mounted route answers 429 in the usual error shape past the limit', async () => {
     const app = express();
     app.use(express.json());
@@ -88,6 +156,36 @@ describe('payroll write rate limiting', () => {
       });
       expect(limited.headers.get('ratelimit-limit')).toBe('2');
       expect(limited.headers.get('x-ratelimit-limit')).toBeNull();
+    } finally {
+      await close(server);
+    }
+  });
+
+  test('profile saves have their own budget, separate from runs and cycles (runs after the test above)', async () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api/payroll', payrollCyclesRouter);
+    app.use('/api/payroll', payrollRouter);
+    const { server, baseUrl } = await listen(app);
+    try {
+      const send = (method, path) => fetch(`${baseUrl}/api/payroll${path}`, {
+        method, headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      // Runs after the shared-budget test, so the run/cycle budget (2) is spent.
+      const cycle = await send('POST', '/approval-policies');
+      expect(cycle.status).toBe(429);
+      expect(cycle.headers.get('ratelimit-limit')).toBe('2');
+      // Profile budget is 3 (mocked) and still whole: three saves reach auth, the fourth is limited.
+      expect((await send('PUT', '/profiles/syn-user-1')).status).toBe(403);
+      expect((await send('PUT', '/profiles/syn-user-2')).status).toBe(403);
+      expect((await send('POST', '/profiles/syn-user-2/tax-preview')).status).toBe(403);
+      const limited = await send('PUT', '/profiles/syn-user-3');
+      expect(limited.status).toBe(429);
+      expect(await limited.json()).toEqual({
+        error: 'Too many payroll requests. Please wait a minute and try again.',
+        code: 'RATE_LIMITED',
+      });
+      expect(limited.headers.get('ratelimit-limit')).toBe('3');
     } finally {
       await close(server);
     }
