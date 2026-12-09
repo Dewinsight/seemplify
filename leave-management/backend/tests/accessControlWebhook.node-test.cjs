@@ -159,7 +159,8 @@ test('old-shape events, role changes with unknown apps and schema.migrated are o
   await send({ organizationId: orgA, action: 'member_access.updated', targetType: 'member', targetKey: 'acct-1' });
   await send({ organizationId: orgA, source: 'global', scope: 'organization', action: 'schema.migrated' });
   await send({ organizationId: orgA, scope: 'member', action: 'member_access.updated' });
-  assert.deepEqual(calls.organization, [orgA, orgA, orgA]);
+  await send({ organizationId: orgA, source: 'global', scope: 'organization', action: 'role.deleted' });
+  assert.deepEqual(calls.organization, [orgA, orgA, orgA, orgA]);
   assert.deepEqual(calls.user, []);
 });
 

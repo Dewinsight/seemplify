@@ -87,7 +87,13 @@ The winning writer then:
 `organization.access_control.updated` carries:
 
 - `scope`: `member` with `subject` (the member's OIDC subject) when one member's roles or permissions changed; otherwise `organization`;
-- `appIds`: the products whose permissions changed. It is omitted when the change can reach any product: a role's source roles or active state changed, a member's assigned roles changed, an assigned override was removed, or the schema migrated.
+- `appIds`: the products whose permissions changed. It is omitted when the change can reach any product:
+  - a global role is deleted (it is removed from members' assigned roles, and organization overrides of it stop applying, whatever products they granted);
+  - a global role with source roles is created (organization overrides of the same key start applying to everyone it matches);
+  - a role's source roles or active state change;
+  - a member's assigned roles change;
+  - an organization override that members hold, or an inactive one, is removed;
+  - the schema migrates.
 
 Leave acts only when `appIds` is missing or includes `leave-management` or `identity` (Leave HR authority reads Identity `members.manage`). It signs out only the subject for a member-scoped change and the whole organization otherwise. An event without these fields, from an older IdP, is handled organization-wide.
 
@@ -104,9 +110,10 @@ The schema check only upgrades (`<`), so a newer build never rewrites a policy b
 ### After deploy
 
 1. In the IdP access-control admin page, the newest global audit row is "Migrated the global permission policy from schema v6 to v7", with actor `system`.
-2. Leave logs `Leave sessions invalidated after access-control change` once per organization.
-3. If Leave was deployed after the IdP, or the webhook delivery failed, clear Leave sessions once by hand: `mongosh "$LEAVE_MONGODB_URI" --eval 'db.sessions.deleteMany({})'`. Everyone signs in to Leave again; nothing else is lost.
-4. Run the authenticated browser pass. A staff user has no Leave Admin item and gets 403 from admin routes. A line manager still sees Approvals for their reports. An HR manager or admin keeps Admin and the full queue.
+2. Leave logs `Leave access-control change handled` with `target: organization` once per organization.
+3. Check the migration fan-out was queued. It runs after the save and is not retried if the IdP process stops in between, because the stored schema is already v7. Read-only check: `mongosh "$IDP_MONGODB_URI" --eval 'db.webhookoutboxes.countDocuments({ event: "organization.access_control.updated", "payload.data.action": "schema.migrated" })'` should equal the number of organizations with an active member.
+4. If that count is short, Leave was deployed after the IdP, or the webhook delivery failed, clear Leave sessions once by hand: `mongosh "$LEAVE_MONGODB_URI" --eval 'db.sessions.deleteMany({})'`. Everyone signs in to Leave again; nothing else is lost.
+5. Run the authenticated browser pass. A staff user has no Leave Admin item and gets 403 from admin routes. A line manager still sees Approvals for their reports. An HR manager or admin keeps Admin and the full queue.
 
 ### Rollback
 

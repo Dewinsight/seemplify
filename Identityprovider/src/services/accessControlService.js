@@ -221,6 +221,14 @@ function roleAppIds(role) {
   return uniqueStrings([...(role?.grants || []), ...(role?.denies || [])].map((row) => row.appId)).sort()
 }
 
+// A new global role with source roles also activates any organization override
+// of the same key for every member it now matches, in whatever products those
+// overrides grant. Only a sourceless role is limited to its own rows.
+function globalRoleCreationAppIds(role) {
+  const hasSources = (role?.sourceOrganizationRoles || []).length > 0 || (role?.sourceTeamRoles || []).length > 0
+  return hasSources ? null : roleAppIds(role)
+}
+
 const scopedAppIds = (appIds) => (Array.isArray(appIds) ? { appIds } : {})
 
 // A member change is member-scoped only when we can name the person by their
@@ -722,7 +730,9 @@ export async function saveGlobalRole(input, actor) {
     revision: policy.revision
   })
   await notifyGlobalAccessControlChanged(policy, actor, existing ? 'role.updated' : 'role.created', {
-    appIds: existing ? roleChangeAppIds(existing.toObject ? existing.toObject() : existing, role) : roleAppIds(role)
+    appIds: existing
+      ? roleChangeAppIds(existing.toObject ? existing.toObject() : existing, role)
+      : globalRoleCreationAppIds(role)
   })
   return policy
 }
@@ -754,9 +764,10 @@ export async function deleteGlobalRole(key, actor, expectedRevisionInput = undef
     scope: 'global', actor, action: 'role.deleted', targetType: 'role', targetKey: normalizedKey,
     summary: `Deleted global role ${existing.name}.`, revision: policy.revision
   })
-  await notifyGlobalAccessControlChanged(policy, actor, 'role.deleted', {
-    appIds: roleAppIds(existing.toObject ? existing.toObject() : existing)
-  })
+  // Deleting a role also removes it from every member's assigned roles and
+  // turns any organization override of it into a sourceless role, revoking
+  // whatever those overrides granted in any product. Never narrow it.
+  await notifyGlobalAccessControlChanged(policy, actor, 'role.deleted')
   return policy
 }
 

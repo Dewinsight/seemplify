@@ -15,6 +15,7 @@ import {
 } from '../src/config/accessControlCatalog.js'
 import {
   changedPermissionAppIds,
+  deleteGlobalRole,
   deleteOrganizationRoleOverride,
   getOrCreateGlobalAccessPolicy,
   saveGlobalRole,
@@ -465,4 +466,54 @@ test('a global role edit names its changed products, and a source-role change na
   const custom = { key: 'synthetic_custom', name: 'Synthetic', sourceOrganizationRoles: [], sourceTeamRoles: [], grants: [{ appId: 'payroll-management', permissions: ['payslip:view:own'] }], denies: [] }
   const created = await captureAccessControlEvents(t, () => saveGlobalRole(custom, actor))
   assert.deepEqual(created[0].appIds, ['payroll-management'])
+})
+
+// Review H1 of b1661799: changes with side effects beyond the role's own rows
+// must not be narrowed to those rows, or Leave keeps stale elevated sessions.
+const LEAVE_RELEVANT = ['leave-management', 'identity']
+const leaveWouldSignOut = (event) => !Array.isArray(event.appIds) || event.appIds.some(appId => LEAVE_RELEVANT.includes(appId))
+
+test('deleting a global role is never narrowed: an org override of it may have granted Leave authority', async (t) => {
+  const custom = { key: 'synthetic_custom', name: 'Synthetic', sourceOrganizationRoles: ['staff'], sourceTeamRoles: [],
+    grants: [{ appId: 'payroll-management', permissions: ['payslip:view:own'] }], denies: [], isActive: true, locked: false }
+  const policy = { schemaVersion: 7, revision: 50, roles: [...structuredClone(DEFAULT_ACCESS_ROLES), custom], async save() { return this } }
+  const organization = { _id: 'org-synthetic-a', departments: [],
+    members: [{ account: 'acc-synthetic-1', status: 'active', role: 'staff', accessControl: { roleKeys: [], grants: [], denies: [] } }],
+    accessControl: { revision: 3, roleOverrides: [{ roleKey: 'synthetic_custom', grants: [{ appId: LEAVE, permissions: ['approve_all_leaves'] }], denies: [], isActive: true }] } }
+  const account = { _id: 'acc-synthetic-1', teams: [] }
+  const before = await resolveOrganizationAuthorization({ account, organization, policy })
+  const events = await captureAccessControlEvents(t, async () => {
+    t.mock.method(AccessControlPolicy, 'findOne', async () => policy)
+    await deleteGlobalRole('synthetic_custom', actor)
+  })
+  const after = await resolveOrganizationAuthorization({ account, organization, policy })
+  assert.ok(before.permissionsByApp[LEAVE].includes('approve_all_leaves'))
+  assert.ok(!after.permissionsByApp[LEAVE].includes('approve_all_leaves'), 'the override grant is revoked by the deletion')
+  assert.equal(events.length, 1)
+  assert.equal(events[0].action, 'role.deleted')
+  assert.ok(!('appIds' in events[0]), 'role deletion names no products')
+  assert.ok(leaveWouldSignOut(events[0]))
+})
+
+test('creating a sourced global role is never narrowed: it activates org overrides of the same key', async (t) => {
+  const sourced = { key: 'synthetic_sourced', name: 'Synthetic sourced', sourceOrganizationRoles: ['staff'], sourceTeamRoles: [],
+    grants: [{ appId: 'payroll-management', permissions: ['payslip:view:own'] }], denies: [] }
+  const events = await captureAccessControlEvents(t, () => saveGlobalRole(sourced, actor))
+  assert.equal(events[0].action, 'role.created')
+  assert.ok(!('appIds' in events[0]))
+})
+
+test('deleting an override with Leave rows that no member holds names Leave, so the org is signed out', async (t) => {
+  const organization = syntheticOrganization([{ roleKey: 'employee', grants: [{ appId: LEAVE, permissions: ['manage_policies'] }], denies: [], isActive: true }])
+  const events = await captureAccessControlEvents(t, () => deleteOrganizationRoleOverride({ organization, key: 'employee', actor }))
+  assert.equal(events[0].scope, 'organization')
+  assert.deepEqual(events[0].appIds, [LEAVE])
+  assert.ok(leaveWouldSignOut(events[0]))
+})
+
+test('deleting an inactive override brings the global role back, so no products are named', async (t) => {
+  const organization = syntheticOrganization([{ roleKey: 'employee', grants: [{ appId: 'payroll-management', permissions: ['a'] }], denies: [], isActive: false }])
+  const events = await captureAccessControlEvents(t, () => deleteOrganizationRoleOverride({ organization, key: 'employee', actor }))
+  assert.ok(!('appIds' in events[0]))
+  assert.ok(leaveWouldSignOut(events[0]))
 })
