@@ -23,7 +23,22 @@ function normalizeMembership(membership) {
     teamAssignments: Array.isArray(membership.teamAssignments) ? membership.teamAssignments : [],
     managerId: membership.managerId ? String(membership.managerId) : null,
     status: String(membership.status || 'active'),
+    // Identity Organization.members[].appAccess: { mode: 'all' | 'selected', appIds }.
+    appAccess: normalizeAppAccess(membership.appAccess),
   };
+}
+
+function normalizeAppAccess(appAccess) {
+  const mode = String(appAccess?.mode || 'all').toLowerCase() === 'selected' ? 'selected' : 'all';
+  return {
+    mode,
+    appIds: mode === 'selected' && Array.isArray(appAccess?.appIds) ? appAccess.appIds.map(String) : [],
+  };
+}
+
+/** False only when Identity limits the member to selected apps that exclude Leave. */
+function memberHasLeaveAccess(member) {
+  return member?.appAccess?.mode !== 'selected' || (member.appAccess.appIds || []).includes('leave-management');
 }
 
 function normalizeDirectoryTeam(team) {
@@ -129,4 +144,5 @@ module.exports = {
   normalizeDirectoryDepartment,
   findRosterMember,
   normalizeMembership,
+  memberHasLeaveAccess,
 };

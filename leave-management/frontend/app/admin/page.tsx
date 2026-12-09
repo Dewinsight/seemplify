@@ -15,7 +15,7 @@ import PublicHolidaysPanel from '@/components/admin/PublicHolidaysPanel';
 import ReportingLinesPanel from '@/components/admin/ReportingLinesPanel';
 import WorkforceCalendarPanel from '@/components/admin/WorkforceCalendarPanel';
 import { useAuth } from '@/context/AuthContext';
-import { cn, hasLeaveHrAccess } from '@/lib/utils';
+import { canApproveLeave, cn, hasLeaveHrAccess } from '@/lib/utils';
 
 type AdminTab = 'leave-types' | 'people' | 'calendar' | 'public-holidays' | 'holiday-corrections' | 'audit' | 'reporting-lines';
 const tabs: Array<{ id: AdminTab; label: string; icon: typeof Settings2; hrOnly?: boolean }> = [
@@ -68,7 +68,7 @@ export default function LeaveAdminPage() {
   return (
     <Layout>
       <div className="space-y-6">
-        <div className="flex flex-wrap items-start justify-between gap-4"><div><h1 className="text-2xl font-semibold tracking-tight">Leave administration</h1><p className="mt-1 text-sm text-muted-foreground">Configure organization defaults, manage employee exceptions, and review every change.</p></div><Link href="/approvals" className="inline-flex h-10 items-center gap-2 rounded-md border border-input bg-background px-4 text-sm font-medium hover:bg-accent"><ClipboardCheck className="h-4 w-4" /> Review leave requests</Link></div>
+        <div className="flex flex-wrap items-start justify-between gap-4"><div><h1 className="text-2xl font-semibold tracking-tight">Leave administration</h1><p className="mt-1 text-sm text-muted-foreground">Configure organization defaults, manage employee exceptions, and review every change.</p></div>{canApproveLeave(currentOrganization) && <Link href="/approvals" className="inline-flex h-10 items-center gap-2 rounded-md border border-input bg-background px-4 text-sm font-medium hover:bg-accent"><ClipboardCheck className="h-4 w-4" /> Review leave requests</Link>}</div>
         <div className="border-b border-border" role="tablist" aria-label="Leave administration sections"><div className="flex gap-6 overflow-x-auto">{visibleTabs.map((item) => <button key={item.id} role="tab" aria-selected={activeTab === item.id} onClick={() => selectTab(item.id)} className={cn('flex items-center gap-2 border-b-2 px-1 py-3 text-sm font-medium', activeTab === item.id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}><item.icon className="h-4 w-4" />{item.label}</button>)}</div></div>
         {activeTab === 'leave-types' && <><RelieverSettingCard /><LeaveTypesPanel /></>}
         {activeTab === 'people' && <PeopleEntitlementsPanel />}

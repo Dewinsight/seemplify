@@ -25,8 +25,9 @@ const {
 const {
   toApprovalRouteRecord,
   listEmployeesWithoutLineManager,
+  resolveHrRecipients,
 } = require('../services/approvalRouting');
-const { isOrganizationHr, subjectsUnderAuthority } = require('../services/leaveDecisionAuthority');
+const { isOrganizationHr, isLeaveHrApprover, subjectsUnderAuthority } = require('../services/leaveDecisionAuthority');
 const {
   logAudit,
   logLeaveRequestCreated,
@@ -41,10 +42,10 @@ const { fetchOrganizationDirectory, fetchOrganizationRoster } = require('../serv
 const { findHolidayOvercharges, CHARGED_STATUSES } = require('../services/holidayOverchargeService');
 const { findRelieverLeave, listColleagues, relieverRequirement, resolveReliever } = require('../services/relieverService');
 const { buildCalendarAnalytics, daysInRange } = require('../services/calendarAnalyticsService');
-const {
-  persistLeaveRequestAndBalance,
-  runWithTransactionFallback,
-} = require('../services/leaveRequestPersistence');
+// Module object (not destructured) so tests can force the standalone path.
+const persistence = require('../services/leaveRequestPersistence');
+
+const { persistLeaveRequestAndBalance, runWithTransactionFallback } = persistence;
 
 // Apply auth and org middleware to all routes
 router.use(requireAuth);
@@ -158,9 +159,12 @@ router.get('/approvals',
 
     // SS-6: the queue follows the same rule as approve/reject
     // (services/leaveDecisionAuthority.js), so nobody sees a request they
-    // cannot act on, and never their own.
+    // cannot act on, and never their own. HR (members.manage +
+    // approve_all_leaves) sees every pending request in the organization,
+    // including ones routed to HR or with no approver at all (older requests
+    // included): a query-time fallback, so nothing pending can hang unseen.
     query.userId = { $ne: req.user.id };
-    if (!isOrganizationHr(userinfo, req.organizationId)) {
+    if (!isLeaveHrApprover(userinfo, req.organizationId)) {
       const scope = await decisionScope(req, userinfo);
       query.$or = [
         { 'approvalRoute.approverId': req.user.id },
@@ -714,11 +718,19 @@ router.post('/',
     // Find approver: line manager → manager of the team above → HR (SS-6).
     // The preview endpoint (GET /approval-route) uses the same resolver.
     const userinfo = req.user?.userinfo || req.user;
+    // One Identity directory read for both routing and HR notification.
+    let directory = null;
+    try {
+      directory = await fetchOrganizationDirectory(req.organizationId);
+    } catch (error) {
+      console.warn('Leave request: Identity directory unavailable, routing from OIDC team claims only:', error.message);
+    }
     const approverAssignment = await findApprover(
       req.user.id,
       req.organizationId,
       userinfo,
-      teamId
+      teamId,
+      { directory }
     );
     const approvalRoute = toApprovalRouteRecord(approverAssignment.route);
 
@@ -813,6 +825,22 @@ router.post('/',
         }
       }
 
+      // HR is always told, in addition to the line manager, so a request with
+      // no line manager (route `hr`) never hangs unseen. Requester's own
+      // organization only; never the requester.
+      const hrRecipients = resolveHrRecipients(directory, req.user.id);
+      for (const recipient of hrRecipients) {
+        const key = String(recipient.userEmail).toLowerCase();
+        if (!recipientsByEmail.has(key)) recipientsByEmail.set(key, recipient);
+      }
+      if (hrRecipients.length === 0) {
+        // Request id and reason only (no names or emails in logs). The request
+        // is still in HR's approvals queue, but nobody in HR was emailed.
+        const level = approvalRoute.rule === 'hr' ? 'error' : 'warn';
+        console[level](`Leave request ${leaveRequest._id} (route ${approvalRoute.rule}): no HR recipient to email`
+          + ` (${directory ? 'no active HR, admin or owner with an email' : 'Identity directory unavailable'}).`);
+      }
+
       const recipients = Array.from(recipientsByEmail.values());
       if (recipients.length > 0) {
         await Promise.allSettled(
@@ -832,14 +860,157 @@ router.post('/',
   })
 );
 
+// Idempotency keys come from the JSON body: only a bounded plain string is
+// accepted, so an operator object such as {"$ne": null} can never reach a
+// query (H-2).
+const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/;
+
+function readIdempotencyKey(value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || !IDEMPOTENCY_KEY_PATTERN.test(value)) {
+    throw new AppError('idempotencyKey must be 8-128 letters, digits, ".", "_", ":" or "-"', 400, 'INVALID_IDEMPOTENCY_KEY');
+  }
+  return value;
+}
+
+function auditEntry(action, req, details) {
+  return { action, performedBy: req.user.id, performedByName: req.user.name, performedAt: new Date(), details };
+}
+
+// Another writer changed the same document inside a transaction.
+function isWriteConflict(error) {
+  return error?.code === 112 || error?.codeName === 'WriteConflict';
+}
+
+function isTransientTransactionError(error) {
+  return (typeof error?.hasErrorLabel === 'function' && error.hasErrorLabel('TransientTransactionError'))
+    || (Array.isArray(error?.errorLabels) && error.errorLabels.includes('TransientTransactionError'));
+}
+
+const ALREADY_DECIDED_MESSAGE = 'This request was already decided by someone else. Reload to see its status.';
+
+/**
+ * Move a request from one status to the next exactly once (M-1, N-M1).
+ *
+ * The status change is one conditional findOneAndUpdate on {_id,
+ * organizationId, status: fromStatus, numberOfDays, ...extraFilter}: when
+ * the line manager, HR and the requester act at the same moment only one
+ * update matches, and only that caller touches the balance. numberOfDays in
+ * the filter makes a change computed from a stale charge (for example a
+ * holiday correction that committed in between) fail instead of applying
+ * twice. On a replica set the claim and the balance share a transaction. On
+ * standalone MongoDB (no transactions) a failed balance write puts the
+ * request back, guarded on this change's own marker so it can never undo
+ * someone else's.
+ */
+async function claimTransition(leaveRequest, req, {
+  fromStatus = 'pending',
+  extraFilter = {},
+  conflictMessage = ALREADY_DECIDED_MESSAGE,
+  set,
+  unsetOnUndo,
+  auditEntries,
+  applyToBalance,
+}) {
+  const decidedAt = set.decidedAt;
+  const claimFilter = {
+    _id: leaveRequest._id,
+    organizationId: req.organizationId,
+    status: fromStatus,
+    numberOfDays: leaveRequest.numberOfDays,
+    ...extraFilter,
+  };
+  const update = { $set: { ...set.fields, updatedAt: decidedAt }, $push: { auditLog: { $each: auditEntries } } };
+  const balanceFilter = {
+    userId: leaveRequest.userId,
+    organizationId: leaveRequest.organizationId,
+    year: new Date(leaveRequest.startDate).getFullYear(),
+  };
+
+  let outcome;
+  try {
+    outcome = await persistence.runWithTransactionFallback(async (session) => {
+      const claimed = await LeaveRequest.findOneAndUpdate(claimFilter, update, { new: true, session: session || undefined });
+      if (!claimed) throw new AppError(conflictMessage, 409, 'ALREADY_DECIDED');
+      try {
+        let balanceQuery = LeaveBalance.findOne(balanceFilter);
+        if (session) balanceQuery = balanceQuery.session(session);
+        const balance = await balanceQuery;
+        const balanceChanged = applyToBalance(balance, claimed);
+        if (balanceChanged) await balance.save(session ? { session } : undefined);
+      } catch (error) {
+        if (!session) {
+          // Standalone: undo only our own claim, then surface the error.
+          try {
+            await LeaveRequest.updateOne(
+              { _id: leaveRequest._id, status: set.fields.status, [set.markerPath]: set.markerValue },
+              {
+                $set: { status: fromStatus, numberOfDays: leaveRequest.numberOfDays, updatedAt: new Date() },
+                $unset: unsetOnUndo,
+                $pull: { auditLog: { performedAt: decidedAt, performedBy: req.user.id } },
+              }
+            );
+          } catch (undoError) {
+            error.undoError = undoError;
+            // N-L1: the request keeps its new status but the balance was not
+            // changed. Record it (ids and messages only) so it can be repaired.
+            console.error(
+              'Leave request ' + leaveRequest._id + ': status set to ' + set.fields.status
+              + ' but the balance update failed and the undo also failed; request and balance disagree.',
+              { balanceError: error?.message, undoError: undoError?.message }
+            );
+          }
+        }
+        throw error;
+      }
+      return claimed;
+    });
+  } catch (error) {
+    if (error?.code === 11000 && /approvalIdempotencyKey/.test(String(error?.message))) {
+      throw new AppError('This idempotency key was already used for another request.', 409, 'IDEMPOTENCY_KEY_REUSED');
+    }
+    // N-L3: a write conflict means someone else changed the request (their
+    // transaction may not have committed yet, so do not re-read to decide).
+    if (isWriteConflict(error)) throw new AppError(conflictMessage, 409, 'ALREADY_DECIDED');
+    if (isTransientTransactionError(error)) {
+      // Any other transient error (step-down, network) aborted our
+      // transaction: say "try again" unless the request has since moved on.
+      const current = await LeaveRequest.findById(leaveRequest._id).select('status numberOfDays').lean().catch(() => null);
+      const unchanged = current && current.status === fromStatus && current.numberOfDays === leaveRequest.numberOfDays;
+      if (unchanged) {
+        throw new AppError('Leave could not save this change just now. Nothing was changed; try again.', 503, 'TRY_AGAIN');
+      }
+      throw new AppError(conflictMessage, 409, 'ALREADY_DECIDED');
+    }
+    throw error;
+  }
+  return outcome.result;
+}
+
 // Approve leave request
 router.post('/:id/approve',
   approvalLimiter,
   requireApprovalPermission,
   asyncHandler(async (req, res) => {
-    const { comment, idempotencyKey } = req.body;
+    const { comment } = req.body;
+    const idempotencyKey = readIdempotencyKey(req.body.idempotencyKey);
     const leaveRequest = req.leaveRequest; // Set by requireApprovalPermission middleware
     const approvalContext = req.approvalContext;
+
+    // A retry of this approver's own approval of this request (same key)
+    // returns the stored result. Scoped to request, organization and
+    // approver; the key is compared with $eq.
+    if (idempotencyKey) {
+      const existing = await LeaveRequest.findOne({
+        _id: { $eq: leaveRequest._id },
+        organizationId: { $eq: req.organizationId },
+        approvalIdempotencyKey: { $eq: idempotencyKey },
+        'approvedBy.userId': { $eq: String(req.user.id) },
+      });
+      if (existing) {
+        return res.json({ success: true, message: 'Already approved', request: existing });
+      }
+    }
 
     if (leaveRequest.status !== 'pending') {
       throw new AppError(
@@ -849,113 +1020,55 @@ router.post('/:id/approve',
       );
     }
 
-    // Check idempotency
-    if (idempotencyKey) {
-      const existing = await LeaveRequest.findOne({ approvalIdempotencyKey: idempotencyKey });
-      if (existing) {
-        return res.json({
-          success: true,
-          message: 'Already approved',
-          request: existing,
-        });
-      }
-    }
-
     const approvalPolicy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
-    const { result: approvedRequest } = await runWithTransactionFallback(async (session) => {
-      // A failed transaction can leave the in-memory document dirty. Reload it
-      // before the standalone retry so the operation starts from persisted state.
-      const requestToApprove = session
-        ? leaveRequest
-        : await LeaveRequest.findById(leaveRequest._id);
+    // Same rule as the Correct action: lower the charge only when a holiday
+    // caused the difference (SS-3 review). Other differences, such as a change of
+    // working days, are left for HR to decide.
+    const [holidayCorrection] = findHolidayOvercharges([leaveRequest], approvalPolicy);
+    const approvedDays = holidayCorrection ? holidayCorrection.correctDays : leaveRequest.numberOfDays;
+    const decidedAt = new Date();
+    const approvedBy = {
+      userId: req.user.id,
+      userName: req.user.name,
+      userEmail: req.user.email,
+      approvedAt: decidedAt,
+      comment,
+      approvalType: approvalContext.reason === 'department_head' || approvalContext.roleType === 'department_head'
+        ? 'department_head'
+        : ['direct_report', 'team_manager', 'parent_team_manager', 'assigned_approver'].includes(approvalContext.reason)
+          ? (approvalContext.roleType === 'team_lead' ? 'team_lead' : 'line_manager')
+          : 'organization_role',
+    };
+    const auditEntries = [];
+    if (holidayCorrection) {
+      auditEntries.push(auditEntry('updated', req,
+        `Holiday correction at approval: ${holidayCorrection.chargedDays} to ${holidayCorrection.correctDays} days `
+        + `(${holidayCorrection.excludedHolidays.map((holiday) => holiday.name || holiday.date).join(', ')})`));
+    }
+    auditEntries.push(auditEntry('approved', req, `Approved by ${req.user.name} (${approvalContext.reason})`));
+    auditEntries.forEach((entry) => { entry.performedAt = decidedAt; });
 
-      if (!requestToApprove) {
-        throw new AppError('Leave request not found', 404, 'REQUEST_NOT_FOUND');
-      }
-      if (requestToApprove.status !== 'pending') {
-        throw new AppError(
-          `Cannot approve request with status: ${requestToApprove.status}`,
-          400,
-          'INVALID_STATUS'
-        );
-      }
-
-      // Get balance
-      let balanceQuery = LeaveBalance.findOne({
-        userId: leaveRequest.userId,
-        organizationId: leaveRequest.organizationId,
-        year: new Date(leaveRequest.startDate).getFullYear(),
-      });
-      if (session) balanceQuery = balanceQuery.session(session);
-      const balance = await balanceQuery;
-
-      if (!balance) {
-        throw new AppError('Leave balance not found', 404, 'BALANCE_NOT_FOUND');
-      }
-
-      // Same rule as the Correct action: lower the charge only when a holiday
-      // caused the difference (SS-3 review). Other differences, such as a change of
-      // working days, are left for HR to decide.
-      const [holidayCorrection] = findHolidayOvercharges([requestToApprove], approvalPolicy);
-      if (holidayCorrection) {
-        balance.releaseReservation(requestToApprove.leaveType, holidayCorrection.overchargedDays);
-        requestToApprove.addAuditLog('updated', req.user.id, req.user.name,
-          `Holiday correction at approval: ${holidayCorrection.chargedDays} to ${holidayCorrection.correctDays} days `
-          + `(${holidayCorrection.excludedHolidays.map((holiday) => holiday.name || holiday.date).join(', ')})`);
-        requestToApprove.numberOfDays = holidayCorrection.correctDays;
-      }
-
-      // Move from pending to used
-      balance.useBalance(requestToApprove.leaveType, requestToApprove.numberOfDays);
-
-      // Update request
-      requestToApprove.status = 'approved';
-      requestToApprove.approvedBy = {
-        userId: req.user.id,
-        userName: req.user.name,
-        userEmail: req.user.email,
-        approvedAt: new Date(),
-        comment,
-        approvalType: approvalContext.reason === 'department_head' || approvalContext.roleType === 'department_head'
-          ? 'department_head'
-          : ['direct_report', 'team_manager', 'parent_team_manager', 'assigned_approver'].includes(approvalContext.reason)
-            ? (approvalContext.roleType === 'team_lead' ? 'team_lead' : 'line_manager')
-            : 'organization_role',
-      };
-
-      if (idempotencyKey) {
-        requestToApprove.approvalIdempotencyKey = idempotencyKey;
-      }
-
-      requestToApprove.addAuditLog(
-        'approved',
-        req.user.id,
-        req.user.name,
-        `Approved by ${req.user.name} (${approvalContext.reason})`
-      );
-
-      if (session) {
-        await requestToApprove.save({ session });
-        await balance.save({ session });
-      } else {
-        const originalRequest = await LeaveRequest.findById(requestToApprove._id).lean();
-        await requestToApprove.save();
-        try {
-          await balance.save();
-        } catch (error) {
-          // Compensate if the second standalone write fails.
-          if (originalRequest) {
-            try {
-              await LeaveRequest.replaceOne({ _id: requestToApprove._id }, originalRequest);
-            } catch (rollbackError) {
-              error.rollbackError = rollbackError;
-            }
-          }
-          throw error;
-        }
-      }
-
-      return requestToApprove;
+    const approvedRequest = await claimTransition(leaveRequest, req, {
+      set: {
+        decidedAt,
+        markerPath: 'approvedBy.approvedAt',
+        markerValue: decidedAt,
+        fields: {
+          status: 'approved',
+          approvedBy,
+          numberOfDays: approvedDays,
+          ...(idempotencyKey ? { approvalIdempotencyKey: idempotencyKey } : {}),
+        },
+      },
+      unsetOnUndo: { approvedBy: '', approvalIdempotencyKey: '' },
+      auditEntries,
+      applyToBalance: (balance, claimed) => {
+        if (!balance) throw new AppError('Leave balance not found', 404, 'BALANCE_NOT_FOUND');
+        if (holidayCorrection) balance.releaseReservation(claimed.leaveType, holidayCorrection.overchargedDays);
+        // Move from pending to used, once: only the caller that won the claim gets here.
+        balance.useBalance(claimed.leaveType, claimed.numberOfDays);
+        return true;
+      },
     });
 
     // Log audit
@@ -984,7 +1097,7 @@ router.post('/:id/reject',
     const { reason } = req.body;
     const leaveRequest = req.leaveRequest;
 
-    if (!reason) {
+    if (!reason || typeof reason !== 'string' || !reason.trim()) {
       throw new AppError('Rejection reason is required', 400, 'REASON_REQUIRED');
     }
 
@@ -996,61 +1109,46 @@ router.post('/:id/reject',
       );
     }
 
-    const session = await mongoose.startSession();
-    session.startTransaction();
-
-    try {
-      // Get balance and release reservation
-      const balance = await LeaveBalance.findOne({
-        userId: leaveRequest.userId,
-        organizationId: leaveRequest.organizationId,
-        year: new Date(leaveRequest.startDate).getFullYear(),
-      }).session(session);
-
-      if (balance) {
-        balance.releaseReservation(leaveRequest.leaveType, leaveRequest.numberOfDays);
-        await balance.save({ session });
-      }
-
-      // Update request
-      leaveRequest.status = 'rejected';
-      leaveRequest.rejectedBy = {
-        userId: req.user.id,
-        userName: req.user.name,
-        userEmail: req.user.email,
-        rejectedAt: new Date(),
-        rejectionReason: reason,
-      };
-
-      leaveRequest.addAuditLog(
-        'rejected',
-        req.user.id,
-        req.user.name,
-        `Rejected: ${reason}`
-      );
-
-      await leaveRequest.save({ session });
-      await session.commitTransaction();
-    } catch (error) {
-      await session.abortTransaction();
-      throw error;
-    } finally {
-      session.endSession();
-    }
+    const decidedAt = new Date();
+    const rejectedRequest = await claimTransition(leaveRequest, req, {
+      set: {
+        decidedAt,
+        markerPath: 'rejectedBy.rejectedAt',
+        markerValue: decidedAt,
+        fields: {
+          status: 'rejected',
+          rejectedBy: {
+            userId: req.user.id,
+            userName: req.user.name,
+            userEmail: req.user.email,
+            rejectedAt: decidedAt,
+            rejectionReason: reason,
+          },
+        },
+      },
+      unsetOnUndo: { rejectedBy: '' },
+      auditEntries: [{ ...auditEntry('rejected', req, `Rejected: ${reason}`), performedAt: decidedAt }],
+      applyToBalance: (balance, claimed) => {
+        // Release the reservation once: only the caller that won the claim gets here.
+        if (!balance) return false;
+        balance.releaseReservation(claimed.leaveType, claimed.numberOfDays);
+        return true;
+      },
+    });
 
     // Log audit
-    await logLeaveRequestRejected(leaveRequest, req.user, req, reason);
+    await logLeaveRequestRejected(rejectedRequest, req.user, req, reason);
 
     // Email notifications
     const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
     if (policy.notifyRequesterOnDecision) {
-      await emailService.sendLeaveRequestRejected(leaveRequest);
+      await emailService.sendLeaveRequestRejected(rejectedRequest);
     }
-    if (leaveRequest.reliever?.userEmail) await emailService.sendRelieverUpdate(leaveRequest, 'rejected');
+    if (rejectedRequest.reliever?.userEmail) await emailService.sendRelieverUpdate(rejectedRequest, 'rejected');
 
     res.json({
       success: true,
-      request: leaveRequest,
+      request: rejectedRequest,
     });
   })
 );
@@ -1059,6 +1157,9 @@ router.post('/:id/reject',
 router.delete('/:id', asyncHandler(async (req, res) => {
   const { reason } = req.body;
 
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new AppError('Leave request not found', 404, 'NOT_FOUND');
+  }
   const leaveRequest = await LeaveRequest.findById(req.params.id);
 
   if (!leaveRequest) {
@@ -1076,68 +1177,61 @@ router.delete('/:id', asyncHandler(async (req, res) => {
   }
 
   const previousStatus = leaveRequest.status;
-
-  const session = await mongoose.startSession();
-  session.startTransaction();
-
-  try {
-    // Get balance
-    const balance = await LeaveBalance.findOne({
-      userId: leaveRequest.userId,
-      organizationId: leaveRequest.organizationId,
-      year: new Date(leaveRequest.startDate).getFullYear(),
-    }).session(session);
-
-    if (balance) {
+  const decidedAt = new Date();
+  // N-M1: the same conditional claim as approve/reject. The cancel only wins
+  // if the request is still in the status the requester saw (and, for an
+  // approved request, still the same approval), so it can never overwrite an
+  // approval or rejection made at the same moment, and the balance changes once.
+  const cancelledRequest = await claimTransition(leaveRequest, req, {
+    fromStatus: previousStatus,
+    extraFilter: {
+      userId: String(req.user.id),
+      ...(previousStatus === 'approved' ? { 'approvedBy.approvedAt': leaveRequest.approvedBy?.approvedAt } : {}),
+    },
+    conflictMessage: 'This request changed while you were cancelling it. Reload to see its status.',
+    set: {
+      decidedAt,
+      markerPath: 'cancelledBy.cancelledAt',
+      markerValue: decidedAt,
+      fields: {
+        status: 'cancelled',
+        cancelledBy: {
+          userId: req.user.id,
+          userName: req.user.name,
+          cancelledAt: decidedAt,
+          cancellationReason: reason,
+        },
+      },
+    },
+    unsetOnUndo: { cancelledBy: '' },
+    auditEntries: [{ ...auditEntry('cancelled', req, reason || 'Cancelled by requester'), performedAt: decidedAt }],
+    applyToBalance: (balance, claimed) => {
+      if (!balance) return false;
       if (previousStatus === 'pending') {
         // Release reservation
-        balance.releaseReservation(leaveRequest.leaveType, leaveRequest.numberOfDays);
+        balance.releaseReservation(claimed.leaveType, claimed.numberOfDays);
       } else if (previousStatus === 'approved') {
         // Restore used balance
-        balance.restoreBalance(leaveRequest.leaveType, leaveRequest.numberOfDays);
+        balance.restoreBalance(claimed.leaveType, claimed.numberOfDays);
       }
-      await balance.save({ session });
-    }
-
-    // Update request
-    leaveRequest.status = 'cancelled';
-    leaveRequest.cancelledBy = {
-      userId: req.user.id,
-      userName: req.user.name,
-      cancelledAt: new Date(),
-      cancellationReason: reason,
-    };
-
-    leaveRequest.addAuditLog(
-      'cancelled',
-      req.user.id,
-      req.user.name,
-      reason || 'Cancelled by requester'
-    );
-
-    await leaveRequest.save({ session });
-    await session.commitTransaction();
-  } catch (error) {
-    await session.abortTransaction();
-    throw error;
-  } finally {
-    session.endSession();
-  }
+      return true;
+    },
+  });
 
   // Log audit
-  await logLeaveRequestCancelled(leaveRequest, req.user, req, reason);
-  await queueLeaveEvent(leaveRequest, 'leave.cancelled');
+  await logLeaveRequestCancelled(cancelledRequest, req.user, req, reason);
+  await queueLeaveEvent(cancelledRequest, 'leave.cancelled');
 
   // Email notifications
   const policy = await LeavePolicy.findOrCreate(req.organizationId, req.organizationName);
-  if (policy.notifyApproversOnRequest && leaveRequest.assignedApprover?.userEmail) {
-    await emailService.sendLeaveRequestCancelled(leaveRequest);
+  if (policy.notifyApproversOnRequest && cancelledRequest.assignedApprover?.userEmail) {
+    await emailService.sendLeaveRequestCancelled(cancelledRequest);
   }
-  if (leaveRequest.reliever?.userEmail) await emailService.sendRelieverUpdate(leaveRequest, 'cancelled');
+  if (cancelledRequest.reliever?.userEmail) await emailService.sendRelieverUpdate(cancelledRequest, 'cancelled');
 
   res.json({
     success: true,
-    request: leaveRequest,
+    request: cancelledRequest,
   });
 }));
 
