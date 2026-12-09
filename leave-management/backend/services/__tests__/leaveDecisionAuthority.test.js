@@ -104,11 +104,24 @@ describe('leave decision authority', () => {
     expect(isLeaveHrApprover(manageOnly, ORG)).toBe(false);
     expect(isLeaveHrApprover(approveAllOnly, ORG)).toBe(false);
     expect(decide('hr', 'dev', { userinfo: manageOnly })).toMatchObject({ allowed: false, reason: 'no_authority_over_requester' });
-    // Legacy tokens without a Leave matrix keep the role fallback.
+    // Tokens with no permission matrix at all (pre-matrix) keep the role fallback.
     expect(isLeaveHrApprover(claims('hr', { role: 'hr_manager' }), ORG)).toBe(true);
     expect(isLeaveHrApprover(claims('sam'), ORG)).toBe(false);
     // Another organization's claims never count.
     expect(isLeaveHrApprover(both, 'org-2')).toBe(false);
+  });
+
+  test('a matrix without a Leave key (Leave excluded by Identity) is never HR and never decides', () => {
+    const excluded = claims('hr', {
+      role: 'hr_manager',
+      org: { permissions: ['members.manage'], authorization: { permissionsByApp: { identity: ['members.manage'], 'payroll-management': ['payrollrun:view'] } } },
+    });
+    expect(isLeaveHrApprover(excluded, ORG)).toBe(false);
+    expect(isOrganizationHr(excluded, ORG)).toBe(false);
+    expect(decide('hr', 'dev', { userinfo: excluded })).toMatchObject({ allowed: false, reason: 'idp_permission_denied' });
+    // Even as the routed approver or a manager over the requester.
+    const excludedLead = claims('lead', { org: { authorization: { permissionsByApp: { identity: [] } } } });
+    expect(decide('lead', 'dev', { userinfo: excludedLead, request: { approvalRoute: { approverId: 'sub-lead' } } }).allowed).toBe(false);
   });
 
   test('Identity central permissions stay authoritative', () => {

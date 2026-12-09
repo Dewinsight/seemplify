@@ -47,6 +47,7 @@ export default function ApprovalsPage() {
 
       try {
         setLoading(true);
+        setError(null);
         const response = await leaveRequestsApi.getApprovals({ page, limit: 10 });
         setPendingRequests(response.requests);
         setTotalPages(response.pagination.pages);

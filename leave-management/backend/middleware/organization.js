@@ -1,4 +1,8 @@
-const { authorizeLeaveDecision } = require('../services/leaveDecisionAuthority');
+const {
+  authorizeLeaveDecision,
+  centralLeavePermissions,
+  hasCentralMatrix,
+} = require('../services/leaveDecisionAuthority');
 const { fetchOrganizationDirectory } = require('../services/rosterService');
 
 function getOrganizationTeams(userinfo = {}, organizationId) {
@@ -80,14 +84,15 @@ const requireOrganization = async (req, res, next) => {
     req.organizationId = orgId;
     req.organizationRole = userOrg.role;
     req.organizationName = userOrg.name;
-    req.organizationPermissions = userOrg.authorization?.permissionsByApp?.['leave-management']
-      || userOrg.appPermissions?.['leave-management']
-      || [];
+    // The central matrix is detected from permissionsByApp itself. Identity
+    // removes the leave-management key for a member whose app access excludes
+    // Leave, so a matrix without it means no Leave permissions (never the
+    // legacy role fallback, which would re-grant what Identity withheld).
+    req.hasCentralAuthorization = hasCentralMatrix(userOrg);
+    req.organizationPermissions = req.hasCentralAuthorization
+      ? (centralLeavePermissions(userOrg) || [])
+      : (userOrg.appPermissions?.['leave-management'] || []);
     req.organizationPermissionScopes = userOrg.authorization?.permissionScopesByApp?.['leave-management'] || {};
-    req.hasCentralAuthorization = Boolean(
-      userOrg.authorization?.permissionsByApp &&
-      Object.prototype.hasOwnProperty.call(userOrg.authorization.permissionsByApp, 'leave-management')
-    );
     req.teamPermissionRows = Array.isArray(userOrg.teamPermissions) ? userOrg.teamPermissions : [];
     req.teamPermissions = req.teamPermissionRows.flatMap(row => row.permissions || []);
     req.departmentHeadPermissions = Array.isArray(userOrg.departmentHeadPermissions) ? userOrg.departmentHeadPermissions : [];

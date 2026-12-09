@@ -10,15 +10,35 @@ function initializeEmailService() {
   return emailEnabled;
 }
 
+// Plain-text part: strip tags, then decode the entities escapeHtml produced
+// (&amp; last, so "&amp;lt;" stays the literal text "&lt;").
+function htmlToText(html) {
+  return String(html)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Subject lines carry Identity display names, which people can edit: no
+// CR/LF (header injection at the mail service) and a bounded length.
+function headerSafe(value, maxLength = 150) {
+  return String(value ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLength);
+}
+
 async function sendEmail(to, subject, htmlContent) {
   if (!emailEnabled) return { success: false, reason: 'Email service disabled' };
   if (!to) return { success: false, reason: 'Recipient email missing' };
   try {
     const data = await sendMail({
       to,
-      subject,
+      subject: headerSafe(subject),
       html: htmlContent,
-      text: htmlContent.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+      text: htmlToText(htmlContent)
     }, process.env);
     return { success: true, messageId: data.messageId || null };
   } catch (error) {
@@ -36,7 +56,7 @@ function leaveName(request) {
 }
 
 function escapeHtml(value) {
-  return String(value || '')
+  return String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -59,7 +79,7 @@ async function sendLeaveRequestSubmittedToRecipient(request, recipient) {
     <p>Total days: <strong>${escapeHtml(request.numberOfDays)}</strong></p>
     <p><a href="${process.env.FRONTEND_URL || 'http://localhost:5003'}/approvals">Review request</a></p>
   </body></html>`;
-  return sendEmail(recipient.userEmail, `Leave request submitted by ${request.userName || 'employee'}`, html);
+  return sendEmail(recipient.userEmail, `Leave request submitted by ${headerSafe(request.userName || 'employee', 80)}`, html);
 }
 
 async function sendLeaveRequestCreatedConfirmation(request) {
@@ -182,6 +202,10 @@ module.exports = {
   sendRelieverUpdate,
   sendLeaveRequestSubmittedToApprover,
   sendLeaveRequestSubmittedToRecipient,
+  // Exported for tests.
+  escapeHtml,
+  headerSafe,
+  htmlToText,
   sendLeaveRequestCreatedConfirmation,
   sendLeaveRequestApproved,
   sendLeaveRequestRejected,

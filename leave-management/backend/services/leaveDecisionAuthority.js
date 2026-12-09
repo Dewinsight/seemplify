@@ -28,10 +28,29 @@ function organizationClaim(userinfo, organizationId) {
   ) || null;
 }
 
-function centralLeavePermissions(org) {
+/**
+ * Does Identity's central permission matrix exist for this organization?
+ * Detected from `authorization.permissionsByApp` itself, never from the
+ * Leave key: Identity deletes the `leave-management` key for a member whose
+ * app access excludes Leave (Identityprovider accessControlService
+ * resolveOrganizationAuthorization), so a matrix without that key is an
+ * authoritative "no Leave access", not a legacy token.
+ */
+function hasCentralMatrix(org) {
   const byApp = org?.authorization?.permissionsByApp;
-  if (!byApp || !Object.prototype.hasOwnProperty.call(byApp, 'leave-management')) return null;
-  return byApp['leave-management'] || [];
+  return Boolean(byApp) && typeof byApp === 'object' && !Array.isArray(byApp);
+}
+
+/** Leave permissions from the matrix ([] when Leave is excluded); null only for legacy tokens. */
+function centralLeavePermissions(org) {
+  if (!hasCentralMatrix(org)) return null;
+  const permissions = org.authorization.permissionsByApp['leave-management'];
+  return Array.isArray(permissions) ? permissions : [];
+}
+
+function hasLeaveAppAccess(org) {
+  return !hasCentralMatrix(org) ||
+    Object.prototype.hasOwnProperty.call(org.authorization.permissionsByApp, 'leave-management');
 }
 
 function identityPermissions(org) {
@@ -41,12 +60,17 @@ function identityPermissions(org) {
   ];
 }
 
-/** HR for Leave purposes: Identity members.manage (legacy: owner/admin/hr_manager). */
+/**
+ * HR for Leave's HR views (reporting lines): Identity members.manage. Legacy
+ * tokens with no permission matrix at all: owner/admin/hr_manager. A matrix
+ * that excludes Leave is never HR here.
+ */
 function isOrganizationHr(userinfo, organizationId) {
   const org = organizationClaim(userinfo, organizationId);
   if (!org) return false;
+  if (!hasLeaveAppAccess(org)) return false;
   if (identityPermissions(org).includes('members.manage')) return true;
-  if (centralLeavePermissions(org) !== null) return false;
+  if (hasCentralMatrix(org)) return false;
   return ['owner', 'admin', 'hr_manager'].includes(org.role);
 }
 
@@ -57,7 +81,8 @@ function isOrganizationHr(userinfo, organizationId) {
  * (Identity `members.manage`) and the explicit organization-wide Leave
  * permission `approve_all_leaves`; members.manage alone no longer decides
  * leave. Built-in Identity roles: hr_manager, admin and owner hold both.
- * Legacy tokens without a Leave matrix keep the role fallback.
+ * A matrix without a Leave key (Leave excluded for this member) is denied.
+ * Only tokens with no permission matrix at all keep the role fallback.
  */
 function isLeaveHrApprover(userinfo, organizationId) {
   const org = organizationClaim(userinfo, organizationId);
@@ -258,6 +283,9 @@ function subjectsUnderAuthority({ actorId, userinfo, organizationId, directory }
 
 module.exports = {
   authorizeLeaveDecision,
+  centralLeavePermissions,
+  hasCentralMatrix,
+  hasLeaveAppAccess,
   isOrganizationHr,
   isLeaveHrApprover,
   subjectsUnderAuthority,
