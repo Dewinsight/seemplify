@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { mock } from 'node:test'
+import { AccessControlAuditEvent } from '../src/models/AccessControlAuditEvent.js'
+import { Organization } from '../src/models/Organization.js'
 import { AccessControlPolicy } from '../src/models/AccessControlPolicy.js'
 import { Account } from '../src/models/Account.js'
 import { ACCESS_CONTROL_SCHEMA_VERSION, DEFAULT_ACCESS_ROLES } from '../src/config/accessControlCatalog.js'
 import { getOrCreateGlobalAccessPolicy } from '../src/services/accessControlService.js'
+
+// Schema migrations now write a system audit event and notify products.
+// Keep these tests at the model boundary: no live database is used.
+mock.method(AccessControlAuditEvent, 'create', async (doc) => doc)
+mock.method(Organization, 'find', () => ({ select: () => ({ lean: async () => [] }) }))
 
 // Deterministic model-boundary race tests: real Mongo persistence is exercised
 // separately in the programme integration evidence. No live database is used.
@@ -18,7 +25,7 @@ test('schema five upgrade adds only manager cycle setup and preserves deliberate
   t.mock.method(Account, 'updateMany', async () => { invalidations++; return { modifiedCount: 1 } })
   const result = await getOrCreateGlobalAccessPolicy()
   const updated = result.roles.find(role => role.key === 'line_manager')
-  assert.equal(result.schemaVersion, 6)
+  assert.equal(result.schemaVersion, ACCESS_CONTROL_SCHEMA_VERSION)
   assert.equal(result.revision, 13)
   assert.deepEqual(updated.grants[0].permissions, ['review:conduct:direct_reports', 'competency.cycle.manage'])
   assert.deepEqual(updated.grants[1], manager.grants[1])
@@ -48,8 +55,13 @@ test('concurrent schema migration reloads winner instead of exposing VersionErro
 test('migration conflict reload preserves the concurrently changed custom role', async (t) => {
   const custom = { key: 'custom_assessor', name: 'Concurrent custom assessor', description: '', grants: [{ appId: 'performance-management', permissions: ['competency.assessment.edit'] }], denies: [], locked: false }
   let reads = 0, saves = 0
-  const fresh = { schemaVersion: ACCESS_CONTROL_SCHEMA_VERSION - 1, revision: 15, roles: [...DEFAULT_ACCESS_ROLES, custom], async save() { saves += 1; return this } }
-  t.mock.method(AccessControlPolicy, 'findOne', async () => ++reads === 1 ? { schemaVersion: ACCESS_CONTROL_SCHEMA_VERSION - 1, revision: 14, roles: DEFAULT_ACCESS_ROLES, async save() { const error = new Error('Concurrent role edit'); error.name = 'VersionError'; throw error } } : fresh)
+  // A genuine pre-v7 policy (staff still hold a Leave admin permission), so the
+  // reload exercises a real migration rather than a no-op re-mark.
+  const preV7Roles = () => structuredClone(DEFAULT_ACCESS_ROLES).map(role => role.key === 'employee'
+    ? { ...role, grants: [...role.grants, { appId: 'leave-management', permissions: ['manage_policies'] }] }
+    : role)
+  const fresh = { schemaVersion: ACCESS_CONTROL_SCHEMA_VERSION - 1, revision: 15, roles: [...preV7Roles(), custom], async save() { saves += 1; return this } }
+  t.mock.method(AccessControlPolicy, 'findOne', async () => ++reads === 1 ? { schemaVersion: ACCESS_CONTROL_SCHEMA_VERSION - 1, revision: 14, roles: preV7Roles(), async save() { const error = new Error('Concurrent role edit'); error.name = 'VersionError'; throw error } } : fresh)
   t.mock.method(Account, 'updateMany', async () => ({ modifiedCount: 1 }))
   const result = await getOrCreateGlobalAccessPolicy()
   assert.equal(result.revision, 16)
@@ -98,7 +110,7 @@ test('schema four Performance overgrants are removed by locked-role refresh and 
     return { modifiedCount: 3 }
   })
   const migrated = await getOrCreateGlobalAccessPolicy()
-  assert.equal(migrated.schemaVersion, 6)
+  assert.equal(migrated.schemaVersion, ACCESS_CONTROL_SCHEMA_VERSION)
   assert.equal(migrated.revision, 24)
   const employee = migrated.roles.find(role => role.key === 'employee')
   const performance = employee.grants.find(row => row.appId === 'performance-management').permissions

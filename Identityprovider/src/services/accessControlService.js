@@ -5,6 +5,7 @@ import { AccessControlAuditEvent } from '../models/AccessControlAuditEvent.js'
 import {
   ACCESS_CONTROL_SCHEMA_VERSION,
   DEFAULT_ACCESS_ROLES,
+  LEAVE_MEMBER_RESTRICTED_PERMISSIONS,
   PRODUCT_PERMISSION_CATALOG,
   getKnownAppIds,
   getKnownPermissionIds,
@@ -171,7 +172,84 @@ async function notifyOrganizationAccessControlChanged(organization, actor, metad
   }
 }
 
-async function notifyGlobalAccessControlChanged(policy, actor, action) {
+// Products use these fields to limit what they re-authenticate:
+//   scope 'member' + subject: only that person's authorization changed;
+//   appIds: the products whose permissions changed. A missing appIds (or an
+//   event from an older IdP without scope) means "anything may have changed".
+// Never put grants themselves in the payload: products re-read claims.
+function permissionRowMap(rows = []) {
+  const map = new Map()
+  for (const row of rows || []) {
+    const appId = String(row?.appId || '')
+    if (!appId) continue
+    if (!map.has(appId)) map.set(appId, new Set())
+    for (const permission of row.permissions || []) map.get(appId).add(String(permission))
+  }
+  return map
+}
+
+export function changedPermissionAppIds(before = {}, after = {}) {
+  const changed = new Set()
+  for (const field of ['grants', 'denies']) {
+    const left = permissionRowMap(before?.[field])
+    const right = permissionRowMap(after?.[field])
+    for (const appId of new Set([...left.keys(), ...right.keys()])) {
+      const a = left.get(appId) || new Set()
+      const b = right.get(appId) || new Set()
+      if (a.size !== b.size || [...a].some((permission) => !b.has(permission))) changed.add(appId)
+    }
+  }
+  return Array.from(changed).sort()
+}
+
+const sameStrings = (left = [], right = []) => {
+  const a = uniqueStrings(left).sort()
+  const b = uniqueStrings(right).sort()
+  return a.length === b.length && a.every((value, index) => value === b[index])
+}
+
+// null means "who holds the role, or the whole role, changed": every product.
+function roleChangeAppIds(before, after) {
+  if (!before || !after) return null
+  if (!sameStrings(before.sourceOrganizationRoles, after.sourceOrganizationRoles)) return null
+  if (!sameStrings(before.sourceTeamRoles, after.sourceTeamRoles)) return null
+  if ((before.isActive !== false) !== (after.isActive !== false)) return null
+  return changedPermissionAppIds(before, after)
+}
+
+function roleAppIds(role) {
+  return uniqueStrings([...(role?.grants || []), ...(role?.denies || [])].map((row) => row.appId)).sort()
+}
+
+// A new global role with source roles also activates any organization override
+// of the same key for every member it now matches, in whatever products those
+// overrides grant. Only a sourceless role is limited to its own rows.
+function globalRoleCreationAppIds(role) {
+  const hasSources = (role?.sourceOrganizationRoles || []).length > 0 || (role?.sourceTeamRoles || []).length > 0
+  return hasSources ? null : roleAppIds(role)
+}
+
+const scopedAppIds = (appIds) => (Array.isArray(appIds) ? { appIds } : {})
+
+// A member change is member-scoped only when we can name the person by their
+// OIDC subject; otherwise products fall back to organization-wide handling.
+async function memberChangeScope(member, previous) {
+  const appIds = sameStrings(previous.roleKeys, member.accessControl?.roleKeys)
+    ? changedPermissionAppIds(previous, member.accessControl)
+    : null
+  let subject = null
+  try {
+    const account = await Account.findById(toId(member.account)).select('sub').lean()
+    subject = account?.sub ? String(account.sub) : null
+  } catch (error) {
+    console.error('Could not resolve the member subject for an access-control webhook; sending it organization-wide.', error)
+  }
+  return subject
+    ? { scope: 'member', subject, ...scopedAppIds(appIds) }
+    : { scope: 'organization', ...scopedAppIds(appIds) }
+}
+
+async function notifyGlobalAccessControlChanged(policy, actor, action, { appIds = null } = {}) {
   const organizations = await Organization.find({ 'members.status': 'active' }).select('_id accessControl.revision').lean()
   const deliveries = await Promise.allSettled(organizations.map((organization) => sendWebhook(
     'organization.access_control.updated',
@@ -181,7 +259,9 @@ async function notifyGlobalAccessControlChanged(policy, actor, action) {
       policyRevision: policy.revision,
       actorSubject: actor?.sub || null,
       source: 'global',
-      action
+      scope: 'organization',
+      action,
+      ...scopedAppIds(appIds)
     }
   )))
   const failures = deliveries.filter((delivery) => delivery.status === 'rejected')
@@ -197,6 +277,120 @@ export function upgradeManagerCyclePermission(roles) {
     row.permissions = uniqueStrings([...row.permissions, 'competency.cycle.manage'])
     return result
   })
+}
+
+// Built-in roles whose Leave defaults came from memberGrants, which held every
+// Leave permission before schema v7.
+const LEAVE_MEMBER_ROLE_KEYS = Object.freeze([
+  'employee', 'recruiter', 'interviewer', 'line_manager', 'team_lead', 'department_head'
+])
+const LEAVE_MANAGER_ROLE_KEYS = new Set(['line_manager', 'team_lead', 'department_head'])
+
+// v7 removes only the Leave over-grant. It is targeted, not a product refresh:
+// every other Leave id, every deny, custom roles, organization overrides and
+// member grants are left as persisted. A manager role gets approve_leaves back
+// only if it held it before, so a deliberate global removal stays removed.
+export function upgradeLeaveMemberRestrictions(roles) {
+  const restricted = new Set(LEAVE_MEMBER_RESTRICTED_PERMISSIONS)
+  return roles.map(role => {
+    const result = cloneRole(role)
+    if (!result.locked || !LEAVE_MEMBER_ROLE_KEYS.includes(result.key)) return result
+    const leaveRows = result.grants.filter(row => row.appId === 'leave-management')
+    if (!leaveRows.length) return result
+    const heldApprove = leaveRows.some(row => (row.permissions || []).includes('approve_leaves'))
+    const grants = []
+    for (const row of result.grants) {
+      if (row.appId !== 'leave-management') { grants.push(row); continue }
+      const permissions = (row.permissions || []).filter(id => !restricted.has(id))
+      if (permissions.length) grants.push({ ...row, permissions })
+    }
+    if (heldApprove && LEAVE_MANAGER_ROLE_KEYS.has(result.key)) {
+      const row = grants.find(entry => entry.appId === 'leave-management')
+      if (row) row.permissions = uniqueStrings([...row.permissions, 'approve_leaves'])
+      else grants.push({ appId: 'leave-management', permissions: ['approve_leaves'] })
+    }
+    result.grants = grants
+    return result
+  })
+}
+
+// What v7 removed, per role, with the role's previous Leave grant rows, so the
+// audit trail can explain (and if needed restore) the exact prior state.
+export function describeLeaveMemberRestrictionRemovals(before = [], after = []) {
+  const afterByKey = new Map(after.map(role => [role.key, role]))
+  const removals = {}
+  for (const role of before) {
+    const next = afterByKey.get(role.key)
+    if (!next) continue
+    const leaveIds = (rows) => new Set((rows || []).filter(row => row.appId === 'leave-management').flatMap(row => row.permissions || []))
+    const kept = leaveIds(next.grants)
+    const removed = Array.from(leaveIds(role.grants)).filter(id => !kept.has(id)).sort()
+    if (!removed.length) continue
+    removals[role.key] = {
+      removed,
+      previousLeaveGrants: clonePermissionRows((role.grants || []).filter(row => row.appId === 'leave-management'))
+    }
+  }
+  return removals
+}
+
+const MIGRATION_INVALIDATION_ATTEMPTS = 3
+
+// Follow-up work for the single writer that won a schema migration. The policy
+// is already saved, so each step is isolated: a failure is retried or logged
+// at error level and never turns the caller's request into an error.
+async function completeSchemaMigration(policy, { fromVersion, leaveRemovals }) {
+  let invalidated = false
+  for (let attempt = 1; attempt <= MIGRATION_INVALIDATION_ATTEMPTS && !invalidated; attempt += 1) {
+    try {
+      await bumpAccountAuthorizationRevisions()
+      invalidated = true
+    } catch (error) {
+      console.error(`Access-control schema migration: claims invalidation attempt ${attempt}/${MIGRATION_INVALIDATION_ATTEMPTS} failed.`, error)
+    }
+  }
+  if (!invalidated) {
+    console.error(`Access-control schema migration to v${policy.schemaVersion} saved, but cached claims were NOT invalidated. They expire with the claims cache TTL; Leave sessions are still invalidated by the access-control webhook.`)
+  }
+
+  try {
+    await AccessControlAuditEvent.create({
+      scope: 'global',
+      actorType: 'system',
+      actor: null,
+      actorEmail: 'system',
+      action: 'schema.migrated',
+      targetType: 'policy',
+      targetKey: 'global',
+      summary: `Migrated the global permission policy from schema v${fromVersion} to v${policy.schemaVersion}.`,
+      revision: policy.revision,
+      metadata: {
+        fromVersion,
+        toVersion: policy.schemaVersion,
+        claimsInvalidated: invalidated,
+        ...(leaveRemovals ? { leaveMemberRestrictions: leaveRemovals } : {})
+      }
+    })
+  } catch (error) {
+    console.error('Access-control schema migration: audit event could not be written.', error)
+  }
+
+  // Products cache the permission matrix in their own sessions (Leave keeps a
+  // one-day session). Tell every product so they drop stale claims now. The
+  // fan-out (one durable outbox record per organization) runs after the
+  // request that triggered the migration returns, so it cannot time it out.
+  migrationFanout = notifyGlobalAccessControlChanged(policy, null, 'schema.migrated')
+    .catch((error) => {
+      console.error('Access-control schema migration: product webhook could not be queued.', error)
+    })
+}
+
+let migrationFanout = Promise.resolve()
+
+// For tests and operational scripts: settles when the last migration fan-out
+// has been queued. Never awaited on a request path.
+export function waitForSchemaMigrationFanout() {
+  return migrationFanout
 }
 
 export function mergeDefaultRoles(existingRoles = [], { refreshLocked = false, refreshAppIds = null } = {}) {
@@ -256,7 +450,10 @@ export async function getOrCreateGlobalAccessPolicy() {
       }
     }
 
-    const schemaUpgrade = policy.schemaVersion !== ACCESS_CONTROL_SCHEMA_VERSION
+    // Only upgrade. An older build that overlaps a deploy, or a rollback,
+    // must never rewrite a newer policy down to its own version.
+    const persistedVersion = Number(policy.schemaVersion) || 0
+    const schemaUpgrade = persistedVersion < ACCESS_CONTROL_SCHEMA_VERSION
     let mergedRoles = mergeDefaultRoles(policy.roles, {
       refreshLocked: schemaUpgrade && policy.schemaVersion < 5,
       // Version 5 deliberately normalizes built-in Performance policy only.
@@ -268,9 +465,36 @@ export async function getOrCreateGlobalAccessPolicy() {
     // v6 adds only the requested manager cycle grant. Preserve all persisted
     // product policies, deliberate denies, custom roles and role metadata.
     if (schemaUpgrade && policy.schemaVersion < 6) mergedRoles = upgradeManagerCyclePermission(mergedRoles)
-    if (mergedRoles.length !== policy.roles.length || schemaUpgrade) {
-      policy.roles = mergedRoles
+    // v7 removes the Leave administration over-grant from member-based roles.
+    let leaveRemovals = null
+    if (schemaUpgrade && policy.schemaVersion < 7) {
+      const beforeLeave = mergedRoles
+      mergedRoles = upgradeLeaveMemberRestrictions(mergedRoles)
+      leaveRemovals = describeLeaveMemberRestrictionRemovals(beforeLeave, mergedRoles)
+    }
+    // A pre-v7 build that shares this database rewrites the version to 6
+    // while leaving the roles restricted. Re-marking that policy as v7 removes
+    // nothing, so it must not bump claims, write an audit event or send a
+    // sign-out wave: otherwise two builds on one database would sign every
+    // organization out of Leave on every flip.
+    const nothingToMigrate = schemaUpgrade && persistedVersion >= 6 &&
+      mergedRoles.length === policy.roles.length &&
+      Object.keys(leaveRemovals || {}).length === 0
+    if (nothingToMigrate) {
       policy.schemaVersion = ACCESS_CONTROL_SCHEMA_VERSION
+      try {
+        await policy.save()
+      } catch (error) {
+        if (error?.name === 'VersionError') continue
+        throw error
+      }
+      console.warn(`Access-control policy was at schema v${persistedVersion} with nothing to migrate; re-marked v${ACCESS_CONTROL_SCHEMA_VERSION} without side effects. An older IdP build may be using this database.`)
+      return policy
+    }
+    if (mergedRoles.length !== policy.roles.length || schemaUpgrade) {
+      const fromVersion = persistedVersion
+      policy.roles = mergedRoles
+      policy.schemaVersion = Math.max(persistedVersion, ACCESS_CONTROL_SCHEMA_VERSION)
       policy.revision += 1
       try {
         await policy.save()
@@ -278,8 +502,8 @@ export async function getOrCreateGlobalAccessPolicy() {
         if (error?.name === 'VersionError') continue
         throw error
       }
-      // Only the successful migration writer invalidates account claims.
-      if (schemaUpgrade) await bumpAccountAuthorizationRevisions()
+      // Only the successful migration writer runs the follow-up steps.
+      if (schemaUpgrade) await completeSchemaMigration(policy, { fromVersion, leaveRemovals })
     }
     return policy
   }
@@ -524,7 +748,11 @@ export async function saveGlobalRole(input, actor) {
     summary: `${existing ? 'Updated' : 'Created'} global role ${role.name}.`,
     revision: policy.revision
   })
-  await notifyGlobalAccessControlChanged(policy, actor, existing ? 'role.updated' : 'role.created')
+  await notifyGlobalAccessControlChanged(policy, actor, existing ? 'role.updated' : 'role.created', {
+    appIds: existing
+      ? roleChangeAppIds(existing.toObject ? existing.toObject() : existing, role)
+      : globalRoleCreationAppIds(role)
+  })
   return policy
 }
 
@@ -555,6 +783,9 @@ export async function deleteGlobalRole(key, actor, expectedRevisionInput = undef
     scope: 'global', actor, action: 'role.deleted', targetType: 'role', targetKey: normalizedKey,
     summary: `Deleted global role ${existing.name}.`, revision: policy.revision
   })
+  // Deleting a role also removes it from every member's assigned roles and
+  // turns any organization override of it into a sourceless role, revoking
+  // whatever those overrides granted in any product. Never narrow it.
   await notifyGlobalAccessControlChanged(policy, actor, 'role.deleted')
   return policy
 }
@@ -583,6 +814,9 @@ export async function saveOrganizationRoleOverride({ organization, input, actor,
   }
   const overrides = organization.accessControl?.roleOverrides || []
   const index = overrides.findIndex((override) => override.roleKey === key)
+  const previousOverride = index >= 0
+    ? (overrides[index].toObject ? overrides[index].toObject() : { ...overrides[index] })
+    : null
   if (index >= 0) overrides.splice(index, 1, sanitized)
   else overrides.push(sanitized)
   organization.accessControl = organization.accessControl || {}
@@ -603,7 +837,11 @@ export async function saveOrganizationRoleOverride({ organization, input, actor,
     action: index >= 0 ? 'role_override.updated' : 'role_override.created',
     targetType: 'role',
     targetKey: key,
-    ...auditMetadata
+    ...auditMetadata,
+    scope: 'organization',
+    ...scopedAppIds(previousOverride
+      ? roleChangeAppIds(previousOverride, sanitized)
+      : (sanitized.isActive === false ? null : roleAppIds(sanitized)))
   })
   return organization
 }
@@ -619,6 +857,10 @@ export async function deleteOrganizationRoleOverride({ organization, key, actor,
     throw error
   }
   organization.accessControl = organization.accessControl || {}
+  const removedOverride = (organization.accessControl.roleOverrides || [])
+    .find((override) => override.roleKey === normalizedKey) || null
+  const memberHeldRole = (organization.members || [])
+    .some((member) => (member.accessControl?.roleKeys || []).includes(normalizedKey))
   organization.accessControl.roleOverrides = (organization.accessControl.roleOverrides || [])
     .filter((override) => override.roleKey !== normalizedKey)
   for (const member of organization.members || []) {
@@ -642,7 +884,13 @@ export async function deleteOrganizationRoleOverride({ organization, key, actor,
     action: 'role_override.deleted',
     targetType: 'role',
     targetKey: normalizedKey,
-    ...auditMetadata
+    ...auditMetadata,
+    scope: 'organization',
+    // Members lose a whole assigned role, or a disabled global role returns:
+    // either can change any product.
+    ...scopedAppIds(memberHeldRole || removedOverride?.isActive === false
+      ? null
+      : roleAppIds(removedOverride))
   })
   return organization
 }
@@ -680,6 +928,11 @@ export async function saveMemberAccessControl({ organization, accountId, input, 
       throw error
     }
   }
+  const previousMemberAccess = {
+    roleKeys: [...(member.accessControl?.roleKeys || [])],
+    grants: clonePermissionRows(member.accessControl?.grants),
+    denies: clonePermissionRows(member.accessControl?.denies)
+  }
   member.accessControl = {
     roleKeys: requestedRoleKeys,
     grants: sanitizePermissionRows(input.grants, { delegableOnly: true }),
@@ -704,7 +957,8 @@ export async function saveMemberAccessControl({ organization, accountId, input, 
     action: 'member_access.updated',
     targetType: 'member',
     targetKey: toId(member.account),
-    ...auditMetadata
+    ...auditMetadata,
+    ...(await memberChangeScope(member, previousMemberAccess))
   })
   return member
 }
