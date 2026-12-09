@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
+import { isValid, parseISO } from 'date-fns';
 import { LeaveRequest, LeaveStatus } from '@/types';
 import { cn, describeApprovalRoute, formatDate, getLeaveTypeLabel, getStatusLabel, pluralize } from '@/lib/utils';
 import { ArrowUpRight, Ban, Building2, CalendarDays, Check, CheckCircle2, ChevronDown, Hourglass, UserCheck, Users as UsersIcon, X, XCircle } from 'lucide-react';
@@ -39,8 +40,26 @@ const ASSIGNMENT_LABEL: Record<string, string> = {
 const focusRing = 'outline-none focus-visible:ring-2 focus-visible:ring-[var(--suite-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--suite-surface)]';
 const pressable = 'motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out motion-safe:active:scale-[0.97]';
 
+// Measure before paint on the client so the reason toggle never shifts the layout; useEffect on the server.
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
+/** True for a parseable date. Legacy records can miss dates, and date-fns throws on invalid ones. */
+function isValidDate(value?: string | Date | null): value is string | Date {
+  if (!value) return false;
+  return isValid(typeof value === 'string' ? parseISO(value) : value);
+}
+
+/** formatDate that returns null instead of throwing on a missing or invalid date. */
+function safeFormatDate(value: string | Date | null | undefined, pattern: string): string | null {
+  return isValidDate(value) ? formatDate(value, pattern) : null;
+}
+
 /** "Dec 17 – 22, 2026", "Nov 30 – Dec 4, 2026", or one date for a single day. */
-function formatLeaveRange(startDate: string, endDate: string) {
+function formatLeaveRange(startDate?: string, endDate?: string) {
+  const hasStart = isValidDate(startDate);
+  const hasEnd = isValidDate(endDate);
+  if (!hasStart && !hasEnd) return 'Dates not set';
+  if (!hasStart || !hasEnd) return formatDate((hasStart ? startDate : endDate) as string, 'EEE, MMM d, yyyy');
   const start = formatDate(startDate, 'yyyy-MM-dd');
   const end = formatDate(endDate, 'yyyy-MM-dd');
   if (start === end) return formatDate(startDate, 'EEE, MMM d, yyyy');
@@ -56,9 +75,9 @@ function initials(name?: string) {
 }
 
 /** Who the request waits on (or went to), in one line. Null when the API sent nothing. */
-function describeApprover(request: LeaveRequest): { name: string; role?: string; hint?: string } | null {
+function describeApprover(request: LeaveRequest, perspective: 'self' | 'other'): { name: string; role?: string; hint?: string } | null {
   if (request.approvalRoute) {
-    const route = describeApprovalRoute(request.approvalRoute, 'other');
+    const route = describeApprovalRoute(request.approvalRoute, perspective);
     if (!route) return null;
     if (request.approvalRoute.rule === 'hr') return { name: 'HR', role: 'Routed to HR', hint: route.how };
     return { name: route.approver, role: ROUTE_RULE_LABEL[request.approvalRoute.rule], hint: route.how };
@@ -97,7 +116,7 @@ function LeaveReason({ text, compact }: { text: string; compact: boolean }) {
   const [overflows, setOverflows] = useState(false);
 
   // The clamp depends on the rendered width, so measure it (and re-measure on resize).
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const node = ref.current;
     if (!node || expanded) return;
     const measure = () => setOverflows(node.scrollHeight - node.clientHeight > 1);
@@ -144,7 +163,8 @@ export default function LeaveRequestCard({
 }: LeaveRequestCardProps) {
   const titleId = useId();
   const leaveType = getLeaveTypeLabel(request.leaveType, request.leaveTypeName);
-  const approver = describeApprover(request);
+  // Matches the detail page: the requester reads "You…", an approver reads "They…".
+  const approver = describeApprover(request, showUser ? 'other' : 'self');
   const { tone } = STATUS_TONE[request.status] || STATUS_TONE.cancelled;
   const canAct = showActions && request.status === 'pending' && Boolean(onApprove || onReject);
   const who = request.userName || request.userEmail || 'this person';
@@ -200,7 +220,7 @@ export default function LeaveRequestCard({
           <p className={cn('flex flex-wrap items-center gap-x-3 gap-y-1', showUser ? 'mt-3' : 'mt-1.5')}>
             <span className="inline-flex items-center gap-2 text-sm font-medium tabular-nums" style={{ color: 'var(--suite-ink)' }}>
               <CalendarDays className="h-4 w-4 shrink-0" style={{ color: 'var(--suite-muted)' }} aria-hidden="true" />
-              <time dateTime={request.startDate}>{formatLeaveRange(request.startDate, request.endDate)}</time>
+              <time dateTime={isValidDate(request.startDate) ? request.startDate : undefined}>{formatLeaveRange(request.startDate, request.endDate)}</time>
             </span>
             <span
               className="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums"
@@ -219,7 +239,8 @@ export default function LeaveRequestCard({
                 <>
                   <dt className="inline-flex items-center gap-1.5 whitespace-nowrap" style={{ color: 'var(--suite-muted)' }}>
                     <UserCheck className="h-4 w-4 shrink-0 self-center" aria-hidden="true" />
-                    {request.status === 'pending' ? 'Waiting on' : 'Approver'}
+                    {/* Once decided, the note below names who decided; this row is only where it was routed. */}
+                    {request.status === 'pending' ? 'Waiting on' : 'Routed to'}
                   </dt>
                   <dd className="min-w-0" title={approver.hint}>
                     <span className="font-medium" style={{ color: 'var(--suite-ink)' }}>{approver.name}</span>
@@ -297,14 +318,28 @@ export default function LeaveRequestCard({
   );
 }
 
+/** "Approved by Grace Bello on Oct 28, 2026", dropping the name or the date when the record lacks it. */
+function DecisionLine({ verb, name, at }: { verb: string; name?: string | null; at?: string | null }) {
+  const who = name?.trim();
+  const when = safeFormatDate(at, 'MMM d, yyyy');
+  let tail: ReactNode = null;
+  if (when) tail = <> on <time dateTime={at as string}>{when}</time></>;
+  return (
+    <>
+      {verb}
+      {who && <> by <span className="font-semibold" style={{ color: 'var(--suite-ink)' }}>{who}</span></>}
+      {tail}
+    </>
+  );
+}
+
 /** Who decided and when, for requests that are no longer pending. */
 function DecisionNote({ request }: { request: LeaveRequest }) {
   const line = 'mt-4 border-t pt-3 text-xs leading-5';
   if (request.status === 'approved' && request.approvedBy) {
     return (
       <p className={line} style={{ borderColor: 'var(--suite-line)', color: 'var(--suite-muted)' }}>
-        Approved by <span className="font-semibold" style={{ color: 'var(--suite-ink)' }}>{request.approvedBy.userName}</span> on{' '}
-        <time dateTime={request.approvedBy.approvedAt}>{formatDate(request.approvedBy.approvedAt, 'MMM d, yyyy')}</time>
+        <DecisionLine verb="Approved" name={request.approvedBy.userName} at={request.approvedBy.approvedAt} />
       </p>
     );
   }
@@ -314,12 +349,7 @@ function DecisionNote({ request }: { request: LeaveRequest }) {
         className="mt-4 rounded-lg border px-3.5 py-3 text-xs leading-5"
         style={{ borderColor: 'color-mix(in srgb, var(--suite-danger) 28%, transparent)', background: 'color-mix(in srgb, var(--suite-danger) 6%, var(--suite-surface))', color: 'var(--suite-muted)' }}
       >
-        <p>
-          Rejected by <span className="font-semibold" style={{ color: 'var(--suite-ink)' }}>{request.rejectedBy.userName}</span>
-          {request.rejectedBy.rejectedAt && (
-            <> on <time dateTime={request.rejectedBy.rejectedAt}>{formatDate(request.rejectedBy.rejectedAt, 'MMM d, yyyy')}</time></>
-          )}
-        </p>
+        <p><DecisionLine verb="Rejected" name={request.rejectedBy.userName} at={request.rejectedBy.rejectedAt} /></p>
         {request.rejectedBy.rejectionReason && (
           <p className="mt-1 text-sm" style={{ color: 'var(--suite-ink)' }}>{request.rejectedBy.rejectionReason}</p>
         )}
@@ -329,8 +359,7 @@ function DecisionNote({ request }: { request: LeaveRequest }) {
   if (request.status === 'cancelled' && request.cancelledBy) {
     return (
       <p className={line} style={{ borderColor: 'var(--suite-line)', color: 'var(--suite-muted)' }}>
-        Cancelled by <span className="font-semibold" style={{ color: 'var(--suite-ink)' }}>{request.cancelledBy.userName}</span> on{' '}
-        <time dateTime={request.cancelledBy.cancelledAt}>{formatDate(request.cancelledBy.cancelledAt, 'MMM d, yyyy')}</time>
+        <DecisionLine verb="Cancelled" name={request.cancelledBy.userName} at={request.cancelledBy.cancelledAt} />
         {request.cancelledBy.cancellationReason && <> · {request.cancelledBy.cancellationReason}</>}
       </p>
     );
