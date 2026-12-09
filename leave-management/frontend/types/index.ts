@@ -13,7 +13,11 @@ export interface Organization {
   role: string;
   permissions?: string[];
   appPermissions?: Record<string, string[]>;
-  teamPermissions?: string[];
+  // Identity claims: team rows ({ teamId, role, permissions, directReports }).
+  teamPermissions?: unknown;
+  departmentHeadPermissions?: unknown;
+  // Identity central permission matrix (authoritative when present).
+  authorization?: { permissionsByApp?: Record<string, string[]> };
 }
 
 export interface Team {

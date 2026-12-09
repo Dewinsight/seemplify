@@ -53,10 +53,10 @@ async function sendLeaveRequestSubmittedToRecipient(request, recipient) {
   if (!recipient?.userEmail) return { success: false, reason: 'Approver email unavailable' };
   const html = `<html><body style="font-family: Arial, sans-serif; line-height: 1.5;">
     <h2>New Leave Request Awaiting Approval</h2>
-    <p>Hello ${recipient.userName || 'Approver'},</p>
-    <p><strong>${request.userName || 'An employee'}</strong> submitted a leave request for <strong>${leaveName(request)}</strong>.</p>
-    <p>Leave period: <strong>${leaveRange(request)}</strong></p>
-    <p>Total days: <strong>${request.numberOfDays}</strong></p>
+    <p>Hello ${escapeHtml(recipient.userName || 'Approver')},</p>
+    <p><strong>${escapeHtml(request.userName || 'An employee')}</strong> submitted a leave request for <strong>${escapeHtml(leaveName(request))}</strong>.</p>
+    <p>Leave period: <strong>${escapeHtml(leaveRange(request))}</strong></p>
+    <p>Total days: <strong>${escapeHtml(request.numberOfDays)}</strong></p>
     <p><a href="${process.env.FRONTEND_URL || 'http://localhost:5003'}/approvals">Review request</a></p>
   </body></html>`;
   return sendEmail(recipient.userEmail, `Leave request submitted by ${request.userName || 'employee'}`, html);

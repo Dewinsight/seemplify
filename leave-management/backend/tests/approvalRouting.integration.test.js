@@ -526,6 +526,137 @@ describe('SS-6 leave approval routing API', () => {
     });
   });
 
+  describe('HR always receives requests; approval needs the Identity permission', () => {
+    const emailService = require('../services/emailService');
+    const OTHER_ORG = 'org-other';
+    const decide = (id, user, action = 'approve', query = {}) => request(app)
+      .post(`/api/leave-requests/${id}/${action}`)
+      .query(query)
+      .set('x-test-user', user)
+      .send(action === 'reject' ? { reason: 'Coverage needed' } : { comment: 'ok' });
+    const queue = (user, query = {}) => request(app)
+      .get('/api/leave-requests/approvals')
+      .query(query)
+      .set('x-test-user', user);
+    const queueIds = async (user) => {
+      const response = await queue(user);
+      expect(response.status).toBe(200);
+      return response.body.requests.map((item) => item._id);
+    };
+    const notified = () => emailService.sendLeaveRequestSubmittedToRecipient.mock.calls
+      .map(([, recipient]) => recipient.userEmail)
+      .sort();
+
+    beforeAll(() => {
+      // members.manage without the organization-wide approve_all_leaves: not
+      // Leave HR, so neither the whole queue nor anyone's request.
+      users.set('hr-without-approve-all', testUser('hr', {
+        identityPermissions: ['members.view', 'members.manage'],
+        authorization: {
+          permissionsByApp: { 'leave-management': ['request_leaves', 'approve_leaves'], identity: ['members.view', 'members.manage'] },
+          permissionScopesByApp: { 'leave-management': { approve_leaves: 'reports' } },
+        },
+      }));
+      // HR of a different organization, with every Leave permission there.
+      const foreign = testUser('hr', {
+        identityPermissions: ['members.view', 'members.manage'],
+        authorization: {
+          permissionsByApp: { 'leave-management': ['request_leaves', 'approve_leaves', 'approve_all_leaves', 'view_all_leaves'], identity: ['members.manage'] },
+          permissionScopesByApp: { 'leave-management': { approve_all_leaves: 'organization', view_all_leaves: 'organization' } },
+        },
+      });
+      users.set('other-org-hr', {
+        ...foreign,
+        id: 'sub-foreign-hr',
+        email: 'foreign-hr@example.com',
+        organizations: foreign.organizations.map((org) => ({ ...org, id: OTHER_ORG, name: 'Other Org' })),
+        teams: [],
+        currentOrganization: { id: OTHER_ORG, name: 'Other Org' },
+      });
+    });
+
+    beforeEach(() => {
+      emailService.sendLeaveRequestSubmittedToRecipient.mockClear();
+    });
+
+    test('with a line manager: the line manager and HR are both emailed and both see it', async () => {
+      const created = await submit('dev');
+      expect(created.status).toBe(201);
+      expect(notified()).toEqual(['hr@example.com', 'lead@example.com']);
+      expect(await queueIds('lead')).toContain(created.body.request._id);
+      expect(await queueIds('central-hr')).toContain(created.body.request._id);
+    });
+
+    test('without a line manager: HR is emailed, sees it and can approve it (not stuck)', async () => {
+      const created = await submit('loner');
+      expect(created.status).toBe(201);
+      expect(created.body.request.approvalRoute).toMatchObject({ rule: 'hr', approverId: null });
+      expect(notified()).toEqual(['hr@example.com']);
+      expect(await queueIds('central-hr')).toContain(created.body.request._id);
+      const approved = await decide(created.body.request._id, 'central-hr');
+      expect(approved.status).toBe(200);
+      expect(approved.body.request.status).toBe('approved');
+    });
+
+    test('HR is never emailed about their own request', async () => {
+      const created = await submit('hr');
+      expect(created.status).toBe(201);
+      expect(notified()).not.toContain('hr@example.com');
+    });
+
+    test('without the approve permission: 403 on the list, approve and reject, even as the routed line manager', async () => {
+      // tl (not dev): dev already uses most of the 10/hour create limit in this suite.
+      const created = await submit('tl');
+      expect(created.status).toBe(201);
+      expect(created.body.request.approvalRoute.approverId).toBe('sub-lead');
+      expect((await queue('lead-without-approve')).status).toBe(403);
+      expect((await decide(created.body.request._id, 'lead-without-approve')).status).toBe(403);
+      expect((await decide(created.body.request._id, 'lead-without-approve', 'reject')).status).toBe(403);
+      expect((await LeaveRequest.findById(created.body.request._id)).status).toBe('pending');
+    });
+
+    test('members.manage without approve_all_leaves is not HR: no org-wide queue, no decision', async () => {
+      const created = await submit('loner');
+      expect(await queueIds('hr-without-approve-all')).not.toContain(created.body.request._id);
+      expect((await decide(created.body.request._id, 'hr-without-approve-all')).status).toBe(403);
+      expect((await decide(created.body.request._id, 'hr-without-approve-all', 'reject')).status).toBe(403);
+    });
+
+    test('self-approval is denied for HR on approve and reject, and their own request is not in their queue', async () => {
+      const created = await submit('hr');
+      expect((await decide(created.body.request._id, 'central-hr')).status).toBe(403);
+      expect((await decide(created.body.request._id, 'central-hr', 'reject')).status).toBe(403);
+      expect(await queueIds('central-hr')).not.toContain(created.body.request._id);
+    });
+
+    test('HR of another organization cannot see, approve or reject', async () => {
+      const created = await submit('loner');
+      const id = created.body.request._id;
+      // Pointing at this organization: not a member.
+      expect((await queue('other-org-hr', { orgId: ORG })).status).toBe(403);
+      expect((await decide(id, 'other-org-hr', 'approve', { orgId: ORG })).status).toBe(403);
+      // Inside their own organization: the request belongs elsewhere.
+      const ownQueue = await queue('other-org-hr', { orgId: OTHER_ORG });
+      expect(ownQueue.status).toBe(200);
+      expect(ownQueue.body.requests.map((item) => item._id)).not.toContain(id);
+      const approve = await decide(id, 'other-org-hr', 'approve', { orgId: OTHER_ORG });
+      expect(approve.status).toBe(403);
+      expect(approve.body.code).toBe('ORG_MISMATCH');
+      expect((await decide(id, 'other-org-hr', 'reject', { orgId: OTHER_ORG })).status).toBe(403);
+      expect((await LeaveRequest.findById(id)).status).toBe('pending');
+    });
+
+    test('an older pending request with no approver at all shows in the HR queue (query-time, no migration)', async () => {
+      const [startDate] = DATES.loner.map(weekday);
+      const { insertedId } = await LeaveRequest.collection.insertOne({
+        userId: 'sub-loner', userEmail: 'loner@example.com', userName: PEOPLE.loner, organizationId: ORG,
+        leaveType: 'annual', startDate: new Date(startDate), endDate: new Date(startDate), numberOfDays: 1,
+        status: 'pending', assignedApprover: null, auditLog: [], createdAt: new Date(), updatedAt: new Date(),
+      });
+      expect(await queueIds('central-hr')).toContain(String(insertedId));
+    });
+  });
+
   describe('employees with no line manager (HR only)', () => {
     const path = '/api/leave-requests/reporting-lines/no-line-manager';
 

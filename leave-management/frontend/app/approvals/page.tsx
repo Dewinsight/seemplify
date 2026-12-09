@@ -7,6 +7,7 @@ import Layout from '@/components/Layout';
 import LeaveRequestCard from '@/components/LeaveRequestCard';
 import { leaveRequestsApi } from '@/lib/api';
 import { LeaveRequest } from '@/types';
+import { canApproveLeave } from '@/lib/utils';
 import { CheckSquare, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -14,7 +15,9 @@ import { Alert } from '@/components/ui/alert';
 
 export default function ApprovalsPage() {
   const router = useRouter();
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const { isAuthenticated, isLoading: authLoading, currentOrganization } = useAuth();
+  // Hides the queue and its approve/reject buttons; the API refuses anyway.
+  const canApprove = canApproveLeave(currentOrganization);
   const [pendingRequests, setPendingRequests] = useState<LeaveRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +38,12 @@ export default function ApprovalsPage() {
   useEffect(() => {
     const fetchApprovals = async () => {
       if (!isAuthenticated) return;
+      if (!canApprove) {
+        setPendingRequests([]);
+        setError('You do not have permission to approve leave requests');
+        setLoading(false);
+        return;
+      }
 
       try {
         setLoading(true);
@@ -53,7 +62,7 @@ export default function ApprovalsPage() {
     };
 
     fetchApprovals();
-  }, [isAuthenticated, page]);
+  }, [canApprove, isAuthenticated, page]);
 
   const handleApprove = async (requestId: string) => {
     try {
@@ -132,7 +141,7 @@ export default function ApprovalsPage() {
           <div className="flex items-center justify-center h-64">
             <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary-600"></div>
           </div>
-        ) : pendingRequests.length === 0 ? (
+        ) : !canApprove ? null : pendingRequests.length === 0 ? (
           <div className="bg-card/80 dark:bg-white/5 backdrop-blur-sm rounded-2xl shadow-lg border border-border dark:border-slate-200/5 p-12 text-center">
             <CheckSquare className="h-16 w-16 text-emerald-500 mx-auto mb-4" />
             <h3 className="text-lg font-semibold text-foreground dark:text-slate-200 mb-2">All caught up!</h3>
@@ -147,7 +156,7 @@ export default function ApprovalsPage() {
                   <LeaveRequestCard
                     request={request}
                     showUser
-                    showActions
+                    showActions={canApprove}
                     onApprove={handleApprove}
                     onReject={() => handleRejectClick(request)}
                   />

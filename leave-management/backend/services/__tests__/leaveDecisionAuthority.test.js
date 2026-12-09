@@ -2,7 +2,7 @@
  * SS-6 QA round 1: who may approve or reject a leave request.
  * Pure-function checks of services/leaveDecisionAuthority.js.
  */
-const { authorizeLeaveDecision, isOrganizationHr, subjectsUnderAuthority } = require('../leaveDecisionAuthority');
+const { authorizeLeaveDecision, isOrganizationHr, isLeaveHrApprover, subjectsUnderAuthority } = require('../leaveDecisionAuthority');
 
 const ORG = 'org-1';
 
@@ -94,6 +94,21 @@ describe('leave decision authority', () => {
     const staff = claims('sam', { org: { authorization: { permissionsByApp: { 'leave-management': ['approve_all_leaves', 'approve_leaves'], identity: ['members.view'] } } } });
     expect(decide('sam', 'dev', { userinfo: staff }).allowed).toBe(false);
     expect(isOrganizationHr(staff, ORG)).toBe(false);
+  });
+
+  test('Leave HR needs members.manage and approve_all_leaves together under the central matrix', () => {
+    const both = claims('hr', { org: { permissions: ['members.manage'], authorization: { permissionsByApp: { 'leave-management': ['approve_all_leaves'] } } } });
+    const manageOnly = claims('hr', { org: { permissions: ['members.manage'], authorization: { permissionsByApp: { 'leave-management': ['approve_leaves'] } } } });
+    const approveAllOnly = claims('hr', { org: { authorization: { permissionsByApp: { 'leave-management': ['approve_all_leaves'], identity: [] } } } });
+    expect(isLeaveHrApprover(both, ORG)).toBe(true);
+    expect(isLeaveHrApprover(manageOnly, ORG)).toBe(false);
+    expect(isLeaveHrApprover(approveAllOnly, ORG)).toBe(false);
+    expect(decide('hr', 'dev', { userinfo: manageOnly })).toMatchObject({ allowed: false, reason: 'no_authority_over_requester' });
+    // Legacy tokens without a Leave matrix keep the role fallback.
+    expect(isLeaveHrApprover(claims('hr', { role: 'hr_manager' }), ORG)).toBe(true);
+    expect(isLeaveHrApprover(claims('sam'), ORG)).toBe(false);
+    // Another organization's claims never count.
+    expect(isLeaveHrApprover(both, 'org-2')).toBe(false);
   });
 
   test('Identity central permissions stay authoritative', () => {

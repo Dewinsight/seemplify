@@ -140,3 +140,35 @@ export function hasLeaveHrAccess(organization?: {
   if ((organization.permissions || []).includes('members.manage')) return true;
   return ['owner', 'admin', 'hr_manager'].includes(organization.role || '');
 }
+
+type LeaveApproverOrganization = {
+  role?: string;
+  appPermissions?: Record<string, string[]>;
+  authorization?: { permissionsByApp?: Record<string, string[]> };
+  teamPermissions?: unknown;
+  departmentHeadPermissions?: unknown;
+} | null | undefined;
+
+/**
+ * May this person approve or reject leave at all (Approvals nav, page and
+ * buttons)? Mirrors the backend gate requireLeavePermission('approve_leaves'):
+ * once Seemplify Identity issues the central permission matrix, only Leave
+ * `approve_leaves` or `approve_all_leaves` count. Legacy tokens: owner, admin,
+ * hr_manager, an explicit grant, a line-manager team grant or a department
+ * head. This only hides controls; the API decides every request.
+ */
+export function canApproveLeave(organization: LeaveApproverOrganization): boolean {
+  if (!organization) return false;
+  const byApp = organization.authorization?.permissionsByApp;
+  if (byApp && Object.prototype.hasOwnProperty.call(byApp, 'leave-management')) {
+    const central = byApp['leave-management'] || [];
+    return central.includes('approve_leaves') || central.includes('approve_all_leaves');
+  }
+  if (['owner', 'admin', 'hr_manager'].includes(organization.role || '')) return true;
+  const explicit = organization.appPermissions?.['leave-management'] || [];
+  if (explicit.includes('*') || explicit.includes('approve_leaves')) return true;
+  const teamRows = Array.isArray(organization.teamPermissions) ? organization.teamPermissions : [];
+  if (teamRows.some((row) => Array.isArray((row as { permissions?: unknown })?.permissions)
+    && ((row as { permissions: string[] }).permissions).includes('approve_leaves'))) return true;
+  return Array.isArray(organization.departmentHeadPermissions) && organization.departmentHeadPermissions.length > 0;
+}

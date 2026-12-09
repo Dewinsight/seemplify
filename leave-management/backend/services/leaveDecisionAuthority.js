@@ -8,9 +8,10 @@
  *      Seemplify manager rule: an active line_manager / team_lead of one of the
  *      requester's teams or of any team above it, or the head of the
  *      requester's department (or of a department above it);
- *   3. HR: Seemplify Identity `members.manage` in this organization
- *      (legacy tokens without the central permission matrix: owner, admin,
- *      hr_manager).
+ *   3. HR: Seemplify Identity `members.manage` in this organization AND the
+ *      Leave `approve_all_leaves` permission from the central matrix (legacy
+ *      tokens without the matrix: owner, admin, hr_manager). HR may decide
+ *      for anyone in the organization except themselves.
  *
  * When Identity issues the central permission matrix it stays authoritative:
  * without Leave `approve_leaves` / `approve_all_leaves` nobody passes.
@@ -47,6 +48,25 @@ function isOrganizationHr(userinfo, organizationId) {
   if (identityPermissions(org).includes('members.manage')) return true;
   if (centralLeavePermissions(org) !== null) return false;
   return ['owner', 'admin', 'hr_manager'].includes(org.role);
+}
+
+/**
+ * HR who may decide (and see) every pending request in the organization.
+ *
+ * With the central permission matrix this needs both the HR identity
+ * (Identity `members.manage`) and the explicit organization-wide Leave
+ * permission `approve_all_leaves`; members.manage alone no longer decides
+ * leave. Built-in Identity roles: hr_manager, admin and owner hold both.
+ * Legacy tokens without a Leave matrix keep the role fallback.
+ */
+function isLeaveHrApprover(userinfo, organizationId) {
+  const org = organizationClaim(userinfo, organizationId);
+  if (!org) return false;
+  const central = centralLeavePermissions(org);
+  if (central !== null) {
+    return identityPermissions(org).includes('members.manage') && central.includes('approve_all_leaves');
+  }
+  return isOrganizationHr(userinfo, organizationId);
 }
 
 function directoryIndex(directory) {
@@ -213,7 +233,7 @@ function authorizeLeaveDecision({ actorId, userinfo, organizationId, requesterId
   const authority = managementAuthority({ actorId, requesterId, userinfo, organizationId, index });
   if (authority) return authority;
 
-  if (isOrganizationHr(userinfo, organizationId)) {
+  if (isLeaveHrApprover(userinfo, organizationId)) {
     return { allowed: true, reason: 'organization_hr', roleType: 'hr' };
   }
 
@@ -239,5 +259,6 @@ function subjectsUnderAuthority({ actorId, userinfo, organizationId, directory }
 module.exports = {
   authorizeLeaveDecision,
   isOrganizationHr,
+  isLeaveHrApprover,
   subjectsUnderAuthority,
 };

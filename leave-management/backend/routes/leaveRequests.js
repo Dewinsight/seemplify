@@ -25,8 +25,9 @@ const {
 const {
   toApprovalRouteRecord,
   listEmployeesWithoutLineManager,
+  resolveHrRecipients,
 } = require('../services/approvalRouting');
-const { isOrganizationHr, subjectsUnderAuthority } = require('../services/leaveDecisionAuthority');
+const { isOrganizationHr, isLeaveHrApprover, subjectsUnderAuthority } = require('../services/leaveDecisionAuthority');
 const {
   logAudit,
   logLeaveRequestCreated,
@@ -158,9 +159,12 @@ router.get('/approvals',
 
     // SS-6: the queue follows the same rule as approve/reject
     // (services/leaveDecisionAuthority.js), so nobody sees a request they
-    // cannot act on, and never their own.
+    // cannot act on, and never their own. HR (members.manage +
+    // approve_all_leaves) sees every pending request in the organization,
+    // including ones routed to HR or with no approver at all (older requests
+    // included): a query-time fallback, so nothing pending can hang unseen.
     query.userId = { $ne: req.user.id };
-    if (!isOrganizationHr(userinfo, req.organizationId)) {
+    if (!isLeaveHrApprover(userinfo, req.organizationId)) {
       const scope = await decisionScope(req, userinfo);
       query.$or = [
         { 'approvalRoute.approverId': req.user.id },
@@ -714,11 +718,19 @@ router.post('/',
     // Find approver: line manager → manager of the team above → HR (SS-6).
     // The preview endpoint (GET /approval-route) uses the same resolver.
     const userinfo = req.user?.userinfo || req.user;
+    // One Identity directory read for both routing and HR notification.
+    let directory = null;
+    try {
+      directory = await fetchOrganizationDirectory(req.organizationId);
+    } catch (error) {
+      console.warn('Leave request: Identity directory unavailable, routing from OIDC team claims only:', error.message);
+    }
     const approverAssignment = await findApprover(
       req.user.id,
       req.organizationId,
       userinfo,
-      teamId
+      teamId,
+      { directory }
     );
     const approvalRoute = toApprovalRouteRecord(approverAssignment.route);
 
@@ -811,6 +823,14 @@ router.post('/',
             assignmentType: leaveRequest.assignedApprover.assignmentType,
           });
         }
+      }
+
+      // HR is always told, in addition to the line manager, so a request with
+      // no line manager (route `hr`) never hangs unseen. Requester's own
+      // organization only; never the requester.
+      for (const recipient of resolveHrRecipients(directory, req.user.id)) {
+        const key = String(recipient.userEmail).toLowerCase();
+        if (!recipientsByEmail.has(key)) recipientsByEmail.set(key, recipient);
       }
 
       const recipients = Array.from(recipientsByEmail.values());
