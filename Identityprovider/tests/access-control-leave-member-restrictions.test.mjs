@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import test from 'node:test'
+import test, { mock } from 'node:test'
+import { AccessControlAuditEvent } from '../src/models/AccessControlAuditEvent.js'
+import { Organization } from '../src/models/Organization.js'
 import { AccessControlPolicy } from '../src/models/AccessControlPolicy.js'
 import { Account } from '../src/models/Account.js'
 import {
@@ -16,6 +18,10 @@ import {
   resolveOrganizationAuthorization,
   upgradeLeaveMemberRestrictions
 } from '../src/services/accessControlService.js'
+
+// File-wide model-boundary defaults; individual tests override them.
+mock.method(AccessControlAuditEvent, 'create', async (doc) => doc)
+mock.method(Organization, 'find', () => ({ select: () => ({ lean: async () => [] }) }))
 
 // Schema v7: Leave administration, organization-wide visibility and approval
 // are no longer ordinary member defaults. Synthetic data only; no database.
@@ -181,4 +187,174 @@ test('production smoke keeps Leave OIDC start and refuses anonymous Leave admin 
     'https://api-leave.seemplifyai.com/api/audit-logs',
     'https://api-leave.seemplifyai.com/api/leave-requests/holiday-overcharges'
   ])
+})
+
+test('the winning v7 migration writes one system audit event listing what it removed, per role', async (t) => {
+  const audits = []
+  t.mock.method(AccessControlAuditEvent, 'create', async (doc) => { audits.push(doc); return doc })
+  t.mock.method(AccessControlPolicy, 'findOne', async () => ({ schemaVersion: 6, revision: 5, roles: v6Roles(), async save() { return this } }))
+  t.mock.method(Account, 'updateMany', async () => ({ modifiedCount: 1 }))
+  const migrated = await getOrCreateGlobalAccessPolicy()
+  assert.equal(audits.length, 1)
+  const [event] = audits
+  assert.equal(event.scope, 'global')
+  assert.equal(event.actorType, 'system')
+  assert.equal(event.action, 'schema.migrated')
+  assert.equal(event.revision, migrated.revision)
+  assert.equal(event.metadata.fromVersion, 6)
+  assert.equal(event.metadata.toVersion, 7)
+  assert.equal(event.metadata.claimsInvalidated, true)
+  const removals = event.metadata.leaveMemberRestrictions
+  assert.deepEqual(Object.keys(removals).sort(), ['department_head', 'employee', 'interviewer', 'line_manager', 'recruiter', 'team_lead'])
+  assert.deepEqual(removals.employee.removed, [...LEAVE_MEMBER_RESTRICTED_PERMISSIONS].sort())
+  assert.deepEqual(removals.line_manager.removed, ADMIN_ONLY.slice().sort())
+  assert.ok(removals.employee.previousLeaveGrants.some(row => row.permissions.includes('manage_policies')))
+  // The audit document is valid for the real schema (system actor, no account).
+  await new AccessControlAuditEvent(event).validate()
+})
+
+test('the v7 migration notifies every active organization so products drop cached claims', async (t) => {
+  const priorSecret = process.env.IDP_WEBHOOK_SECRET
+  const priorFetch = global.fetch
+  process.env.IDP_WEBHOOK_SECRET = 'idp-leave-v7-migration-test-secret-32chars'
+  const bodies = []
+  global.fetch = async (url, init) => {
+    bodies.push({ url: String(url), payload: JSON.parse(init.body) })
+    return new Response('{"received":true}', { status: 202, headers: { 'content-type': 'application/json' } })
+  }
+  try {
+    t.mock.method(Organization, 'find', (filter) => {
+      assert.deepEqual(filter, { 'members.status': 'active' })
+      return { select: () => ({ lean: async () => [{ _id: 'org-synthetic-a', accessControl: { revision: 3 } }] }) }
+    })
+    t.mock.method(AccessControlPolicy, 'findOne', async () => ({ schemaVersion: 6, revision: 2, roles: v6Roles(), async save() { return this } }))
+    t.mock.method(Account, 'updateMany', async () => ({ modifiedCount: 1 }))
+    await getOrCreateGlobalAccessPolicy()
+    const leave = bodies.filter(body => body.payload.event === 'organization.access_control.updated' && /:5002\//.test(body.url))
+    assert.equal(leave.length, 1, 'Leave receives the access-control event')
+    assert.equal(leave[0].payload.data.organizationId, 'org-synthetic-a')
+    assert.equal(leave[0].payload.data.source, 'global')
+    assert.equal(leave[0].payload.data.action, 'schema.migrated')
+  } finally {
+    global.fetch = priorFetch
+    if (priorSecret === undefined) delete process.env.IDP_WEBHOOK_SECRET
+    else process.env.IDP_WEBHOOK_SECRET = priorSecret
+  }
+})
+
+test('this build never downgrades a newer policy written by a later schema', async (t) => {
+  let saves = 0, invalidations = 0
+  const newer = { schemaVersion: 8, revision: 77, roles: structuredClone(DEFAULT_ACCESS_ROLES), async save() { saves += 1; return this } }
+  t.mock.method(AccessControlPolicy, 'findOne', async () => newer)
+  t.mock.method(Account, 'updateMany', async () => { invalidations += 1; return { modifiedCount: 1 } })
+  const result = await getOrCreateGlobalAccessPolicy()
+  assert.equal(result.schemaVersion, 8)
+  assert.equal(result.revision, 77)
+  assert.equal(saves, 0)
+  assert.equal(invalidations, 0)
+})
+
+test('claims invalidation after the v7 save is retried, and a final failure is logged, not thrown', async (t) => {
+  t.mock.method(console, 'error', () => {})
+  let calls = 0
+  t.mock.method(AccessControlPolicy, 'findOne', async () => ({ schemaVersion: 6, revision: 1, roles: v6Roles(), async save() { return this } }))
+  t.mock.method(Account, 'updateMany', async () => { calls += 1; if (calls < 3) throw new Error('transient'); return { modifiedCount: 1 } })
+  assert.equal((await getOrCreateGlobalAccessPolicy()).schemaVersion, 7)
+  assert.equal(calls, 3)
+
+  const audits = []
+  t.mock.method(AccessControlAuditEvent, 'create', async (doc) => { audits.push(doc); return doc })
+  t.mock.method(AccessControlPolicy, 'findOne', async () => ({ schemaVersion: 6, revision: 1, roles: v6Roles(), async save() { return this } }))
+  let failing = 0
+  t.mock.method(Account, 'updateMany', async () => { failing += 1; throw new Error('down') })
+  assert.equal((await getOrCreateGlobalAccessPolicy()).schemaVersion, 7)
+  assert.equal(failing, 3)
+  assert.equal(audits[0].metadata.claimsInvalidated, false)
+  assert.ok(console.error.mock.calls.some(call => /NOT invalidated/.test(String(call.arguments[0]))))
+})
+
+test('a staff member whose remaining Leave ids are all denied still receives an empty Leave key', async () => {
+  const member = {
+    account: 'acct-denied', status: 'active', role: 'staff', appAccess: { mode: 'selected', appIds: [LEAVE] },
+    accessControl: { roleKeys: [], grants: [], denies: [{ appId: LEAVE, permissions: v6Leave() }] }
+  }
+  const organization = { _id: 'org-synthetic', members: [member], departments: [], accessControl: { revision: 1 } }
+  const authorization = await resolveOrganizationAuthorization({ account: { _id: member.account, teams: [] }, organization, member, policy: { revision: 1, roles: DEFAULT_ACCESS_ROLES } })
+  assert.ok(Object.hasOwn(authorization.permissionsByApp, LEAVE))
+  assert.deepEqual(authorization.permissionsByApp[LEAVE], [])
+})
+
+test('view_analytics is restricted only for Leave; Recruiter and LMS member defaults keep it', () => {
+  for (const sourceRole of ['staff', 'recruiter', 'interviewer']) {
+    assert.ok(!getDefaultRolePermissions(sourceRole, LEAVE).includes('view_analytics'))
+    assert.ok(getDefaultRolePermissions(sourceRole, 'smarthr').includes('view_analytics'), `${sourceRole} smarthr`)
+    assert.ok(getDefaultRolePermissions(sourceRole, 'lms').includes('view_analytics'), `${sourceRole} lms`)
+  }
+  const upgraded = upgradeLeaveMemberRestrictions(v6Roles()).find(role => role.key === 'employee')
+  const before = DEFAULT_ACCESS_ROLES.find(role => role.key === 'employee')
+  for (const appId of ['smarthr', 'lms']) {
+    assert.deepEqual(upgraded.grants.filter(row => row.appId === appId), before.grants.filter(row => row.appId === appId))
+  }
+})
+
+test('a manager role whose Leave rows all disappear keeps approve_leaves when it held it, and none otherwise', async () => {
+  const roles = v6Roles()
+  const lineManager = roles.find(role => role.key === 'line_manager')
+  lineManager.grants = [...lineManager.grants.filter(row => row.appId !== LEAVE), { appId: LEAVE, permissions: ['approve_leaves', 'manage_policies'] }]
+  const teamLead = roles.find(role => role.key === 'team_lead')
+  teamLead.grants = [...teamLead.grants.filter(row => row.appId !== LEAVE), { appId: LEAVE, permissions: ['manage_leaves'] }]
+  const upgraded = upgradeLeaveMemberRestrictions(roles)
+  assert.deepEqual(leaveOf(upgraded.find(role => role.key === 'line_manager')), ['approve_leaves'])
+  const lead = upgraded.find(role => role.key === 'team_lead')
+  assert.equal(lead.grants.filter(row => row.appId === LEAVE).length, 0)
+
+  // The signed matrix still carries the Leave key (empty) for that team lead.
+  const member = { account: 'acct-lead', status: 'active', role: 'staff', appAccess: { mode: 'selected', appIds: [LEAVE] } }
+  const organization = { _id: 'org-synthetic', members: [member], departments: [], accessControl: { revision: 1 } }
+  const onlyLead = upgraded.filter(role => role.key === 'team_lead').map(role => ({ ...role, sourceOrganizationRoles: [] }))
+  const authorization = await resolveOrganizationAuthorization({
+    account: { _id: member.account, teams: [{ organization: 'org-synthetic', role: 'team_lead', isActive: true }] },
+    organization, member, policy: { revision: 1, roles: onlyLead }
+  })
+  assert.deepEqual(authorization.permissionsByApp[LEAVE], [])
+})
+
+test('pre-deploy report lists only members who did Leave admin and lose it in v7', async () => {
+  const { findStaffLeaveAdministrators } = await import('../scripts/report-leave-staff-administrators.mjs')
+  const accounts = [
+    { _id: 'acc-staff', sub: 'sub-staff', email: 'staff@example.test' },
+    { _id: 'acc-hr', sub: 'sub-hr', email: 'hr@example.test' },
+    { _id: 'acc-granted', sub: 'sub-granted', email: 'granted@example.test' },
+    { _id: 'acc-lead', sub: 'sub-lead', email: 'lead@example.test' }
+  ]
+  const organizations = [
+    { _id: 'org-a', name: 'Synthetic A', members: [
+      { account: 'acc-staff', role: 'staff', status: 'active' },
+      { account: 'acc-hr', role: 'hr_manager', status: 'active' },
+      { account: 'acc-granted', role: 'staff', status: 'active', accessControl: { grants: [{ appId: LEAVE, permissions: ['manage_policies'] }] } }
+    ] },
+    { _id: 'org-b', name: 'Synthetic B', members: [
+      { account: 'acc-lead', role: 'staff', status: 'active' },
+      { account: 'acc-hr', role: 'owner', status: 'active' }
+    ] }
+  ]
+  const auditEntries = [
+    { action: 'leave_policy_updated', organizationId: 'org-a', performedBy: 'sub-staff', performedAt: '2026-11-01T00:00:00Z' },
+    { action: 'leave_balance_updated', organizationId: 'org-a', performedBy: 'sub-staff', performedAt: '2026-11-03T00:00:00Z' },
+    { action: 'leave_policy_updated', organizationId: 'org-a', performedBy: 'sub-hr' },
+    { action: 'leave_policy_updated', organizationId: 'org-a', performedBy: 'sub-granted' },
+    { action: 'leave_request_created', organizationId: 'org-b', performedBy: 'sub-lead' },
+    { action: 'public_holiday_created', organizationId: 'org-b', performedBy: 'sub-lead' },
+    { action: 'leave_policy_updated', organizationId: 'org-unknown', performedBy: 'sub-staff' }
+  ]
+  const report = findStaffLeaveAdministrators({ auditEntries, organizations, accounts })
+  assert.deepEqual(report.map(row => row.organizationId), ['org-b', 'org-a'], 'orgs without an HR manager or admin come first')
+  const orgA = report.find(row => row.organizationId === 'org-a')
+  assert.equal(orgA.hasHrManagerOrAdmin, true)
+  assert.deepEqual(orgA.affectedActors.map(actor => [actor.email, actor.actions]), [['staff@example.test', 2]])
+  assert.equal(orgA.affectedActors[0].lastActionAt.toISOString(), '2026-11-03T00:00:00.000Z')
+  assert.deepEqual(orgA.actorsKeepingAccess.map(actor => actor.email), ['granted@example.test'])
+  const orgB = report.find(row => row.organizationId === 'org-b')
+  assert.equal(orgB.hasHrManagerOrAdmin, false)
+  assert.deepEqual(orgB.affectedActors.map(actor => [actor.email, actor.actions]), [['lead@example.test', 1]])
 })

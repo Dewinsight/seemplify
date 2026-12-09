@@ -69,3 +69,36 @@ Workspace projects only the `messaging`, `community`, and `automation-hub` matri
 Experience Management stores the signed `experience-management` matrix against each mirrored space membership in SQLite and PostgreSQL runtime schema 34. Its API applies the matrix before journey capability and space-role checks, while the shell uses the same effective list for navigation and the Space settings denied state.
 
 Attendance, Performance, Payroll, Leave, Recruiter, Approver, Seemplify Learning, and Frappe LMS consume only their assigned product matrix. Frappe LMS retains a coarse role projection for framework compatibility, but that projection is derived from the IdP matrix and is not an independent authorization source.
+
+## Schema v7: Leave member restrictions (rollout runbook)
+
+Before v7, every member-based built-in role (`employee`, `recruiter`, `interviewer`, `line_manager`, `team_lead`, `department_head`) held every Leave permission. v7 removes `approve_leaves`, `approve_all_leaves`, `view_all_leaves`, `manage_leaves`, `manage_policies` and `view_analytics` from them. Managers keep the scoped `approve_leaves` through `managerGrants`; `hr_manager`, `organization_admin` and `organization_owner` keep every Leave permission. Leave `view_analytics` is not checked anywhere in Leave today; it is removed as defence in depth. Recruiter and LMS `view_analytics` are unchanged.
+
+The migration runs once, in the first IdP request that loads the global policy after deploy (`getOrCreateGlobalAccessPolicy`). It removes only those ids from those locked roles. Custom roles, deny rows, other Leave ids, organization role overrides and member grants are kept. A manager role gets `approve_leaves` back only if it held it before. The trade-off: a deliberate *global* grant of one of the six ids to one of those locked roles is removed too, because it cannot be told apart from the old default. Organization overrides and member grants are the supported way to keep one.
+
+The winning writer then:
+
+1. bumps every account's `authorizationRevision` (retried 3 times; a final failure is logged at error level and recorded in the audit event as `claimsInvalidated: false`);
+2. writes a global `AccessControlAuditEvent` with `actorType: system`, `action: schema.migrated`, and `metadata.leaveMemberRestrictions`, listing, per role, the removed ids and the previous Leave grant rows;
+3. sends `organization.access_control.updated` (`source: global`, `action: schema.migrated`) for every organization with an active member. Leave handles it by deleting every Leave session holding claims for that organization, so users sign in again and receive the new matrix. Without it, Leave sessions would keep the old matrix for up to one day.
+
+The schema check only upgrades (`<`), so a newer build never rewrites a policy back down. Builds before v7 still use `!==`: see Rollback.
+
+### Before deploy
+
+1. Back up the global policy document, for example `mongoexport --uri "$IDP_MONGODB_URI" --collection aiinaccesscontrolpolicies --query '{"key":"global"}' --out access-control-policy-global-pre-v7.json`. Keep the file with the other production backups, never in the repository.
+2. Run the read-only report and warn the listed organizations, or give a named person a deliberate Leave member grant first:
+   `IDP_MONGODB_URI=... LEAVE_MONGODB_URI=... node Identityprovider/scripts/report-leave-staff-administrators.mjs --since-days 365`
+   It lists organizations where members who lose Leave administration made policy, leave-type, holiday or balance changes, with organizations that have no HR manager or admin first. It only reads.
+3. Deploy **Leave before, or together with, the IdP**. Leave must already have the `organization.access_control.updated` handler when the IdP migrates; an older Leave only logs and receipts the event.
+
+### After deploy
+
+1. In the IdP access-control admin page, the newest global audit row is "Migrated the global permission policy from schema v6 to v7", with actor `system`.
+2. Leave logs `Leave sessions invalidated after access-control change` once per organization.
+3. If Leave was deployed after the IdP, or the webhook delivery failed, clear Leave sessions once by hand: `mongosh "$LEAVE_MONGODB_URI" --eval 'db.sessions.deleteMany({})'`. Everyone signs in to Leave again; nothing else is lost.
+4. Run the authenticated browser pass. A staff user has no Leave Admin item and gets 403 from admin routes. A line manager still sees Approvals for their reports. An HR manager or admin keeps Admin and the full queue.
+
+### Rollback
+
+A code rollback does not restore the removed grants, which is the safe direction. A pre-v7 build sees `7 !== 6`, rewrites `schemaVersion` to 6 and invalidates claims, but the roles stay restricted. Redeploying v7 runs the migration again and strips the six ids again, including any that were deliberately re-granted globally in between. To restore the exact earlier rows, use `metadata.leaveMemberRestrictions.<role>.previousLeaveGrants` from the audit event, or the backup from step 1.

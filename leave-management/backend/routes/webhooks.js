@@ -96,6 +96,21 @@ router.post('/idp', verifyIdpSignature, async (req, res) => {
         await sessionStore.invalidateUserSessions(userId);
         break;
 
+      case 'organization.access_control.updated': {
+        // Roles, overrides or the global permission policy changed. Leave
+        // sessions cache the IdP permission matrix, so drop every session that
+        // holds claims for this organization; the next request re-authenticates
+        // and receives authoritative claims. Never grant from the payload.
+        const removed = await sessionStore.invalidateOrganizationSessions(data.organizationId);
+        console.log('Leave sessions invalidated after access-control change', {
+          organizationId: data.organizationId,
+          source: data.source || 'organization',
+          action: data.action || null,
+          removed,
+        });
+        break;
+      }
+
       case 'user.session.invalidate':
         await sessionStore.invalidateUserSessions(userId);
         websocketService?.notifyUserLogout(userId, data.reason || 'Session invalidated by administrator');

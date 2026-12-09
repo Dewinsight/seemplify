@@ -235,6 +235,76 @@ export function upgradeLeaveMemberRestrictions(roles) {
   })
 }
 
+// What v7 removed, per role, with the role's previous Leave grant rows, so the
+// audit trail can explain (and if needed restore) the exact prior state.
+export function describeLeaveMemberRestrictionRemovals(before = [], after = []) {
+  const afterByKey = new Map(after.map(role => [role.key, role]))
+  const removals = {}
+  for (const role of before) {
+    const next = afterByKey.get(role.key)
+    if (!next) continue
+    const leaveIds = (rows) => new Set((rows || []).filter(row => row.appId === 'leave-management').flatMap(row => row.permissions || []))
+    const kept = leaveIds(next.grants)
+    const removed = Array.from(leaveIds(role.grants)).filter(id => !kept.has(id)).sort()
+    if (!removed.length) continue
+    removals[role.key] = {
+      removed,
+      previousLeaveGrants: clonePermissionRows((role.grants || []).filter(row => row.appId === 'leave-management'))
+    }
+  }
+  return removals
+}
+
+const MIGRATION_INVALIDATION_ATTEMPTS = 3
+
+// Follow-up work for the single writer that won a schema migration. The policy
+// is already saved, so each step is isolated: a failure is retried or logged
+// at error level and never turns the caller's request into an error.
+async function completeSchemaMigration(policy, { fromVersion, leaveRemovals }) {
+  let invalidated = false
+  for (let attempt = 1; attempt <= MIGRATION_INVALIDATION_ATTEMPTS && !invalidated; attempt += 1) {
+    try {
+      await bumpAccountAuthorizationRevisions()
+      invalidated = true
+    } catch (error) {
+      console.error(`Access-control schema migration: claims invalidation attempt ${attempt}/${MIGRATION_INVALIDATION_ATTEMPTS} failed.`, error)
+    }
+  }
+  if (!invalidated) {
+    console.error(`Access-control schema migration to v${policy.schemaVersion} saved, but cached claims were NOT invalidated. They expire with the claims cache TTL; Leave sessions are still invalidated by the access-control webhook.`)
+  }
+
+  try {
+    await AccessControlAuditEvent.create({
+      scope: 'global',
+      actorType: 'system',
+      actor: null,
+      actorEmail: 'system',
+      action: 'schema.migrated',
+      targetType: 'policy',
+      targetKey: 'global',
+      summary: `Migrated the global permission policy from schema v${fromVersion} to v${policy.schemaVersion}.`,
+      revision: policy.revision,
+      metadata: {
+        fromVersion,
+        toVersion: policy.schemaVersion,
+        claimsInvalidated: invalidated,
+        ...(leaveRemovals ? { leaveMemberRestrictions: leaveRemovals } : {})
+      }
+    })
+  } catch (error) {
+    console.error('Access-control schema migration: audit event could not be written.', error)
+  }
+
+  // Products cache the permission matrix in their own sessions (Leave keeps a
+  // one-day session). Tell every product so they drop stale claims now.
+  try {
+    await notifyGlobalAccessControlChanged(policy, null, 'schema.migrated')
+  } catch (error) {
+    console.error('Access-control schema migration: product webhook could not be queued.', error)
+  }
+}
+
 export function mergeDefaultRoles(existingRoles = [], { refreshLocked = false, refreshAppIds = null } = {}) {
   const roles = (existingRoles || []).map((role) => cloneRole(role.toObject ? role.toObject() : role))
   for (const defaultRole of DEFAULT_ACCESS_ROLES) {
@@ -292,7 +362,10 @@ export async function getOrCreateGlobalAccessPolicy() {
       }
     }
 
-    const schemaUpgrade = policy.schemaVersion !== ACCESS_CONTROL_SCHEMA_VERSION
+    // Only upgrade. An older build that overlaps a deploy, or a rollback,
+    // must never rewrite a newer policy down to its own version.
+    const persistedVersion = Number(policy.schemaVersion) || 0
+    const schemaUpgrade = persistedVersion < ACCESS_CONTROL_SCHEMA_VERSION
     let mergedRoles = mergeDefaultRoles(policy.roles, {
       refreshLocked: schemaUpgrade && policy.schemaVersion < 5,
       // Version 5 deliberately normalizes built-in Performance policy only.
@@ -305,10 +378,16 @@ export async function getOrCreateGlobalAccessPolicy() {
     // product policies, deliberate denies, custom roles and role metadata.
     if (schemaUpgrade && policy.schemaVersion < 6) mergedRoles = upgradeManagerCyclePermission(mergedRoles)
     // v7 removes the Leave administration over-grant from member-based roles.
-    if (schemaUpgrade && policy.schemaVersion < 7) mergedRoles = upgradeLeaveMemberRestrictions(mergedRoles)
+    let leaveRemovals = null
+    if (schemaUpgrade && policy.schemaVersion < 7) {
+      const beforeLeave = mergedRoles
+      mergedRoles = upgradeLeaveMemberRestrictions(mergedRoles)
+      leaveRemovals = describeLeaveMemberRestrictionRemovals(beforeLeave, mergedRoles)
+    }
     if (mergedRoles.length !== policy.roles.length || schemaUpgrade) {
+      const fromVersion = persistedVersion
       policy.roles = mergedRoles
-      policy.schemaVersion = ACCESS_CONTROL_SCHEMA_VERSION
+      policy.schemaVersion = Math.max(persistedVersion, ACCESS_CONTROL_SCHEMA_VERSION)
       policy.revision += 1
       try {
         await policy.save()
@@ -316,8 +395,8 @@ export async function getOrCreateGlobalAccessPolicy() {
         if (error?.name === 'VersionError') continue
         throw error
       }
-      // Only the successful migration writer invalidates account claims.
-      if (schemaUpgrade) await bumpAccountAuthorizationRevisions()
+      // Only the successful migration writer runs the follow-up steps.
+      if (schemaUpgrade) await completeSchemaMigration(policy, { fromVersion, leaveRemovals })
     }
     return policy
   }

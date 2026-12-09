@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { mock } from 'node:test'
+import { AccessControlAuditEvent } from '../src/models/AccessControlAuditEvent.js'
+import { Organization } from '../src/models/Organization.js'
 import { AccessControlPolicy } from '../src/models/AccessControlPolicy.js'
 import { Account } from '../src/models/Account.js'
 import { ACCESS_CONTROL_SCHEMA_VERSION, DEFAULT_ACCESS_ROLES } from '../src/config/accessControlCatalog.js'
 import { getOrCreateGlobalAccessPolicy } from '../src/services/accessControlService.js'
+
+// Schema migrations now write a system audit event and notify products.
+// Keep these tests at the model boundary: no live database is used.
+mock.method(AccessControlAuditEvent, 'create', async (doc) => doc)
+mock.method(Organization, 'find', () => ({ select: () => ({ lean: async () => [] }) }))
 
 // Deterministic model-boundary race tests: real Mongo persistence is exercised
 // separately in the programme integration evidence. No live database is used.
