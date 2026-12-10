@@ -135,8 +135,47 @@ export function describeApprovalRoute(route?: {
 export function hasLeaveHrAccess(organization?: {
   role?: string;
   permissions?: string[];
+  authorization?: { permissionsByApp?: Record<string, string[]> };
 } | null): boolean {
   if (!organization) return false;
+  const byApp = organization.authorization?.permissionsByApp;
+  // A matrix without a Leave key: Identity excluded Leave for this member.
+  if (byApp && !Object.prototype.hasOwnProperty.call(byApp, 'leave-management')) return false;
   if ((organization.permissions || []).includes('members.manage')) return true;
+  if (byApp) return false;
   return ['owner', 'admin', 'hr_manager'].includes(organization.role || '');
+}
+
+type LeaveApproverOrganization = {
+  role?: string;
+  appPermissions?: Record<string, string[]>;
+  authorization?: { permissionsByApp?: Record<string, string[]> };
+  teamPermissions?: unknown;
+  departmentHeadPermissions?: unknown;
+} | null | undefined;
+
+/**
+ * May this person approve or reject leave at all (Approvals nav, page and
+ * buttons)? Mirrors the backend gate requireLeavePermission('approve_leaves'):
+ * once Seemplify Identity issues the central permission matrix, only Leave
+ * `approve_leaves` or `approve_all_leaves` count (a matrix without a Leave
+ * key counts as none). Tokens with no matrix at all: owner, admin,
+ * hr_manager, an explicit grant, a line-manager team grant or a department
+ * head. This only hides controls; the API decides every request.
+ */
+export function canApproveLeave(organization: LeaveApproverOrganization): boolean {
+  if (!organization) return false;
+  const byApp = organization.authorization?.permissionsByApp;
+  if (byApp) {
+    // The matrix is authoritative; no Leave key means Leave was excluded.
+    const central = byApp['leave-management'] || [];
+    return central.includes('approve_leaves') || central.includes('approve_all_leaves');
+  }
+  if (['owner', 'admin', 'hr_manager'].includes(organization.role || '')) return true;
+  const explicit = organization.appPermissions?.['leave-management'] || [];
+  if (explicit.includes('*') || explicit.includes('approve_leaves')) return true;
+  const teamRows = Array.isArray(organization.teamPermissions) ? organization.teamPermissions : [];
+  if (teamRows.some((row) => Array.isArray((row as { permissions?: unknown })?.permissions)
+    && ((row as { permissions: string[] }).permissions).includes('approve_leaves'))) return true;
+  return Array.isArray(organization.departmentHeadPermissions) && organization.departmentHeadPermissions.length > 0;
 }

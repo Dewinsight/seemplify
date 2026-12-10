@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { BarChart3, Download, FileText, DollarSign, Users, Calendar, TrendingUp } from 'lucide-react';
 import api, { isAuthenticated } from '@/lib/api';
 import { formatPayrollMoney } from '@/lib/payrollMoney';
+import PayReportsPanel from '@/components/payReports/PayReportsPanel';
+import { useUserContext } from '@/lib/hooks';
 
 interface ReportSummary {
     totalPayroll: number;
@@ -25,6 +27,8 @@ export default function ReportsPage() {
     const [reportType, setReportType] = useState<'summary' | 'department' | 'monthly'>('summary');
     const [year, setYear] = useState(new Date().getFullYear());
     const [month, setMonth] = useState(0);
+    // Payroll finance approvers see the run reports only: the summary below is HR's.
+    const { isHRAdmin, isPayrollFinance, isLoading: contextLoading } = useUserContext();
 
     const fetchReportData = useCallback(async () => {
         try {
@@ -45,8 +49,10 @@ export default function ReportsPage() {
             router.push('/login');
             return;
         }
+        if (contextLoading) return;
+        if (!isHRAdmin) { setLoading(false); return; }
         fetchReportData();
-    }, [router, fetchReportData]);
+    }, [router, fetchReportData, contextLoading, isHRAdmin]);
 
     const handleExport = async (format: 'csv' | 'xlsx') => {
         try {
@@ -70,7 +76,19 @@ export default function ReportsPage() {
         return formatPayrollMoney(amount, currency || summary?.currency || 'USD');
     };
 
-    if (loading) {
+    if (!contextLoading && !isHRAdmin) {
+        return (
+            <div className="space-y-6">
+                <div>
+                    <h1 className="text-2xl font-bold text-white">Payroll Reports</h1>
+                    <p className="text-zinc-400 text-sm mt-1">Seemplify calculates payroll and prepares bank and remittance files. Payments are made from your bank.</p>
+                </div>
+                {isPayrollFinance ? <PayReportsPanel /> : <p role="alert" className="text-sm text-zinc-300">Payroll reports are for HR and payroll finance.</p>}
+            </div>
+        );
+    }
+
+    if (loading || contextLoading) {
         return (
             <div className="flex items-center justify-center h-64">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-amber-500"></div>
@@ -90,6 +108,7 @@ export default function ReportsPage() {
                 </div>
                 <div className="flex items-center gap-3">
                     <select
+                        aria-label="Year"
                         value={year}
                         onChange={(e) => setYear(Number(e.target.value))}
                         className="px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-sm text-white"
@@ -98,7 +117,7 @@ export default function ReportsPage() {
                             <option key={y} value={y}>{y}</option>
                         ))}
                     </select>
-                    <select value={month} onChange={(e) => setMonth(Number(e.target.value))}
+                    <select aria-label="Month" value={month} onChange={(e) => setMonth(Number(e.target.value))}
                         className="px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-sm text-white">
                         <option value={0}>Full year</option>
                         {Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Date(2026, index, 1).toLocaleString('default', { month: 'long' })}</option>)}
@@ -203,10 +222,10 @@ export default function ReportsPage() {
                         <table className="w-full">
                             <thead className="bg-zinc-800/50">
                                 <tr>
-                                    <th className="text-left p-4 text-sm font-medium text-zinc-400">Month</th>
-                                    <th className="text-right p-4 text-sm font-medium text-zinc-400">Gross</th>
-                                    <th className="text-right p-4 text-sm font-medium text-zinc-400">Deductions</th>
-                                    <th className="text-right p-4 text-sm font-medium text-zinc-400">Net</th>
+                                    <th className="text-left p-4 text-sm font-medium text-zinc-300">Month</th>
+                                    <th className="text-right p-4 text-sm font-medium text-zinc-300">Gross</th>
+                                    <th className="text-right p-4 text-sm font-medium text-zinc-300">Deductions</th>
+                                    <th className="text-right p-4 text-sm font-medium text-zinc-300">Net</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-zinc-800">
@@ -233,7 +252,7 @@ export default function ReportsPage() {
                         </div>
                         <div className="overflow-x-auto">
                             <table className="w-full text-sm">
-                                <thead className="text-left text-zinc-500"><tr><th className="px-5 py-3 font-medium">Employment type</th><th className="px-4 py-3 font-medium text-right">People</th><th className="px-4 py-3 font-medium text-right">Gross</th><th className="px-5 py-3 font-medium text-right">Net</th></tr></thead>
+                                <thead className="text-left text-zinc-300"><tr><th className="px-5 py-3 font-medium">Employment type</th><th className="px-4 py-3 font-medium text-right">People</th><th className="px-4 py-3 font-medium text-right">Gross</th><th className="px-5 py-3 font-medium text-right">Net</th></tr></thead>
                                 <tbody className="divide-y divide-zinc-800">
                                     {(summary?.byEmploymentType || []).map(item => <tr key={item.employmentType}>
                                         <td className="px-5 py-3 text-zinc-200 capitalize">{item.employmentType.replace('_', ' ')}</td>
@@ -294,6 +313,7 @@ export default function ReportsPage() {
                     </div>
                 </div>
             )}
+            <PayReportsPanel />
         </div>
     );
 }

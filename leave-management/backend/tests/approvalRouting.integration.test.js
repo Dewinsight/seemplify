@@ -54,6 +54,23 @@ const MEMBER_DEPARTMENT = { olu: 'ops', dee: 'ops' };
 const DEPARTMENTS = [{ id: 'ops', name: 'Operations', parent: null, head: 'dee' }];
 // Whether the fake Identity includes departments[] in the reconcile payload.
 let includeDepartments = true;
+// Fake Identity outage, and which organizations the reconcile call was made for.
+let identityDown = false;
+const reconcileOrgIds = [];
+const OTHER_ORG_ID = 'org-other';
+
+// A second organization with its own HR, to prove HR emails never cross tenants.
+function otherOrgSnapshot() {
+  return {
+    schemaVersion: '1.0',
+    organizationId: OTHER_ORG_ID,
+    memberships: ['otherhr', 'mob'].map((key) => ({
+      userId: `acc-${key}`, subjectId: `acc-${key}`, idpSubject: `sub-${key}`,
+      email: `${key}@example.com`, name: key, role: key === 'otherhr' ? 'hr_manager' : 'staff', status: 'active', teamIds: [],
+    })),
+    teams: [],
+  };
+}
 
 // Identity Team documents (manager = account holding the line_manager role).
 const TEAMS = [
@@ -203,10 +220,14 @@ describe('SS-6 leave approval routing API', () => {
     await mongoose.connect(replSet.getUri());
     await Promise.all([AuditLog.init(), LeaveBalance.init(), LeavePolicy.init(), LeaveRequest.init()]);
 
-    global.fetch = jest.fn(async (url) => {
+    global.fetch = jest.fn(async (url, options = {}) => {
       if (!String(url).endsWith('/api/internal/v1/memberships/reconcile')) {
         throw new Error(`Unexpected fetch ${url}`);
       }
+      if (identityDown) throw new Error('Identity unavailable (test)');
+      const { organizationId } = JSON.parse(options.body || '{}');
+      reconcileOrgIds.push(organizationId);
+      if (organizationId === OTHER_ORG_ID) return { ok: true, json: async () => otherOrgSnapshot() };
       return { ok: true, json: async () => reconcileSnapshot() };
     });
 
@@ -266,6 +287,8 @@ describe('SS-6 leave approval routing API', () => {
     await Promise.all(Object.values(mongoose.connection.collections).map((collection) => collection.deleteMany({})));
     await LeavePolicy.findOrCreate(ORG, 'SS6 Org');
     includeDepartments = true;
+    identityDown = false;
+    reconcileOrgIds.length = 0;
   });
 
   async function submit(key) {
@@ -522,6 +545,417 @@ describe('SS-6 leave approval routing API', () => {
       test('a department head may decide a legacy request from their department', async () => {
         const id = await legacyRequest('olu');
         expect((await decide(id, 'dee')).status).toBe(200);
+      });
+    });
+  });
+
+  describe('HR always receives requests; approval needs the Identity permission', () => {
+    const emailService = require('../services/emailService');
+    const OTHER_ORG = 'org-other';
+    const decide = (id, user, action = 'approve', query = {}) => request(app)
+      .post(`/api/leave-requests/${id}/${action}`)
+      .query(query)
+      .set('x-test-user', user)
+      .send(action === 'reject' ? { reason: 'Coverage needed' } : { comment: 'ok' });
+    const queue = (user, query = {}) => request(app)
+      .get('/api/leave-requests/approvals')
+      .query(query)
+      .set('x-test-user', user);
+    const queueIds = async (user) => {
+      const response = await queue(user);
+      expect(response.status).toBe(200);
+      return response.body.requests.map((item) => item._id);
+    };
+    const notified = () => emailService.sendLeaveRequestSubmittedToRecipient.mock.calls
+      .map(([, recipient]) => recipient.userEmail)
+      .sort();
+
+    beforeAll(() => {
+      // members.manage without the organization-wide approve_all_leaves: not
+      // Leave HR, so neither the whole queue nor anyone's request.
+      users.set('hr-without-approve-all', testUser('hr', {
+        identityPermissions: ['members.view', 'members.manage'],
+        authorization: {
+          permissionsByApp: { 'leave-management': ['request_leaves', 'approve_leaves'], identity: ['members.view', 'members.manage'] },
+          permissionScopesByApp: { 'leave-management': { approve_leaves: 'reports' } },
+        },
+      }));
+      // HR of a different organization, with every Leave permission there.
+      const foreign = testUser('hr', {
+        identityPermissions: ['members.view', 'members.manage'],
+        authorization: {
+          permissionsByApp: { 'leave-management': ['request_leaves', 'approve_leaves', 'approve_all_leaves', 'view_all_leaves'], identity: ['members.manage'] },
+          permissionScopesByApp: { 'leave-management': { approve_all_leaves: 'organization', view_all_leaves: 'organization' } },
+        },
+      });
+      users.set('other-org-hr', {
+        ...foreign,
+        id: 'sub-foreign-hr',
+        email: 'foreign-hr@example.com',
+        organizations: foreign.organizations.map((org) => ({ ...org, id: OTHER_ORG, name: 'Other Org' })),
+        teams: [],
+        currentOrganization: { id: OTHER_ORG, name: 'Other Org' },
+      });
+    });
+
+    beforeEach(() => {
+      emailService.sendLeaveRequestSubmittedToRecipient.mockClear();
+    });
+
+    test('with a line manager: the line manager and HR are both emailed and both see it', async () => {
+      const created = await submit('dev');
+      expect(created.status).toBe(201);
+      expect(notified()).toEqual(['hr@example.com', 'lead@example.com']);
+      expect(await queueIds('lead')).toContain(created.body.request._id);
+      expect(await queueIds('central-hr')).toContain(created.body.request._id);
+    });
+
+    test('without a line manager: HR is emailed, sees it and can approve it (not stuck)', async () => {
+      const created = await submit('loner');
+      expect(created.status).toBe(201);
+      expect(created.body.request.approvalRoute).toMatchObject({ rule: 'hr', approverId: null });
+      expect(notified()).toEqual(['hr@example.com']);
+      expect(await queueIds('central-hr')).toContain(created.body.request._id);
+      const approved = await decide(created.body.request._id, 'central-hr');
+      expect(approved.status).toBe(200);
+      expect(approved.body.request.status).toBe('approved');
+    });
+
+    test('HR is never emailed about their own request', async () => {
+      const created = await submit('hr');
+      expect(created.status).toBe(201);
+      expect(notified()).not.toContain('hr@example.com');
+    });
+
+    test('without the approve permission: 403 on the list, approve and reject, even as the routed line manager', async () => {
+      // tl (not dev): dev already uses most of the 10/hour create limit in this suite.
+      const created = await submit('tl');
+      expect(created.status).toBe(201);
+      expect(created.body.request.approvalRoute.approverId).toBe('sub-lead');
+      expect((await queue('lead-without-approve')).status).toBe(403);
+      expect((await decide(created.body.request._id, 'lead-without-approve')).status).toBe(403);
+      expect((await decide(created.body.request._id, 'lead-without-approve', 'reject')).status).toBe(403);
+      expect((await LeaveRequest.findById(created.body.request._id)).status).toBe('pending');
+    });
+
+    test('members.manage without approve_all_leaves is not HR: no org-wide queue, no decision', async () => {
+      const created = await submit('loner');
+      expect(await queueIds('hr-without-approve-all')).not.toContain(created.body.request._id);
+      expect((await decide(created.body.request._id, 'hr-without-approve-all')).status).toBe(403);
+      expect((await decide(created.body.request._id, 'hr-without-approve-all', 'reject')).status).toBe(403);
+    });
+
+    test('self-approval is denied for HR on approve and reject, and their own request is not in their queue', async () => {
+      const created = await submit('hr');
+      expect((await decide(created.body.request._id, 'central-hr')).status).toBe(403);
+      expect((await decide(created.body.request._id, 'central-hr', 'reject')).status).toBe(403);
+      expect(await queueIds('central-hr')).not.toContain(created.body.request._id);
+    });
+
+    test('HR of another organization cannot see, approve or reject', async () => {
+      const created = await submit('loner');
+      const id = created.body.request._id;
+      // Pointing at this organization: not a member.
+      expect((await queue('other-org-hr', { orgId: ORG })).status).toBe(403);
+      expect((await decide(id, 'other-org-hr', 'approve', { orgId: ORG })).status).toBe(403);
+      // Inside their own organization: the request belongs elsewhere.
+      const ownQueue = await queue('other-org-hr', { orgId: OTHER_ORG });
+      expect(ownQueue.status).toBe(200);
+      expect(ownQueue.body.requests.map((item) => item._id)).not.toContain(id);
+      const approve = await decide(id, 'other-org-hr', 'approve', { orgId: OTHER_ORG });
+      expect(approve.status).toBe(403);
+      expect(approve.body.code).toBe('ORG_MISMATCH');
+      expect((await decide(id, 'other-org-hr', 'reject', { orgId: OTHER_ORG })).status).toBe(403);
+      expect((await LeaveRequest.findById(id)).status).toBe('pending');
+    });
+
+    test('an older pending request with no approver at all shows in the HR queue (query-time, no migration)', async () => {
+      const [startDate] = DATES.loner.map(weekday);
+      const { insertedId } = await LeaveRequest.collection.insertOne({
+        userId: 'sub-loner', userEmail: 'loner@example.com', userName: PEOPLE.loner, organizationId: ORG,
+        leaveType: 'annual', startDate: new Date(startDate), endDate: new Date(startDate), numberOfDays: 1,
+        status: 'pending', assignedApprover: null, auditLog: [], createdAt: new Date(), updatedAt: new Date(),
+      });
+      expect(await queueIds('central-hr')).toContain(String(insertedId));
+    });
+  });
+
+  describe('review fixes: Leave excluded by Identity, idempotency, decision races, email scoping', () => {
+    const emailService = require('../services/emailService');
+    const persistence = require('../services/leaveRequestPersistence');
+    const approve = (id, user, body = {}) => request(app)
+      .post(`/api/leave-requests/${id}/approve`).set('x-test-user', user).send({ comment: 'ok', ...body });
+    const reject = (id, user) => request(app)
+      .post(`/api/leave-requests/${id}/reject`).set('x-test-user', user).send({ reason: 'Coverage needed' });
+    const view = (id, user) => request(app).get(`/api/leave-requests/${id}`).set('x-test-user', user);
+
+    // A pending request with its reservation, without going through the create
+    // route (keeps these tests clear of the 10/hour create limiter).
+    async function seedPending(key, approvalRoute) {
+      const [startDate] = DATES[key].map(weekday);
+      const balance = await LeaveBalance.findOrCreate(`sub-${key}`, `${key}@example.com`, PEOPLE[key], ORG, NEXT_YEAR);
+      balance.reserveBalance('annual', 1);
+      await balance.save();
+      const created = await LeaveRequest.create({
+        userId: `sub-${key}`, userEmail: `${key}@example.com`, userName: PEOPLE[key], organizationId: ORG,
+        organizationName: 'SS6 Org', leaveType: 'annual', leaveTypeName: 'Annual', startDate: new Date(startDate),
+        endDate: new Date(startDate), numberOfDays: 1, status: 'pending', approvalRoute,
+      });
+      return String(created._id);
+    }
+    async function annual(key) {
+      const balance = await LeaveBalance.findOne({ userId: `sub-${key}`, organizationId: ORG, year: NEXT_YEAR });
+      const entitlement = balance.getEntitlement('annual');
+      return { used: Number(entitlement.used), pending: Number(entitlement.pending) };
+    }
+
+    beforeAll(() => {
+      // H-1: hr_manager with members.manage whose Identity app access excludes
+      // Leave in this organization: the matrix exists but has no Leave key.
+      users.set('leave-excluded-hr', testUser('hr', {
+        identityPermissions: ['members.view', 'members.manage'],
+        authorization: {
+          permissionsByApp: { identity: ['members.view', 'members.manage'], 'payroll-management': ['payrollrun:view'] },
+          permissionScopesByApp: {},
+        },
+      }));
+      const twoOrgs = testUser('mob');
+      users.set('mob-two-orgs', {
+        ...twoOrgs,
+        organizations: [...twoOrgs.organizations, { id: OTHER_ORG_ID, name: 'Other Org', role: 'staff' }],
+      });
+    });
+
+    // Spies created by these tests only (the module-level emailService mocks stay).
+    const spies = [];
+    const spy = (object, method) => {
+      const created = jest.spyOn(object, method);
+      spies.push(created);
+      return created;
+    };
+    afterEach(() => {
+      while (spies.length > 0) spies.pop().mockRestore();
+    });
+
+    describe('H-1: a permission matrix without a Leave key is no Leave access', () => {
+      test('the excluded hr_manager gets 403 on the queue, approve, reject and view', async () => {
+        const id = await seedPending('loner', { rule: 'hr', approverId: null, label: 'HR' });
+        expect((await request(app).get('/api/leave-requests/approvals').set('x-test-user', 'leave-excluded-hr')).status).toBe(403);
+        expect((await approve(id, 'leave-excluded-hr')).status).toBe(403);
+        expect((await reject(id, 'leave-excluded-hr')).status).toBe(403);
+        expect((await view(id, 'leave-excluded-hr')).status).toBe(403);
+        expect((await request(app).get('/api/leave-requests/reporting-lines/no-line-manager').set('x-test-user', 'leave-excluded-hr')).status).toBe(403);
+        expect((await LeaveRequest.findById(id)).status).toBe('pending');
+      });
+    });
+
+    describe('GET /:id decision buttons follow the same rule', () => {
+      test('HR with both permissions sees them; the others are refused', async () => {
+        const id = await seedPending('loner', { rule: 'hr', approverId: null, label: 'HR' });
+        expect((await view(id, 'central-hr')).body.permissions).toEqual({ canApprove: true, canReject: true });
+        expect((await view(id, 'hr-without-approve-all')).status).toBe(403);
+        expect((await view(id, 'other-org-hr')).status).toBe(403);
+        expect((await view(id, 'lead-without-approve')).status).toBe(403);
+      });
+    });
+
+    describe('H-2: idempotency keys', () => {
+      test('an operator object is refused and never returns another request', async () => {
+        const otherId = await seedPending('olu', { rule: 'department_head', approverId: 'sub-dee' });
+        expect((await approve(otherId, 'dee', { idempotencyKey: 'approval-key-olu-0001' })).status).toBe(200);
+        const id = await seedPending('loner', { rule: 'hr', approverId: null, label: 'HR' });
+        for (const idempotencyKey of [{ $ne: null }, { $gt: '' }, ['approval-key-olu-0001'], 12345678, 'short', 'x'.repeat(129)]) {
+          const response = await approve(id, 'central-hr', { idempotencyKey });
+          expect(response.status).toBe(400);
+          expect(response.body.code).toBe('INVALID_IDEMPOTENCY_KEY');
+          expect(JSON.stringify(response.body)).not.toContain(otherId);
+        }
+        expect((await LeaveRequest.findById(id)).status).toBe('pending');
+      });
+
+      test('a key from another request is not replayed as "Already approved"', async () => {
+        const first = await seedPending('olu', { rule: 'department_head', approverId: 'sub-dee' });
+        expect((await approve(first, 'dee', { idempotencyKey: 'approval-key-replay-01' })).status).toBe(200);
+        const second = await seedPending('loner', { rule: 'hr', approverId: null, label: 'HR' });
+        const replay = await approve(second, 'central-hr', { idempotencyKey: 'approval-key-replay-01' });
+        expect(replay.body.message).not.toBe('Already approved');
+        expect(JSON.stringify(replay.body)).not.toContain(first);
+        expect(replay.status).toBe(409);
+        expect(replay.body.code).toBe('IDEMPOTENCY_KEY_REUSED');
+        expect((await LeaveRequest.findById(second)).status).toBe('pending');
+        expect(await annual('loner')).toEqual({ used: 0, pending: 1 });
+      });
+
+      test('the same approver retrying the same key on the same request gets the stored result, charged once', async () => {
+        const id = await seedPending('loner', { rule: 'hr', approverId: null, label: 'HR' });
+        expect((await approve(id, 'central-hr', { idempotencyKey: 'approval-key-retry-01' })).status).toBe(200);
+        const retry = await approve(id, 'central-hr', { idempotencyKey: 'approval-key-retry-01' });
+        expect(retry.status).toBe(200);
+        expect(retry.body.message).toBe('Already approved');
+        expect(retry.body.request._id).toBe(id);
+        expect(await annual('loner')).toEqual({ used: 1, pending: 0 });
+        // Another approver presenting that key is not served the stored result.
+        const other = await approve(id, 'admin', { idempotencyKey: 'approval-key-retry-01' });
+        expect(other.status).toBe(400);
+        expect(other.body.code).toBe('INVALID_STATUS');
+      });
+    });
+
+    describe('M-1: only one decision wins, and the balance changes once', () => {
+      const forceStandalone = () => spy(persistence, 'runWithTransactionFallback')
+        .mockImplementation(async (operation) => ({ mode: 'standalone', result: await operation(null) }));
+
+      test.each([['replica-set transaction', false], ['standalone MongoDB', true]])('approve vs approve (%s)', async (_label, standalone) => {
+        if (standalone) forceStandalone();
+        const id = await seedPending('plat', { rule: 'parent_team_manager', approverId: 'sub-eng' });
+        const responses = await Promise.all([approve(id, 'eng'), approve(id, 'central-hr')]);
+        const statuses = responses.map((response) => response.status).sort();
+        expect(statuses.filter((status) => status === 200)).toHaveLength(1);
+        expect(statuses.filter((status) => status !== 200).every((status) => [400, 409].includes(status))).toBe(true);
+        expect(await annual('plat')).toEqual({ used: 1, pending: 0 });
+        const stored = await LeaveRequest.findById(id).lean();
+        expect(stored.status).toBe('approved');
+        expect(stored.auditLog.filter((entry) => entry.action === 'approved')).toHaveLength(1);
+      });
+
+      test.each([['replica-set transaction', false], ['standalone MongoDB', true]])('approve vs reject (%s)', async (_label, standalone) => {
+        if (standalone) forceStandalone();
+        const id = await seedPending('plat', { rule: 'parent_team_manager', approverId: 'sub-eng' });
+        const [approved, rejected] = await Promise.all([approve(id, 'eng'), reject(id, 'central-hr')]);
+        expect([approved.status, rejected.status].filter((status) => status === 200)).toHaveLength(1);
+        const stored = await LeaveRequest.findById(id).lean();
+        const balance = await annual('plat');
+        if (approved.status === 200) {
+          expect(stored.status).toBe('approved');
+          expect(stored.rejectedBy?.userId).toBeUndefined();
+          expect(balance).toEqual({ used: 1, pending: 0 });
+        } else {
+          expect(stored.status).toBe('rejected');
+          expect(stored.approvedBy?.userId).toBeUndefined();
+          expect(balance).toEqual({ used: 0, pending: 0 });
+        }
+      });
+
+      const cancel = (id, user) => request(app)
+        .delete(`/api/leave-requests/${id}`).set('x-test-user', user).send({ reason: 'Plans changed' });
+
+      test.each([['replica-set transaction', false], ['standalone MongoDB', true]])('requester cancel vs approve (%s): one wins, balance consistent', async (_label, standalone) => {
+        if (standalone) forceStandalone();
+        const id = await seedPending('plat', { rule: 'parent_team_manager', approverId: 'sub-eng' });
+        const [cancelled, approved] = await Promise.all([cancel(id, 'plat'), approve(id, 'eng')]);
+        expect([cancelled.status, approved.status].filter((status) => status === 200)).toHaveLength(1);
+        const stored = await LeaveRequest.findById(id).lean();
+        const balance = await annual('plat');
+        if (approved.status === 200) {
+          expect(stored.status).toBe('approved');
+          expect(stored.cancelledBy?.userId).toBeUndefined();
+          expect(balance).toEqual({ used: 1, pending: 0 });
+        } else {
+          expect(stored.status).toBe('cancelled');
+          expect(stored.approvedBy?.userId).toBeUndefined();
+          expect(balance).toEqual({ used: 0, pending: 0 });
+        }
+      });
+
+      test('cancel after approval wins only against that same approval, and restores the days once (standalone)', async () => {
+        forceStandalone();
+        const id = await seedPending('plat', { rule: 'parent_team_manager', approverId: 'sub-eng' });
+        expect((await approve(id, 'eng')).status).toBe(200);
+        expect(await annual('plat')).toEqual({ used: 1, pending: 0 });
+        const responses = await Promise.all([cancel(id, 'plat'), cancel(id, 'plat')]);
+        expect(responses.filter((response) => response.status === 200)).toHaveLength(1);
+        expect((await LeaveRequest.findById(id)).status).toBe('cancelled');
+        expect(await annual('plat')).toEqual({ used: 0, pending: 0 });
+      });
+
+      test('N-L2: a decision computed from a stale charge is refused (numberOfDays changed in between)', async () => {
+        const id = await seedPending('plat', { rule: 'parent_team_manager', approverId: 'sub-eng' });
+        const original = LeaveRequest.findById.bind(LeaveRequest);
+        // The approver loads the request; a holiday correction then commits before the claim.
+        spy(LeaveRequest, 'findById').mockImplementationOnce((...args) => {
+          const query = original(...args);
+          return query.then(async (doc) => {
+            await LeaveRequest.collection.updateOne({ _id: doc._id }, { $set: { numberOfDays: 0.5 } });
+            return doc;
+          });
+        });
+        const response = await approve(id, 'eng');
+        expect(response.status).toBe(409);
+        expect(response.body.code).toBe('ALREADY_DECIDED');
+        const stored = await LeaveRequest.findById(id).lean();
+        expect(stored.status).toBe('pending');
+        expect(await annual('plat')).toEqual({ used: 0, pending: 1 });
+      });
+
+      test('N-L3: a transient transaction error leaves the request as it was and says try again (503), not "already decided"', async () => {
+        const id = await seedPending('plat', { rule: 'parent_team_manager', approverId: 'sub-eng' });
+        spy(persistence, 'runWithTransactionFallback').mockImplementation(async () => {
+          const error = new Error('not primary (test)');
+          error.errorLabels = ['TransientTransactionError'];
+          throw error;
+        });
+        const response = await approve(id, 'eng');
+        expect(response.status).toBe(503);
+        expect(response.body.code).toBe('TRY_AGAIN');
+        expect((await LeaveRequest.findById(id)).status).toBe('pending');
+      });
+
+      test('N-L1: standalone, balance and undo both fail: the disagreement is logged at error level', async () => {
+        forceStandalone();
+        const id = await seedPending('plat', { rule: 'parent_team_manager', approverId: 'sub-eng' });
+        await LeaveBalance.deleteMany({ userId: 'sub-plat' });
+        spy(LeaveRequest, 'updateOne').mockRejectedValue(new Error('connection lost (test)'));
+        const consoleError = spy(console, 'error').mockImplementation(() => {});
+        const response = await approve(id, 'eng');
+        expect(response.status).toBe(404);
+        const logged = consoleError.mock.calls.map((args) => String(args[0]));
+        expect(logged.some((line) => line.includes(id) && line.includes('request and balance disagree'))).toBe(true);
+        expect(JSON.stringify(consoleError.mock.calls)).not.toContain('@example.com');
+      });
+
+      test('standalone: when the balance write fails, the claim is undone and the request stays pending', async () => {
+        forceStandalone();
+        const id = await seedPending('plat', { rule: 'parent_team_manager', approverId: 'sub-eng' });
+        await LeaveBalance.deleteMany({ userId: 'sub-plat' });
+        const response = await approve(id, 'eng');
+        expect(response.status).toBe(404);
+        const stored = await LeaveRequest.findById(id).lean();
+        expect(stored.status).toBe('pending');
+        expect(stored.approvedBy?.userId).toBeUndefined();
+        expect(stored.auditLog.filter((entry) => entry.action === 'approved')).toHaveLength(0);
+      });
+    });
+
+    describe('HR email scoping and Identity outages', () => {
+      beforeEach(() => emailService.sendLeaveRequestSubmittedToRecipient.mockClear());
+
+      test('a requester in two organizations: only the selected organization\'s HR is emailed', async () => {
+        const created = await request(app).post('/api/leave-requests').set('x-test-user', 'mob-two-orgs').send({
+          leaveType: 'annual', startDate: weekday(DATES.mob[0]), endDate: weekday(DATES.mob[1]), reason: 'Two orgs',
+        });
+        expect(created.status).toBe(201);
+        const emailed = emailService.sendLeaveRequestSubmittedToRecipient.mock.calls.map(([, recipient]) => recipient.userEmail);
+        expect(emailed).toContain('hr@example.com');
+        expect(emailed).not.toContain('otherhr@example.com');
+        expect(reconcileOrgIds.length).toBeGreaterThan(0);
+        expect(new Set(reconcileOrgIds)).toEqual(new Set([ORG]));
+      });
+
+      test('Identity down: the request is saved and in the HR queue, and the missing HR email is logged as an error', async () => {
+        identityDown = true;
+        const consoleError = spy(console, 'error').mockImplementation(() => {});
+        spy(console, 'warn').mockImplementation(() => {});
+        const created = await submit('ceo');
+        expect(created.status).toBe(201);
+        expect(created.body.request.approvalRoute.rule).toBe('hr');
+        expect(emailService.sendLeaveRequestSubmittedToRecipient.mock.calls.map(([, recipient]) => recipient.userEmail))
+          .not.toContain('hr@example.com');
+        const logged = consoleError.mock.calls.map((args) => String(args[0]));
+        expect(logged.some((line) => line.includes(created.body.request._id) && line.includes('no HR recipient'))).toBe(true);
+        expect(logged.join(' ')).not.toContain('@example.com');
+        identityDown = false;
+        const queue = await request(app).get('/api/leave-requests/approvals').set('x-test-user', 'central-hr');
+        expect(queue.body.requests.map((item) => item._id)).toContain(created.body.request._id);
       });
     });
   });

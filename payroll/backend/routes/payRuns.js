@@ -4,6 +4,7 @@ const { describeActor } = require('../services/payRunAccess');
 const payRunService = require('../services/PayRunService');
 const policyService = require('../services/PayRunApprovalPolicyService');
 const paySetupService = require('../services/PaySetupService');
+const outputService = require('../services/PayRunOutputService');
 
 /**
  * Pay template runs API (SS-16 phase 4). Mounted at /api/payroll/pay-runs.
@@ -18,6 +19,15 @@ const paySetupService = require('../services/PaySetupService');
  *   level must name one of the actor's roles (PayRunService.decisionFor).
  * - retract an approved run: organization owner or admin (as the legacy run).
  * - approval settings: read by HR, changed by an owner or admin only.
+ * - phase 5 outputs of an approved run (spec 7.2-7.5, 8):
+ *   - download the bank file, remittance schedules, register and payslips:
+ *     viewers with report:export (HR, and the finance approver preset). The
+ *     bank file logs the export on the run; that is a status write, not pay;
+ *   - mark paid: payrollrun:execute (HR) or the run's final approval level
+ *     (checked per run in PayRunOutputService.markPaid);
+ *   - email payslips: HR only;
+ *   - output settings (narration prefix, default layout): read by HR,
+ *     changed by an owner or admin.
  *
  * Writes run under the write deadline started in server.js
  * (middleware/payTemplateWriteDeadline.js is mounted on this path too).
@@ -40,6 +50,7 @@ const DENIED = {
   view: { error: 'You do not have access to payroll runs.', code: 'PAY_RUN_VIEW_REQUIRED' },
   hr: { error: 'HR Admin access required', code: 'HR_ADMIN_REQUIRED' },
   approve: { error: 'You do not have permission to approve payroll runs.', code: 'PAY_RUN_APPROVER_REQUIRED' },
+  download: { error: 'You do not have permission to download payroll files.', code: 'PAY_RUN_EXPORT_REQUIRED' },
   admin: { error: 'Organization owner or admin access is required.', code: 'ORGANIZATION_ADMIN_REQUIRED' },
 };
 
@@ -50,13 +61,14 @@ const viewer = allow((actor) => actor.canView, 'view');
 const hr = allow((actor) => actor.isHRAdmin, 'hr');
 const approver = allow((actor) => actor.canView && actor.canApprove, 'approve');
 const orgAdmin = allow((actor) => actor.isOrganizationAdmin, 'admin');
+const downloader = allow((actor) => actor.canView && actor.canExport, 'download');
 
 function respondError(res, error) {
   if (res.headersSent) return undefined;
   const status = error?.statusCode && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500;
   if (status >= 500 && error?.code !== 'PAY_TEMPLATE_UNAVAILABLE') console.error('[pay-runs]', error);
   const safe = status < 500 || (status === 503 && error?.code === 'PAY_TEMPLATE_UNAVAILABLE');
-  const { fieldErrors, employees, templates, currentRevision, runId } = error || {};
+  const { fieldErrors, employees, templates, currentRevision, runId, lastExport, exports, format } = error || {};
   return res.status(status).json({
     error: safe ? error.message : 'Payroll run request failed.',
     code: error?.code || 'PAY_RUN_ERROR',
@@ -66,6 +78,10 @@ function respondError(res, error) {
     ...(currentRevision !== undefined ? { currentRevision } : {}),
     ...(error?.status && status === 409 ? { status: error.status } : {}),
     ...(runId !== undefined ? { runId } : {}),
+    // Phase 5 review: what a refusal is about (the earlier bank file, the exports, the layout).
+    ...(status < 500 && lastExport ? { lastExport } : {}),
+    ...(status < 500 && Array.isArray(exports) ? { exports } : {}),
+    ...(status < 500 && typeof format === 'string' ? { format } : {}),
   });
 }
 
@@ -77,6 +93,18 @@ function handle(handler) {
       return respondError(res, error);
     }
   };
+}
+
+/** A file answer: never cached, always an attachment, with what the export log needs. */
+function sendFile(res, file, extra = {}) {
+  res.set({
+    'Content-Type': file.contentType,
+    'Content-Disposition': `attachment; filename="${file.fileName}"`,
+    'Content-Length': String(file.bytes.length),
+    'X-Content-Type-Options': 'nosniff',
+    ...extra,
+  });
+  return res.status(200).end(file.bytes);
 }
 
 function writeOptions(req) {
@@ -104,6 +132,16 @@ router.get('/approval-policy', hr, handle(async (_req, res, actor) => {
 
 router.put('/approval-policy', hr, orgAdmin, handle(async (req, res, actor) => {
   res.json({ policy: await policyService.savePolicy(actor.organizationId, req.body || {}, actor, policyWriter(req)) });
+}));
+
+// --- output settings (phase 5) -------------------------------------------------
+
+router.get('/output-settings', viewer, handle(async (_req, res, actor) => {
+  res.json({ settings: await outputService.getSettings(actor.organizationId), canEdit: actor.isOrganizationAdmin });
+}));
+
+router.put('/output-settings', hr, orgAdmin, handle(async (req, res, actor) => {
+  res.json({ settings: await outputService.saveSettings(actor.organizationId, req.body || {}, actor, writeOptions(req)) });
 }));
 
 // --- runs ----------------------------------------------------------------------
@@ -142,6 +180,67 @@ router.post('/:id/cancel', hr, handle(async (req, res, actor) => {
 
 router.post('/:id/retract', hr, orgAdmin, handle(async (req, res, actor) => {
   res.json(await payRunService.retractRun(actor.organizationId, req.params.id, req.body || {}, actor));
+}));
+
+// --- outputs of an approved run (phase 5) ------------------------------------
+
+router.get('/:id/outputs', downloader, handle(async (req, res, actor) => {
+  res.json(await outputService.getOutputs(actor.organizationId, req.params.id, actor));
+}));
+
+router.post('/:id/bank-file', downloader, handle(async (req, res, actor) => {
+  const result = await outputService.exportBankFile(actor.organizationId, req.params.id, req.body || {}, actor, writeOptions(req));
+  return sendFile(res, result, {
+    'X-Export-Id': result.entry.exportId,
+    'X-File-Sha256': result.entry.fileSha256,
+    'X-Run-Revision': String(result.run.revision),
+  });
+}));
+
+router.get('/:id/remittance', downloader, handle(async (req, res, actor) => {
+  sendFile(res, await outputService.remittanceFile(actor.organizationId, req.params.id, req.query || {}));
+}));
+
+router.get('/:id/register', downloader, handle(async (req, res, actor) => {
+  sendFile(res, await outputService.registerFile(actor.organizationId, req.params.id, req.query || {}));
+}));
+
+router.get('/:id/payslips.zip', downloader, handle(async (req, res, actor) => {
+  const file = await outputService.payslipsZip(actor.organizationId, req.params.id, {
+    organization: req.currentOrganization || req.session?.user?.currentOrganization || {},
+  });
+  // Streamed (review N6): no Content-Length; one PDF at a time. A failure
+  // after the first bytes cannot become a JSON error any more, so the
+  // connection is cut and the browser reports a failed download, never a
+  // truncated ZIP that looks whole.
+  res.set({
+    'Content-Type': file.contentType,
+    'Content-Disposition': `attachment; filename="${file.fileName}"`,
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.status(200);
+  try {
+    await file.write((chunk) => new Promise((resolve, reject) => {
+      if (res.destroyed) { reject(new Error('client went away')); return; }
+      if (res.write(chunk)) { resolve(); return; }
+      const onDrain = () => { res.off('close', onClose); resolve(); };
+      const onClose = () => { res.off('drain', onDrain); reject(new Error('client went away')); };
+      res.once('drain', onDrain);
+      res.once('close', onClose);
+    }));
+    res.end();
+  } catch (error) {
+    console.error('[pay-runs] payslips ZIP stopped', error?.message);
+    res.destroy(error);
+  }
+}));
+
+router.post('/:id/mark-paid', viewer, handle(async (req, res, actor) => {
+  res.json(await outputService.markPaid(actor.organizationId, req.params.id, req.body || {}, actor, writeOptions(req)));
+}));
+
+router.post('/:id/payslips/email', hr, handle(async (req, res, actor) => {
+  res.json(await outputService.emailPayslips(actor.organizationId, req.params.id, actor, writeOptions(req)));
 }));
 
 module.exports = router;

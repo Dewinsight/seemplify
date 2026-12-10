@@ -334,6 +334,9 @@ const PayTemplateSchema = new Schema({
   components: { type: [ComponentDefSchema], default: [] },
   createdBy: { type: String },
   updatedBy: { type: String },
+  // SS-16 phase 6: set only on a template the legacy migration made, so a
+  // rerun finds it instead of making a second one. Not versioned content.
+  migrationSourceKey: { type: String, default: undefined },
 }, {
   timestamps: true,
   minimize: false,
@@ -342,6 +345,12 @@ const PayTemplateSchema = new Schema({
 
 PayTemplateSchema.index({ organizationId: 1, status: 1 });
 PayTemplateSchema.index({ organizationId: 1, employerEntityId: 1, status: 1 });
+// One migrated template per legacy source group and attempt (SS-16 phase 6): a rerun or a
+// concurrent apply that tries to make it again gets E11000 and reuses the first.
+PayTemplateSchema.index(
+  { organizationId: 1, migrationSourceKey: 1 },
+  { unique: true, partialFilterExpression: { migrationSourceKey: { $type: 'string' } } },
+);
 
 /** Fields whose change makes a new template version. A status-only change (archive) does not. */
 const VERSIONED_PATHS = Object.freeze([

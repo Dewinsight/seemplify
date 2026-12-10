@@ -32,6 +32,24 @@ function verifyIdpSignature(req, res, next) {
   return next();
 }
 
+// Leave authority reads its own matrix and Identity's (HR = members.manage).
+const LEAVE_RELEVANT_APP_IDS = new Set(['leave-management', 'identity']);
+
+// Decide which Leave sessions an organization.access_control.updated event
+// can affect. Anything this cannot narrow safely is organization-wide:
+// events from an older IdP carry no scope or appIds and so fail safe.
+function planAccessControlInvalidation(data = {}) {
+  const appIds = Array.isArray(data.appIds) ? data.appIds.map(String) : null;
+  if (appIds && !appIds.some((appId) => LEAVE_RELEVANT_APP_IDS.has(appId))) {
+    return { target: 'none', reason: 'no Leave or Identity permission changed' };
+  }
+  const subject = String(data.subject || '').trim();
+  if (data.scope === 'member' && subject) {
+    return { target: 'member', subject, reason: 'one member changed' };
+  }
+  return { target: 'organization', reason: appIds ? 'Leave or Identity permissions changed' : 'change not narrowed' };
+}
+
 function stableSubject(data = {}) {
   return String(data.subject || data.userId || '').trim();
 }
@@ -96,6 +114,25 @@ router.post('/idp', verifyIdpSignature, async (req, res) => {
         await sessionStore.invalidateUserSessions(userId);
         break;
 
+      case 'organization.access_control.updated': {
+        // Leave sessions cache the IdP permission matrix. Drop the sessions
+        // this change can affect; the next request re-authenticates and gets
+        // authoritative claims. Never grant from the payload.
+        const plan = planAccessControlInvalidation(payloadData);
+        let removed = 0;
+        if (plan.target === 'member') removed = await sessionStore.invalidateUserSessions(plan.subject);
+        else if (plan.target === 'organization') removed = await sessionStore.invalidateOrganizationSessions(data.organizationId);
+        console.log('Leave access-control change handled', {
+          organizationId: data.organizationId,
+          source: data.source || 'organization',
+          action: data.action || null,
+          target: plan.target,
+          reason: plan.reason,
+          removed,
+        });
+        break;
+      }
+
       case 'user.session.invalidate':
         await sessionStore.invalidateUserSessions(userId);
         websocketService?.notifyUserLogout(userId, data.reason || 'Session invalidated by administrator');
@@ -121,3 +158,4 @@ router.post('/idp', verifyIdpSignature, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.planAccessControlInvalidation = planAccessControlInvalidation;

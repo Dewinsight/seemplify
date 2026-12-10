@@ -18,7 +18,7 @@ import {
   Building2,
   Users,
 } from 'lucide-react';
-import { cn, hasLeaveHrAccess } from '@/lib/utils';
+import { canApproveLeave, cn, hasLeaveHrAccess } from '@/lib/utils';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { exitLeaveToHub } from '@/lib/productExit';
 
@@ -41,6 +41,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   // hold in a different tenant.
   const leavePermissions = currentOrganization?.appPermissions?.['leave-management'] || [];
   const isLeaveHr = hasLeaveHrAccess(currentOrganization); // SS-6: HR lands on the no-line-manager tab
+  const canApprove = canApproveLeave(currentOrganization);
   const hasAdminAccess = currentOrganization?.role === 'admin' ||
     currentOrganization?.role === 'owner' ||
     leavePermissions.includes('*') ||
@@ -52,7 +53,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     const main: NavItem[] = [
       { name: 'Dashboard', href: '/dashboard', icon: Home, section: 'main' },
       { name: 'My Requests', href: '/leave-requests', icon: FileText, section: 'main' },
-      { name: 'Approvals', href: '/approvals', icon: CheckSquare, section: 'main' },
+      // Only for people Identity lets approve leave; the API enforces it too.
+      ...(canApprove ? [{ name: 'Approvals', href: '/approvals', icon: CheckSquare, section: 'main' } as NavItem] : []),
       { name: 'My Calendar', href: '/calendar', icon: Calendar, section: 'main' },
       // SS-9: Identity owns the People directory and profiles.
       { name: 'People', href: `${hubUrl}/people`, icon: Users, section: 'main' },
@@ -61,7 +63,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       ? [{ name: 'Admin', href: isLeaveHr ? '/admin?tab=reporting-lines' : '/admin', icon: Users, section: 'admin' }]
       : [];
     return [...main, ...admin];
-  }, [hasAdminAccess, hubUrl, isLeaveHr]);
+  }, [canApprove, hasAdminAccess, hubUrl, isLeaveHr]);
 
   const handleOrgSwitch = async (orgId: string) => {
     await switchOrganization(orgId);

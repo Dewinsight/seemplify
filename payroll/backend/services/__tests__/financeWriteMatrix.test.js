@@ -43,9 +43,11 @@ const MOUNTS = [
   ['/api/payroll/banking', '../../routes/banking'],
   ['/api/payroll/dependents', '../../routes/dependents'],
   ['/api/payroll/reports', '../../routes/reports'],
+  ['/api/payroll/pay-reports', '../../routes/payReports'], // read only (SS-16 phase 5)
   ['/api/payroll/salary-grades', '../../routes/salary-grades'],
   ['/api/payroll/currencies', '../../routes/currencies'],
   ['/api/payroll/tax', '../../routes/tax'],
+  ['/api/payroll/engine', '../../routes/payrollEngine'], // migration and engine switch (SS-16 phase 6): owner only
 ];
 
 /**
@@ -62,9 +64,6 @@ const OWN_DATA = new Map([
   ['PUT /api/payroll/dependents/:id', 'own dependents'],
   ['DELETE /api/payroll/dependents/:id', 'own dependents'],
   ['POST /api/payroll/dependents/declare-none', 'own dependents'],
-  // A tax certification review by a reviewer the version names (the service
-  // checks the assignment); it changes no pay.
-  ['POST /api/payroll/tax/jurisdictions/:id/versions/:versionId/reviews', 'assigned tax reviewers only'],
 ]);
 
 /** Routes that decide inside the handler: a body and data that reach that check. */

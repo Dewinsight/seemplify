@@ -807,7 +807,7 @@ html[data-theme="light"] .suite-view-active {
 }
 .payroll-guide-trigger:hover { opacity: .84; }
 
-.payroll-guide-header { padding: 24px; }
+.payroll-guide-header { flex-shrink: 0; padding: 24px; }
 .payroll-guide-audience {
   display: flex;
   align-items: center;
@@ -816,7 +816,8 @@ html[data-theme="light"] .suite-view-active {
   font-size: 13px;
   font-weight: 600;
 }
-.payroll-guide-body { flex: 1; overflow-y: auto; padding: 4px 24px 24px; }
+/* min-height: 0 lets the body shrink and scroll; without it a long guide on a phone covers the Done button. */
+.payroll-guide-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 24px 24px; }
 .payroll-guide-section { padding: 20px 0; border-top: 1px solid var(--payroll-popup-line); }
 .payroll-guide-section:first-child { border-top: 0; }
 .payroll-guide-heading { display: flex; align-items: center; gap: 8px; color: var(--payroll-popup-ink); font-size: 14px; font-weight: 600; }
@@ -837,7 +838,7 @@ html[data-theme="light"] .suite-view-active {
 }
 .payroll-guide-marker { margin-top: 5px; color: var(--payroll-popup-positive); }
 .payroll-guide-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.payroll-guide-footer { border-top: 1px solid var(--payroll-popup-line); padding: 16px 24px; }
+.payroll-guide-footer { flex-shrink: 0; border-top: 1px solid var(--payroll-popup-line); padding: 16px 24px; }
 
 @media (max-width: 640px) {
   .payroll-guide-trigger { right: 16px; bottom: 16px; }

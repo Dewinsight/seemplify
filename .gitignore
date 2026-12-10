@@ -27,6 +27,10 @@ secrets/
 # Local plaintext access vault. Never commit this directory.
 access/
 
+# Payroll migration reports hold salary data (SS-16 phase 6). The script
+# writes them outside the checkout; never commit one that lands here.
+migration-reports/
+
 # Logs
 *.log
 logs/

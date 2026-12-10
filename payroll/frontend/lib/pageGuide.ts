@@ -281,18 +281,22 @@ const guides: RouteGuideMatcher[] = [
     guide: {
       id: 'admin-reports',
       title: 'Reports Guide',
-      audience: 'HR admins',
-      summary: 'Use reports to review year-to-date payroll totals and export accountant-friendly summaries.',
+      audience: 'HR admins and Payroll finance approvers',
+      summary: 'Seemplify calculates payroll and prepares bank and remittance files. Payments are made from your bank. Use reports to review payroll totals and export them for finance and your accountant.',
       steps: [
         'Pick the reporting year first.',
         'Switch between Summary, Department, and Monthly views depending on the question you are answering.',
-        'Export CSV when you need to work outside payroll or send data to finance.',
+        'Under Payroll run reports, choose Payments, Component totals, Employee pay history, Annual tax summary or Run comparison, then set its filters.',
+        'Download CSV or XLSX when you need to work outside payroll or send data to finance.',
       ],
       checks: [
-        'The selected year matches the reporting period you intend to export.',
-        'Department and monthly totals match approved payroll activity.',
+        'The selected period matches the reporting period you intend to export.',
+        'Component totals for a month match that run’s remittance schedules.',
+        'Payments show a paid date and bank reference once the run is marked paid.',
       ],
       tips: [
+        'Run reports include approved, exported and paid runs, from pay templates and salary profiles alike.',
+        'The screen shows up to 2,000 rows; the download always has every row.',
         'If a report looks off, verify the underlying payroll runs before exporting.',
       ],
       related: [
@@ -355,22 +359,29 @@ const guides: RouteGuideMatcher[] = [
       id: 'admin-run-detail',
       title: 'Payroll Run Guide',
       audience: 'HR admins and payroll approvers',
-      summary: 'One payroll run: every employee’s pay line by line, the change since their last approved payslip, and the approval steps. Approval locks the payslips exactly as shown.',
+      summary: 'One payroll run: every employee’s pay line by line, the change since their last approved payslip, the approval steps, and after approval the bank and remittance files. Approval locks the payslips exactly as shown.',
       steps: [
         'Calculate the run. Each row shows the pay lines, gross, deductions, tax, net and employer cost.',
         'Read the “Why” tags: new starter, leaver, input changed or one-off line explain each change since last month.',
         'Open a row’s arrow to enter this month’s bonus, arrears or one-off deduction, then Recalculate.',
         'Fix blocked employees (for example no approved bank account), or untick them under “In run” and recalculate.',
         'Submit for approval. Approvers approve or send it back with a comment at their level.',
+        'Once approved, download the bank file (CSV or XLSX) under “Pay and files” and upload it in your bank. Seemplify calculates payroll and prepares bank and remittance files. Payments are made from your bank.',
+        'Download the remittance schedules for tax, pension and other payees, the payroll register and the payslip PDFs. Email payslips if you want employees told.',
+        'When the bank has made the payments, mark the run paid with the date and the bank reference.',
       ],
       checks: [
         'No included employee has a blocking error.',
         'The totals and changes look right before you submit or approve.',
         'You understand that the final approval locks the payslips; corrections then go in next month’s arrears or one-off deduction.',
+        'Every employee has an approved bank account before you download the bank file; the page lists anyone who does not.',
+        'The remittance schedules show “match the run totals exactly” before you file them.',
       ],
       tips: [
         'If pay setup or a template changes after calculating, submit asks you to recalculate first.',
         'Who approves each level is set under Payroll workflow settings.',
+        'Every bank file download is in the export log with who made it and when. A paid run is read-only, but its files can still be downloaded.',
+        'The Kuda Business layout is not yet checked against Kuda’s own template: do a small test upload before paying from it.',
       ],
       related: [
         { href: '/admin/payroll-approvals', label: 'Payroll approvals' },
@@ -469,6 +480,33 @@ const guides: RouteGuideMatcher[] = [
       ],
       related: [
         { href: '/admin/settings/pay-templates', label: 'All pay templates' },
+      ],
+    },
+  },
+  {
+    pattern: /^\/admin\/settings\/payroll-engine$/,
+    guide: {
+      id: 'admin-payroll-engine',
+      title: 'Move to Pay Templates Guide',
+      audience: 'Organisation owners',
+      summary: 'Moves payroll from salary profiles and tax rules to pay templates. Past legacy runs and payslips are never changed, and nothing switches until you say so.',
+      steps: [
+        'Run the dry run. It shows the templates and employee setups it would make, and checks them against your last paid legacy run. It changes nothing.',
+        'Apply. Templates are made and employees are moved onto them. Legacy payroll keeps working. Apply again if some employees are left.',
+        'Reconcile. Each employee is paid on the template for your last locked legacy month and compared to the kobo: net pay, PAYE and employer cost.',
+        'Finish or cancel any unfinished legacy run, then switch. The switch cannot be undone.',
+      ],
+      checks: [
+        'The reconciliation says it reconciles, with no differences listed.',
+        'No employee is left without a template.',
+      ],
+      tips: [
+        'If something does not match, fix the template or the employee setup and reconcile again, or undo the migration and start over.',
+        'Only the organisation owner can run these steps. HR can follow progress on this page.',
+      ],
+      related: [
+        { href: '/admin/settings/pay-templates', label: 'Pay templates' },
+        { href: '/admin/runs', label: 'Payroll runs' },
       ],
     },
   },

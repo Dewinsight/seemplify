@@ -142,6 +142,18 @@ Approver approver.seemplifyai.com https%3A%2F%2Fapprover.seemplifyai.com
 Experience experience.seemplifyai.com https%3A%2F%2Fexperience.seemplifyai.com
 OIDC_APPS
 
+# Leave administration and organization-wide reads are gated by IdP Leave
+# permissions (view_all_leaves, manage_leaves). Read-only probes: anonymous
+# callers must be refused by authentication, never served or a 5xx.
+while read -r label url; do
+  check_status_path "${label}" "${url}" 401
+done <<'LEAVE_ADMIN_ANONYMOUS'
+leave-all-requests https://api-leave.seemplifyai.com/api/leave-requests/all
+leave-org-balances https://api-leave.seemplifyai.com/api/leave-balances
+leave-audit-logs https://api-leave.seemplifyai.com/api/audit-logs
+leave-holiday-overcharges https://api-leave.seemplifyai.com/api/leave-requests/holiday-overcharges
+LEAVE_ADMIN_ANONYMOUS
+
 if [[ "${community_smoke_enabled}" == "true" ]]; then
   check_oidc_start Community api-workspace.seemplifyai.com \
     https%3A%2F%2Fcommunity.seemplifyai.com /api/auth/oidc/community/start

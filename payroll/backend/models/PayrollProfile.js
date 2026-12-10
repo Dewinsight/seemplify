@@ -491,6 +491,8 @@ const PayrollProfileSchema = new Schema({
     version: { type: Number, default: undefined },
     assignedAt: { type: Date, default: undefined },
     assignedBy: { type: String, default: undefined },
+    // When this organization switched to Pay templates while the employee was on one (SS-16 phase 6).
+    engineSwitchedAt: { type: Date, default: undefined },
   },
   // Employee-scope template input values, keyed by InputDef key. Money is an
   // exact decimal string ("500000.00"), never a float.

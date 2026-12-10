@@ -64,6 +64,11 @@ function describeActor(req) {
   const canApprove = hasPermission(userRole, 'payrollrun:approve', user);
   const canViewAll = hrAdmin || (hasPermission(userRole, 'payrollrun:view', user) && hasPermission(userRole, 'payslip:view:all', user));
   const finance = roleKeys(user).has(FINANCE_ROLE_KEY) && canApprove;
+  // Phase 5: downloads (bank file, schedules, register, payslips, reports)
+  // need report:export; marking paid needs payrollrun:execute (or the run's
+  // final approval level, decided per run in PayRunOutputService).
+  const canExport = hrAdmin || hasPermission(userRole, 'report:export', user);
+  const canExecute = hrAdmin && hasPermission(userRole, 'payrollrun:execute', user);
   const roles = new Set();
   if (hrAdmin) {
     roles.add('hr_manager');
@@ -80,6 +85,8 @@ function describeActor(req) {
     isFinance: finance,
     canApprove,
     canView: canViewAll,
+    canExport: canViewAll && canExport,
+    canExecute,
     roles: [...roles],
   };
 }

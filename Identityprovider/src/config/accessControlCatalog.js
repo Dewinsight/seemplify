@@ -6,7 +6,7 @@
  * responsible for resource-level checks such as "is this a direct report?".
  */
 
-export const ACCESS_CONTROL_SCHEMA_VERSION = 6
+export const ACCESS_CONTROL_SCHEMA_VERSION = 7
 
 const permission = (id, label, scope, description = '', options = {}) => ({
   id,
@@ -487,6 +487,15 @@ const performanceMemberPermissions = new Set([
   'competency.evidence.create', 'competency.report.view'
 ])
 
+// Schema v7: ordinary members held every Leave permission, so any staff member
+// could edit leave policy and balances and read everyone's leave. These ids are
+// no longer member defaults (see upgradeLeaveMemberRestrictions for the
+// migration of persisted policies).
+export const LEAVE_MEMBER_RESTRICTED_PERMISSIONS = Object.freeze([
+  'approve_leaves', 'approve_all_leaves', 'view_all_leaves',
+  'manage_leaves', 'manage_policies', 'view_analytics'
+])
+
 // Other products retain their existing non-administrative member policy.
 // Exclusions remove default grants; they are never absolute denies, so an
 // actual manager role or a deliberate custom policy can add permissions.
@@ -498,6 +507,10 @@ export const MEMBER_RESTRICTED_PERMISSION_EXCLUSIONS = Object.freeze({
     'onboarding.assign', 'subscriptions.request', 'audit.read'
   ],
   smarthr: ['manage_users', 'manage_settings', 'manage_billing', 'manage_licenses'],
+  // Leave administration and organization-wide visibility belong to HR,
+  // admins and owners. Managers regain the scoped approve_leaves through
+  // managerGrants; approve_all_leaves stays HR/admin/owner only.
+  'leave-management': [...LEAVE_MEMBER_RESTRICTED_PERMISSIONS],
   'performance-management': all('performance-management').permissions
     .filter((permissionId) => !performanceMemberPermissions.has(permissionId)),
   'payroll-management': [

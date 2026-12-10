@@ -1,6 +1,6 @@
 /**
  * LOCAL E2E ONLY (synthetic data). The API for frontend/e2e-payruns: the real
- * pay template, pay setup and pay run routers, the write deadline, a
+ * pay template, pay setup, pay run and pay report routers, the write deadline, a
  * single-node in-memory replica set, and a STUB IDENTITY SESSION in place of
  * Seemplify Identity. Each synthetic bearer token is one person:
  *
@@ -16,6 +16,19 @@
  *
  *   node e2e/payRunsStack.js        # listens on 127.0.0.1:5006
  *   POST /api/__e2e__/reset         # empty database + 3 synthetic employees
+ *   POST /api/__e2e__/reset-legacy  # SS-16 phase 6: an organisation still on the
+ *                                   # legacy engine. Salary profiles, then a
+ *                                   # February run made through the real legacy
+ *                                   # routes (calculate, submit, approve,
+ *                                   # finalize: exported, with the payslips the
+ *                                   # legacy code writes; e2e/legacyLifecycle.js).
+ *                                   # body { inFlight: true } adds a March run
+ *                                   # left calculated (it blocks the switch);
+ *                                   # { mismatch: true } gives Ada a raise after
+ *                                   # February (transport 200,000 -> 200,100),
+ *                                   # so her stored setup no longer matches;
+ *                                   # { noHistory: true } makes no legacy run at
+ *                                   # all (the owner must confirm the switch)
  */
 const express = require('express');
 const mongoose = require('mongoose');
@@ -32,7 +45,14 @@ const PaySetupChange = require('../models/PaySetupChange');
 const payTemplatesRouter = require('../routes/payTemplates');
 const paySetupRouter = require('../routes/paySetup');
 const payRunsRouter = require('../routes/payRuns');
+const payReportsRouter = require('../routes/payReports');
+const PayrollOutputSettings = require('../models/PayrollOutputSettings');
+const PayrollEngineSetting = require('../models/PayrollEngineSetting');
+const TaxJurisdictionConfig = require('../models/TaxJurisdictionConfig');
+const taxJurisdictionService = require('../services/TaxJurisdictionService');
+const payrollEngineRouter = require('../routes/payrollEngine');
 const payTemplateWriteDeadline = require('../middleware/payTemplateWriteDeadline');
+const legacy = require('./legacyLifecycle');
 
 const PORT = Number(process.env.E2E_API_PORT || 5006);
 const WEB_ORIGINS = new Set(['http://127.0.0.1:5007', 'http://localhost:5007']);
@@ -62,6 +82,11 @@ if (process.env.NODE_ENV === 'production') {
   process.exit(1);
 }
 
+// The migration's signing key for this run only: random, in memory, never written anywhere.
+if (!process.env.PAYROLL_MIGRATION_HMAC_SECRET && !process.env.PAYROLL_MIGRATION_HMAC_SECRET_FILE) {
+  process.env.PAYROLL_MIGRATION_HMAC_SECRET = require('crypto').randomBytes(32).toString('hex');
+}
+
 function organizationOf(person) {
   return { id: ORG_ID, name: ORG_NAME, role: person.role, isCurrent: true, ...(person.authorization ? { authorization: person.authorization } : {}) };
 }
@@ -75,20 +100,50 @@ function sessionUser(person) {
   };
 }
 
-async function reset() {
+/** Everything but the global tax packs (seeded once at start). */
+async function clearAll() {
   const { db } = mongoose.connection;
-  for (const name of ['paytemplates', 'paytemplateversions', 'payrollprofiles', 'paytemplateassignmentguards', 'payslips',
-    'payrollruns', 'payrollapprovalpolicies', 'payrollsequences', 'paysetupchanges']) {
-    await db.collection(name).deleteMany({});
+  for (const { name } of await db.listCollections().toArray()) {
+    if (name === 'taxjurisdictionconfigs') await db.collection(name).deleteMany({ organizationId: ORG_ID });
+    else if (!name.startsWith('system.')) await db.collection(name).deleteMany({});
   }
+}
+
+async function reset() {
+  await clearAll();
   await PayrollProfile.insertMany(EMPLOYEES.map((employee) => ({
     userId: employee.userId,
     organizationId: ORG_ID,
     basicSalary: 0,
     status: 'active',
     employeeInfo: { name: employee.name, email: `${employee.userId}@example.test`, employeeId: employee.employeeId, dateOfJoining: new Date(employee.joined) },
-    bankAccounts: employee.bank ? [{ isPrimary: true, accountName: 'Synthetic Account', accountNumber: `00000000${employee.employeeId.slice(-2)}`, bankName: 'Example Test Bank', isVerified: true }] : [],
+    bankAccounts: employee.bank ? [{ isPrimary: true, accountName: 'Synthetic Account', accountNumber: `00000000${employee.employeeId.slice(-2)}`, bankName: 'Access Bank', branchCode: '044', isVerified: true }] : [],
   })));
+}
+
+const LEGACY_EMPLOYEES = [
+  { userId: 'syn-user-01', employeeId: 'SYN-001', name: 'Ada Fixture', basic: 500000, housing: 300000, transport: 200000, rent: 1200000 },
+  { userId: 'syn-user-02', employeeId: 'SYN-002', name: 'Bayo Sample', basic: 250000, housing: 120000, transport: 80000, rent: 600000 },
+  { userId: 'syn-user-03', employeeId: 'SYN-003', name: 'Chidi Testcase', basic: 70000, housing: 0, transport: 0, rent: 0 },
+];
+/**
+ * The same organisation, still on the legacy engine, with a February run made
+ * and finalized through the real legacy routes (review: no hand-made runs).
+ */
+async function resetLegacy({ inFlight = false, mismatch = false, noHistory = false } = {}) {
+  await clearAll();
+  await legacy.seedProfiles(ORG_ID, LEGACY_EMPLOYEES);
+  if (noHistory) return;
+  const february = await legacy.legacyRun(ORG_ID, { year: 2026, month: 2, paymentDate: '2026-02-27' });
+  if (february.status !== 'exported') throw new Error(`The February legacy run ended ${february.status}, not exported.`);
+  if (mismatch) {
+    // A raise after February: the setup the migration stores no longer gives February's pay.
+    await mongoose.connection.db.collection('payrollprofiles').updateOne(
+      { organizationId: ORG_ID, userId: LEGACY_EMPLOYEES[0].userId, 'allowances.type': 'transport' },
+      { $set: { 'allowances.$.amount': LEGACY_EMPLOYEES[0].transport + 100 } },
+    );
+  }
+  if (inFlight) await legacy.legacyRun(ORG_ID, { year: 2026, month: 3, paymentDate: '2026-03-27', stopAt: 'calculated' });
 }
 
 async function main() {
@@ -98,7 +153,9 @@ async function main() {
   });
   await mongoose.connect(replSet.getUri('payroll_pay_runs_e2e'));
   await Promise.all([PayTemplate.init(), PayTemplateVersion.init(), PayrollProfile.init(), PayTemplateAssignmentGuard.init(),
-    PayrollRun.init(), Payslip.init(), PayrollApprovalPolicy.init(), PaySetupChange.init()]);
+    PayrollRun.init(), Payslip.init(), PayrollApprovalPolicy.init(), PaySetupChange.init(), PayrollOutputSettings.init(),
+    PayrollEngineSetting.init(), TaxJurisdictionConfig.init()]);
+  await taxJurisdictionService.seedGlobalDefaults();
   await reset();
 
   const app = express();
@@ -110,6 +167,8 @@ async function main() {
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      // Phase 5 downloads: the file name and the export log headers (as server.js).
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-Export-Id, X-File-Sha256, X-Run-Revision');
     }
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     return next();
@@ -117,6 +176,9 @@ async function main() {
   app.get('/api/__e2e__/health', (_req, res) => res.json({ ok: true }));
   app.post('/api/__e2e__/reset', async (_req, res, next) => {
     try { await reset(); res.json({ ok: true }); } catch (error) { next(error); }
+  });
+  app.post('/api/__e2e__/reset-legacy', express.json(), async (req, res, next) => {
+    try { await resetLegacy({ inFlight: req.body?.inFlight === true, mismatch: req.body?.mismatch === true, noHistory: req.body?.noHistory === true }); res.json({ ok: true }); } catch (error) { next(error); }
   });
 
   // Stub Identity session (stands in for the OIDC session in server.js).
@@ -136,6 +198,7 @@ async function main() {
   // Small stand-ins for the other screens the pages touch.
   const hrOnly = (req, res, next) => (['owner', 'admin', 'hr_manager'].includes(req.session.user.currentOrganization.role) ? next() : res.status(403).json({ error: 'HR Admin access required' }));
   app.get('/api/payroll/runs', hrOnly, (_req, res) => res.json([]));
+  app.get('/api/payroll/cycles', hrOnly, (_req, res) => res.json([]));
   app.get('/api/payroll/approval-policies', hrOnly, (_req, res) => res.json([]));
   app.get('/api/payroll/accounting-contacts', hrOnly, (_req, res) => res.json([]));
   app.get('/api/payroll/employer-entities', hrOnly, (_req, res) => res.json({ entities: [] }));
@@ -144,11 +207,13 @@ async function main() {
   app.get('/api/dashboard/summary', (_req, res) => res.json({}));
 
   // The real thing, mounted as server.js mounts it.
-  app.use(['/api/payroll/pay-templates', '/api/payroll/pay-setup', '/api/payroll/pay-runs'], payTemplateWriteDeadline);
+  app.use(['/api/payroll/pay-templates', '/api/payroll/pay-setup', '/api/payroll/pay-runs', '/api/payroll/engine'], payTemplateWriteDeadline);
   app.use(express.json());
   app.use('/api/payroll/pay-templates', payTemplatesRouter);
   app.use('/api/payroll/pay-setup', paySetupRouter);
   app.use('/api/payroll/pay-runs', payRunsRouter);
+  app.use('/api/payroll/pay-reports', payReportsRouter);
+  app.use('/api/payroll/engine', payrollEngineRouter);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not in the pay runs E2E harness' }));
   // eslint-disable-next-line no-unused-vars
   app.use((error, _req, res, _next) => {

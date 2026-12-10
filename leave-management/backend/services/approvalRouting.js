@@ -369,6 +369,58 @@ function listEmployeesWithoutLineManager(directory) {
   return rows.sort((left, right) => String(left.name || '').localeCompare(String(right.name || '')));
 }
 
+const { memberHasLeaveAccess } = require('./rosterService');
+
+const HR_ROLES = Object.freeze(['hr_manager']);
+const HR_FALLBACK_ROLES = Object.freeze(['admin', 'owner']);
+
+/**
+ * Who in HR is told about a new pending request (every request, whatever
+ * its route, so a request with no line manager never goes unseen).
+ *
+ * From the Identity directory of the requester's own organization (the
+ * reconcile payload is fetched per organization, so nobody outside it can be
+ * returned): active members whose organization role is `hr_manager`; if the
+ * organization has none, its `admin` and `owner` members. Never the
+ * requester, never a member whose Identity app access excludes Leave, and
+ * only members with an email address.
+ *
+ * The directory carries organization roles, not the permission matrix, so a
+ * custom Identity role holding `approve_all_leaves` without the hr_manager
+ * role sees the HR queue but is not emailed, and an hr_manager, admin or
+ * owner whose Leave permissions were narrowed by an override is still
+ * emailed. Built-in hr_manager/admin/owner roles hold members.manage and
+ * approve_all_leaves, so by default every recipient can decide. Choosing by
+ * permission needs Identity to add effective Leave permissions to the
+ * reconcile payload (follow-up).
+ */
+function resolveHrRecipients(directory, requesterId) {
+  const memberships = Array.isArray(directory?.memberships) ? directory.memberships : [];
+  const requester = String(requesterId);
+  const eligible = memberships.filter((member) =>
+    member.email &&
+    String(member.userId) !== requester &&
+    String(member.accountId || '') !== requester &&
+    memberHasLeaveAccess(member) &&
+    (!member.status || ['active', 'scheduled_exit'].includes(member.status))
+  );
+  const pick = (roles) => eligible.filter((member) => roles.includes(member.role));
+  const chosen = pick(HR_ROLES).length > 0 ? pick(HR_ROLES) : pick(HR_FALLBACK_ROLES);
+  const byEmail = new Map();
+  for (const member of chosen) {
+    const key = String(member.email).trim().toLowerCase();
+    if (!key || byEmail.has(key)) continue;
+    byEmail.set(key, {
+      userId: String(member.userId),
+      userName: member.name || 'HR',
+      userEmail: String(member.email).trim(),
+      teamId: null,
+      assignmentType: ROUTE_RULES.HR,
+    });
+  }
+  return Array.from(byEmail.values());
+}
+
 module.exports = {
   MAX_HIERARCHY_DEPTH,
   ROUTE_RULES,
@@ -378,4 +430,5 @@ module.exports = {
   describeRoute,
   toApprovalRouteRecord,
   listEmployeesWithoutLineManager,
+  resolveHrRecipients,
 };

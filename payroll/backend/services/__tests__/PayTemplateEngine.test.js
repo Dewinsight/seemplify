@@ -118,6 +118,18 @@ describe('Acceptance fixtures A-F (spec section 6.1, exact to the kobo)', () => 
     expect(result.totals).toMatchObject({ gross: 1000000, net: 765250, tax: 142250, employerCost: 1120000 });
   });
 
+  test('A. "base times rate" lines record their base for the remittance schedules (QA M2)', () => {
+    const result = run({ period: { year: 2026, month: 1 } });
+    expect(line(result, 'pension_ee').baseMinor).toBe(kobo(1000000)); // basic + housing + transport
+    expect(line(result, 'pension_er').baseMinor).toBe(kobo(1000000));
+    expect(line(result, 'nhf').baseMinor).toBe(kobo(500000)); // basic
+    expect(line(result, 'nsitf').baseMinor).toBe(kobo(1000000)); // gross
+    expect(line(result, 'itf').base).toBe(1000000);
+    // Other shapes have no single base.
+    expect(line(result, 'rent_relief').baseMinor).toBeNull();
+    expect(line(result, 'basic').baseMinor).toBeNull();
+  });
+
   test('A. the annual check holds under both methods', () => {
     const annualized = run({ template: withPayeMethod('annualized'), period: { year: 2026, month: 1 } });
     expectAmount(annualized, 'paye', 142250);

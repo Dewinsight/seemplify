@@ -59,39 +59,28 @@ const { getPayrollLeaveSigningReadiness } = require('./services/PayrollLeaveRequ
 const webhooksRouter = require('./routes/webhooks');
 const { claimsRefreshMiddleware } = require('./middleware/claimsRefresh');
 const sessionStoreService = require('./services/sessionStore');
+const { getAllowedOrigins, isAllowedOrigin } = require('./config/allowedOrigins');
+const { getSessionCookieOptions } = require('./config/sessionCookie');
+const { createCsrfOriginGuard } = require('./middleware/csrfOriginGuard');
 
 const app = express();
+
+// One allowlist for CORS and the CSRF origin check (config/allowedOrigins.js).
+const allowedOrigins = getAllowedOrigins();
 
 // Middleware
 app.use(cors({
   origin: function (origin, callback) {
-    // Allow requests with no origin (like mobile apps or curl requests)
+    // No Origin: a same-origin request or a server-to-server client. CORS
+    // headers only matter to browsers, which send Origin cross-origin.
     if (!origin) return callback(null, true);
-
-    const allowedOrigins = [
-      process.env.FRONTEND_URL || 'http://localhost:5007',
-      'http://localhost:3000', // Hub local
-      'http://localhost:5000', // SmartHR frontend local
-      'http://localhost:5006', // Legacy port
-      'http://localhost:5007', // Frontend dev server
-      'https://auth.seemplifyai.com', // IdP production
-      'https://payroll.seemplifyai.com', // Payroll frontend production
-      'https://api-payroll.seemplifyai.com', // Payroll backend production
-      'https://smarthr-payroll.netlify.app', // Payroll frontend Netlify
-      // Allow any Netlify preview URLs
-    ];
-
-    // Check if origin is allowed or is a Netlify preview
-    if (allowedOrigins.includes(origin) || origin.endsWith('.netlify.app')) {
-      callback(null, true);
-    } else {
-      console.warn('CORS blocked origin:', origin);
-      callback(null, true); // Allow for now, log for debugging
-    }
+    // An origin off the list gets no CORS headers, so the browser keeps the
+    // response from the page (and refuses a credentialed preflight).
+    return callback(null, isAllowedOrigin(origin, allowedOrigins));
   },
   credentials: true,
   // Pay setup CSV downloads: the file name, and whether the file was capped.
-  exposedHeaders: ['Content-Disposition', 'X-Pay-Setup-Rows-Capped'],
+  exposedHeaders: ['Content-Disposition', 'X-Pay-Setup-Rows-Capped', 'X-Export-Id', 'X-File-Sha256', 'X-Run-Revision'],
 }));
 // Preserve the exact webhook bytes for the IdP V2 delivery signature.
 app.use(express.json({
@@ -103,6 +92,10 @@ app.use(express.json({
 }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
+// CSRF (CodeQL #3136): a write that rides on the session cookie must come from
+// an allowed origin. Webhooks, the signed integrations and bearer-only callers
+// are exempt; see middleware/csrfOriginGuard.js for the full decision table.
+app.use('/api', createCsrfOriginGuard({ allowedOrigins }));
 
 // Trust Hostinger Traefik
 app.set('trust proxy', 1);
@@ -111,7 +104,8 @@ app.set('trust proxy', 1);
 // a pay template write answers in time even when the database stops answering.
 // Employee pay setup writes (phase 3: assignment, import) use the same deadline.
 // Pay template runs (phase 4: create, calculate, submit, approve, reject) too.
-const PAY_TEMPLATE_WRITE_PATHS = ['/api/payroll/pay-templates', '/api/payroll/pay-setup', '/api/payroll/pay-runs'];
+// The legacy -> Pay Templates migration and the engine switch (phase 6) too.
+const PAY_TEMPLATE_WRITE_PATHS = ['/api/payroll/pay-templates', '/api/payroll/pay-setup', '/api/payroll/pay-runs', '/api/payroll/engine'];
 app.use(PAY_TEMPLATE_WRITE_PATHS, require('./middleware/payTemplateWriteDeadline'));
 
 const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/payroll-management';
@@ -128,11 +122,8 @@ app.use(session({
   resave: false,
   saveUninitialized: false,
   store: payrollSessionStore,
-  cookie: {
-    secure: process.env.NODE_ENV === 'production',
-    httpOnly: true,
-    maxAge: 24 * 60 * 60 * 1000 // 24 hours
-  }
+  // httpOnly, Secure in production, SameSite=Lax, host-only, 24 hours.
+  cookie: getSessionCookieOptions(),
 }));
 // A pay template write that timed out (503) answers without waiting on the
 // session store, which may be the part of the database that stopped answering.
@@ -150,6 +141,8 @@ app.use('/api/payroll/employer-entities', require('./routes/employer-entities'))
 app.use('/api/payroll/pay-templates', require('./routes/payTemplates'));
 app.use('/api/payroll/pay-setup', require('./routes/paySetup'));
 app.use('/api/payroll/pay-runs', require('./routes/payRuns'));
+app.use('/api/payroll/pay-reports', require('./routes/payReports'));
+app.use('/api/payroll/engine', require('./routes/payrollEngine'));
 app.use('/api/payroll', require('./routes/payrollCycles'));
 app.use('/api/payroll', require('./routes/payroll'));
 app.use('/api/compensation', require('./routes/compensation'));
