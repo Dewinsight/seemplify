@@ -1,15 +1,24 @@
 const express = require('express');
 const router = express.Router();
-const auth = require('../middleware/authMiddleware');
+const authMiddleware = require('../middleware/authMiddleware');
+const { requireOrganization } = require('../middleware/organizationMiddleware');
+const ownRecord = require('../middleware/ownRecord');
 const pipelineProgressionService = require('../services/pipelineProgressionService');
 const { body, validationResult } = require('express-validator');
+
+router.use(authMiddleware, requireOrganization);
+const ownJob = ownRecord('job', (req) => req.params.jobId);
+const ownBatchJobs = ownRecord('job', (req) => [
+  req.body.jobId,
+  ...(Array.isArray(req.body.operations) ? req.body.operations : []).map((operation) => operation?.jobId)
+]);
 
 /**
  * POST /api/pipeline/batch
  * Batch operations for pipeline management
  */
 router.post('/batch',
-  auth,
+  ownBatchJobs,
   [
     body('operations').isArray().withMessage('Operations must be an array'),
     body('operations.*.type').isIn(['move', 'remove', 'reject']).withMessage('Invalid operation type'),
@@ -138,7 +147,7 @@ router.post('/batch',
  * Bulk move candidates to a specific stage
  */
 router.post('/:jobId/candidates/bulk-move',
-  auth,
+  ownJob,
   [
     body('candidateIds').isArray().withMessage('candidateIds must be an array'),
     body('candidateIds.*').isMongoId().withMessage('Invalid candidate ID'),
@@ -231,7 +240,7 @@ router.post('/:jobId/candidates/bulk-move',
  * Bulk remove candidates from pipeline
  */
 router.delete('/:jobId/candidates/bulk-remove',
-  auth,
+  ownJob,
   [
     body('candidateIds').isArray().withMessage('candidateIds must be an array'),
     body('candidateIds.*').isMongoId().withMessage('Invalid candidate ID'),

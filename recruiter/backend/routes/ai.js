@@ -100,14 +100,4 @@ router.post('/execute-action', authMiddleware, requireOrganization, require('../
 // @access  Private (requires organization)
 router.post('/chat-stream', authMiddleware, requireOrganization, handleChatStream);
 
-// @route   POST api/ai/chat-public
-// @desc    Test AI chat without authentication (for development/testing)
-// @access  Public
-router.post('/chat-public', require('../controllers/aiController').chatPublic);
-
-// @route   GET api/ai/tools-public
-// @desc    Get available AI tools without authentication (for development/testing)
-// @access  Public
-router.get('/tools-public', require('../controllers/aiController').getAvailableToolsPublic);
-
 module.exports = router; 

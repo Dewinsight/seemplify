@@ -2,6 +2,8 @@ const express = require('express');
 const router = express.Router();
 const jobController = require('../controllers/jobController');
 const authMiddleware = require('../middleware/authMiddleware');
+const ownRecord = require('../middleware/ownRecord');
+const ownJob = ownRecord('job', (req) => req.params.jobId);
 const { requireOrganization, requirePermission } = require('../middleware/organizationMiddleware');
 const { requireCredits, deductCredits } = require('../middleware/creditsMiddleware');
 const multer = require('multer');
@@ -507,74 +509,74 @@ router.delete('/:id', authMiddleware, requireOrganization, jobController.deleteJ
 router.get('/:id/embedding-status', authMiddleware, requireOrganization, jobController.getJobEmbeddingStatus);
 router.post('/:id/create-embedding', authMiddleware, requireOrganization, requireCredits('reEmbed', 'job'), deductCredits, jobController.createJobEmbedding);
 router.get('/:id/matching-candidates', authMiddleware, requireOrganization, requireCredits('aiMatching', 'matching'), deductCredits, jobController.getMatchingCandidates);
-router.get('/:jobId/candidate/:candidateId/explanation', authMiddleware, requireOrganization, jobController.getCandidateExplanation);
+router.get('/:jobId/candidate/:candidateId/explanation', authMiddleware, requireOrganization, ownJob, jobController.getCandidateExplanation);
 
 // Shortlist routes - IMPORTANT: Specific routes MUST come before generic ones
 // Bulk shortlist operations (most specific first)
-router.post('/:jobId/shortlist/bulk-move-to-pipeline', authMiddleware, requireOrganization, jobController.bulkMoveShortlistToPipeline);
-router.post('/:jobId/shortlist/bulk-remove', authMiddleware, requireOrganization, jobController.bulkRemoveFromShortlist);
-router.post('/:jobId/shortlist/bulk', authMiddleware, requireOrganization, jobController.bulkAddCandidatesToShortlist);
+router.post('/:jobId/shortlist/bulk-move-to-pipeline', authMiddleware, requireOrganization, ownJob, jobController.bulkMoveShortlistToPipeline);
+router.post('/:jobId/shortlist/bulk-remove', authMiddleware, requireOrganization, ownJob, jobController.bulkRemoveFromShortlist);
+router.post('/:jobId/shortlist/bulk', authMiddleware, requireOrganization, ownJob, jobController.bulkAddCandidatesToShortlist);
 
 // Ranked shortlist
-router.get('/:jobId/shortlist/rank', authMiddleware, requireOrganization, jobController.getRankedShortlist);
-router.delete('/:jobId/shortlist-ranking', authMiddleware, requireOrganization, jobController.clearShortlistRanking);
+router.get('/:jobId/shortlist/rank', authMiddleware, requireOrganization, ownJob, jobController.getRankedShortlist);
+router.delete('/:jobId/shortlist-ranking', authMiddleware, requireOrganization, ownJob, jobController.clearShortlistRanking);
 
 // Single candidate operations
-router.patch('/:jobId/shortlist/:candidateId/status', authMiddleware, requireOrganization, jobController.updateShortlistCandidateStatus);
-router.delete('/:jobId/shortlist/:candidateId', authMiddleware, requireOrganization, jobController.removeCandidateFromShortlist);
+router.patch('/:jobId/shortlist/:candidateId/status', authMiddleware, requireOrganization, ownJob, jobController.updateShortlistCandidateStatus);
+router.delete('/:jobId/shortlist/:candidateId', authMiddleware, requireOrganization, ownJob, jobController.removeCandidateFromShortlist);
 
 // Generic shortlist operations (most generic last)
-router.post('/:jobId/shortlist', authMiddleware, requireOrganization, jobController.addCandidateToShortlist);
-router.get('/:jobId/shortlist', authMiddleware, requireOrganization, jobController.getShortlist);
+router.post('/:jobId/shortlist', authMiddleware, requireOrganization, ownJob, jobController.addCandidateToShortlist);
+router.get('/:jobId/shortlist', authMiddleware, requireOrganization, ownJob, jobController.getShortlist);
 
 // Public shortlist route for job applications
 router.post('/public/:jobId/shortlist', jobController.addCandidateToShortlist);
 
 // Interview Questions Routes - with credits for AI generation
-router.post('/:jobId/interview-questions', authMiddleware, requireOrganization, jobController.createInterviewQuestion);
-router.get('/:jobId/interview-questions', authMiddleware, requireOrganization, jobController.getInterviewQuestions);
-router.get('/:jobId/interview-questions/stats', authMiddleware, requireOrganization, jobController.getInterviewQuestionsStats);
-router.post('/:jobId/interview-questions/generate', authMiddleware, requireOrganization, requireCredits('generateQuestions', 'question'), deductCredits, jobController.generateInterviewQuestions);
-router.post('/:jobId/interview-questions/generate-optimized', authMiddleware, requireOrganization, requireCredits('generateQuestions', 'question'), deductCredits, jobController.generateOptimizedInterviewQuestions);
-router.post('/:jobId/interview-questions/bulk', authMiddleware, requireOrganization, jobController.bulkCreateInterviewQuestions);
+router.post('/:jobId/interview-questions', authMiddleware, requireOrganization, ownJob, jobController.createInterviewQuestion);
+router.get('/:jobId/interview-questions', authMiddleware, requireOrganization, ownJob, jobController.getInterviewQuestions);
+router.get('/:jobId/interview-questions/stats', authMiddleware, requireOrganization, ownJob, jobController.getInterviewQuestionsStats);
+router.post('/:jobId/interview-questions/generate', authMiddleware, requireOrganization, ownJob, requireCredits('generateQuestions', 'question'), deductCredits, jobController.generateInterviewQuestions);
+router.post('/:jobId/interview-questions/generate-optimized', authMiddleware, requireOrganization, ownJob, requireCredits('generateQuestions', 'question'), deductCredits, jobController.generateOptimizedInterviewQuestions);
+router.post('/:jobId/interview-questions/bulk', authMiddleware, requireOrganization, ownJob, jobController.bulkCreateInterviewQuestions);
 router.get('/interview-questions/:questionId', authMiddleware, requireOrganization, jobController.getInterviewQuestion);
 router.put('/interview-questions/:questionId', authMiddleware, requireOrganization, jobController.updateInterviewQuestion);
 router.delete('/interview-questions/:questionId', authMiddleware, requireOrganization, jobController.deleteInterviewQuestion);
 router.get('/interview-questions/:questionId/analyze-quality', authMiddleware, requireOrganization, jobController.analyzeInterviewQuestionQuality);
 router.post('/interview-questions/:questionId/feedback', authMiddleware, requireOrganization, jobController.submitInterviewQuestionFeedback);
-router.get('/:jobId/interview-questions/performance-insights', authMiddleware, requireOrganization, jobController.getInterviewQuestionsPerformanceInsights);
+router.get('/:jobId/interview-questions/performance-insights', authMiddleware, requireOrganization, ownJob, jobController.getInterviewQuestionsPerformanceInsights);
 
 // New Pipeline Management Routes
-router.post('/:jobId/applicants', authMiddleware, requireOrganization, jobController.addCandidateToJobPipeline);
-router.get('/:jobId/pipeline/detailed', authMiddleware, requireOrganization, jobController.getDetailedPipeline);
-router.get('/:jobId/pipeline/export/excel', authMiddleware, requireOrganization, jobController.exportPipelineExcelReport);
-router.get('/:jobId/pipeline/analytics', authMiddleware, requireOrganization, jobController.getPipelineAnalytics);
-router.post('/:jobId/candidates/:candidateId/advance', authMiddleware, requireOrganization, jobController.advanceCandidateToStage);
-router.post('/:jobId/candidates/:candidateId/keep-in-view', authMiddleware, requireOrganization, jobController.keepCandidateInView);
-router.get('/:jobId/pipeline/stage-analytics', authMiddleware, requireOrganization, jobController.getStageAnalytics);
-router.put('/:jobId/candidates/:candidateId/stages/:stageId/result', authMiddleware, requireOrganization, jobController.updateStageResult);
-router.post('/:jobId/candidates/:candidateId/stages/:stageId/schedule-interview', authMiddleware, requireOrganization, jobController.scheduleInterview);
-router.delete('/:jobId/candidates/:candidateId', authMiddleware, requireOrganization, jobController.removeCandidateFromPipeline);
-router.post('/:jobId/pipeline/bulk-move', authMiddleware, requireOrganization, jobController.bulkMoveCandidates);
-router.post('/:jobId/pipeline/bulk-keep-in-view', authMiddleware, requireOrganization, jobController.bulkKeepCandidatesInView);
+router.post('/:jobId/applicants', authMiddleware, requireOrganization, ownJob, jobController.addCandidateToJobPipeline);
+router.get('/:jobId/pipeline/detailed', authMiddleware, requireOrganization, ownJob, jobController.getDetailedPipeline);
+router.get('/:jobId/pipeline/export/excel', authMiddleware, requireOrganization, ownJob, jobController.exportPipelineExcelReport);
+router.get('/:jobId/pipeline/analytics', authMiddleware, requireOrganization, ownJob, jobController.getPipelineAnalytics);
+router.post('/:jobId/candidates/:candidateId/advance', authMiddleware, requireOrganization, ownJob, jobController.advanceCandidateToStage);
+router.post('/:jobId/candidates/:candidateId/keep-in-view', authMiddleware, requireOrganization, ownJob, jobController.keepCandidateInView);
+router.get('/:jobId/pipeline/stage-analytics', authMiddleware, requireOrganization, ownJob, jobController.getStageAnalytics);
+router.put('/:jobId/candidates/:candidateId/stages/:stageId/result', authMiddleware, requireOrganization, ownJob, jobController.updateStageResult);
+router.post('/:jobId/candidates/:candidateId/stages/:stageId/schedule-interview', authMiddleware, requireOrganization, ownJob, jobController.scheduleInterview);
+router.delete('/:jobId/candidates/:candidateId', authMiddleware, requireOrganization, ownJob, jobController.removeCandidateFromPipeline);
+router.post('/:jobId/pipeline/bulk-move', authMiddleware, requireOrganization, ownJob, jobController.bulkMoveCandidates);
+router.post('/:jobId/pipeline/bulk-keep-in-view', authMiddleware, requireOrganization, ownJob, jobController.bulkKeepCandidatesInView);
 
 // Stage Template Routes
-router.post('/:jobId/save-as-template', authMiddleware, requireOrganization, jobController.saveStagesAsTemplate);
-router.post('/:jobId/apply-template', authMiddleware, requireOrganization, jobController.applyTemplate);
+router.post('/:jobId/save-as-template', authMiddleware, requireOrganization, ownJob, jobController.saveStagesAsTemplate);
+router.post('/:jobId/apply-template', authMiddleware, requireOrganization, ownJob, jobController.applyTemplate);
 
 // Feedback Routes
-router.get('/:jobId/all-feedback', authMiddleware, requireOrganization, jobController.getAllJobFeedback);
-router.get('/:jobId/feedback-leaderboard', authMiddleware, requireOrganization, jobController.getFeedbackLeaderboard);
+router.get('/:jobId/all-feedback', authMiddleware, requireOrganization, ownJob, jobController.getAllJobFeedback);
+router.get('/:jobId/feedback-leaderboard', authMiddleware, requireOrganization, ownJob, jobController.getFeedbackLeaderboard);
 
 // Feedback Form Configuration Routes
 const feedbackFormController = require('../controllers/feedbackFormController');
-router.get('/:jobId/feedback-form-config', authMiddleware, requireOrganization, feedbackFormController.getJobFeedbackConfig);
-router.put('/:jobId/feedback-form-config', authMiddleware, requireOrganization, feedbackFormController.updateJobFeedbackConfig);
-router.get('/:jobId/feedback-form-preview', authMiddleware, requireOrganization, feedbackFormController.getJobFeedbackFormPreview);
+router.get('/:jobId/feedback-form-config', authMiddleware, requireOrganization, ownJob, feedbackFormController.getJobFeedbackConfig);
+router.put('/:jobId/feedback-form-config', authMiddleware, requireOrganization, ownJob, feedbackFormController.updateJobFeedbackConfig);
+router.get('/:jobId/feedback-form-preview', authMiddleware, requireOrganization, ownJob, feedbackFormController.getJobFeedbackFormPreview);
 
 // AI Match Cache Routes
-router.post('/:jobId/invalidate-ai-cache', authMiddleware, requireOrganization, jobController.invalidateAICache);
-router.get('/:jobId/ai-cache-stats', authMiddleware, requireOrganization, jobController.getAICacheStats);
+router.post('/:jobId/invalidate-ai-cache', authMiddleware, requireOrganization, ownJob, jobController.invalidateAICache);
+router.get('/:jobId/ai-cache-stats', authMiddleware, requireOrganization, ownJob, jobController.getAICacheStats);
 
 // Admin/Fix Routes
 router.post('/admin/fix-public-counts', authMiddleware, requireOrganization, async (req, res) => {

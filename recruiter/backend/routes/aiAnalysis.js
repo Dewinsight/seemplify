@@ -8,7 +8,7 @@ const Interview = require('../models/Interview');
 const Job = require('../models/Job');
 const Candidate = require('../models/Candidate');
 const {
-  buildInterviewOrganizationQuery,
+  buildInterviewOrganizationQuery, organizationOwnsInterview,
   organizationOwnsJob
 } = require('../utils/organizationResourceScope');
 
@@ -16,8 +16,7 @@ router.use(authMiddleware, requireOrganization);
 
 router.param('interviewId', async (req, res, next, interviewId) => {
   try {
-    const query = await buildInterviewOrganizationQuery(req.user.currentOrganization, { _id: interviewId });
-    if (!await Interview.exists(query)) {
+    if (!await organizationOwnsInterview(interviewId, req.user.currentOrganization)) {
       return res.status(404).json({ success: false, error: 'Interview not found' });
     }
     return next();

@@ -61,7 +61,7 @@ test('feedback access route is authenticated and the UI no longer opens a bare p
 
   assert.match(
     routes,
-    /feedback\/access', authMiddleware, requireOrganization, interviewController\.issuePublicFeedbackAccess/
+    /feedback\/access', authMiddleware, requireOrganization, ownInterview, interviewController\.issuePublicFeedbackAccess/
   );
   assert.match(component, /feedback\/access/);
   assert.match(component, /searchParams\.set\('accessToken'/);

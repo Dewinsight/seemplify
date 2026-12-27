@@ -4,7 +4,18 @@ const authMiddleware = require('../middleware/authMiddleware');
 const { requireOrganization } = require('../middleware/organizationMiddleware');
 const { requireCredits, deductCredits } = require('../middleware/creditsMiddleware');
 const interviewController = require('../controllers/interviewController');
+const ownRecord = require('../middleware/ownRecord');
 const requirePublicFeedbackAccess = require('../middleware/publicFeedbackAccess');
+
+const ownInterview = ownRecord('interview', (req) => req.params.interviewId);
+const ownMember = ownRecord('member', (req) => req.params.userId);
+const slots = (req, key) => (Array.isArray(req.body.candidateSlots) ? req.body.candidateSlots : []).map((slot) => slot?.[key]);
+const ownBooking = [
+  ownRecord('candidate', (req) => [req.body.candidateId, ...slots(req, 'candidateId')]),
+  ownRecord('job', (req) => [req.body.jobId, ...slots(req, 'jobId')]),
+  ownRecord('stage', (req) => [req.body.stageId, ...slots(req, 'stageId')]),
+  ownRecord('member', (req) => req.body.interviewerId)
+];
 
 // Additional CORS headers for interview routes (especially for multi-candidate scheduling)
 router.use((req, res, next) => {
@@ -29,44 +40,44 @@ const oauthCallbackMiddleware = (req, res, next) => {
 };
 
 // Core interview scheduling routes - with credits middleware
-router.post('/schedule', authMiddleware, requireOrganization, requireCredits('scheduleInterview', 'interview'), deductCredits, interviewController.scheduleInterview);
-router.post('/from-pipeline', authMiddleware, requireOrganization, requireCredits('scheduleInterview', 'interview'), deductCredits, interviewController.scheduleFromPipeline);
-router.post('/schedule-multi', authMiddleware, requireOrganization, requireCredits('scheduleInterview', 'interview'), deductCredits, interviewController.scheduleMultiCandidateInterview);
+router.post('/schedule', authMiddleware, requireOrganization, ownBooking, requireCredits('scheduleInterview', 'interview'), deductCredits, interviewController.scheduleInterview);
+router.post('/from-pipeline', authMiddleware, requireOrganization, ownBooking, requireCredits('scheduleInterview', 'interview'), deductCredits, interviewController.scheduleFromPipeline);
+router.post('/schedule-multi', authMiddleware, requireOrganization, ownBooking, requireCredits('scheduleInterview', 'interview'), deductCredits, interviewController.scheduleMultiCandidateInterview);
 
 // Interview management routes
 router.get('/', authMiddleware, requireOrganization, interviewController.getInterviews);
 router.get('/job/:jobId', authMiddleware, requireOrganization, interviewController.getJobInterviews);
 router.get('/candidate/:candidateId', authMiddleware, requireOrganization, interviewController.getCandidateInterviews);
-router.get('/:interviewId', authMiddleware, requireOrganization, interviewController.getInterviewDetails);
-router.get('/:interviewId/debug-notetaker', authMiddleware, requireOrganization, interviewController.debugInterviewNotetaker);
-router.put('/:interviewId/status', authMiddleware, requireOrganization, interviewController.updateInterviewStatus);
-router.put('/:interviewId/cancel', authMiddleware, requireOrganization, interviewController.cancelInterview);
+router.get('/:interviewId', authMiddleware, requireOrganization, ownInterview, interviewController.getInterviewDetails);
+router.get('/:interviewId/debug-notetaker', authMiddleware, requireOrganization, ownInterview, interviewController.debugInterviewNotetaker);
+router.put('/:interviewId/status', authMiddleware, requireOrganization, ownInterview, interviewController.updateInterviewStatus);
+router.put('/:interviewId/cancel', authMiddleware, requireOrganization, ownInterview, interviewController.cancelInterview);
 
 // Calendar integration routes
-router.get('/availability/:userId', authMiddleware, requireOrganization, interviewController.getAvailability);
+router.get('/availability/:userId', authMiddleware, requireOrganization, ownMember, interviewController.getAvailability);
 router.post('/connect-calendar', authMiddleware, requireOrganization, interviewController.connectCalendar);
-router.get('/calendar-status/:userId', authMiddleware, requireOrganization, interviewController.getCalendarStatus);
+router.get('/calendar-status/:userId', authMiddleware, requireOrganization, ownMember, interviewController.getCalendarStatus);
 
 // OAuth callback route (with special middleware to prevent anonymous session creation)
 router.get('/oauth/callback', oauthCallbackMiddleware, interviewController.handleOAuthCallback);
 
 // AI Interview Summary routes
-router.post('/:interviewId/ai-summary', authMiddleware, requireOrganization, interviewController.generateAISummary);
+router.post('/:interviewId/ai-summary', authMiddleware, requireOrganization, ownInterview, interviewController.generateAISummary);
 
 // Interview Comments routes
-router.get('/:interviewId/comments', authMiddleware, requireOrganization, interviewController.getInterviewComments);
-router.post('/:interviewId/comments', authMiddleware, requireOrganization, interviewController.addInterviewComment);
-router.put('/:interviewId/comments/:commentId', authMiddleware, requireOrganization, interviewController.updateInterviewComment);
-router.delete('/:interviewId/comments/:commentId', authMiddleware, requireOrganization, interviewController.deleteInterviewComment);
+router.get('/:interviewId/comments', authMiddleware, requireOrganization, ownInterview, interviewController.getInterviewComments);
+router.post('/:interviewId/comments', authMiddleware, requireOrganization, ownInterview, interviewController.addInterviewComment);
+router.put('/:interviewId/comments/:commentId', authMiddleware, requireOrganization, ownInterview, interviewController.updateInterviewComment);
+router.delete('/:interviewId/comments/:commentId', authMiddleware, requireOrganization, ownInterview, interviewController.deleteInterviewComment);
 
 // Team Comments AI Analysis route
-router.post('/:interviewId/analyze-comments', authMiddleware, requireOrganization, interviewController.analyzeTeamComments);
+router.post('/:interviewId/analyze-comments', authMiddleware, requireOrganization, ownInterview, interviewController.analyzeTeamComments);
 
 // Question-based feedback routes
-router.post('/:interviewId/feedback/access', authMiddleware, requireOrganization, interviewController.issuePublicFeedbackAccess);
+router.post('/:interviewId/feedback/access', authMiddleware, requireOrganization, ownInterview, interviewController.issuePublicFeedbackAccess);
 router.get('/:interviewId/feedback/questions', requirePublicFeedbackAccess, interviewController.getInterviewQuestions);
-router.get('/:interviewId/feedback/summary', authMiddleware, requireOrganization, interviewController.getFeedbackSummary);
-router.post('/:interviewId/feedback/question', authMiddleware, requireOrganization, interviewController.addQuestionFeedback);
+router.get('/:interviewId/feedback/summary', authMiddleware, requireOrganization, ownInterview, interviewController.getFeedbackSummary);
+router.post('/:interviewId/feedback/question', authMiddleware, requireOrganization, ownInterview, interviewController.addQuestionFeedback);
 router.post('/:interviewId/feedback/public', requirePublicFeedbackAccess, interviewController.addPublicFeedback);
 router.post('/:interviewId/feedback/bulk', requirePublicFeedbackAccess, interviewController.addBulkPublicFeedback);
 
@@ -75,12 +86,12 @@ router.post('/:interviewId/feedback/generate-otp', requirePublicFeedbackAccess, 
 router.post('/:interviewId/feedback/verify-otp', requirePublicFeedbackAccess, interviewController.verifyFeedbackOTP);
 
 // Delete feedback route
-router.delete('/:interviewId/feedback/:commentId', authMiddleware, requireOrganization, interviewController.deleteFeedback); // Delete feedback
+router.delete('/:interviewId/feedback/:commentId', authMiddleware, requireOrganization, ownInterview, interviewController.deleteFeedback); // Delete feedback
 
 // Analytics routes
-router.post('/:interviewId/analytics-score', authMiddleware, requireOrganization, interviewController.saveAnalyticsScore); // Save analytics score
-router.get('/:interviewId/analytics-score', authMiddleware, requireOrganization, interviewController.getAnalyticsScore); // Get analytics score
-router.get('/:interviewId/comprehensive-analytics', authMiddleware, requireOrganization, interviewController.getComprehensiveAnalytics); // Get comprehensive analytics (dynamic scoring)
+router.post('/:interviewId/analytics-score', authMiddleware, requireOrganization, ownInterview, interviewController.saveAnalyticsScore); // Save analytics score
+router.get('/:interviewId/analytics-score', authMiddleware, requireOrganization, ownInterview, interviewController.getAnalyticsScore); // Get analytics score
+router.get('/:interviewId/comprehensive-analytics', authMiddleware, requireOrganization, ownInterview, interviewController.getComprehensiveAnalytics); // Get comprehensive analytics (dynamic scoring)
 
 // Debug endpoint to test calendar event deletion
 router.post('/test-delete-event', authMiddleware, requireOrganization, async (req, res) => {
@@ -119,11 +130,11 @@ router.post('/test-delete-event', authMiddleware, requireOrganization, async (re
 });
 
 // Debug endpoint to check notetaker data
-router.get('/debug/:interviewId/notetaker', authMiddleware, requireOrganization, interviewController.debugInterviewNotetaker);
+router.get('/debug/:interviewId/notetaker', authMiddleware, requireOrganization, ownInterview, interviewController.debugInterviewNotetaker);
 
 // Interview Questions related endpoints
 const interviewQuestionsController = require('../controllers/interviewQuestionsController');
-router.post('/:interviewId/questions/send', authMiddleware, requireOrganization, interviewQuestionsController.sendInterviewQuestions);
-router.get('/:interviewId/questions', authMiddleware, requireOrganization, interviewQuestionsController.getSelectedQuestions);
+router.post('/:interviewId/questions/send', authMiddleware, requireOrganization, ownInterview, interviewQuestionsController.sendInterviewQuestions);
+router.get('/:interviewId/questions', authMiddleware, requireOrganization, ownInterview, interviewQuestionsController.getSelectedQuestions);
 
 module.exports = router;

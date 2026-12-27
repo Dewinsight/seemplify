@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const candidateController = require('../controllers/candidateController');
 const authMiddleware = require('../middleware/authMiddleware');
+const { adminAuth, requirePermission: requireAdminPermission } = require('../middleware/adminAuth');
 const { requireOrganization, requirePermission } = require('../middleware/organizationMiddleware');
 const { requireCredits } = require('../middleware/creditsMiddleware');
 const cvAnalysisQueue = require('../services/cvAnalysisQueueService');
@@ -337,11 +338,11 @@ router.get('/ai/status', authMiddleware, candidateController.getGPTStatus);
 // @route   POST api/candidates/gpt/toggle
 // @desc    Emergency toggle for AI analysis system (legacy path)
 // @access  Private
-router.post('/gpt/toggle', authMiddleware, candidateController.toggleGPTSystem);
+router.post('/gpt/toggle', adminAuth, requireAdminPermission('systemSettings'), candidateController.toggleGPTSystem);
 
 // @route   POST api/candidates/ai/toggle
 // @desc    Emergency toggle for AI analysis system
 // @access  Private
-router.post('/ai/toggle', authMiddleware, candidateController.toggleGPTSystem);
+router.post('/ai/toggle', adminAuth, requireAdminPermission('systemSettings'), candidateController.toggleGPTSystem);
 
 module.exports = router;

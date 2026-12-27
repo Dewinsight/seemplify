@@ -76,11 +76,24 @@ async function organizationOwnsCandidate(candidateId, organizationId, { Candidat
   return Boolean(await CandidateModel.exists({ _id: candidateId, organization: organizationId }));
 }
 
+/** Same rule as buildInterviewOrganizationScope, for one interview, without listing every job and candidate. */
+async function organizationOwnsInterview(interviewId, organizationId, { InterviewModel = Interview, JobModel = Job, CandidateModel = Candidate } = {}) {
+  requireOrganizationId(organizationId);
+  if (!interviewId) return false;
+  const interview = await InterviewModel.findById(interviewId).select('organizationId candidateId jobId').lean();
+  if (!interview) return false;
+  if (interview.organizationId) return String(interview.organizationId) === String(organizationId);
+  // Interviews made before they stored a company belong to their candidate's company.
+  if (!await organizationOwnsCandidate(interview.candidateId, organizationId, { CandidateModel })) return false;
+  return !interview.jobId || organizationOwnsJob(interview.jobId, organizationId, { JobModel });
+}
+
 module.exports = {
   buildInterviewOrganizationQuery,
   buildInterviewOrganizationScope,
   findInterviewForOrganization,
   organizationOwnsCandidate,
+  organizationOwnsInterview,
   organizationOwnsJob,
   requireOrganizationId
 };

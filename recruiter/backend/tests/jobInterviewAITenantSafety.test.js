@@ -473,8 +473,10 @@ test('assistant-requested AI job generation preserves runtime failures and never
 test('job analytics source keeps tenant filters and matching ownership guard', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'aiController.js'), 'utf8');
   const agentSource = fs.readFileSync(path.join(__dirname, '..', 'services', 'langchainAgentService.js'), 'utf8');
-  assert.match(source, /Job\.find\(\{ organization: organizationId \}\)\.populate\('department', 'name'\)/);
-  assert.match(source, /Candidate\.find\(\{ organization: organizationId \}\)/);
+  // Totals come from recruitmentTotalsService, which companySeparation.test.js checks against two companies
+  assert.match(source, /jobTotals\(organizationId/);
+  assert.match(source, /candidateTotals\(organizationId/);
+  assert.doesNotMatch(source, /(Candidate|Job)\.(find|countDocuments)\(\)/);
   assert.match(source, /Job\.findOne\(\{ _id: jobId, organization: organizationId \}\)/);
   assert.doesNotMatch(source, /exports\.analyzeJobs[\s\S]*?const jobs = await Job\.find\(\);/);
   assert.match(source, /streamCallbacks,\s*req\.user\.currentOrganization/);

@@ -2332,10 +2332,10 @@ class EmbeddingService {
   /**
    * Re-create embeddings for all jobs (fixes skills parsing issue)
    */
-  async reEmbedAllJobs() {
+  async reEmbedAllJobs(organization) {
     try {
       const Job = require('../models/Job');
-      const jobs = await Job.find();
+      const jobs = await Job.find(organization ? { organization } : {});
       
       console.log(`🔄 Starting re-embedding for ${jobs.length} jobs...`);
       
@@ -2406,10 +2406,10 @@ class EmbeddingService {
   /**
    * Re-create embeddings for all candidates (for consistency)
    */
-  async reEmbedAllCandidates() {
+  async reEmbedAllCandidates(organization) {
     try {
       const Candidate = require('../models/Candidate');
-      const candidates = await Candidate.find();
+      const candidates = await Candidate.find(organization ? { organization } : {});
       
       console.log(`🔄 Starting re-embedding for ${candidates.length} candidates...`);
       
@@ -2480,7 +2480,7 @@ class EmbeddingService {
   /**
    * Re-create embeddings for both jobs and candidates
    */
-  async reEmbedAll() {
+  async reEmbedAll(organization) {
     try {
       console.log('🚀 Starting complete re-embedding process...');
       
@@ -2488,11 +2488,11 @@ class EmbeddingService {
       
       // Re-embed jobs first (most important for the skills fix)
       console.log('\n1️⃣ Re-embedding jobs...');
-      const jobResults = await this.reEmbedAllJobs();
+      const jobResults = await this.reEmbedAllJobs(organization);
       
       // Re-embed candidates for consistency
       console.log('\n2️⃣ Re-embedding candidates...');
-      const candidateResults = await this.reEmbedAllCandidates();
+      const candidateResults = await this.reEmbedAllCandidates(organization);
       
       const endTime = new Date();
       const duration = Math.round((endTime - startTime) / 1000);
