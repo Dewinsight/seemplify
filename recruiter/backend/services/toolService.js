@@ -1,5 +1,8 @@
 const axios = require('axios');
 const FormData = require('form-data');
+const { candidateTotals, jobTotals } = require('./recruitmentTotalsService');
+
+const listCounts = (counts, unit = '', limit) => Object.entries(counts).slice(0, limit).map(([name, count]) => `${name}: ${count}${unit}`).join(', ');
 
 /**
  * Tool Service - Provides AI with access to all backend APIs as tools
@@ -219,10 +222,7 @@ class ToolService {
    * Helper method to make authenticated API requests
    */
   async makeRequest(method, endpoint, data = null, authToken = null) {
-    // For testing: if no auth token, try to call internal functions directly
-    if (!authToken && (endpoint.includes('/api/candidates') || endpoint.includes('/api/jobs') || endpoint.includes('/api/ai/analyze'))) {
-      return await this.makeInternalRequest(method, endpoint, data);
-    }
+    if (!authToken) throw new Error('Authentication token required');
 
     const config = {
       method,
@@ -236,219 +236,6 @@ class ToolService {
 
     const response = await axios(config);
     return response.data;
-  }
-
-  /**
-   * Make internal requests directly to database (for testing without auth)
-   */
-  async makeInternalRequest(method, endpoint, data = null) {
-    const Candidate = require('../models/Candidate');
-    const Job = require('../models/Job');
-
-    try {
-      if (endpoint.includes('/api/candidates')) {
-        if (method === 'GET' && endpoint.startsWith('/api/candidates')) {
-          // Handle query parameters
-          const [path, queryString] = endpoint.split('?');
-          const params = new URLSearchParams(queryString);
-          const limit = parseInt(params.get('limit')) || 100;
-          
-          if (path === '/api/candidates') {
-            const candidates = await Candidate.find().limit(limit);
-            return candidates;
-          }
-          
-          // Handle specific candidate by ID
-          const candidateId = path.split('/').pop();
-          if (candidateId && candidateId !== 'candidates') {
-            const candidate = await Candidate.findById(candidateId);
-            return candidate;
-          }
-        }
-        
-        if (method === 'POST' && endpoint === '/api/candidates') {
-          const candidate = new Candidate(data);
-          await candidate.save();
-          return candidate;
-        }
-      }
-
-      if (endpoint.includes('/api/jobs')) {
-        if (method === 'GET' && endpoint.startsWith('/api/jobs')) {
-          // Handle query parameters
-          const [path, queryString] = endpoint.split('?');
-          const params = new URLSearchParams(queryString);
-          
-          if (path === '/api/jobs') {
-            // Build query based on parameters
-            let query = {};
-            if (params.get('status')) query.status = params.get('status');
-            if (params.get('department')) query.department = params.get('department');
-            if (params.get('type')) query.type = params.get('type');
-            if (params.get('location')) query.location = params.get('location');
-            
-            const jobs = await Job.find(query);
-            // Remove applicants field to avoid confusion - we use AI matching, not applications
-            const jobsWithoutApplicants = jobs.map(job => {
-              const jobObj = job.toObject();
-              delete jobObj.applicants; // Remove applicants array
-              jobObj._matchingNote = 'Use get_matching_candidates_for_job tool to find best candidates';
-              return jobObj;
-            });
-            return jobsWithoutApplicants;
-          }
-        }
-        
-        if (method === 'POST' && endpoint === '/api/jobs') {
-          console.log('📝 Creating job with data:', data);
-          const job = new Job(data);
-          await job.save();
-          console.log('✅ Job created successfully:', job.title);
-          return job;
-        }
-        
-        // Handle job matching endpoints
-        if (method === 'GET' && endpoint.includes('/matching-candidates')) {
-          // Parse endpoint properly: /api/jobs/:id/matching-candidates?limit=X
-          const pathParts = endpoint.split('?')[0].split('/'); // Remove query params first
-          const jobId = pathParts[3]; // /api/jobs/:id/matching-candidates -> pathParts[3] is the ID
-          
-          console.log(`🔍 Looking for job matching with ID: ${jobId}`);
-          
-          // For testing: return mock matching data based on real candidates
-          const candidates = await Candidate.find().limit(5);
-          const job = await Job.findById(jobId);
-          
-          if (!job) {
-            throw new Error(`Job not found with ID: ${jobId}`);
-          }
-          
-          console.log(`✅ Found job: ${job.title} for matching`);
-          
-          // Mock matching with scores (in real system, this would use AI embeddings)
-          const matchingCandidates = candidates.map((candidate, index) => ({
-            candidate: candidate,
-            score: Math.round((95 - index * 5) * 100) / 100, // Mock scores: 95, 90, 85, 80, 75
-            reasons: [
-              `Strong skill match for ${job.title} requirements`,
-              `${candidate.experience} years experience aligns with job needs`,
-              `Education in ${candidate.education} matches job requirements`,
-              `${candidate.position} background relevant to ${job.department} role`
-            ].slice(0, 3 - Math.floor(index/2)), // Fewer reasons for lower scores
-            matchDetails: {
-              skillMatch: Math.round((90 - index * 3) * 100) / 100,
-              experienceMatch: Math.round((92 - index * 4) * 100) / 100,
-              educationMatch: Math.round((88 - index * 2) * 100) / 100
-            }
-          }));
-          
-          console.log(`🎯 Generated ${matchingCandidates.length} candidate matches`);
-          
-          return {
-            job: job,
-            matches: matchingCandidates,
-            totalMatches: matchingCandidates.length,
-            message: `Found ${matchingCandidates.length} matching candidates for ${job.title} position`,
-            success: true
-          };
-        }
-        
-        if (method === 'GET' && endpoint.match(/\/api\/jobs\/[^\/]+$/)) {
-          const jobId = endpoint.split('/').pop();
-          const job = await Job.findById(jobId);
-          return job;
-        }
-      }
-
-      // Handle analytics endpoints
-      if (endpoint === '/api/ai/analyze-candidates' && method === 'GET') {
-        const candidates = await Candidate.find();
-        const totalCandidates = candidates.length;
-        
-        // Calculate status distribution
-        const statusCounts = {};
-        candidates.forEach(candidate => {
-          const status = candidate.status || 'Unknown';
-          statusCounts[status] = (statusCounts[status] || 0) + 1;
-        });
-        
-        // Calculate position distribution
-        const positionCounts = {};
-        candidates.forEach(candidate => {
-          const position = candidate.position || 'Not Specified';
-          positionCounts[position] = (positionCounts[position] || 0) + 1;
-        });
-        
-        return {
-          totalCandidates,
-          statusDistribution: statusCounts,
-          positionDistribution: positionCounts,
-          summary: `There are ${totalCandidates} candidates in the system.`,
-          details: {
-            byStatus: Object.entries(statusCounts).map(([status, count]) => 
-              `${status}: ${count} candidates`
-            ).join(', '),
-            topPositions: Object.entries(positionCounts)
-              .sort((a, b) => b[1] - a[1])
-              .slice(0, 5)
-              .map(([position, count]) => `${position}: ${count}`)
-              .join(', ')
-          }
-        };
-      }
-
-      if (endpoint === '/api/ai/analyze-jobs' && method === 'GET') {
-        const jobs = await Job.find();
-        const totalJobs = jobs.length;
-        
-        // Calculate status distribution
-        const statusCounts = {};
-        jobs.forEach(job => {
-          const status = job.status || 'Unknown';
-          statusCounts[status] = (statusCounts[status] || 0) + 1;
-        });
-        
-        // Calculate department distribution
-        const departmentCounts = {};
-        jobs.forEach(job => {
-          const department = job.department || 'Not Specified';
-          departmentCounts[department] = (departmentCounts[department] || 0) + 1;
-        });
-        
-        // Calculate type distribution
-        const typeCounts = {};
-        jobs.forEach(job => {
-          const type = job.type || 'Not Specified';
-          typeCounts[type] = (typeCounts[type] || 0) + 1;
-        });
-        
-        return {
-          totalJobs,
-          statusDistribution: statusCounts,
-          departmentDistribution: departmentCounts,
-          typeDistribution: typeCounts,
-          summary: `There are ${totalJobs} jobs in the system.`,
-          details: {
-            byStatus: Object.entries(statusCounts).map(([status, count]) => 
-              `${status}: ${count} jobs`
-            ).join(', '),
-            byDepartment: Object.entries(departmentCounts)
-              .sort((a, b) => b[1] - a[1])
-              .slice(0, 5)
-              .map(([department, count]) => `${department}: ${count}`)
-              .join(', '),
-            byType: Object.entries(typeCounts)
-              .sort((a, b) => b[1] - a[1])
-              .map(([type, count]) => `${type}: ${count}`)
-              .join(', ')
-          }
-        };
-      }
-
-      throw new Error(`Internal request not implemented for ${method} ${endpoint}`);
-    } catch (error) {
-      throw new Error(`Database error: ${error.message}`);
-    }
   }
 
   // Tool Implementation Methods
@@ -517,90 +304,27 @@ class ToolService {
   */
 
   async getCandidateAnalytics(params, authToken) {
-    const Candidate = require('../models/Candidate');
-    
-    const candidates = await Candidate.find();
-    const totalCandidates = candidates.length;
-    
-    // Calculate status distribution
-    const statusCounts = {};
-    candidates.forEach(candidate => {
-      const status = candidate.status || 'Unknown';
-      statusCounts[status] = (statusCounts[status] || 0) + 1;
-    });
-    
-    // Calculate position distribution
-    const positionCounts = {};
-    candidates.forEach(candidate => {
-      const position = candidate.position || 'Not Specified';
-      positionCounts[position] = (positionCounts[position] || 0) + 1;
-    });
-    
+    const { total, byStatus, byPosition } = await candidateTotals(this.extractOrganizationFromToken(authToken));
+    const topPositions = Object.fromEntries(Object.entries(byPosition).slice(0, 25));
     return {
-      totalCandidates,
-      statusDistribution: statusCounts,
-      positionDistribution: positionCounts,
-      summary: `There are ${totalCandidates} candidates in the system.`,
-      details: {
-        byStatus: Object.entries(statusCounts).map(([status, count]) => 
-          `${status}: ${count} candidates`
-        ).join(', '),
-        topPositions: Object.entries(positionCounts)
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 5)
-          .map(([position, count]) => `${position}: ${count}`)
-          .join(', ')
-      }
+      totalCandidates: total,
+      statusDistribution: byStatus,
+      positionDistribution: topPositions,
+      summary: `There are ${total} candidates in your company.`,
+      details: { byStatus: listCounts(byStatus, ' candidates'), topPositions: listCounts(topPositions, '', 5) }
     };
   }
 
   async getJobAnalytics(params, authToken) {
-    const Job = require('../models/Job');
-    
-    const jobs = await Job.find();
-    const totalJobs = jobs.length;
-    
-    // Calculate status distribution
-    const statusCounts = {};
-    jobs.forEach(job => {
-      const status = job.status || 'Unknown';
-      statusCounts[status] = (statusCounts[status] || 0) + 1;
-    });
-    
-    // Calculate department distribution
-    const departmentCounts = {};
-    jobs.forEach(job => {
-      const department = job.department || 'Not Specified';
-      departmentCounts[department] = (departmentCounts[department] || 0) + 1;
-    });
-    
-    // Calculate type distribution
-    const typeCounts = {};
-    jobs.forEach(job => {
-      const type = job.type || 'Not Specified';
-      typeCounts[type] = (typeCounts[type] || 0) + 1;
-    });
-    
+    const { total, byStatus, byType, byDepartment } = await jobTotals(this.extractOrganizationFromToken(authToken));
+    const departments = Object.fromEntries(Object.entries(byDepartment).map(([name, jobs]) => [name, jobs.total]).sort((a, b) => b[1] - a[1]));
     return {
-      totalJobs,
-      statusDistribution: statusCounts,
-      departmentDistribution: departmentCounts,
-      typeDistribution: typeCounts,
-      summary: `There are ${totalJobs} jobs in the system.`,
-      details: {
-        byStatus: Object.entries(statusCounts).map(([status, count]) => 
-          `${status}: ${count} jobs`
-        ).join(', '),
-        byDepartment: Object.entries(departmentCounts)
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 5)
-          .map(([department, count]) => `${department}: ${count}`)
-          .join(', '),
-        byType: Object.entries(typeCounts)
-          .sort((a, b) => b[1] - a[1])
-          .map(([type, count]) => `${type}: ${count}`)
-          .join(', ')
-      }
+      totalJobs: total,
+      statusDistribution: byStatus,
+      departmentDistribution: departments,
+      typeDistribution: byType,
+      summary: `There are ${total} jobs in your company.`,
+      details: { byStatus: listCounts(byStatus, ' jobs'), byDepartment: listCounts(departments, '', 5), byType: listCounts(byType) }
     };
   }
 

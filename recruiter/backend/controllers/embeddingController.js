@@ -9,7 +9,7 @@ exports.reEmbedAllJobs = async (req, res) => {
   try {
     console.log('🔄 Starting job re-embedding process...');
     
-    const result = await embeddingService.reEmbedAllJobs();
+    const result = await embeddingService.reEmbedAllJobs(req.user.currentOrganization);
     
     res.json({
       msg: 'Job re-embedding completed successfully',
@@ -32,7 +32,7 @@ exports.reEmbedAllCandidates = async (req, res) => {
   try {
     console.log('🔄 Starting candidate re-embedding process...');
     
-    const result = await embeddingService.reEmbedAllCandidates();
+    const result = await embeddingService.reEmbedAllCandidates(req.user.currentOrganization);
     
     res.json({
       msg: 'Candidate re-embedding completed successfully',
@@ -55,7 +55,7 @@ exports.reEmbedAll = async (req, res) => {
   try {
     console.log('🚀 Starting complete re-embedding process...');
     
-    const result = await embeddingService.reEmbedAll();
+    const result = await embeddingService.reEmbedAll(req.user.currentOrganization);
     
     res.json({
       msg: 'Complete re-embedding finished successfully',
@@ -78,16 +78,18 @@ exports.getEmbeddingStatus = async (req, res) => {
   try {
     console.log('📊 Getting embedding status overview...');
     
+    const organization = req.user.currentOrganization;
     // Get job embedding status
-    const totalJobs = await Job.countDocuments();
-    const embeddedJobs = await Job.countDocuments({ isEmbedded: true });
+    const totalJobs = await Job.countDocuments({ organization });
+    const embeddedJobs = await Job.countDocuments({ organization, isEmbedded: true });
     
     // Get candidate embedding status
-    const totalCandidates = await Candidate.countDocuments();
-    const embeddedCandidates = await Candidate.countDocuments({ isEmbedded: true });
+    const totalCandidates = await Candidate.countDocuments({ organization });
+    const embeddedCandidates = await Candidate.countDocuments({ organization, isEmbedded: true });
     
     // Get recent embedding activity
     const recentJobEmbeddings = await Job.find({ 
+      organization,
       isEmbedded: true,
       embeddingCreatedAt: { $exists: true }
     })
@@ -96,6 +98,7 @@ exports.getEmbeddingStatus = async (req, res) => {
     .select('title embeddingCreatedAt');
     
     const recentCandidateEmbeddings = await Candidate.find({ 
+      organization,
       isEmbedded: true,
       embeddingCreatedAt: { $exists: true }
     })
@@ -140,7 +143,7 @@ exports.reEmbedJob = async (req, res) => {
   try {
     const { id } = req.params;
     
-    const job = await Job.findById(id);
+    const job = await Job.findOne({ _id: id, organization: req.user.currentOrganization });
     if (!job) {
       return res.status(404).json({ msg: 'Job not found' });
     }
@@ -188,7 +191,7 @@ exports.reEmbedCandidate = async (req, res) => {
   try {
     const { id } = req.params;
     
-    const candidate = await Candidate.findById(id);
+    const candidate = await Candidate.findOne({ _id: id, organization: req.user.currentOrganization });
     if (!candidate) {
       return res.status(404).json({ msg: 'Candidate not found' });
     }

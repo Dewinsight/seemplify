@@ -1,15 +1,16 @@
 const express = require('express');
 const router = express.Router();
 const authMiddleware = require('../middleware/authMiddleware');
+const { requireOrganization } = require('../middleware/organizationMiddleware');
 const interviewStatusService = require('../services/interviewStatusService');
 
 /**
  * GET /api/interview-status/stats
  * Get interview status statistics
  */
-router.get('/stats', authMiddleware, async (req, res) => {
+router.get('/stats', authMiddleware, requireOrganization, async (req, res) => {
   try {
-    const stats = await interviewStatusService.getInterviewStatusStats();
+    const stats = await interviewStatusService.getInterviewStatusStats(req.user.currentOrganization);
     res.json({
       success: true,
       data: stats
@@ -28,11 +29,11 @@ router.get('/stats', authMiddleware, async (req, res) => {
  * POST /api/interview-status/check-missed
  * Manually trigger missed interview check
  */
-router.post('/check-missed', authMiddleware, async (req, res) => {
+router.post('/check-missed', authMiddleware, requireOrganization, async (req, res) => {
   try {
     console.log(`🔧 Manual missed interview check triggered by user: ${req.user.id}`);
     
-    const result = await interviewStatusService.manualCheckMissedInterviews();
+    const result = await interviewStatusService.manualCheckMissedInterviews(req.user.currentOrganization);
     
     res.json({
       success: true,

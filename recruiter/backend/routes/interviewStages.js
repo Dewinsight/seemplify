@@ -1,10 +1,17 @@
 const express = require('express');
 const router = express.Router();
 const authMiddleware = require('../middleware/authMiddleware');
+const { requireOrganization } = require('../middleware/organizationMiddleware');
+const ownRecord = require('../middleware/ownRecord');
 const interviewStageService = require('../services/interviewStageService');
 
+router.use(authMiddleware, requireOrganization);
+router.use('/jobs/:jobId', ownRecord('job', (req) => [req.params.jobId, req.body?.sourceJobId]));
+router.use('/jobs/:jobId', ownRecord('stage', (req) => (Array.isArray(req.body?.stages) ? req.body.stages : []).map((stage) => stage?.stageId)));
+router.use('/stages/:stageId', ownRecord('stage', (req) => req.params.stageId));
+
 // Create default stages for a job
-router.post('/jobs/:jobId/stages/default', authMiddleware, async (req, res) => {
+router.post('/jobs/:jobId/stages/default', async (req, res) => {
   try {
     const { template } = req.body;
     const stages = await interviewStageService.createDefaultStages(
@@ -28,7 +35,7 @@ router.post('/jobs/:jobId/stages/default', authMiddleware, async (req, res) => {
 });
 
 // Create custom stage
-router.post('/jobs/:jobId/stages', authMiddleware, async (req, res) => {
+router.post('/jobs/:jobId/stages', async (req, res) => {
   try {
     const stage = await interviewStageService.createCustomStage(
       req.params.jobId,
@@ -51,7 +58,7 @@ router.post('/jobs/:jobId/stages', authMiddleware, async (req, res) => {
 });
 
 // Get all stages for a job
-router.get('/jobs/:jobId/stages', authMiddleware, async (req, res) => {
+router.get('/jobs/:jobId/stages', async (req, res) => {
   try {
     const stages = await interviewStageService.getStagesForJob(req.params.jobId);
     res.json({ 
@@ -68,7 +75,7 @@ router.get('/jobs/:jobId/stages', authMiddleware, async (req, res) => {
 });
 
 // Get single stage
-router.get('/stages/:stageId', authMiddleware, async (req, res) => {
+router.get('/stages/:stageId', async (req, res) => {
   try {
     const InterviewStage = require('../models/InterviewStage');
     const stage = await InterviewStage.findById(req.params.stageId)
@@ -96,7 +103,7 @@ router.get('/stages/:stageId', authMiddleware, async (req, res) => {
 });
 
 // Update stage
-router.put('/stages/:stageId', authMiddleware, async (req, res) => {
+router.put('/stages/:stageId', async (req, res) => {
   try {
     const stage = await interviewStageService.updateStage(
       req.params.stageId,
@@ -119,7 +126,7 @@ router.put('/stages/:stageId', authMiddleware, async (req, res) => {
 });
 
 // Reorder stages
-router.put('/jobs/:jobId/stages/reorder', authMiddleware, async (req, res) => {
+router.put('/jobs/:jobId/stages/reorder', async (req, res) => {
   try {
     const { stageOrder } = req.body;
     
@@ -151,7 +158,7 @@ router.put('/jobs/:jobId/stages/reorder', authMiddleware, async (req, res) => {
 });
 
 // Delete stage
-router.delete('/stages/:stageId', authMiddleware, async (req, res) => {
+router.delete('/stages/:stageId', async (req, res) => {
   try {
     const result = await interviewStageService.deleteStage(
       req.params.stageId,
@@ -173,7 +180,7 @@ router.delete('/stages/:stageId', authMiddleware, async (req, res) => {
 });
 
 // Get stage analytics
-router.get('/stages/:stageId/analytics', authMiddleware, async (req, res) => {
+router.get('/stages/:stageId/analytics', async (req, res) => {
   try {
     const analytics = await interviewStageService.getStageAnalytics(req.params.stageId);
     res.json({ 
@@ -190,7 +197,7 @@ router.get('/stages/:stageId/analytics', authMiddleware, async (req, res) => {
 });
 
 // Get available stage templates
-router.get('/templates', authMiddleware, async (req, res) => {
+router.get('/templates', async (req, res) => {
   try {
     const templates = {
       standard: {
@@ -233,7 +240,7 @@ router.get('/templates', authMiddleware, async (req, res) => {
 });
 
 // Get detailed template information
-router.get('/templates/:templateName', authMiddleware, async (req, res) => {
+router.get('/templates/:templateName', async (req, res) => {
   try {
     const templateName = req.params.templateName;
     const template = interviewStageService.constructor.STAGE_TEMPLATES[templateName];
@@ -262,7 +269,7 @@ router.get('/templates/:templateName', authMiddleware, async (req, res) => {
 });
 
 // Clone stages from another job
-router.post('/jobs/:jobId/stages/clone', authMiddleware, async (req, res) => {
+router.post('/jobs/:jobId/stages/clone', async (req, res) => {
   try {
     const { sourceJobId } = req.body;
     
@@ -323,7 +330,7 @@ router.post('/jobs/:jobId/stages/clone', authMiddleware, async (req, res) => {
 });
 
 // Bulk update stages
-router.put('/jobs/:jobId/stages/bulk', authMiddleware, async (req, res) => {
+router.put('/jobs/:jobId/stages/bulk', async (req, res) => {
   try {
     const { stages } = req.body;
     
@@ -367,7 +374,7 @@ router.put('/jobs/:jobId/stages/bulk', authMiddleware, async (req, res) => {
 });
 
 // Toggle stage active status
-router.patch('/stages/:stageId/toggle-active', authMiddleware, async (req, res) => {
+router.patch('/stages/:stageId/toggle-active', async (req, res) => {
   try {
     const InterviewStage = require('../models/InterviewStage');
     const stage = await InterviewStage.findById(req.params.stageId);
@@ -398,7 +405,7 @@ router.patch('/stages/:stageId/toggle-active', authMiddleware, async (req, res) 
 });
 
 // Update stage feedback form configuration
-router.put('/stages/:stageId/feedback-config', authMiddleware, async (req, res) => {
+router.put('/stages/:stageId/feedback-config', async (req, res) => {
   try {
     const { stageId } = req.params;
     const { useTemplate, templateId, overrides } = req.body;
@@ -450,7 +457,7 @@ router.put('/stages/:stageId/feedback-config', authMiddleware, async (req, res) 
 });
 
 // Get stage feedback form configuration
-router.get('/stages/:stageId/feedback-config', authMiddleware, async (req, res) => {
+router.get('/stages/:stageId/feedback-config', async (req, res) => {
   try {
     const { stageId } = req.params;
     

@@ -2,9 +2,10 @@ const express = require('express');
 const router = express.Router();
 const Job = require('../models/Job');
 const authMiddleware = require('../middleware/authMiddleware');
+const { requireOrganization } = require('../middleware/organizationMiddleware');
 
 // Get shortlist information for all candidates
-router.get('/', authMiddleware, async (req, res) => {
+router.get('/', authMiddleware, requireOrganization, async (req, res) => {
   try {
     const organizationId = req.user?.currentOrganization;
     

@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const authMiddleware = require('../middleware/authMiddleware');
+const { requireOrganization } = require('../middleware/organizationMiddleware');
+const ownRecord = require('../middleware/ownRecord');
 
 const ScreeningQuestion = require('../models/ScreeningQuestion');
 const Job = require('../models/Job');
@@ -11,7 +13,8 @@ const Job = require('../models/Job');
  */
 
 // Apply authentication middleware
-router.use(authMiddleware);
+router.use(authMiddleware, requireOrganization);
+router.use('/jobs/:id', ownRecord('job', (req) => req.params.id));
 
 // Get all screening questions for a job
 router.get('/jobs/:id/questions', async (req, res) => {

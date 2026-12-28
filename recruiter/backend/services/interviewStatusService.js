@@ -4,6 +4,7 @@
  */
 
 const Interview = require('../models/Interview');
+const { buildInterviewOrganizationScope } = require('../utils/organizationResourceScope');
 const { appendInterviewSystemNote } = require('../utils/interviewSystemNotes');
 const Job = require('../models/Job');
 const User = require('../models/User');
@@ -32,7 +33,7 @@ class InterviewStatusService {
   /**
    * Check for scheduled interviews older than 5 days and mark them as missed
    */
-  async checkAndUpdateMissedInterviews() {
+  async checkAndUpdateMissedInterviews(scope = {}) {
     try {
       const fiveDaysAgo = new Date(Date.now() - (5 * 24 * 60 * 60 * 1000));
       
@@ -40,6 +41,7 @@ class InterviewStatusService {
       
       // Find scheduled interviews older than 5 days
       const overdueInterviews = await Interview.find({
+        ...scope,
         status: 'scheduled',
         scheduledAt: { $lt: fiveDaysAgo }
       }).populate([
@@ -103,17 +105,19 @@ class InterviewStatusService {
   /**
    * Manually trigger missed interview check (for testing or manual runs)
    */
-  async manualCheckMissedInterviews() {
+  async manualCheckMissedInterviews(organizationId) {
     console.log('🔧 [INTERVIEW-STATUS] Manual check triggered');
-    return await this.checkAndUpdateMissedInterviews();
+    return await this.checkAndUpdateMissedInterviews(await buildInterviewOrganizationScope(organizationId));
   }
 
   /**
    * Get statistics about interview statuses
    */
-  async getInterviewStatusStats() {
+  async getInterviewStatusStats(organizationId) {
     try {
+      const scope = await buildInterviewOrganizationScope(organizationId);
       const stats = await Interview.aggregate([
+        { $match: scope },
         {
           $group: {
             _id: '$status',
@@ -130,6 +134,7 @@ class InterviewStatusService {
       // Get overdue scheduled interviews count
       const fiveDaysAgo = new Date(Date.now() - (5 * 24 * 60 * 60 * 1000));
       const overdueCount = await Interview.countDocuments({
+        ...scope,
         status: 'scheduled',
         scheduledAt: { $lt: fiveDaysAgo }
       });

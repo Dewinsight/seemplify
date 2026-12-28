@@ -50,7 +50,7 @@ router.post('/send-rejection',
         return res.status(404).json({ msg: 'Job not found' });
       }
 
-      const candidate = await Candidate.findById(candidateId);
+      const candidate = await Candidate.findOne({ _id: candidateId, organization: organizationId });
       if (!candidate) {
         return res.status(404).json({ msg: 'Candidate not found' });
       }
@@ -164,7 +164,7 @@ router.post('/send-bulk-rejection',
         const query = { _id: jobId, organization: organizationId };
 
         const job = await Job.findOne(query).populate('organization');
-        const candidate = await Candidate.findById(candidateId);
+        const candidate = await Candidate.findOne({ _id: candidateId, organization: organizationId });
 
         if (job && candidate) {
           // If trying to reject from shortlist, check if candidate is already in pipeline
@@ -223,7 +223,7 @@ router.post('/send-bulk-rejection',
             }
           } else {
             // Update pipeline status to rejected - need to reload job to get applicants with full candidate data
-            const jobForUpdate = await Job.findById(jobId).populate('applicants.candidate');
+            const jobForUpdate = await Job.findOne({ _id: jobId, organization: organizationId }).populate('applicants.candidate');
             if (jobForUpdate) {
               const applicant = jobForUpdate.applicants.find(app => 
                 app.candidate && app.candidate._id.toString() === candidateId

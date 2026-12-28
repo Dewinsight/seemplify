@@ -9,7 +9,7 @@ const transcriptSegmentationService = require('../services/transcriptSegmentatio
 const aiInterviewAnalysisService = require('../services/aiInterviewAnalysisService');
 const { verifyNylasWebhook, logWebhookRequest } = require('../middleware/webhookVerification');
 const { requireOrganization } = require('../middleware/organizationMiddleware');
-const { buildInterviewOrganizationQuery } = require('../utils/organizationResourceScope');
+const { buildInterviewOrganizationQuery, organizationOwnsInterview } = require('../utils/organizationResourceScope');
 
 // Webhook endpoints - no auth needed but requires signature verification
 router.post('/webhook', 
@@ -31,8 +31,7 @@ router.use(authMiddleware, requireOrganization);
 
 router.param('interviewId', async (req, res, next, interviewId) => {
   try {
-    const query = await buildInterviewOrganizationQuery(req.user.currentOrganization, { _id: interviewId });
-    if (!await Interview.exists(query)) return res.status(404).json({ error: 'Interview not found' });
+    if (!await organizationOwnsInterview(interviewId, req.user.currentOrganization)) return res.status(404).json({ error: 'Interview not found' });
     return next();
   } catch (_error) {
     return res.status(404).json({ error: 'Interview not found' });
