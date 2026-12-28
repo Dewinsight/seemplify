@@ -3,6 +3,7 @@ const { createStorageService, inferProvider } = require('./storageService');
 const { resolveStoragePlatformConfiguration } = require('./platformConfigurationClient');
 
 cloudinary.config({
+  urlAnalytics: false,
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
   api_key: process.env.CLOUDINARY_API_KEY,
   api_secret: process.env.CLOUDINARY_API_SECRET

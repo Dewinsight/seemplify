@@ -1265,7 +1265,7 @@ app.use((req, res, next) => {
   res.locals.brand = getIdpBrand(req)
   next()
 })
-app.use('/vendor/pdfjs', express.static(join(__dirname, '..', 'node_modules', 'pdfjs-dist', 'build')))
+app.use('/vendor/pdfjs', express.static(join(__dirname, '..', 'node_modules', 'pdfjs-dist', 'legacy', 'build')))
 
 // Session middleware for organization management routes
 app.use(session({

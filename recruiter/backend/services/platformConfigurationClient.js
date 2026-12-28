@@ -37,6 +37,7 @@ function applyCloudinaryConfiguration(configuration, environment) {
   environment.CLOUDINARY_API_SECRET = configuration.apiSecret;
   environment.CLOUDINARY_URL = `cloudinary://${encodeURIComponent(configuration.apiKey)}:${encodeURIComponent(configuration.apiSecret)}@${configuration.cloudName}`;
   require('cloudinary').v2.config({
+    urlAnalytics: false,
     cloud_name: configuration.cloudName,
     api_key: configuration.apiKey,
     api_secret: configuration.apiSecret

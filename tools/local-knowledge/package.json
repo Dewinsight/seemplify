@@ -8,11 +8,13 @@
     "test:gte:live": "node gte-embedding-smoke.mjs --live"
   },
   "dependencies": {
-    "@huggingface/transformers": "4.2.0"
+    "@huggingface/transformers": "4.2.0",
+    "adm-zip": "0.6.1",
+    "sharp": "0.35.6"
   },
   "overrides": {
-    "adm-zip": "0.6.0",
-    "sharp": "0.35.3"
+    "adm-zip": "0.6.1",
+    "sharp": "0.35.6"
   },
   "engines": {
     "node": ">=22.0.0"

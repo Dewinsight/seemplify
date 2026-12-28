@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { handleAuthCallback, isAuthenticated, authApi } from '@/lib/api';
 import PageGuide from '@/components/PageGuide';
 import { resolveIdpUrl } from '@/lib/runtimeConfig';
 
-export default function LoginPage() {
+function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const hubUrl = resolveIdpUrl();
@@ -385,5 +385,14 @@ export default function LoginPage() {
       `}</style>
       <PageGuide />
     </div>
+  );
+}
+
+// Reading the address query needs a Suspense boundary when the page is built ahead of time.
+export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginContent />
+    </Suspense>
   );
 }

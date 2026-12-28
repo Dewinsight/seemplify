@@ -17,7 +17,7 @@ const safePath = (value, fallback = 'file') => String(value || fallback)
   .join('/') || fallback;
 
 function configureCloudinary(configuration, client) {
-  client.config({ cloud_name: configuration.cloudName, api_key: configuration.apiKey, api_secret: configuration.apiSecret });
+  client.config({ urlAnalytics: false, cloud_name: configuration.cloudName, api_key: configuration.apiKey, api_secret: configuration.apiSecret });
 }
 
 function defaultAzureClient(configuration, containerName, storageKey) {
