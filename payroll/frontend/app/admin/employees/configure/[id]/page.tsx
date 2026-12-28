@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import api, { authApi, handleAuthCallback } from '@/lib/api';
 import { AlertCircle, ArrowLeft, Loader2 } from 'lucide-react';
 
-export default function ConfigureEmployeePayrollPage({ params }: { params: { id: string } }) {
+export default function ConfigureEmployeePayrollPage() {
+  const params = useParams<{ id: string }>();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
 

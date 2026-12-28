@@ -1,0 +1,7 @@
+  <script>
+    // pdf.js ships as a module, so PDF loaders wait for this before using window.pdfjsLib.
+    window.pdfjsReady = import('/vendor/pdfjs/pdf.min.mjs').then((library) => {
+      library.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+      window.pdfjsLib = library;
+    }).catch((error) => console.error('PDF preview library failed to load:', error));
+  </script>

@@ -25,8 +25,8 @@
     "@azure/core-auth": "^1.9.0",
     "@azure/openai": "^2.0.0",
     "@azure/storage-blob": "^12.28.0",
-    "adm-zip": "^0.6.0",
-    "axios": "^1.14.0",
+    "adm-zip": "^0.6.1",
+    "axios": "^1.22.0",
     "bcryptjs": "^2.4.3",
     "body-parser": "^1.20.3",
     "cloudinary": "^2.5.1",
@@ -45,9 +45,9 @@
     "lodash": "^4.17.21",
     "mammoth": "^1.9.1",
     "mathjs": "^12.0.0",
-    "mongodb": "^6.21.0",
-    "mongoose": "^8.15.1",
-    "multer": "^2.0.1",
+    "mongodb": "^6.22.0",
+    "mongoose": "^8.24.15",
+    "multer": "^2.5.0",
     "node-cron": "^4.1.1",
     "node-fetch": "^3.3.2",
     "openai": "^6.15.0",
@@ -59,11 +59,11 @@
     "ua-parser-js": "^2.0.5",
     "validator": "^13.12.0",
     "ws": "^8.18.2",
-    "xml2js": "^0.6.2",
-    "zod": "^3.25.64"
+    "xml2js": "^0.6.2"
   },
   "overrides": {
-    "axios": "^1.14.0"
+    "axios": "^1.22.0",
+    "mongodb": "$mongodb"
   },
   "devDependencies": {
     "jest": "^30.4.2",

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CalendarCheck, CalendarDays, CalendarHeart, ClipboardCheck, GitBranch, History, Settings2, Users } from 'lucide-react';
@@ -28,7 +28,7 @@ const tabs: Array<{ id: AdminTab; label: string; icon: typeof Settings2; hrOnly?
   { id: 'reporting-lines', label: 'No line manager', icon: GitBranch, hrOnly: true },
 ];
 
-export default function LeaveAdminPage() {
+function LeaveAdminContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { currentOrganization, isAuthenticated, isLoading } = useAuth();
@@ -79,5 +79,14 @@ export default function LeaveAdminPage() {
         {activeTab === 'reporting-lines' && <ReportingLinesPanel />}
       </div>
     </Layout>
+  );
+}
+
+// Reading the address query needs a Suspense boundary when the page is built ahead of time.
+export default function LeaveAdminPage() {
+  return (
+    <Suspense fallback={null}>
+      <LeaveAdminContent />
+    </Suspense>
   );
 }

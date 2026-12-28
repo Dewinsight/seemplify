@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@azure/storage-blob": "^12.28.0",
-    "bcrypt": "^5.1.1",
+    "bcrypt": "^6.0.0",
     "cloudinary": "^2.5.0",
     "connect-mongo": "^5.1.0",
     "cookie-parser": "^1.4.7",
@@ -23,11 +23,18 @@
     "ejs": "^3.1.10",
     "express": "^4.21.2",
     "express-session": "^1.18.0",
-    "mongoose": "^8.15.1",
-    "multer": "^1.4.5-lts.1",
+    "mongoose": "^8.24.15",
+    "multer": "^2.5.0",
     "seemplify-workspace": "file:.."
   },
   "devDependencies": {
     "nodemon": "^3.1.10"
+  },
+  "overrides": {
+    "mongodb": "^6.22.0",
+    "qs": "^6.16.1",
+    "nodemon": {
+      "minimatch": "^11.0.8"
+    }
   }
 }

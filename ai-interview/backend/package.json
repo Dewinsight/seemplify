@@ -13,18 +13,22 @@
   "dependencies": {
     "bullmq": "^5.81.0",
     "cors": "^2.8.5",
-    "csv-parse": "^7.0.1",
+    "csv-parse": "^7.0.2",
     "dotenv": "^16.5.0",
     "express": "^4.21.2",
     "ioredis": "^5.11.1",
-    "mammoth": "^1.9.1",
+    "mammoth": "^1.12.3",
     "microsoft-cognitiveservices-speech-sdk": "^1.49.0",
-    "mongoose": "^8.15.1",
-    "multer": "^2.0.1",
-    "pdfjs-dist": "^5.4.394",
+    "mongoose": "^8.24.15",
+    "multer": "^2.5.0",
+    "pdfjs-dist": "^6.2.108",
     "read-excel-file": "^9.3.4"
   },
   "devDependencies": {
     "fflate": "^0.8.3"
+  },
+  "overrides": {
+    "mongodb": "^6.22.0",
+    "qs": "^6.16.1"
   }
 }

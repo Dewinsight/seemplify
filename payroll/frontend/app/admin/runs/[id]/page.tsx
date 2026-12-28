@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from 'react';
 import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { AlertTriangle, ArrowLeft, Calculator, Loader2, RefreshCw, Send, Trash2 } from 'lucide-react';
 
 import ConfirmDialog from '@/components/payTemplates/ConfirmDialog';
@@ -25,7 +26,8 @@ const OUTPUT_STATUSES = ['approved', 'exported', 'paid'];
  * the bank and remittance files and mark paid (phase 5). Runs created
  * from salary profiles (legal employers) still open the earlier screen.
  */
-export default function PayRunPage({ params }: { params: { id: string } }) {
+export default function PayRunPage() {
+  const params = useParams<{ id: string }>();
   const controller = usePayRun(params.id);
   const { run, isLoading, loadError, busy, notice, dirty } = controller;
   const [confirmCancel, setConfirmCancel] = useState(false);

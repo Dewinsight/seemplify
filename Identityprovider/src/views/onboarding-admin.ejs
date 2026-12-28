@@ -1693,7 +1693,7 @@
     </div>
   <% } %>
 
-  <script src="/vendor/pdfjs/pdf.min.js"></script>
+<%- include('partials/pdf-viewer-library') %>
   <script>
     const orgId = '<%= organization._id %>';
     const orgMembers = <%- JSON.stringify(members || []) %>;
@@ -4056,14 +4056,14 @@
     }
 
     async function loadPdfPreview(prefix, url) {
+      await window.pdfjsReady;
       if (!window.pdfjsLib) {
         alert('PDF preview library is not available');
         return;
       }
 
-      pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.js';
 
-      const loadingTask = pdfjsLib.getDocument(url);
+      const loadingTask = pdfjsLib.getDocument({ url, isEvalSupported: false });
       const pdf = await loadingTask.promise;
       pdfState[prefix].pdf = pdf;
       pdfState[prefix].page = 1;
@@ -6047,11 +6047,11 @@
     }
 
     async function loadEsignPdf(url, fallbackUrl = '') {
+      await window.pdfjsReady;
       if ((!url && !fallbackUrl) || !window.pdfjsLib) {
         return;
       }
 
-      pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.js';
       let pdfBytes;
       const primaryUrl = fallbackUrl || url;
       const secondaryUrl = fallbackUrl && fallbackUrl !== url ? url : '';
@@ -6066,7 +6066,7 @@
         pdfBytes = await fetchEsignPdfBytes(secondaryUrl);
       }
 
-      const loadingTask = pdfjsLib.getDocument({ data: pdfBytes });
+      const loadingTask = pdfjsLib.getDocument({ data: pdfBytes, isEvalSupported: false });
       const pdf = await loadingTask.promise;
       esignPdfState.pdf = pdf;
       esignPdfState.totalPages = pdf.numPages;

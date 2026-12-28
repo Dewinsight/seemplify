@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import api, { authApi, handleAuthCallback } from '@/lib/api';
 import { formatPayrollMoney } from '@/lib/payrollMoney';
@@ -242,7 +242,7 @@ function getAutomaticPayrollExclusionReason(row: EmployeeRow): string {
     return '';
 }
 
-export default function EmployeesPage() {
+function EmployeesContent() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const [loading, setLoading] = useState(true);
@@ -1496,4 +1496,13 @@ export default function EmployeesPage() {
             />
         </div>
     );
+}
+
+// Reading the address query needs a Suspense boundary when the page is built ahead of time.
+export default function EmployeesPage() {
+  return (
+    <Suspense fallback={null}>
+      <EmployeesContent />
+    </Suspense>
+  );
 }

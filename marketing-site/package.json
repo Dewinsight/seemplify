@@ -19,7 +19,7 @@
     "cobe": "^2.0.1",
     "framer-motion": "^11.15.0",
     "lucide-react": "^0.468.0",
-    "next": "^15.1.0",
+    "next": "^15.5.29",
     "ogl": "^1.0.11",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -32,8 +32,13 @@
     "@types/react-dom": "^19.0.2",
     "@types/three": "^0.185.4",
     "autoprefixer": "^10.4.20",
-    "postcss": "^8.4.49",
+    "postcss": "^8.5.23",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.2"
+  },
+  "overrides": {
+    "next": {
+      "postcss": "^8.5.23"
+    }
   }
 }

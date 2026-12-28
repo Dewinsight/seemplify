@@ -28,11 +28,11 @@
         "express-session": "^1.17.3",
         "helmet": "^7.1.0",
         "jsonwebtoken": "^9.0.2",
-        "mongoose": "^7.6.0",
-        "morgan": "^1.10.0",
+        "mongoose": "^7.8.17",
+        "morgan": "^1.12.1",
         "node-cron": "^3.0.3",
         "openid-client": "^5.6.0",
-        "uuid": "^9.0.1",
+        "uuid": "^11.1.1",
         "web-push": "^3.6.7"
     },
     "devDependencies": {
@@ -42,5 +42,14 @@
     },
     "engines": {
         "node": ">=18.0.0"
+    },
+    "overrides": {
+        "exceljs": {
+            "unzipper": "^0.12.5",
+            "uuid": "$uuid"
+        },
+        "node-cron": {
+            "uuid": "$uuid"
+        }
     }
 }

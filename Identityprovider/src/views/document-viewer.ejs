@@ -85,7 +85,7 @@
     </div>
   </div>
 
-  <script src="/vendor/pdfjs/pdf.min.js"></script>
+<%- include('partials/pdf-viewer-library') %>
   <script>
     const docUrl = <%- JSON.stringify(docUrl || '') %>;
     const docType = <%- JSON.stringify((docType || 'pdf').toString().toLowerCase()) %>;
@@ -141,10 +141,10 @@
     }
 
     async function loadPdf(url) {
+      await window.pdfjsReady;
       if (!url || !window.pdfjsLib || !canvas || !ctx) return;
       try {
-        pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.js';
-        const loadingTask = pdfjsLib.getDocument(url);
+        const loadingTask = pdfjsLib.getDocument({ url, isEvalSupported: false });
         const pdf = await loadingTask.promise;
         state.pdf = pdf;
         state.page = 1;

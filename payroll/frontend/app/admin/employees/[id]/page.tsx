@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import api, { authApi, handleAuthCallback } from '@/lib/api';
 import { formatPayrollMoney } from '@/lib/payrollMoney';
 import {
@@ -697,7 +697,8 @@ const createNewBenefit = () => ({
     overrideEvidenceReference: ''
 });
 
-export default function EmployeeEditPage({ params }: { params: { id: string } }) {
+export default function EmployeeEditPage() {
+    const params = useParams<{ id: string }>();
     const router = useRouter();
     const { currencies, paymentCurrencies } = usePayrollCurrencies();
     const [loading, setLoading] = useState(true);

@@ -60,5 +60,8 @@
     "@playwright/test": "^1.54.1",
     "concurrently": "^9.2.0",
     "esbuild": "^0.28.1"
+  },
+  "overrides": {
+    "image-size": "^2.0.3"
   }
 }
