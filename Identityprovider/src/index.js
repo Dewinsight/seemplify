@@ -117,6 +117,7 @@ import {
 import { claimsCacheEnabled } from './utils/claimsCachePolicy.js'
 import { createWebhookReadinessVerifier } from './middleware/webhookReadinessAuth.js'
 import { retiredAutomations } from './middleware/retiredAutomations.js'
+import { createHubLimiter, createMembersPageLimiter } from './middleware/accountRateLimits.js'
 import {
   createBrowserNotificationClientRouter,
   createInternalBrowserNotificationRouter
@@ -4057,11 +4058,14 @@ app.get('/sso/recovery', (req, res) => {
   res.status(page.statusCode).send(page.html)
 })
 
+const hubLimiter = createHubLimiter(getSessionFromCookies)
+const membersPageLimiter = createMembersPageLimiter()
+
 // Short-lived, self-service token for the hub's embedded attendance controls.
 // It grants no administrative access and is intentionally separate from the user's OIDC token.
-app.get('/api/hub/attendance-token', async (req, res) => {
+app.get('/api/hub/attendance-token', hubLimiter, async (req, res) => {
   try {
-    const sessionAccount = await getSessionFromCookies(req)
+    const sessionAccount = req.hubAccount
     if (!sessionAccount) return res.status(401).json({ error: 'Authentication required' })
 
     const account = await Account.findOne({ sub: sessionAccount.sub })
@@ -4099,11 +4103,11 @@ app.get('/api/hub/attendance-token', async (req, res) => {
 })
 
 // Hub Homepage - Main app launcher (root route)
-app.get('/', async (req, res) => {
+app.get('/', hubLimiter, async (req, res) => {
   res.set('Cache-Control', 'private, no-store')
   try {
-    // Check for authenticated session
-    const sessionAccount = await getSessionFromCookies(req)
+    // The limiter has already looked the session up.
+    const sessionAccount = req.hubAccount
 
     if (!sessionAccount) {
       // Not logged in - redirect to login
@@ -4650,7 +4654,7 @@ function setAutomationEditorResponseHeaders(res, frameOrigins = []) {
 
 // Hub App Launch - Creates SSO token and redirects to app's auth endpoint
 // Supports both OIDC and SAML based on app.authType
-app.get('/launch/:appId', async (req, res) => {
+app.get('/launch/:appId', hubLimiter, async (req, res) => {
   res.set('Cache-Control', 'private, no-store')
   const launchStartTime = Date.now()
   let account = null
@@ -4659,9 +4663,7 @@ app.get('/launch/:appId', async (req, res) => {
   try {
     const { appId } = req.params
 
-    const sessionStart = Date.now()
-    account = await getSessionFromCookies(req)
-    console.log(`Hub session lookup took ${Date.now() - sessionStart}ms`)
+    account = req.hubAccount
 
     if (!account) {
       void logAppLaunchActivity({
@@ -6863,7 +6865,7 @@ app.use(createPeopleRouter({
   appUrl: appId => getAppById(appId)?.url || ''
 }))
 
-app.get('/organizations/:orgId/members', getSessionUser, async (req, res) => {
+app.get('/organizations/:orgId/members', getSessionUser, membersPageLimiter, async (req, res) => {
   try {
     const organization = await Organization.findById(req.params.orgId)
       .populate('members.account', 'sub email profile.name profile.preferred_username emailVerified createdAt')

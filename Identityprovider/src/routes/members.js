@@ -29,10 +29,12 @@ import {
   requireIdentityPermission
 } from '../middleware/permissions.js'
 import { requireAuthOrAPIToken } from '../middleware/apiAuth.js'
+import { createMemberUpdateLimiter } from '../middleware/accountRateLimits.js'
 import { effectiveAppAccess, resolveOrganizationAuthorization } from '../services/accessControlService.js'
 import { buildPerformanceColleagues } from '../utils/performanceColleagues.js'
 
 const router = express.Router()
+const memberUpdateLimiter = createMemberUpdateLimiter()
 
 function getHubAppMetadata() {
   const apps = getOrganizationManagedHubApps().map(app => ({
@@ -743,6 +745,7 @@ router.post('/:orgId/members/profile-reminders',
  */
 router.put('/:orgId/members/:memberId',
   requireAuth,
+  memberUpdateLimiter,
   requireOrganizationMember,
   async (req, res) => {
     try {
