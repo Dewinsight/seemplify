@@ -599,6 +599,7 @@ import platformIntegrationsRouter from './routes/platformIntegrations.js'
 import { startScheduledMembershipWorker } from './routes/internalMemberships.js'
 import { getProductMark } from './config/productMarks.js'
 import { getActionIcon } from './config/actionIcons.js'
+import { buildQuickAccess, isQuickPage } from './utils/quickAccess.js'
 
 dotenv.config()
 
@@ -3668,8 +3669,16 @@ function getKnownHubPinAppIdSet(req, candidateContext) {
   return buildKnownHubPinAppIdSet(getPinEligibleHubApps(req, candidateContext))
 }
 
+// A manager asks for a hire without having the Recruiter card.
+function getQuickAccessAppIds(apps, authorization, hiddenHubCards) {
+  const appIds = apps.map(app => app.appId)
+  return !hiddenHubCards.has('smarthr') && authorizationOpensApp(authorization, 'smarthr')
+    ? [...new Set([...appIds, 'smarthr'])]
+    : appIds
+}
+
 // The Recruiter card needs Recruiter itself; someone who only signs documents
-// reaches those from the People Transitions card.
+// or requests a hire reaches those from their own card and shortcuts.
 const LAUNCH_ORGANIZATION_FIELDS = 'name departments accessControl members.account members.status members.role members.appAccess members.accessControl'
 
 function showsOnHome(app, authorization) {
@@ -4224,13 +4233,24 @@ app.get('/', async (req, res) => {
       visibleAppIds: visibleHubPinAppIds
     })
 
+    const quickAccess = currentUserOrganization && !currentSubscriptionAccess?.isLocked
+      ? buildQuickAccess({
+        authorization: currentAuthorization,
+        appIds: getQuickAccessAppIds(apps, currentAuthorization, hiddenHubCards),
+        organizationId: currentOrgId
+      }).map(group => ({
+        ...group,
+        items: group.items.map(item => ({ ...item, iconSvg: getProductMark(item.markAppId) }))
+      }))
+      : []
+
     const notificationSummary = await buildNotificationCenterData(account, {
       maxTasks: 12
     })
     const recruiterTransitionResult = peopleTransitionCutoverEnabled(currentOrgId) && currentOrgId
-      ? await fetchRecruiterTransitionSummaries({ idpOrganizationId: currentOrgId, subjectIds: [account.sub] })
+      ? await fetchRecruiterTransitionSummaries({ idpOrganizationId: currentOrgId, subjectIds: [account.sub, account._id] })
       : { summaries: [] }
-    const recruiterTransitionSummary = recruiterTransitionResult.summaries?.[0] || null
+    const recruiterTransitionSummary = transitionSummaryForPerson(recruiterTransitionResult.summaries)
     if (recruiterTransitionSummary) {
       notificationSummary.counts.documents = recruiterTransitionSummary.pendingTaskCount || 0
       notificationSummary.pendingSignatureCount = recruiterTransitionSummary.pendingSignatureCount || 0
@@ -4258,6 +4278,7 @@ app.get('/', async (req, res) => {
       user: account,
       apps,
       pinnedAppIds,
+      quickAccess,
       comingSoonCards,
       attendanceHubEnabled: apps.some(app => app.appId === 'time-attendance'),
       organizations,
@@ -4966,6 +4987,11 @@ app.get('/launch/:appId', async (req, res) => {
     if (launchBrand.name === 'Akwa Ibom State' && app.appId === 'smarthr') {
       frontendUrl = 'https://ibom.aiinnigeria.com'
     }
+    // Quick Access: the product remembers the page, then comes back here without
+    // `page` to sign in the normal way (design-system/react/QuickLink.tsx).
+    if (isQuickPage(app.appId, req.query?.page)) {
+      return res.redirect(`${String(frontendUrl).replace(/\/$/, '')}/go/${req.query.page}`)
+    }
     const requestedWorkspace = app.appId === 'smarthr' && req.query?.workspace === 'people-transitions'
       ? 'people-transitions'
       : null
@@ -5300,10 +5326,20 @@ const fetchRecruiterTransitionSummaries = async ({ idpOrganizationId, subjectIds
   }
 }
 
+// A person's transitions are stored against their account id, and older ones
+// against their sign-in subject, so both are asked for. The answer with work in
+// it wins; the counts are never added up, because a record can carry both ids.
+const transitionSummaryForPerson = (summaries = []) =>
+  summaries.find(summary => summary.activeTransitionCount > 0) ||
+  summaries.find(summary => summary.transitionId) ||
+  summaries[0] || null
+
 app.post('/api/people-transitions/summary', getSessionUser, async (req, res) => {
   const context = await getCurrentOrganizationContext(req.user)
   if (context.error) return res.status(400).json({ error: context.error })
-  res.json(await fetchRecruiterTransitionSummaries({ idpOrganizationId: context.organizationId, subjectIds: [req.user.sub] }))
+  const result = await fetchRecruiterTransitionSummaries({ idpOrganizationId: context.organizationId, subjectIds: [req.user.sub, req.user._id] })
+  const summary = transitionSummaryForPerson(result.summaries)
+  res.json({ ...result, summaries: summary ? [summary] : [] })
 })
 
 const DASHBOARD_NOTIFICATION_VIEW_PATHS = Object.freeze({
