@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test, { mock } from 'node:test'
 import { AccessControlAuditEvent } from '../src/models/AccessControlAuditEvent.js'
 import { AccessControlPolicy } from '../src/models/AccessControlPolicy.js'
+import { AccessControlPolicyBackup } from '../src/models/AccessControlPolicyBackup.js'
 import { Account } from '../src/models/Account.js'
 import { Organization } from '../src/models/Organization.js'
 import {
@@ -12,6 +13,9 @@ import {
   getOrCreateGlobalAccessPolicy, resolveOrganizationAuthorization,
   upgradeTimeMemberRestrictions, waitForSchemaMigrationFanout
 } from '../src/services/accessControlService.js'
+
+// The copy taken before an upgrade is covered in access-control-policy-backup.test.mjs.
+mock.method(AccessControlPolicyBackup, 'capture', async () => 'test-backup')
 
 // Schema v8: Time & Attendance management is not an ordinary member default.
 // Synthetic data only; no database.
