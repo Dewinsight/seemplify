@@ -189,9 +189,10 @@ router.post('/generate-fiscal', requirePermission('goal_period:manage'), async (
       definitions.push(year, ...quarters);
     }
 
+    const codes = definitions.map((definition) => String(definition.code));
     const existing = await GoalPeriod.find({
       organizationId,
-      code: { $in: definitions.map((definition) => definition.code) }
+      code: { $in: codes }
     }).select('code');
     const existingCodes = new Set(existing.map((period) => period.code));
     const missingDefinitions = definitions.filter((definition) => !existingCodes.has(definition.code));
@@ -201,7 +202,7 @@ router.post('/generate-fiscal', requirePermission('goal_period:manage'), async (
     })));
     const found = await GoalPeriod.find({
       organizationId,
-      code: { $in: definitions.map((definition) => definition.code) }
+      code: { $in: codes }
     }).sort({ startDate: 1, type: 1 });
     return res.status(created.length > 0 ? 201 : 200).json({
       success: true,
