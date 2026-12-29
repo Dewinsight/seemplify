@@ -1,3 +1,7 @@
+'use client';
+
+import { useBrandConfig } from "@/context/BrandContext";
+import { ProductMark } from '@/components/ProductMark';
 import { cn } from "@/lib/utils";
 
 interface HRLogoProps {
@@ -11,7 +15,7 @@ export const HRLogo = ({
   size = 'md',
   className,
   textColor = "text-white",
-  bgClassName = "bg-gradient-to-br from-blue-400 to-purple-500"
+  bgClassName = "bg-blue-400"
 }: HRLogoProps) => {
   const sizeClasses = {
     xs: {
@@ -33,6 +37,11 @@ export const HRLogo = ({
   };
 
   const selectedSize = sizeClasses[size];
+  const brand = useBrandConfig();
+
+  if (brand.id === 'smarthr') {
+    return <ProductMark size={{ xs: 24, sm: 32, md: 40, lg: 48 }[size]} className={className} />;
+  }
 
   return (
     <div className={cn("flex items-center justify-center", className)}>

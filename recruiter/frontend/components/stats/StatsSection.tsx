@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { motion } from 'framer-motion';
-import { TrendingUp, Users, Clock, Award } from 'lucide-react';
+import { TrendingUp, Users, Clock, Award } from '@/components/SeemplifyIcons';
 import ScrollReveal from '@/components/animations/ScrollReveal';
 import GlassmorphicCard from '@/components/ui/glassmorphic-card';
 
@@ -11,28 +11,28 @@ const stats = [
     icon: <Users className="w-8 h-8" />,
     value: "10,000+",
     label: "Companies Trust Us",
-    gradient: "from-blue-500 to-cyan-400",
+    gradient: "bg-blue-500",
     delay: 0.1
   },
   {
     icon: <TrendingUp className="w-8 h-8" />,
     value: "95.8%",
     label: "Match Accuracy",
-    gradient: "from-purple-500 to-pink-400",
+    gradient: "bg-purple-500",
     delay: 0.2
   },
   {
     icon: <Clock className="w-8 h-8" />,
     value: "62%",
     label: "Faster Time-to-Hire",
-    gradient: "from-green-500 to-emerald-400",
+    gradient: "bg-green-500",
     delay: 0.3
   },
   {
     icon: <Award className="w-8 h-8" />,
     value: "4.9/5",
     label: "Customer Rating",
-    gradient: "from-amber-500 to-orange-400",
+    gradient: "bg-amber-500",
     delay: 0.4
   }
 ];
@@ -45,7 +45,7 @@ export const StatsSection: React.FC = () => {
           <ScrollReveal key={index} delay={stat.delay}>
             <GlassmorphicCard variant="interactive" className="p-8 text-center h-full">
               <motion.div
-                className={`w-16 h-16 mx-auto mb-4 rounded-xl bg-gradient-to-br ${stat.gradient} flex items-center justify-center shadow-lg`}
+                className={`w-16 h-16 mx-auto mb-4 rounded-xl ${stat.gradient} flex items-center justify-center shadow-lg`}
                 whileHover={{ rotate: [0, -10, 10, -5, 0], scale: 1.1 }}
                 transition={{ duration: 0.5 }}
               >

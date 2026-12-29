@@ -6,9 +6,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Plus, Edit, Trash2, Building2, Loader2 } from 'lucide-react';
+import { Plus, Edit, Trash2, Building2 } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import departmentService, { Department } from '@/services/departmentService';
+import { BusyMark } from '@/components/BusyMark';
 
 interface DepartmentManagementProps {
   onDepartmentCreated?: (department: Department) => void;
@@ -136,7 +137,7 @@ export default function DepartmentManagement({
     return (
       <div className="flex items-center justify-center py-8">
         <div className="flex items-center space-x-2">
-          <Loader2 className="h-6 w-6 animate-spin" />
+          <BusyMark className="h-6 w-6" />
           <span>Loading departments...</span>
         </div>
       </div>
@@ -191,7 +192,7 @@ export default function DepartmentManagement({
                 <Button onClick={handleCreateDepartment} disabled={submitting}>
                   {submitting ? (
                     <>
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      <BusyMark className="h-4 w-4 mr-2" />
                       Creating...
                     </>
                   ) : (
@@ -298,7 +299,7 @@ export default function DepartmentManagement({
               <Button onClick={handleUpdateDepartment} disabled={submitting}>
                 {submitting ? (
                   <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    <BusyMark className="h-4 w-4 mr-2" />
                     Updating...
                   </>
                 ) : (

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import { Calendar, CheckCircle, AlertCircle, RefreshCw, Settings, ExternalLink, UserCheck, LogOut } from 'lucide-react';
+import { Calendar, CheckCircle, AlertCircle, RefreshCw, Settings, ExternalLink, UserCheck, LogOut } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -11,6 +11,7 @@ import { GrantVerification } from '@/components/ui/grant-verification';
 import interviewService from '@/services/interviewService';
 import { grantService } from '@/services/grantService';
 import { toast } from 'sonner';
+import { BusyMark } from '@/components/BusyMark';
 
 interface CalendarStatus {
   connected: boolean;
@@ -235,7 +236,7 @@ export default function CalendarSettingsPage() {
     return (
       <div className="container mx-auto p-6">
         <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+          <BusyMark className="h-8 w-8 text-primary" />
         </div>
       </div>
     );
@@ -349,7 +350,7 @@ export default function CalendarSettingsPage() {
                   disabled={connecting || switchingAccount}
                 >
                   {connecting ? (
-                    <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                    <BusyMark className="h-4 w-4 mr-2" />
                   ) : (
                     <RefreshCw className="h-4 w-4 mr-2" />
                   )}
@@ -386,7 +387,7 @@ export default function CalendarSettingsPage() {
                     className="flex items-center gap-2"
                   >
                     {connecting ? (
-                      <RefreshCw className="h-4 w-4 animate-spin" />
+                      <BusyMark className="h-4 w-4" />
                     ) : (
                       <ExternalLink className="h-4 w-4" />
                     )}

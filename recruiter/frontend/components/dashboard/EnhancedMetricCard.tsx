@@ -7,7 +7,7 @@ import {
   Line,
   ResponsiveContainer,
 } from 'recharts';
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { ArrowDown, ArrowUp } from '@/components/SeemplifyIcons';
 import { useDashboardState } from '@/app/dashboard/hooks/useDashboardState';
 
 interface EnhancedMetricCardProps {

@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Calendar, CreditCard, Download, FileText, Search } from "lucide-react"
+import { Calendar, CreditCard, Download, FileText, Search } from "@/components/SeemplifyIcons"
 import { format } from "date-fns"
 
 import { Button } from "@/components/ui/button"

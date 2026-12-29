@@ -76,7 +76,6 @@ export function HeatmapChart({
       </CardHeader>
       <CardContent>
         <div className="space-y-4">
-          {/* Heatmap grid */}
           <div className="overflow-x-auto">
             <div className="min-w-fit">
               {/* Y-axis label */}

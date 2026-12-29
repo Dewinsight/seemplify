@@ -578,7 +578,7 @@ class AssistantService {
    */
   async getJobs(): Promise<any> {
     try {
-      const response = await apiRequest(`/api/jobs`, {
+      const response = await apiRequest(`/api/jobs?view=summary&workflowType=recruitment`, {
         method: 'GET',
         headers: getAuthHeaders(),
       });

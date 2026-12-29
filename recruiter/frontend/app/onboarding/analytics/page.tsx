@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { BarChart3, Clock3, Loader2, RefreshCw, TriangleAlert } from "lucide-react";
+import { BarChart3, Clock3, RefreshCw, TriangleAlert } from "@/components/SeemplifyIcons";
 import {
   getPeopleTransitionAnalytics,
   type PeopleTransitionAnalytics,
   type ProcessType,
 } from "@/services/onboardingService";
+import { BusyMark } from "@/components/BusyMark";
 
 const processOptions: Array<ProcessType | "all"> = ["all", "onboarding", "exit", "retirement"];
 
@@ -77,7 +78,7 @@ export default function PeopleTransitionAnalyticsPage() {
 
       {loading ? (
         <div className="flex items-center gap-2 rounded-md border border-gray-200 bg-white p-5 text-sm text-gray-600 shadow-sm dark:border-gray-800 dark:bg-gray-950 dark:text-gray-400">
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <BusyMark className="h-4 w-4" />
           Loading analytics...
         </div>
       ) : error ? (

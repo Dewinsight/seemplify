@@ -9,17 +9,18 @@ import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/components/ui/use-toast'
-import { 
+import {
   AlertTriangle,
   ListChecks,
-  Mail, 
+  Mail,
   MessageSquare,
   Settings,
-  Users, 
-  Send, 
-} from 'lucide-react'
+  Users,
+  Send,
+} from '@/components/SeemplifyIcons'
 import candidateEmailService, { CandidateEmailData } from '@/services/candidateEmailService'
 import { openCandidateEmailTemplate } from '@/lib/candidateEmailTemplateNavigation'
+import { BusyMark } from '@/components/BusyMark'
 
 interface ShortlistCandidate {
   _id: string
@@ -190,7 +191,7 @@ export function ShortlistEmailControls({
 
   return (
     <>
-      <Card className="border border-orange-200/70 bg-gradient-to-r from-orange-50 via-red-50 to-rose-50 shadow-sm dark:border-orange-800/40 dark:from-orange-950/50 dark:via-red-950/40 dark:to-rose-950/40">
+      <Card className="border border-orange-200/70 bg-orange-50 shadow-sm dark:border-orange-800/40 dark:bg-orange-950/50">
         <CardContent className="p-4 sm:p-5">
           <div className="space-y-4">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -231,7 +232,7 @@ export function ShortlistEmailControls({
               <Button
                 type="button"
                 onClick={() => openBulkDialog('all')}
-                className="justify-start bg-gradient-to-r from-red-600 to-orange-600 text-white hover:from-red-700 hover:to-orange-700"
+                className="justify-start bg-red-600 text-white hover:bg-red-700"
               >
                 <Mail className="h-4 w-4 text-white" />
                 <span className="ml-2">Reject All Eligible ({availableCandidates.length})</span>
@@ -423,11 +424,11 @@ export function ShortlistEmailControls({
             <Button 
               onClick={sendBulkEmails}
               disabled={sending || selectedCandidates.length === 0}
-              className="bg-gradient-to-r from-red-600 to-orange-600 hover:from-red-700 hover:to-orange-700 text-white"
+              className="bg-red-600 hover:bg-red-700 text-white"
             >
               {sending ? (
                 <>
-                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                  <BusyMark className="h-4 w-4 mr-2 text-primary" />
                   Sending {selectedCandidates.length} email{selectedCandidates.length !== 1 ? 's' : ''}...
                 </>
               ) : (

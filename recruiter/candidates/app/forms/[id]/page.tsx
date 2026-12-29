@@ -3,7 +3,8 @@
 import Link from "next/link"
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { ArrowLeft, FileUp, Loader2, Save, ShieldCheck, Send } from "lucide-react"
+import { ArrowLeft, FileUp, Save, ShieldCheck, Send } from "@/components/SeemplifyIcons"
+import { BusyMark } from "@/components/BusyMark"
 import { toast } from "sonner"
 import { CandidateShell, StatusPill } from "@/components/candidate-ui"
 import { TransitionFlowNav, TransitionFlowTopNav } from "@/components/transition-flow-nav"
@@ -12,6 +13,8 @@ import {
   getOnboardingForm,
   getStoredAccount,
   logout,
+  openOnboardingFormFile,
+  removeOnboardingFormFile,
   saveOnboardingForm,
   submitOnboardingForm,
   uploadOnboardingFormFile,
@@ -155,6 +158,32 @@ export default function CandidateFormPage() {
     }
   }
 
+  async function openFile(fieldKey: string, index: number) {
+    // Opened straight away so the browser does not treat it as a pop-up.
+    const tab = window.open("", "_blank")
+    try {
+      const url = URL.createObjectURL(await openOnboardingFormFile(params.id, fieldKey, index))
+      if (tab) tab.location.href = url
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } catch (error: any) {
+      tab?.close()
+      toast.error(error.message || "Could not open the file")
+    }
+  }
+
+  async function removeFile(fieldKey: string, index: number) {
+    try {
+      setUploadingKey(fieldKey)
+      const result = await removeOnboardingFormFile(params.id, fieldKey, index)
+      setForm(result.form)
+      setTransition(result.transition || null)
+    } catch (error: any) {
+      toast.error(error.message || "Could not remove the file")
+    } finally {
+      setUploadingKey("")
+    }
+  }
+
   async function signOut() {
     await logout()
     router.push("/login")
@@ -190,6 +219,9 @@ export default function CandidateFormPage() {
                 </div>
                 <StatusPill status={form.status} />
               </div>
+              {form.status === "rejected" && form.rejectionReason && (
+                <p role="status" className="border-b border-slate-200 bg-amber-50 px-5 py-3 text-sm text-amber-900">HR asked you to change something: {form.rejectionReason}</p>
+              )}
 
               <div className="grid gap-5 p-5 md:grid-cols-2">
                 {fields.map((field) => {
@@ -201,11 +233,11 @@ export default function CandidateFormPage() {
                   }
 
                   return (
-                    <label key={field.key} className={field.type === "textarea" || field.type === "address" || field.type === "file" || field.type === "image" ? "md:col-span-2" : ""}>
-                      <span className="text-sm font-semibold text-slate-950">
+                    <div key={field.key} className={field.type === "textarea" || field.type === "address" || field.type === "file" || field.type === "image" ? "md:col-span-2" : ""}>
+                      <label htmlFor={field.key} className="text-sm font-semibold text-slate-950">
                         {field.label}
-                        {field.required && <span className="text-rose-600"> *</span>}
-                      </span>
+                        {field.required && <span className="text-rose-600" aria-hidden="true"> *</span>}
+                      </label>
                       {field.helpText && <span className="mt-1 block text-xs text-slate-500">{field.helpText}</span>}
                       {field.sensitive && saved?.valuePreview && (
                         <span className="mt-1 block text-xs text-slate-500">Saved value: {saved.valuePreview}</span>
@@ -231,6 +263,7 @@ export default function CandidateFormPage() {
                       ) : field.type === "checkbox" ? (
                         <span className="mt-3 flex items-center gap-3 text-sm text-slate-700">
                           <input
+                            id={field.key}
                             type="checkbox"
                             checked={Boolean(values[field.key])}
                             disabled={locked}
@@ -241,13 +274,27 @@ export default function CandidateFormPage() {
                         </span>
                       ) : field.type === "file" || field.type === "image" ? (
                         <span className="mt-2 block rounded-md border border-dashed border-slate-300 bg-slate-50 p-4">
+                          {saved?.files?.length ? (
+                            <ul className="mb-3 space-y-2">
+                              {saved.files.map((file, index) => (
+                                <li key={index} className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-800">
+                                  <span className="min-w-0 break-all">{file.originalName || `File ${index + 1}`}</span>
+                                  <span className="flex gap-3">
+                                    <button type="button" className="font-medium underline" onClick={() => openFile(field.key, index)}>View</button>
+                                    {!locked && <button type="button" className="font-medium text-rose-700 underline disabled:opacity-60" disabled={uploadingKey === field.key} onClick={() => removeFile(field.key, index)}>Remove</button>}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
                           <span className="flex items-center gap-2 text-sm font-medium text-slate-800">
-                            <FileUp className="h-4 w-4" />
-                            {saved?.valuePreview || (field.type === "image" ? "Upload an image" : "Upload a file")}
+                            {uploadingKey === field.key ? <BusyMark className="h-4 w-4" /> : <FileUp className="h-4 w-4" />}
+                            {uploadingKey === field.key ? "Working on your file" : saved?.files?.length ? "Add another" : field.type === "image" ? "Upload a photo (JPG, PNG or WebP)" : "Upload a file (PDF, Word or image)"}
                           </span>
                           <input
+                            id={field.key}
                             type="file"
-                            accept={field.type === "image" ? "image/*" : undefined}
+                            accept={field.type === "image" ? "image/jpeg,image/png,image/webp" : ".pdf,.doc,.docx,image/jpeg,image/png,image/webp"}
                             disabled={locked || uploadingKey === field.key}
                             onChange={(event) => uploadFile(field, event)}
                             className="mt-3 block w-full text-sm text-slate-600"
@@ -262,7 +309,7 @@ export default function CandidateFormPage() {
                           onChange={(event) => setValue(field.key, event.target.value)}
                         />
                       )}
-                    </label>
+                    </div>
                   )
                 })}
               </div>
@@ -291,7 +338,7 @@ export default function CandidateFormPage() {
                   disabled={locked || saving || submitting}
                   className="inline-flex h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                  {saving ? <BusyMark className="h-4 w-4" /> : <Save className="h-4 w-4" />}
                   Save draft
                 </button>
                 <button
@@ -300,7 +347,7 @@ export default function CandidateFormPage() {
                   disabled={locked || submitting}
                   className={`inline-flex h-10 items-center gap-2 rounded-md px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60 ${brand.primaryButtonClass}`}
                 >
-                  {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                  {submitting ? <BusyMark className="h-4 w-4" /> : <Send className="h-4 w-4" />}
                   Submit form
                 </button>
               </div>

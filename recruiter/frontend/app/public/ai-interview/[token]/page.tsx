@@ -13,7 +13,6 @@ import {
   Headphones,
   Info,
   ListChecks,
-  Loader2,
   Mic,
   MicOff,
   PanelLeftClose,
@@ -27,8 +26,8 @@ import {
   UserRound,
   Volume2,
   Workflow,
-  X
-} from "lucide-react";
+  X,
+} from "@/components/SeemplifyIcons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -47,6 +46,7 @@ import { AIVoiceAvatar, AIVoiceWave } from "@/components/ai-voice-avatar";
 import { getAIInterviewVoiceAvatar } from "@/lib/aiVoiceAvatars";
 import aiInterviewService, { type AIInterviewProctoringEventType, type PublicAIInterviewState } from "@/services/aiInterviewService";
 import { CandidateChatgptGate } from "@/components/ui/candidate-chatgpt-gate";
+import { BusyMark } from "@/components/BusyMark";
 
 function formatSeconds(seconds: number) {
   const safe = Math.max(0, Math.floor(seconds));
@@ -1690,7 +1690,7 @@ function PublicAIInterviewExperience() {
     return (
       <main className="candidate-interview-page candidate-interview-state min-h-screen p-4 md:p-8">
         <div className="mx-auto flex max-w-5xl items-center gap-3 rounded-2xl border bg-white/90 p-5 text-sm text-muted-foreground shadow-lg">
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <BusyMark className="h-4 w-4" />
           Loading interview...
         </div>
       </main>
@@ -1732,7 +1732,7 @@ function PublicAIInterviewExperience() {
             disabled={disconnectingChatgpt || chatgptDisconnected}
             onClick={() => void disconnectChatgpt()}
           >
-            {disconnectingChatgpt && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {disconnectingChatgpt && <BusyMark className="mr-2 h-4 w-4" />}
             {chatgptDisconnected ? "ChatGPT disconnected" : "Disconnect ChatGPT now"}
           </Button>
         </div>
@@ -1983,9 +1983,9 @@ function PublicAIInterviewExperience() {
               {deviceSettingsOpen && <div className="mt-3">{renderAudioDeviceSettings(true)}</div>}
 
               {voicePhase === "speaking" && assistantSpeech.active && (
-                <div className="mt-3 rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white p-3">
+                <div className="mt-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3">
                   <div className="flex items-center gap-3">
-                    <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg shadow-emerald-200">
+                    <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg ">
                       <span className="absolute h-full w-full animate-ping rounded-full bg-emerald-400/40" />
                       <Volume2 className="relative h-4 w-4" />
                     </span>
@@ -2009,7 +2009,7 @@ function PublicAIInterviewExperience() {
               {voicePhase === "ready" && (
                 <div className="mt-3 rounded-2xl border border-blue-200 bg-blue-50 p-3">
                   <div className="flex items-center gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg shadow-blue-100">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg ">
                       <Mic className="h-4 w-4" />
                     </span>
                     <div className="min-w-0">
@@ -2023,9 +2023,9 @@ function PublicAIInterviewExperience() {
               )}
 
               {voicePhase === "listening" && (
-                <div className="mt-3 rounded-2xl border border-blue-200 bg-gradient-to-br from-blue-50 to-white p-3">
+                <div className="mt-3 rounded-2xl border border-blue-200 bg-blue-50 p-3">
                   <div className="flex items-center gap-3">
-                    <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg shadow-blue-100">
+                    <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg ">
                       <span className="absolute h-full w-full animate-ping rounded-full bg-blue-400/40" />
                       <Mic className="relative h-4 w-4" />
                     </span>
@@ -2046,7 +2046,7 @@ function PublicAIInterviewExperience() {
               {voicePhase === "processing" && (
                 <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3">
                   <div className="flex items-center gap-2 text-xs font-semibold text-amber-900">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <BusyMark className="h-3.5 w-3.5" />
                     Finalizing your answer...
                   </div>
                 </div>
@@ -2063,7 +2063,7 @@ function PublicAIInterviewExperience() {
                 </Button>
               ) : voicePhase === "connecting" ? (
                 <Button type="button" className="mt-4 w-full" disabled>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  <BusyMark className="mr-2 h-4 w-4" />
                   Connecting…
                 </Button>
               ) : (
@@ -2285,13 +2285,13 @@ function PublicAIInterviewExperience() {
                     </div>
                     {chatgptReady ? (
                       <Button className="mt-5 h-12 w-full bg-white text-slate-950 hover:bg-slate-100" onClick={start} disabled={starting}>
-                        {starting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
+                        {starting ? <BusyMark className="mr-2 h-4 w-4" /> : <Play className="mr-2 h-4 w-4" />}
                         Start Interview
                       </Button>
                     ) : (
                       <div className="mt-5 rounded-lg border border-white/15 bg-white/5 p-4" aria-live="polite">
                         <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                          <Loader2 className="h-4 w-4 animate-spin text-emerald-300" />
+                          <BusyMark className="h-4 w-4 text-emerald-300" />
                           ChatGPT sign-in required
                         </div>
                         <p className="mt-2 text-xs leading-5 text-slate-300">
@@ -2361,7 +2361,7 @@ function PublicAIInterviewExperience() {
                         className="h-11 rounded-xl bg-amber-100 px-3 text-amber-900 hover:bg-amber-200 sm:px-4"
                         title="Reset this demo interview"
                       >
-                        {resettingDemo ? <Loader2 className="h-4 w-4 animate-spin sm:mr-2" /> : <RotateCcw className="h-4 w-4 sm:mr-2" />}
+                        {resettingDemo ? <BusyMark className="h-4 w-4 sm:mr-2" /> : <RotateCcw className="h-4 w-4 sm:mr-2" />}
                         <span className="hidden sm:inline">Reset demo</span>
                       </Button>
                     )}
@@ -2394,7 +2394,7 @@ function PublicAIInterviewExperience() {
                       title={voiceActionLabel}
                     >
                       {voicePhase === "connecting" ? (
-                        <Loader2 className="h-4 w-4 animate-spin sm:mr-2" />
+                        <BusyMark className="h-4 w-4 sm:mr-2" />
                       ) : voicePhase === "listening" ? (
                         <MicOff className="h-4 w-4 sm:mr-2" />
                       ) : (
@@ -2436,7 +2436,7 @@ function PublicAIInterviewExperience() {
                 {renderInterviewerPresence(true)}
               </div>
 
-              <div className="min-h-0 flex-1 overflow-y-auto bg-[radial-gradient(circle_at_top_left,rgba(37,99,235,0.08),transparent_34%),linear-gradient(180deg,#f8fbff_0%,#eef4fb_100%)] p-2 sm:p-3 md:p-4">
+              <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50 p-2 sm:p-3 md:p-4">
                 <div className="mx-auto flex max-w-7xl flex-col gap-3">
                 {(session.messages || []).map((chat, index) => (
                   <div
@@ -2473,7 +2473,7 @@ function PublicAIInterviewExperience() {
                 ))}
                 {voicePhase === "listening" && (
                   <div className="flex items-end justify-end gap-2">
-                    <div className="max-w-[min(88%,900px)] rounded-[1.35rem] rounded-br-md bg-blue-600 px-3.5 py-2.5 text-[15px] leading-6 text-white shadow-sm shadow-blue-200/70 sm:max-w-[min(86%,900px)] sm:px-4 sm:py-3 sm:text-sm">
+                    <div className="max-w-[min(88%,900px)] rounded-[1.35rem] rounded-br-md bg-blue-600 px-3.5 py-2.5 text-[15px] leading-6 text-white shadow-sm sm:max-w-[min(86%,900px)] sm:px-4 sm:py-3 sm:text-sm">
                       <div className="mb-1.5 flex items-center justify-between gap-3 text-xs text-blue-100">
                         <span className="inline-flex items-center gap-2">
                           <span className="h-1.5 w-1.5 rounded-full bg-white/80" />
@@ -2499,10 +2499,10 @@ function PublicAIInterviewExperience() {
                 </div>
               </div>
 
-              <div className="border-t bg-white/95 p-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur sm:p-3">
+              <div className="border-t bg-white p-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-3">
                 <div className="mx-auto max-w-7xl">
                 {voicePhase !== "off" && (
-                  <div className={`mb-2 overflow-hidden rounded-2xl border bg-white/95 px-2 py-1.5 shadow-sm backdrop-blur sm:mb-3 sm:px-3 sm:py-2 ${
+                  <div className={`mb-2 overflow-hidden rounded-2xl border bg-white px-2 py-1.5 shadow-sm sm:mb-3 sm:px-3 sm:py-2 ${
                     voiceBannerTone === "speaking"
                       ? "border-emerald-200"
                       : voiceBannerTone === "listening"
@@ -2516,18 +2516,18 @@ function PublicAIInterviewExperience() {
                     <div className="flex items-center gap-2 sm:gap-3">
                       <div className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white shadow-lg ${
                         voicePhase === "listening"
-                          ? "bg-blue-600 shadow-blue-100"
+                          ? "bg-blue-600 "
                           : voicePhase === "speaking"
-                            ? "bg-emerald-600 shadow-emerald-100"
+                            ? "bg-emerald-600 "
                             : voicePhase === "processing"
-                              ? "bg-amber-500 shadow-amber-100"
+                              ? "bg-amber-500 "
                               : voicePhase === "error"
-                                ? "bg-red-600 shadow-red-100"
+                                ? "bg-red-600 "
                                 : "bg-slate-900 shadow-slate-100"
                       }`}>
                         {(voicePhase === "listening" || voicePhase === "speaking") && <span className="absolute h-full w-full animate-ping rounded-full bg-current opacity-20" />}
                         {voicePhase === "connecting" || voicePhase === "processing" ? (
-                          <Loader2 className="relative h-4 w-4 animate-spin" />
+                          <BusyMark className="relative h-4 w-4" />
                         ) : voicePhase === "listening" ? (
                           <Mic className="relative h-4 w-4" />
                         ) : voicePhase === "ready" ? (
@@ -2618,7 +2618,7 @@ function PublicAIInterviewExperience() {
                   </div>
                 )}
                 <div className={`rounded-[1.35rem] border bg-white p-2 shadow-sm transition-colors ${
-                  voicePhase === "listening" ? "border-blue-200 shadow-blue-100" : "border-slate-200"
+                  voicePhase === "listening" ? "border-blue-200 " : "border-slate-200"
                 }`}>
                   <Textarea
                     value={message}
@@ -2675,7 +2675,7 @@ function PublicAIInterviewExperience() {
                       className="h-10 w-10 shrink-0 rounded-xl px-0 sm:w-auto sm:px-4"
                       aria-label="Send answer"
                     >
-                      {sending ? <Loader2 className="h-4 w-4 animate-spin sm:mr-2" /> : <Send className="h-4 w-4 sm:mr-2" />}
+                      {sending ? <BusyMark className="h-4 w-4 sm:mr-2" /> : <Send className="h-4 w-4 sm:mr-2" />}
                       <span className="hidden sm:inline">Send</span>
                     </Button>
                     <Button
@@ -2683,7 +2683,7 @@ function PublicAIInterviewExperience() {
                       disabled={confirming || timeoutRunning}
                       className="ml-auto h-10 shrink-0 rounded-xl bg-emerald-600 px-3 text-sm hover:bg-emerald-700 sm:px-4"
                     >
-                      {confirming || timeoutRunning ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin sm:mr-2" /> : <CheckCircle2 className="mr-1.5 h-4 w-4 sm:mr-2" />}
+                      {confirming || timeoutRunning ? <BusyMark className="mr-1.5 h-4 w-4 sm:mr-2" /> : <CheckCircle2 className="mr-1.5 h-4 w-4 sm:mr-2" />}
                       Confirm<span className="hidden sm:inline">&nbsp;& Move On</span>
                     </Button>
                   </div>
@@ -2707,7 +2707,7 @@ export default function PublicAIInterviewPage() {
   if (isLoading) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-slate-50 px-6">
-        <Loader2 className="h-6 w-6 animate-spin text-slate-500" aria-label="Loading interview" />
+        <BusyMark className="h-6 w-6 text-slate-500" aria-label="Loading interview" />
       </main>
     );
   }
@@ -2715,7 +2715,7 @@ export default function PublicAIInterviewPage() {
   if (!isFeatureEnabled("aiInterviews")) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-slate-50 px-6">
-        <div className="w-full max-w-lg border-l-4 border-slate-300 bg-white px-6 py-8 shadow-sm">
+        <div className="w-full max-w-lg rounded-lg border border-slate-300 bg-white px-6 py-8 shadow-sm">
           <AlertCircle className="mb-4 h-6 w-6 text-slate-500" />
           <h1 className="text-xl font-semibold text-slate-950">Interview temporarily unavailable</h1>
           <p className="mt-2 text-sm leading-6 text-slate-600">

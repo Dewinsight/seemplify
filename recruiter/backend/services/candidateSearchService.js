@@ -14,11 +14,15 @@ const LIST_FIELDS = [
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** The candidates a company can see: not half-finished applications, not people being deleted. */
+/**
+ * The candidates a company can see: not half-finished applications, not people being deleted,
+ * and not the records earlier versions made for employees who never applied.
+ */
 const visibleCandidates = (organizationId) => ({
   organization: organizationId,
   publicApplicationCommitState: { $nin: ['provisional', 'committing'] },
-  deletionState: { $ne: 'tombstoned' }
+  deletionState: { $ne: 'tombstoned' },
+  source: { $nin: ['People Transition', 'Payroll People Transition'] }
 });
 
 /**

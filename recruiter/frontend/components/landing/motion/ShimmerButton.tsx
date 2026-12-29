@@ -17,7 +17,7 @@ const ShimmerButton = forwardRef<HTMLButtonElement, ShimmerButtonProps>(
       <button
         ref={ref}
         className={cn(
-          'group relative inline-flex h-14 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 px-8 text-lg font-semibold text-white transition-[transform,box-shadow] duration-300 hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 active:scale-[0.98]',
+          'group relative inline-flex h-14 items-center justify-center overflow-hidden rounded-xl bg-blue-600 px-8 text-lg font-semibold text-white transition-[transform,box-shadow] duration-300 hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 active:scale-[0.98]',
           className,
         )}
         style={{ boxShadow: `0 20px 50px -12px ${glow}`, ...style }}

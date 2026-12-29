@@ -35,8 +35,8 @@ let fontCache: { body: string; display: string } | null = null;
 /** The landing's font stacks, read from the brand skin so canvas text matches the page. */
 export function sceneFonts() {
   if (fontCache) return fontCache;
-  const body = '"IBM Plex Sans", system-ui, sans-serif';
-  const display = '"Space Grotesk", "IBM Plex Sans", system-ui, sans-serif';
+  const body = '"Instrument Sans", system-ui, sans-serif';
+  const display = body;
   if (typeof document === 'undefined') return { body, display };
   const host = document.querySelector('.landing-seemplify') ?? document.body;
   const css = getComputedStyle(host);

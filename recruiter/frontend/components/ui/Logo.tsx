@@ -1,5 +1,6 @@
 'use client';
 
+import { ProductMark } from '@/components/ProductMark';
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { useBrandConfig } from "@/context/BrandContext";
@@ -37,10 +38,13 @@ export const Logo = ({ size = 'md', className }: LogoProps) => {
 
   return (
     <Link href="/dashboard" className={cn("flex items-center space-x-2", className)}>
+      {brand.id === 'smarthr' ? (
+        <ProductMark size={{ sm: 32, md: 40, lg: 48 }[size]} />
+      ) : (
       <div className="relative">
         <div
           className={cn(
-            `bg-gradient-to-br ${brand.gradient} rounded-lg flex items-center justify-center shadow-lg transition-all duration-300`,
+            `${brand.gradient} rounded-lg flex items-center justify-center shadow-lg transition-all duration-300`,
             selectedSize.container
           )}
         >
@@ -57,6 +61,7 @@ export const Logo = ({ size = 'md', className }: LogoProps) => {
           )}
         ></div>
       </div>
+      )}
       <span className={cn("font-heading font-bold", selectedSize.text)}>{brand.name}</span>
     </Link>
   );

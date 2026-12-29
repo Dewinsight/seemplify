@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { usePathname } from "next/navigation"
-import { AlertCircle, Check, Copy, ExternalLink, Loader2, LogOut, RefreshCw, ShieldCheck } from "lucide-react"
+import { AlertCircle, Check, Copy, ExternalLink, LogOut, RefreshCw, ShieldCheck } from "@/components/SeemplifyIcons"
 import { OpenAILogo } from "@/components/ui/openai-logo"
 import { Button } from "@/components/ui/button"
 import {
@@ -23,6 +23,7 @@ import {
 } from "@/services/aiAccountService"
 import { setAiRuntimeSetupGateOpen } from "@/utils/aiRuntimeGateHandler"
 import { useAuth } from "@/context/AuthContext"
+import { BusyMark } from "@/components/BusyMark"
 
 const POLL_INTERVAL_MS = 2000
 // Routes a signed-out person can be on. A stale token can briefly read as
@@ -315,7 +316,7 @@ export function ChatGptConnectionGate() {
                 </Button>
               </div>
               <p className="mt-3 flex items-center justify-center gap-2 text-xs text-muted-foreground" role="status">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />Waiting for you to finish on OpenAI…
+                <BusyMark className="h-3.5 w-3.5" />Waiting for you to finish on OpenAI…
               </p>
             </div>
           )}
@@ -360,7 +361,7 @@ export function ChatGptConnectionGate() {
               onClick={() => void acknowledgeConsent()}
             >
               {working === "consent"
-                ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ? <BusyMark className="mr-2 h-4 w-4" />
                 : <OpenAILogo className="mr-2 h-4 w-4" />}
               Agree and continue
             </Button>
@@ -373,7 +374,7 @@ export function ChatGptConnectionGate() {
               onClick={() => void connect()}
             >
               {working === "connect"
-                ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ? <BusyMark className="mr-2 h-4 w-4" />
                 : <OpenAILogo className="mr-2 h-4 w-4" />}
               {cooling ? `Try again in ${countdown}` : "Sign in with OpenAI"}
             </Button>
@@ -398,7 +399,7 @@ export function ChatGptConnectionGate() {
                   data-testid="chatgpt-gate-reset" onClick={() => void resetLogin()}
                 >
                   {working === "reset"
-                    ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    ? <BusyMark className="mr-1.5 h-3.5 w-3.5" />
                     : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
                   Reset sign-in
                 </Button>

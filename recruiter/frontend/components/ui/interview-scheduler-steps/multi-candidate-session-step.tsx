@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import { Calendar, Clock, MapPin, Video, Phone, AlertCircle, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Calendar, MapPin, Video, Phone, AlertCircle, ChevronLeft, ChevronRight } from '@/components/SeemplifyIcons';
 import { Button } from '../button';
 import { Input } from '../input';
 import { Label } from '../label';

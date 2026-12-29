@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { FileWarning, Loader2 } from "lucide-react"
+import { FileWarning } from "@/components/SeemplifyIcons"
+import { BusyMark } from "@/components/BusyMark"
 import type { SignatureField } from "@/lib/types"
 
 interface RenderedPage {
@@ -96,7 +97,7 @@ export function PdfCanvasPreview({ blob, title, signatureFields = [], signatureP
   if (loading) {
     return (
       <div className="flex h-full items-center justify-center gap-3 p-6 text-sm text-slate-600">
-        <Loader2 className="h-5 w-5 animate-spin text-blue-700" />
+        <BusyMark className="h-5 w-5 text-blue-700" />
         Rendering PDF preview...
       </div>
     )

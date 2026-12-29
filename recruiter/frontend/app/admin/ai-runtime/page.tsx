@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, CircleAlert, Menu, RefreshCw, Save } from "lucide-react";
+import { Check, CircleAlert, Menu, RefreshCw, Save } from "@/components/SeemplifyIcons";
 import AdminHeader from "@/components/AdminHeader";
 import AdminSidebar from "@/components/AdminSidebar";
 import { useAdmin } from "@/context/AdminContext";

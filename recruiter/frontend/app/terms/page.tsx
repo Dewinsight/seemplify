@@ -1,20 +1,19 @@
 'use client';
 
+import { ProductMark } from '@/components/ProductMark';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { ChevronLeft, Shield, Scale, FileCheck } from 'lucide-react';
+import { ChevronLeft, Shield, Scale, FileCheck } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 
 export default function TermsOfService() {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800 text-white">
+    <div className="min-h-screen bg-slate-900 text-white">
       {/* Header */}
       <header className="container mx-auto px-4 py-6">
         <div className="flex justify-between items-center">
           <Link href="/" className="flex items-center group">
-            <div className="w-8 h-8 bg-gradient-to-br from-blue-400 to-purple-500 rounded-lg flex items-center justify-center shadow-lg group-hover:shadow-blue-500/20 transition-all duration-300">
-              <span className="font-extrabold text-white text-xs">HR</span>
-            </div>
+            <ProductMark size={38} tone="dark" />
             <span className="ml-3 text-lg font-bold text-white">SmartHR</span>
           </Link>
           

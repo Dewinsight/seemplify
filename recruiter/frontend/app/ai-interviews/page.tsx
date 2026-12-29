@@ -14,7 +14,6 @@ import {
   Copy,
   DollarSign,
   FileQuestion,
-  Loader2,
   ListPlus,
   Medal,
   Play,
@@ -22,14 +21,14 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
-  Sparkles,
   Star,
   TimerReset,
   Trophy,
   Users,
   Volume2,
-  XCircle
-} from "lucide-react";
+  XCircle,
+  Lightbulb,
+} from "@/components/SeemplifyIcons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -46,13 +45,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { InterviewQuestionSelector } from "@/components/ui/interview-question-selector";
 import { useJobWorkspace } from "@/hooks/use-job-workspace";
 import { jobRecordPath } from "@/lib/jobWorkspace";
-import { getAllJobs, type JobData } from "@/services/jobService";
+import { getJobSummaries, type JobSummary } from "@/services/jobService";
 import { getAllCandidates } from "@/services/candidateService";
 import interviewService from "@/services/interviewService";
 import aiInterviewService, { FALLBACK_AI_INTERVIEW_VOICES, type AIInterview, type AIInterviewCostEstimate, type AIInterviewVoiceOption } from "@/services/aiInterviewService";
 import { AddToCandidateListDialog } from "@/components/candidate-lists/AddToCandidateListDialog";
 import { AIVoiceAvatar, AIVoiceWave } from "@/components/ai-voice-avatar";
 import { getAIInterviewVoiceAvatar } from "@/lib/aiVoiceAvatars";
+import { BusyMark } from "@/components/BusyMark";
 
 function toLocalInputValue(date: Date) {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
@@ -114,10 +114,6 @@ function statusColor(status: string) {
     default:
       return "bg-amber-100 text-amber-800 border-amber-200";
   }
-}
-
-function getDepartmentName(department: JobData["department"]) {
-  return typeof department === "object" && department !== null ? department.name : department;
 }
 
 function candidateName(candidate: any) {
@@ -269,7 +265,7 @@ const CREATE_STEPS = [
     id: "model",
     label: "AI Model",
     description: "Interviewer voice and tier",
-    icon: Sparkles
+    icon: Lightbulb
   },
   {
     id: "job",
@@ -312,7 +308,7 @@ export default function AIInterviewsPage() {
   const voicePreviewAudioRef = useRef<HTMLAudioElement | null>(null);
   const voicePreviewUrlRef = useRef<string | null>(null);
   const [interviews, setInterviews] = useState<AIInterview[]>([]);
-  const [jobs, setJobs] = useState<JobData[]>([]);
+  const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [candidates, setCandidates] = useState<any[]>([]);
   const [voiceOptions, setVoiceOptions] = useState<AIInterviewVoiceOption[]>([]);
   const [costEstimate, setCostEstimate] = useState<AIInterviewCostEstimate | null>(null);
@@ -651,7 +647,7 @@ export default function AIInterviewsPage() {
     try {
       const [interviewsResult, jobsResult, candidatesResult, optionsResult] = await Promise.allSettled([
         aiInterviewService.list(),
-        getAllJobs({ limit: 200, workflowType: workspace.workflowType }),
+        getJobSummaries(workspace.workflowType),
         getAllCandidates(1000),
         aiInterviewService.getOptions()
       ]);
@@ -915,7 +911,7 @@ export default function AIInterviewsPage() {
           </Button>
         ) : (
           <Button className="ai-interviews-primary bg-emerald-600 text-white hover:bg-emerald-700" onClick={submit} disabled={saving}>
-            {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
+            {saving ? <BusyMark className="mr-2 h-4 w-4" /> : <Send className="mr-2 h-4 w-4" />}
             Schedule AI Interview
           </Button>
         )}
@@ -1153,7 +1149,7 @@ export default function AIInterviewsPage() {
   return (
     <div className="ai-interviews-workspace min-h-screen">
       <div className="ai-interviews-workspace__inner container max-w-screen-2xl space-y-6 py-6">
-        <div className="ai-interviews-header rounded-2xl border border-white/70 bg-white/85 p-5 shadow-lg shadow-slate-200/60 backdrop-blur dark:border-slate-800 dark:bg-slate-900/85 dark:shadow-none">
+        <div className="ai-interviews-header rounded-2xl border border-white/70 bg-white p-5 shadow-lg shadow-slate-200/60 dark:border-slate-800 dark:bg-slate-900 dark:shadow-none">
           <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <div>
@@ -1176,7 +1172,7 @@ export default function AIInterviewsPage() {
                   {workspace.copy(" Post job ")}</Link>
               </Button>
               <Button variant="outline" onClick={loadData} disabled={loading} className="justify-start">
-                {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+                {loading ? <BusyMark className="mr-2 h-4 w-4" /> : <RefreshCw className="mr-2 h-4 w-4" />}
                 Refresh
               </Button>
             </div>
@@ -1229,7 +1225,7 @@ export default function AIInterviewsPage() {
         </div>
 
         {lastScheduledInterview && (
-          <Card className="ai-interviews-success border-emerald-200 bg-emerald-50/90 shadow-lg shadow-emerald-100/70 dark:border-emerald-900 dark:bg-emerald-950/30 dark:shadow-none">
+          <Card className="ai-interviews-success border-emerald-200 bg-emerald-50/90 shadow-lg dark:border-emerald-900 dark:bg-emerald-950/30 dark:shadow-none">
             <CardContent className="flex flex-col gap-4 p-4 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex gap-3">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
@@ -1454,7 +1450,7 @@ export default function AIInterviewsPage() {
                               <div>
                                 <div className="text-sm font-semibold text-slate-950 dark:text-white">{selectedJob.title}</div>
                                 <div className="mt-1 flex flex-wrap gap-2 text-xs text-slate-600 dark:text-slate-300">
-                                  <span>{getDepartmentName(selectedJob.department) || "Department not set"}</span>
+                                  <span>{selectedJob.department?.name || "Department not set"}</span>
                                   <span>{selectedJob.location || "Location not set"}</span>
                                   <span>{selectedJob.type || "Type not set"}</span>
                                 </div>
@@ -1632,7 +1628,7 @@ export default function AIInterviewsPage() {
                                 disabled={Boolean(previewingVoiceId && !previewing)}
                                 aria-label={`Play ${voice.displayName} voice sample`}
                               >
-                                {previewing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                                {previewing ? <BusyMark className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                                 <span className="ml-1 hidden sm:inline">Play</span>
                               </Button>
                             </div>
@@ -1673,14 +1669,14 @@ export default function AIInterviewsPage() {
                       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                         <div>
                           <div className="flex items-center gap-2 font-semibold text-slate-950 dark:text-white">
-                            <Sparkles className="h-4 w-4 text-blue-600" />
+                            <Lightbulb className="h-4 w-4 text-blue-600" />
                             Voice credit estimate
                           </div>
                           <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                             Based on the selected voice, duration, questions, and recipients.
                           </p>
                         </div>
-                        {estimatingCost && <Loader2 className="h-4 w-4 animate-spin text-blue-600" />}
+                        {estimatingCost && <BusyMark className="h-4 w-4 text-blue-600" />}
                       </div>
                       {selectedRecipientCount === 0 && (
                         <div className="mt-3 rounded-xl border border-blue-100 bg-white/70 px-3 py-2 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-slate-950/50 dark:text-blue-100">
@@ -1739,7 +1735,7 @@ export default function AIInterviewsPage() {
                         <CardDescription>{workspace.copy("Choose existing questions or generate a fresh set for the selected job.")}</CardDescription>
                       </div>
                       <Button size="sm" variant="outline" onClick={generateQuestions} disabled={!form.jobId || generating}>
-                        {generating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileQuestion className="mr-2 h-4 w-4" />}
+                        {generating ? <BusyMark className="mr-2 h-4 w-4" /> : <FileQuestion className="mr-2 h-4 w-4" />}
                         Generate
                       </Button>
                     </div>
@@ -1825,7 +1821,7 @@ export default function AIInterviewsPage() {
                     <div className="ai-interviews-summary__section rounded-xl border border-white/10 bg-white/5 p-4">
                       <div className="mb-3 flex items-center justify-between gap-3">
                         <div className="text-xs font-medium uppercase tracking-wide text-slate-400">Estimated charge</div>
-                        {estimatingCost && <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-300" />}
+                        {estimatingCost && <BusyMark className="h-3.5 w-3.5 text-slate-300" />}
                       </div>
                       <div className="grid gap-3 text-xs">
                         <div className="flex items-center justify-between gap-3">
@@ -1889,7 +1885,7 @@ export default function AIInterviewsPage() {
                       }}
                       disabled={saving}
                     >
-                      {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : createStep === "review" ? <Send className="mr-2 h-4 w-4" /> : <ShieldCheck className="mr-2 h-4 w-4" />}
+                      {saving ? <BusyMark className="mr-2 h-4 w-4" /> : createStep === "review" ? <Send className="mr-2 h-4 w-4" /> : <ShieldCheck className="mr-2 h-4 w-4" />}
                       {createStep === "review" ? "Schedule AI Interview" : "Review schedule"}
                     </Button>
                   </CardContent>
@@ -1901,7 +1897,7 @@ export default function AIInterviewsPage() {
           <TabsContent value="interviews" className="space-y-5">
             {loading ? (
               <div className="flex items-center gap-2 rounded-xl border bg-white p-5 text-sm text-muted-foreground dark:border-slate-800 dark:bg-slate-900">
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <BusyMark className="h-4 w-4" />
                 Loading AI interviews...
               </div>
             ) : jobRankingGroups.length ? (
@@ -2093,7 +2089,7 @@ export default function AIInterviewsPage() {
                         </div>
                       </div>
 
-                      <div className="ai-interviews-panel rounded-2xl border border-white/70 bg-white/90 p-5 shadow-lg shadow-slate-200/60 backdrop-blur dark:border-slate-800 dark:bg-slate-900/85 dark:shadow-none">
+                      <div className="ai-interviews-panel rounded-2xl border border-white/70 bg-white p-5 shadow-lg shadow-slate-200/60 dark:border-slate-800 dark:bg-slate-900 dark:shadow-none">
                         <div className="flex items-center justify-between gap-3">
                           <div>
                             <h3 className="text-base font-semibold text-slate-950 dark:text-white">Score distribution</h3>

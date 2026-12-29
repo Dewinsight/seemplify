@@ -2818,6 +2818,8 @@ const getInterviews = async (req, res) => {
     if (type) filter.type = type;
     if (interviewerId) filter.interviewerId = interviewerId;
     if (candidateId) filter.candidateId = candidateId;
+    // An interviewer sees the interviews they take part in, not everyone's.
+    if (req.ownInterviewsOnly) Object.assign(filter, req.ownInterviewsOnly);
     
     // Handle date range filtering
     if (startDate || endDate) {

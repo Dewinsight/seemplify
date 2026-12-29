@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Download, Eraser, FileText, Mail, PenLine, RefreshCw, Send } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Eraser, FileText, Mail, PenLine, RefreshCw, Send } from "@/components/SeemplifyIcons";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -346,7 +346,7 @@ export default function OnboardingEnvelopePage() {
                 ) : audit.map((event) => (
                   <div key={event._id} className="p-4">
                     <div className="text-sm font-medium text-slate-950">{event.action.replace(/_/g, " ")}</div>
-                    <div className="text-xs text-slate-500">{event.actorEmail || event.actorType} · {new Date(event.createdAt).toLocaleString()}</div>
+                    <div className="text-xs text-slate-500">{event.actorName || event.actorEmail || event.actorType} · {new Date(event.createdAt).toLocaleString()}</div>
                   </div>
                 ))}
               </div>

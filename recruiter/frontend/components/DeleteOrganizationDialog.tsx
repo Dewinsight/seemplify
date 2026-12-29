@@ -14,7 +14,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Loader2, AlertTriangle, Trash2 } from 'lucide-react';
+import { AlertTriangle, Trash2 } from '@/components/SeemplifyIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 interface DeleteOrganizationDialogProps {
   isOpen: boolean;
@@ -120,7 +121,7 @@ const DeleteOrganizationDialog: React.FC<DeleteOrganizationDialogProps> = ({
           >
             {isDeleting ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <BusyMark className="mr-2 h-4 w-4" />
                 Deleting...
               </>
             ) : (

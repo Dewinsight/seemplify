@@ -1,7 +1,7 @@
 import { apiRequest } from "./apiConfig";
 
-export type OnboardingStatus = "draft" | "pending" | "in_progress" | "completed" | "cancelled";
-export type ProcessType = "onboarding" | "exit" | "retirement" | "team_signing" | "compliance_documents";
+export type OnboardingStatus = "draft" | "awaiting_approval" | "pending" | "in_progress" | "ready_to_provision" | "provisioned" | "completed" | "rejected" | "cancelled" | "failed";
+export type ProcessType = "onboarding" | "exit" | "retirement" | "promotion" | "transfer" | "team_signing" | "compliance_documents";
 export type EnvelopeStatus = "draft" | "sent" | "viewed" | "partially_signed" | "completed" | "voided" | "expired";
 export type DocumentSourceType = "builder" | "uploaded_pdf" | "uploaded_docx";
 export type WorkflowItemStatus = "not_started" | "pending" | "in_progress" | "completed" | "blocked" | "skipped" | "failed";
@@ -185,6 +185,7 @@ export interface OnboardingWorkflowItem {
   lastReminderAt?: string;
   isOverdue?: boolean;
   isDueSoon?: boolean;
+  mine?: boolean;
   dependencySummary?: Array<{ _id: string; title?: string; status?: WorkflowItemStatus; type?: string }>;
   completedAt?: string;
   metadata?: Record<string, any>;
@@ -308,6 +309,11 @@ export interface CandidateOnboarding {
   notes?: string;
   candidate: any;
   candidateAccount?: any;
+  subject?: { name?: string; email?: string; employeeId?: string };
+  decision?: { status?: "pending" | "approved" | "rejected" };
+  employment?: { designation?: string; employeeId?: string; departmentId?: string; startAt?: string };
+  identityAction?: { status?: string; lastError?: string };
+  inviteTokenExpiresAt?: string;
   documents?: OnboardingDocument[];
   envelopes?: OnboardingEnvelope[];
   workflowItems?: OnboardingWorkflowItem[];
@@ -331,6 +337,7 @@ export interface CandidateOnboarding {
 export interface OnboardingAuditEvent {
   _id: string;
   actorType: "user" | "candidate" | "system";
+  actorName?: string;
   actorEmail?: string;
   action: string;
   metadata?: Record<string, any>;

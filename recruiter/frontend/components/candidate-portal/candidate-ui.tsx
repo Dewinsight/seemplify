@@ -3,7 +3,7 @@
 import Link from "next/link"
 import type { ReactNode } from "react"
 import { usePathname } from "next/navigation"
-import { FileSignature, Files, LayoutDashboard, LogOut, ShieldCheck, UserRound } from "lucide-react"
+import { FileSignature, Files, LayoutDashboard, LogOut, ShieldCheck, UserRound } from "@/components/SeemplifyIcons"
 import { CandidateBrandMark } from "@/components/candidate-brand-mark"
 import { type CandidateBrand } from "@/lib/brand"
 import { fullName } from "@/lib/api"
@@ -50,7 +50,7 @@ export function CandidateShell({
   ]
 
   return (
-    <main className={cn("min-h-screen bg-gradient-to-br", brand.softGradientClass)}>
+    <main className={cn("min-h-screen", brand.softGradientClass)}>
       <div className="mx-auto flex min-h-screen max-w-[1600px]">
         <aside className={cn("sticky top-0 hidden h-screen w-72 shrink-0 border-r px-5 py-5 lg:block", brand.sidebarClass)}>
           <div className="flex items-center gap-3">
@@ -90,7 +90,7 @@ export function CandidateShell({
         </aside>
 
         <div className="min-w-0 flex-1">
-          <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/86 backdrop-blur-xl">
+          <header className="sticky top-0 z-20 border-b border-slate-200 bg-white">
             <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
               <div className="flex min-w-0 items-center gap-3">
                 <div className="lg:hidden">
@@ -184,7 +184,7 @@ export function AuthShell({
   children: ReactNode
 }) {
   return (
-    <main className={cn("min-h-screen bg-gradient-to-br px-4 py-8", brand.softGradientClass)}>
+    <main className={cn("min-h-screen px-4 py-8", brand.softGradientClass)}>
       <div className="mx-auto grid min-h-[calc(100vh-4rem)] max-w-6xl items-center gap-8 lg:grid-cols-[minmax(0,1fr)_440px]">
         <section className="hidden lg:block">
           <div className="max-w-xl">

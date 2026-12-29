@@ -3,7 +3,8 @@
 import Link from "next/link"
 import { useEffect, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { ArrowLeft, Download, ExternalLink, FileText, FileWarning, Loader2, RefreshCw } from "lucide-react"
+import { ArrowLeft, Download, ExternalLink, FileText, FileWarning, RefreshCw } from "@/components/SeemplifyIcons"
+import { BusyMark } from "@/components/BusyMark"
 import { toast } from "sonner"
 import { CandidateShell, StatusPill } from "@/components/candidate-ui"
 import { PdfCanvasPreview } from "@/components/pdf-canvas-preview"
@@ -156,7 +157,7 @@ export default function CandidateDocumentDownloadPage() {
               <div className="h-[760px] bg-slate-100">
                 {previewLoading ? (
                   <div className="flex h-full items-center justify-center gap-3 p-6 text-sm text-slate-600">
-                    <Loader2 className={`h-5 w-5 animate-spin ${brand.accentTextClass}`} />
+                    <BusyMark className={`h-5 w-5 ${brand.accentTextClass}`} />
                     Rendering PDF preview...
                   </div>
                 ) : previewBlob ? (
@@ -193,7 +194,7 @@ export default function CandidateDocumentDownloadPage() {
                   disabled={downloading}
                   className={`mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-md px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60 ${brand.primaryButtonClass}`}
                 >
-                  {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                  {downloading ? <BusyMark className="h-4 w-4" /> : <Download className="h-4 w-4" />}
                   {downloading ? "Preparing PDF..." : "Download PDF"}
                 </button>
               </section>

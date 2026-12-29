@@ -34,15 +34,15 @@ import {
   User,
   Calendar,
   Filter,
-  Loader2,
   FileJson,
   FileSpreadsheet,
-  Printer
-} from 'lucide-react'
+  Printer,
+} from '@/components/SeemplifyIcons'
 import leaderboardService, { type JobFeedbackData, type FeedbackComment } from '@/services/leaderboardService'
 import feedbackExportService from '@/services/feedbackExportService'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { BusyMark } from '@/components/BusyMark'
 
 export default function FullFeedbackPage() {
   const workspace = useJobWorkspace();
@@ -218,7 +218,7 @@ export default function FullFeedbackPage() {
     return (
       <div className="min-h-screen p-8 flex items-center justify-center">
         <div className="text-center">
-          <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4 text-blue-600" />
+          <BusyMark className="h-8 w-8 mx-auto mb-4 text-blue-600" />
           <p className="text-gray-500">Loading feedback...</p>
         </div>
       </div>
@@ -272,7 +272,7 @@ export default function FullFeedbackPage() {
               <DropdownMenuTrigger asChild>
                 <Button disabled={downloading}>
                   {downloading ? (
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    <BusyMark className="h-4 w-4 mr-2" />
                   ) : (
                     <Download className="h-4 w-4 mr-2" />
                   )}
@@ -389,7 +389,7 @@ export default function FullFeedbackPage() {
                   return (
                     <Card key={candidate._id} className="overflow-hidden">
                       {/* Candidate Header */}
-                      <CardHeader className="bg-gradient-to-r from-blue-50 to-purple-50 border-b">
+                      <CardHeader className="bg-blue-50 border-b">
                         <div className="flex items-start justify-between">
                           <div className="flex items-center gap-3">
                             <Avatar className="h-12 w-12">

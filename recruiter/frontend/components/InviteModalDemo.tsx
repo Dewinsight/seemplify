@@ -3,7 +3,8 @@
 import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { AlertCircle, CheckCircle2, Loader2, Mail, Shield, UserCheck, User, Eye } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Mail, Shield, UserCheck, User, Eye } from '@/components/SeemplifyIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 /**
  * Demo component showing the different error states and visual feedback 
@@ -88,7 +89,7 @@ export default function InviteModalDemo() {
                   className="inline-flex items-center space-x-2 px-4 py-2 bg-blue-600 text-white rounded-md opacity-75 cursor-not-allowed min-w-[120px]"
                   disabled
                 >
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <BusyMark className="w-4 h-4" />
                   <span>Sending...</span>
                 </button>
               </div>

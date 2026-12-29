@@ -1,3 +1,6 @@
+const crypto = require('crypto');
+const fs = require('fs/promises');
+const path = require('path');
 const cloudinary = require('cloudinary').v2;
 const { createStorageService, inferProvider } = require('./storageService');
 const { resolveStoragePlatformConfiguration } = require('./platformConfigurationClient');
@@ -9,6 +12,16 @@ cloudinary.config({
   api_secret: process.env.CLOUDINARY_API_SECRET
 });
 
+// The local site has no file storage account, so it keeps files on this computer.
+const localFolder = () => (process.env.NODE_ENV === 'production' ? '' : process.env.LOCAL_UPLOAD_DIR || '');
+
+async function saveLocally(buffer, { fileName, mimeType }) {
+  const storageKey = `${crypto.randomUUID()}${path.extname(fileName).toLowerCase()}`;
+  await fs.mkdir(localFolder(), { recursive: true });
+  await fs.writeFile(path.join(localFolder(), storageKey), buffer);
+  return { provider: 'local', storageProvider: 'local', storageKey, publicId: storageKey, bytes: buffer.length, originalName: fileName, mimeType, renderedAt: new Date() };
+}
+
 const normalizeFolder = (folder = 'onboarding/documents') =>
   String(folder || 'onboarding/documents').replace(/^\/+|\/+$/g, '');
 
@@ -16,11 +29,14 @@ async function uploadBuffer(buffer, {
   folder = 'onboarding/documents',
   fileName = `document-${Date.now()}.pdf`,
   mimeType = 'application/pdf',
-  resourceType = 'raw'
+  resourceType = 'raw',
+  isPrivate = false
 } = {}) {
   if (!buffer || !Buffer.isBuffer(buffer)) {
     throw new Error('A file buffer is required for onboarding upload');
   }
+
+  if (localFolder()) return saveLocally(buffer, { fileName, mimeType });
 
   const result = await createStorageService({
     configurationResolver: ({ force = false } = {}) => resolveStoragePlatformConfiguration({ solution: 'people-transitions', force })
@@ -30,13 +46,16 @@ async function uploadBuffer(buffer, {
     folder: normalizeFolder(folder),
     resourceType,
     cloudinaryOptions: {
-      access_mode: 'public',
+      ...(isPrivate ? { type: 'private' } : { access_mode: 'public' }),
       public_id: fileName.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 90),
       overwrite: true
     }
   });
 
-  return toFileSnapshot(result, fileName, mimeType);
+  const snapshot = toFileSnapshot(result, fileName, mimeType);
+  // Read back through a short-lived signed link instead of a public address.
+  if (isPrivate && snapshot?.provider === 'cloudinary') Object.assign(snapshot, { deliveryType: 'private', url: undefined, downloadUrl: undefined });
+  return snapshot;
 }
 
 function getDownloadUrl(publicId, resourceType = 'raw') {
@@ -68,6 +87,9 @@ function privateSnapshotUrl(snapshot) {
 
 async function downloadBuffer(snapshot, { fetchImpl = global.fetch, download } = {}) {
   if (!snapshot) throw new Error('A file snapshot is required');
+  if (snapshot.storageProvider === 'local' && localFolder()) {
+    return fs.readFile(path.join(localFolder(), path.basename(snapshot.storageKey)));
+  }
   const downloadUrl = download || (async (url) => {
     if (typeof fetchImpl !== 'function') throw new Error('PDF download is unavailable');
     const response = await fetchImpl(url);

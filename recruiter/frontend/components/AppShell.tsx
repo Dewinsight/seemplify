@@ -9,9 +9,10 @@ import ProtectedRoute from '@/components/ProtectedRoute';
 import { FeatureUnavailable } from '@/components/FeatureUnavailable';
 import { useFeatureFlags } from '@/context/FeatureFlagsContext';
 import { getFeatureForPath } from '@/lib/platformFeatures';
-import { Loader2 } from 'lucide-react';
 import './authenticated-shell.css';
 import AttendancePresenceReporter from '@/components/AttendancePresenceReporter';
+import { RecruiterAreaGate } from '@/components/RecruiterAreaGate';
+import { BusyMark } from '@/components/BusyMark';
 // Organization setup modal replaced by page-based flow
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
@@ -90,12 +91,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <main className="recruiter-auth-shell__main flex-1 lg:pt-0">
               {routeFeature && featuresLoading ? (
                 <div className="flex min-h-[50vh] items-center justify-center text-sm text-muted-foreground">
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  <BusyMark className="mr-2 h-4 w-4" />
                   Checking feature availability...
                 </div>
               ) : routeFeature && !isFeatureEnabled(routeFeature) ? (
                 <FeatureUnavailable feature={routeFeature} />
-              ) : children}
+              ) : <RecruiterAreaGate>{children}</RecruiterAreaGate>}
             </main>
           </div>
         ) : (

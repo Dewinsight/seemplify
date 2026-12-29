@@ -19,7 +19,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/services/apiConfig";
 import { motion } from "framer-motion";
-import { Lock, ArrowLeft } from "lucide-react";
+import { Lock, ArrowLeft } from "@/components/SeemplifyIcons";
 import Link from "next/link";
 
 const resetPasswordSchema = z.object({

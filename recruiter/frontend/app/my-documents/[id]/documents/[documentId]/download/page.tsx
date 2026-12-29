@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Download, ExternalLink, FileSignature, FileText, FileWarning, Loader2, RefreshCw } from "lucide-react";
+import { ArrowLeft, Download, ExternalLink, FileSignature, FileText, FileWarning, RefreshCw } from "@/components/SeemplifyIcons";
 import { toast } from "sonner";
 import { StatusPill } from "@/components/candidate-portal/candidate-ui";
 import { PdfCanvasPreview } from "@/components/candidate-portal/pdf-canvas-preview";
@@ -15,6 +15,7 @@ import {
   type MySigningDocument,
   type MySigningEnvelope,
 } from "@/services/onboardingService";
+import { BusyMark } from "@/components/BusyMark";
 
 function signerQuery(signerKey?: string) {
   return signerKey ? `?signer=${encodeURIComponent(signerKey)}` : "";
@@ -128,7 +129,7 @@ export default function MyDocumentDownloadPage() {
   const effectiveSignerKey = signerKey || envelope?.signer.key || "";
 
   return (
-    <main className={`min-h-[calc(100vh-76px)] bg-gradient-to-br ${brand.softGradientClass}`}>
+    <main className={`min-h-[calc(100vh-76px)] ${brand.softGradientClass}`}>
       <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
         <Link href={packetHref(params.id, signerKey)} className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-950">
           <ArrowLeft className="h-4 w-4" />
@@ -172,7 +173,7 @@ export default function MyDocumentDownloadPage() {
               <div className="h-[760px] bg-slate-100">
                 {previewLoading ? (
                   <div className="flex h-full items-center justify-center gap-3 p-6 text-sm text-slate-600">
-                    <Loader2 className={`h-5 w-5 animate-spin ${brand.accentTextClass}`} />
+                    <BusyMark className={`h-5 w-5 ${brand.accentTextClass}`} />
                     Rendering PDF preview...
                   </div>
                 ) : previewBlob ? (
@@ -206,7 +207,7 @@ export default function MyDocumentDownloadPage() {
                   disabled={downloading}
                   className={`mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-md px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60 ${brand.primaryButtonClass}`}
                 >
-                  {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                  {downloading ? <BusyMark className="h-4 w-4" /> : <Download className="h-4 w-4" />}
                   {downloading ? "Preparing PDF..." : "Download PDF"}
                 </button>
               </section>

@@ -3,6 +3,7 @@ const router = express.Router();
 const { verifyNylasWebhook, logWebhookRequest } = require('../middleware/webhookVerification');
 const webhookController = require('../controllers/webhookController');
 const {
+  applyAccessControlUpdated,
   applyMemberAppAccessChanged,
   applyMemberRemoved,
   applyIdentityClaimsChanged
@@ -115,6 +116,12 @@ router.post('/idp', verifyIdpSignature, async (req, res) => {
       case 'organization.member.app_access_changed': {
         const result = await applyMemberAppAccessChanged(data);
         console.log('  Organization app access updated:', result);
+        break;
+      }
+
+      case 'organization.access_control.updated': {
+        const result = await applyAccessControlUpdated(data);
+        console.log('  Roles and permissions updated:', result);
         break;
       }
 

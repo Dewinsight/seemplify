@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Check, ChevronLeft, ChevronRight, AlertCircle, Copy, Loader2, RefreshCw } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, AlertCircle, Copy, RefreshCw } from '@/components/SeemplifyIcons';
 import { Button } from './button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from './card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './dialog';
@@ -28,6 +28,7 @@ import {
   MultiCandidateParticipantsStep,
   MultiCandidateReviewStep
 } from './interview-scheduler-steps';
+import { BusyMark } from '@/components/BusyMark';
 
 export interface MultiCandidateSlot {
   id: string;
@@ -773,7 +774,7 @@ export function MultiStepInterviewScheduler({
                 {isReviewStep ? (
                   isLoading ? (
                     <>
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      <BusyMark className="h-4 w-4 mr-2" />
                       Scheduling...
                     </>
                   ) : data.interviewType === 'multi' ? (

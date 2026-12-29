@@ -49,8 +49,8 @@ import interviewService, { type Interview } from "@/services/interviewService"
 import { InterviewFeedbackSimple } from "@/components/ui/interview-feedback-simple"
 import {
   Plus,
-  MoreVertical, 
-  Clock, 
+  MoreVertical,
+  Clock,
   Star,
   Phone,
   Mail,
@@ -71,8 +71,8 @@ import {
   AlertCircle,
   Mic,
   FileVideo,
-  MessageSquare
-} from "lucide-react"
+  MessageSquare,
+} from "@/components/SeemplifyIcons"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -80,6 +80,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { MultiStepInterviewScheduler } from './multi-step-interview-scheduler'
+import { BusyMark } from "@/components/BusyMark"
 
 const PIPELINE_STAGES = [
   { id: 'applied', title: 'Applied', color: 'bg-blue-100 border-blue-200' },
@@ -494,7 +495,7 @@ export function PipelineBoard({
                     {/* Candidate Info */}
                     <div className="flex items-center gap-3">
                       <Avatar className="h-14 w-14 ring-2 ring-gray-100 shadow-sm">
-                        <AvatarFallback className="bg-gradient-to-br from-blue-500 to-purple-600 text-white font-semibold text-lg">
+                        <AvatarFallback className="bg-blue-600 text-white font-semibold text-lg">
                                       {getInitials(applicant?.candidate?.firstName || '', applicant?.candidate?.lastName || '')}
                                     </AvatarFallback>
                                   </Avatar>
@@ -770,7 +771,7 @@ export function PipelineBoard({
                     {loadingInterviews[applicant.candidate._id] && (
                       <div className="mt-4 pt-4 border-t border-gray-100">
                         <div className="flex items-center gap-2">
-                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-600"></div>
+                          <BusyMark className="h-4 w-4 text-primary" />
                           <span className="text-sm text-gray-500">Loading interviews...</span>
                         </div>
                       </div>
@@ -1006,11 +1007,11 @@ export function PipelineBoard({
           {selectedApplicant && (
             <div className="space-y-8">
               {/* Header Section with Avatar and Basic Info */}
-              <div className="bg-gradient-to-r from-blue-50 to-purple-50 rounded-2xl p-6">
+              <div className="bg-blue-50 rounded-2xl p-6">
                 <div className="flex flex-col md:flex-row items-center md:items-start gap-6">
                   <div className="flex-shrink-0">
                     <Avatar className="h-32 w-32 ring-4 ring-white shadow-2xl">
-                      <AvatarFallback className="bg-gradient-to-br from-blue-500 to-purple-600 text-white font-bold text-4xl">
+                      <AvatarFallback className="bg-blue-600 text-white font-bold text-4xl">
                         {getInitials(selectedApplicant?.candidate?.firstName || '', selectedApplicant?.candidate?.lastName || '')}
                       </AvatarFallback>
                     </Avatar>
@@ -1043,7 +1044,7 @@ export function PipelineBoard({
               {/* Main Content Grid */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                 {/* Contact Information Card */}
-                <Card className="p-6 shadow-lg border-0 bg-gradient-to-br from-white to-gray-50">
+                <Card className="p-6 shadow-lg border-0 bg-white">
                   <CardHeader className="pb-4">
                     <CardTitle className="flex items-center gap-2 text-lg font-semibold text-gray-800">
                       <Mail className="h-5 w-5 text-blue-500" />
@@ -1083,7 +1084,7 @@ export function PipelineBoard({
                 </Card>
                 
                 {/* Pipeline Status Card */}
-                <Card className="p-6 shadow-lg border-0 bg-gradient-to-br from-white to-gray-50">
+                <Card className="p-6 shadow-lg border-0 bg-white">
                   <CardHeader className="pb-4">
                     <CardTitle className="flex items-center gap-2 text-lg font-semibold text-gray-800">
                       <User className="h-5 w-5 text-purple-500" />
@@ -1103,7 +1104,7 @@ export function PipelineBoard({
                         <div className="flex items-center gap-3">
                           <div className="flex-1 bg-gray-200 rounded-full h-3">
                             <div 
-                              className="bg-gradient-to-r from-yellow-400 to-yellow-600 h-3 rounded-full transition-all duration-300"
+                              className="bg-yellow-400 h-3 rounded-full transition-all duration-300"
                               style={{ width: `${selectedApplicant.score}%` }}
                             ></div>
                           </div>
@@ -1127,7 +1128,7 @@ export function PipelineBoard({
               
               {/* Interview History Card */}
               {candidateInterviews[selectedApplicant.candidate._id] && candidateInterviews[selectedApplicant.candidate._id].length > 0 && (
-                <Card className="p-6 shadow-lg border-0 bg-gradient-to-br from-white to-gray-50">
+                <Card className="p-6 shadow-lg border-0 bg-white">
                   <CardHeader className="pb-4">
                     <CardTitle className="flex items-center gap-2 text-lg font-semibold text-gray-800">
                       <Calendar className="h-5 w-5 text-orange-500" />
@@ -1228,7 +1229,7 @@ export function PipelineBoard({
 
               {/* Interview Feedback Inline */}
               {candidateInterviews[selectedApplicant.candidate._id] && candidateInterviews[selectedApplicant.candidate._id].length > 0 && (
-                <Card className="p-6 shadow-lg border-0 bg-gradient-to-br from-white to-gray-50">
+                <Card className="p-6 shadow-lg border-0 bg-white">
                   <CardHeader className="pb-4">
                     <CardTitle className="flex items-center justify-between gap-2 text-lg font-semibold text-gray-800">
                       <span className="flex items-center gap-2">
@@ -1264,7 +1265,7 @@ export function PipelineBoard({
               
               {/* Notes Section */}
               {selectedApplicant.notes && (
-                <Card className="p-6 shadow-lg border-0 bg-gradient-to-br from-white to-gray-50">
+                <Card className="p-6 shadow-lg border-0 bg-white">
                   <CardHeader className="pb-4">
                     <CardTitle className="flex items-center gap-2 text-lg font-semibold text-gray-800">
                       <FileText className="h-5 w-5 text-indigo-500" />
@@ -1281,7 +1282,7 @@ export function PipelineBoard({
 
               {/* Recent Activity Timeline */}
               {selectedApplicant.statusHistory && selectedApplicant.statusHistory.length > 0 && (
-                <Card className="p-6 shadow-lg border-0 bg-gradient-to-br from-white to-gray-50">
+                <Card className="p-6 shadow-lg border-0 bg-white">
                   <CardHeader className="pb-4">
                     <CardTitle className="flex items-center gap-2 text-lg font-semibold text-gray-800">
                       <Calendar className="h-5 w-5 text-teal-500" />
@@ -1333,7 +1334,7 @@ export function PipelineBoard({
                   window.open(`/candidates/${selectedApplicant.candidate._id}?from=job-pipeline&jobId=${jobId}`, '_blank')
                 }
               }}
-              className="px-6 bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white"
+              className="px-6 bg-blue-600 hover:bg-blue-700 text-white"
             >
               View Full Profile
             </Button>

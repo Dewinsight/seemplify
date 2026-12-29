@@ -1,6 +1,7 @@
 import type { Config } from "tailwindcss"
 
 const config = {
+  presets: [require("./design-system/tailwind-preset.cjs")],
   content: [
     "./app/**/*.{ts,tsx}",
     "./components/**/*.{ts,tsx}",

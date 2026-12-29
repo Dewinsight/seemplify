@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, Check, ClipboardList, Download, FileSignature, Loader2, PenLine } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ClipboardList, Download, FileSignature, PenLine } from "@/components/SeemplifyIcons";
 import { toast } from "sonner";
 import { EmptyState, ProgressRail, StatusPill } from "@/components/candidate-portal/candidate-ui";
 import { useCandidateBrand } from "@/lib/candidate-portal/use-candidate-brand";
 import { getMySigningEnvelope, type MySigningDocument, type MySigningEnvelope } from "@/services/onboardingService";
+import { BusyMark } from "@/components/BusyMark";
 
 function signerQuery(signerKey?: string) {
   return signerKey ? `?signer=${encodeURIComponent(signerKey)}` : "";
@@ -84,7 +85,7 @@ export default function MyDocumentPacketPage() {
   const canSign = Boolean(envelope?.canSign && envelope.signer.role === "internal");
 
   return (
-    <main className={`min-h-[calc(100vh-76px)] bg-gradient-to-br ${brand.softGradientClass}`}>
+    <main className={`min-h-[calc(100vh-76px)] ${brand.softGradientClass}`}>
       <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
         <Link href="/my-documents" className="inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4" />
@@ -93,7 +94,7 @@ export default function MyDocumentPacketPage() {
 
         {loading && (
           <div className="mt-5 rounded-md border border-border bg-white p-5 text-sm text-muted-foreground shadow-sm">
-            <Loader2 className={`mr-2 inline h-4 w-4 animate-spin ${brand.accentTextClass}`} />
+            <BusyMark className={`mr-2 inline h-4 w-4 ${brand.accentTextClass}`} />
             Loading packet...
           </div>
         )}

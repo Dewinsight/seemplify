@@ -21,8 +21,9 @@ import {
   SelectValue 
 } from "@/components/ui/select";
 import { useToast } from "@/components/ui/use-toast";
-import { Loader2, Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from '@/components/SeemplifyIcons';
 import { apiRequest } from "@/services/apiConfig";
+import { BusyMark } from '@/components/BusyMark';
 
 interface PlanLimit {
   memberLimit: number | string | null | undefined;       // For organization plans
@@ -765,7 +766,7 @@ export default function PlanFormModal({ isOpen, onClose, plan, onSuccess }: Plan
             Cancel
           </Button>
           <Button onClick={handleSubmit} disabled={loading} className="order-1 sm:order-2">
-            {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {loading && <BusyMark className="mr-2 h-4 w-4" />}
             {plan?._id ? 'Update Plan' : 'Create Plan'}
           </Button>
         </DialogFooter>

@@ -364,6 +364,21 @@ const CandidateSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Department',
   },
+  // The offer decides when a candidate becomes a new hire and may be onboarded.
+  offer: {
+    status: { type: String, enum: ['none', 'sent', 'accepted', 'declined'], default: 'none' },
+    sentAt: Date,
+    decidedAt: Date,
+    startDate: Date,
+    recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  },
+  // Set when onboarding ends: from then on the person is an employee, and this
+  // record is their recruitment history.
+  employment: {
+    idpAccountId: String,
+    onboarding: { type: mongoose.Schema.Types.ObjectId, ref: 'CandidateOnboarding' },
+    activatedAt: Date,
+  },
   hireDate: {
     type: Date,
   },
@@ -394,6 +409,11 @@ CandidateSchema.index({ organization: 1 });
 CandidateSchema.index({ organization: 1, status: 1 });
 CandidateSchema.index({ organization: 1, createdAt: -1 });
 CandidateSchema.index({ organization: 1, email: 1 });
+// Finds words inside CVs. Mongo reads a document's "language" field unless told otherwise.
+CandidateSchema.index(
+  { organization: 1, resumeText: 'text', coverLetter: 'text' },
+  { name: 'candidate_cv_words', language_override: 'textIndexLanguage' }
+);
 CandidateSchema.index(
   { organization: 1, jobAppliedFor: 1, publicApplicationKey: 1 },
   {

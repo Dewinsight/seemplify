@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Calendar, Clock, MapPin, Video, Phone, Users, AlertCircle, AlertTriangle, CheckCircle, RefreshCw, UserCheck, ExternalLink, X, Plus, Mail, UserPlus, Trash2, Copy, ChevronUp, ChevronDown, Loader2, MessageCircle } from 'lucide-react';
+import { Calendar, Clock, MapPin, Video, Phone, Users, AlertCircle, AlertTriangle, CheckCircle, RefreshCw, UserCheck, ExternalLink, X, Plus, Mail, UserPlus, Trash2, Copy, ChevronUp, ChevronDown, MessageCircle } from '@/components/SeemplifyIcons';
 import { InterviewQuestionSelector } from './interview-question-selector';
 import { Button } from './button';
 import { Input } from './input';
@@ -26,10 +26,11 @@ import { toast } from 'sonner';
 import { useUser } from '@/context/UserContext';
 import { useOrganization } from '@/context/OrganizationContext';
 import { getAllCandidates } from '@/services/candidateService';
-import { getAllJobs } from '@/services/jobService';
+import { getJobSummaries, type JobSummary } from '@/services/jobService';
 import { useJobWorkspace } from '@/hooks/use-job-workspace';
 import { getDefaultEmailTemplate } from '@/lib/emailTemplatePresets';
 import { resolveEmailPreviewOrganizationName } from '@/lib/emailOrganizationContext';
+import { BusyMark } from '@/components/BusyMark';
 
 interface InterviewSchedulerProps {
   candidateId: string;
@@ -172,7 +173,7 @@ export function InterviewScheduler({
   
   // System candidates and jobs
   const [systemCandidates, setSystemCandidates] = useState<any[]>([]);
-  const [systemJobs, setSystemJobs] = useState<any[]>([]);
+  const [systemJobs, setSystemJobs] = useState<JobSummary[]>([]);
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<Set<string>>(new Set());
   const [selectedJobId, setSelectedJobId] = useState('');
@@ -347,7 +348,7 @@ export function InterviewScheduler({
 
   const loadSystemJobs = async () => {
     try {
-      const jobs = await getAllJobs({ workflowType: workspace.workflowType });
+      const jobs = await getJobSummaries(workspace.workflowType);
       setSystemJobs(jobs);
       // Set default job if provided
       if (jobId) {
@@ -1919,7 +1920,7 @@ export function InterviewScheduler({
                     >
                       {isVerifying ? (
                         <>
-                          <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                          <BusyMark className="mr-2 h-4 w-4" />
                           Verifying...
                         </>
                       ) : (
@@ -1939,7 +1940,7 @@ export function InterviewScheduler({
                   >
                     {isConnecting ? (
                       <>
-                        <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                        <BusyMark className="mr-2 h-4 w-4" />
                         Connecting...
                       </>
                     ) : (
@@ -1989,7 +1990,7 @@ export function InterviewScheduler({
                   >
                     {isConnecting ? (
                       <>
-                        <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                        <BusyMark className="mr-2 h-4 w-4" />
                         Connecting...
                       </>
                     ) : (
@@ -2348,7 +2349,7 @@ export function InterviewScheduler({
           >
             {isScheduling ? (
               <>
-                <Clock className="mr-2 h-4 w-4 animate-spin" />
+                <BusyMark className="mr-2 h-4 w-4" />
                 Scheduling...
               </>
             ) : (
@@ -2392,9 +2393,7 @@ export function InterviewScheduler({
               <div className="bg-orange-50 border border-orange-200 rounded-lg p-4">
                 <div className="flex items-start gap-3">
                   <div className="flex-shrink-0">
-                    <svg className="h-5 w-5 text-orange-600 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
-                      <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
-                    </svg>
+                    <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph h-5 w-5 text-orange-600 mt-0.5"><path fillRule="evenodd" d="M21.91 17.51L13.91 3.51A2.2 2.2 0 0 0 13.09 2.69A2.2 2.2 0 0 0 10.09 3.51L2.09 17.51A2.2 2.2 0 0 0 1.8 18.6A2.2 2.2 0 0 0 4 20.8L20 20.8A2.2 2.2 0 0 0 21.09 20.51A2.2 2.2 0 0 0 21.91 17.51ZM13.1 13.2L13.1 9.2A1.1 1.1 0 0 0 12 8.1A1.1 1.1 0 0 0 10.9 9.2L10.9 13.2A1.1 1.1 0 0 0 12 14.3A1.1 1.1 0 0 0 13.1 13.2ZM13.1 16.9L13.1 16.8A1.1 1.1 0 0 0 12 15.7A1.1 1.1 0 0 0 10.9 16.8L10.9 16.9A1.1 1.1 0 0 0 12 18A1.1 1.1 0 0 0 13.1 16.9Z" /></svg>
                   </div>
                   <div>
                     <h4 className="text-sm font-medium text-orange-800 mb-1">Beta Feature</h4>
@@ -2423,7 +2422,7 @@ export function InterviewScheduler({
                       >
                         {isConnecting ? (
                           <>
-                            <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                            <BusyMark className="mr-2 h-4 w-4" />
                             Connecting...
                           </>
                         ) : (
@@ -2475,7 +2474,7 @@ export function InterviewScheduler({
                       >
                         {isConnecting ? (
                           <>
-                            <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                            <BusyMark className="mr-2 h-4 w-4" />
                             Reconnecting...
                           </>
                         ) : (
@@ -2526,7 +2525,7 @@ export function InterviewScheduler({
                       >
                         {isConnecting ? (
                           <>
-                            <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                            <BusyMark className="mr-2 h-4 w-4" />
                             Connecting...
                           </>
                         ) : (
@@ -2951,7 +2950,7 @@ export function InterviewScheduler({
                 >
                   {isScheduling ? (
                     <>
-                      <Clock className="mr-2 h-4 w-4 animate-spin" />
+                      <BusyMark className="mr-2 h-4 w-4" />
                       Scheduling Session...
                     </>
                   ) : (
@@ -3042,7 +3041,7 @@ export function InterviewScheduler({
                     <ScrollArea className="h-[30vh] sm:h-[35vh] md:h-[40vh] p-2">
                     {loadingCandidates ? (
                       <div className="flex items-center justify-center py-4">
-                        <Loader2 className="h-6 w-6 animate-spin" />
+                        <BusyMark className="h-6 w-6" />
                       </div>
                     ) : (
                       <div className="space-y-2">
@@ -3135,7 +3134,7 @@ export function InterviewScheduler({
                     <SelectContent className="z-[10002]" style={{ position: 'fixed' }}>
                       {systemJobs.map((job) => (
                         <SelectItem key={job._id} value={job._id}>
-                          {job.title} - {job.department}
+                          {job.department ? `${job.title} - ${job.department.name}` : job.title}
                         </SelectItem>
                       ))}
                     </SelectContent>

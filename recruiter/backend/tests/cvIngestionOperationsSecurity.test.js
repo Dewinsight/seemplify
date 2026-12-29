@@ -645,7 +645,7 @@ test('public application Job commit survives Candidate projection failure and re
     path.join(__dirname, '../controllers/candidateController.js'),
     'utf8'
   );
-  const listSource = fs.readFileSync(path.join(__dirname, '../routes/candidateLists.js'), 'utf8');
+  const listSource = fs.readFileSync(path.join(__dirname, '../services/candidateSearchService.js'), 'utf8');
   assert.match(controllerSource, /publicApplicationCommitState:\s*\{ \$nin: \['provisional', 'committing'\] \}/);
   assert.match(listSource, /publicApplicationCommitState:\s*\{ \$nin: \['provisional', 'committing'\] \}/);
 });

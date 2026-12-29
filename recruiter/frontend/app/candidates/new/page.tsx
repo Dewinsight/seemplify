@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
-import { Upload, FileText, Check, Loader2, RotateCcw, X } from "lucide-react"
+import { Upload, FileText, Check, RotateCcw, X } from "@/components/SeemplifyIcons"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
@@ -32,6 +32,7 @@ import { useCreditError } from "@/hooks/useCreditError"
 import { CreditErrorDialog } from "@/components/ui/credit-error-dialog"
 import { useOrganization } from "@/context/OrganizationContext"
 import { useUser } from "@/context/UserContext"
+import { BusyMark } from "@/components/BusyMark"
 
 const MAX_FILE_SIZE = 5000000 // 5MB
 const ACCEPTED_FILE_TYPES = [
@@ -568,7 +569,7 @@ export default function UploadCVPage() {
                         {(isProcessing || queueContinuesInBackground) && (
                           <div className="mt-4 border-t pt-4">
                             <div className="flex items-center gap-2">
-                              <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                              <BusyMark className="h-4 w-4 text-primary" />
                               <p className="text-sm">
                                 {queueStatus?.state === "waiting_for_chatgpt"
                                   ? "Local CV analysis is offline. Your CV is safely queued."
@@ -648,7 +649,7 @@ export default function UploadCVPage() {
                                 disabled={!failedProcessing.status.retry?.available || isRetrying}
                                 onClick={handleProcessingRetry}
                               >
-                                {isRetrying ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RotateCcw className="mr-2 h-4 w-4" />}
+                                {isRetrying ? <BusyMark className="mr-2 h-4 w-4" /> : <RotateCcw className="mr-2 h-4 w-4" />}
                                 Retry CV processing
                               </Button>
                             </div>
@@ -922,7 +923,7 @@ export default function UploadCVPage() {
                     <Button type="submit" disabled={isSubmitting}>
                       {isSubmitting ? (
                         <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          <BusyMark className="mr-2 h-4 w-4" />
                           {createdCandidateId ? "Updating..." : "Creating..."}
                         </>
                       ) : (

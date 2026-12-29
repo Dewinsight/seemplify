@@ -87,7 +87,7 @@ function mapApprovedPayrollSync(transition, submission) {
     },
     taxInfo: {
       taxId: text(values.get('taxId')),
-      lastUpdated: new Date(),
+      lastUpdated: submission.reviewedAt,
     },
     banking: {
       country: text(values.get('bankCountry')) || 'Other',
@@ -96,8 +96,8 @@ function mapApprovedPayrollSync(transition, submission) {
     dependentsDeclaration: {
       status: declaredStatus === 'none' || declaredDependentsCount === 0 ? 'none' : 'provided',
       count: declaredDependentsCount,
-      confirmedAt: new Date(),
-      lastUpdated: new Date(),
+      confirmedAt: submission.reviewedAt,
+      lastUpdated: submission.reviewedAt,
     },
   };
 }

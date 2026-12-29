@@ -3,7 +3,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { MoreHorizontal, RefreshCw, Trash2, Copy } from "lucide-react"
+import { MoreHorizontal, RefreshCw, Trash2, Copy } from "@/components/SeemplifyIcons"
 import { useToast } from "@/hooks/use-toast"
 
 // Mock data for pending invitations

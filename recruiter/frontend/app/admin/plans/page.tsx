@@ -22,13 +22,22 @@ import {
   SelectValue 
 } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
-import { 
-  Plus, Edit, Trash2, Check, X, 
-  Users, ArrowUpDown, Eye, EyeOff, Loader2, Filter
-} from 'lucide-react';
+import {
+  Plus,
+  Edit,
+  Trash2,
+  Check,
+  X,
+  Users,
+  ArrowUpDown,
+  Eye,
+  EyeOff,
+  Filter,
+} from '@/components/SeemplifyIcons';
 import { apiRequest } from '@/services/apiConfig';
 import PlanFormModal from '@/components/admin/plan-form-modal';
 import PlanDeleteModal from '@/components/admin/plan-delete-modal';
+import { BusyMark } from '@/components/BusyMark';
 
 interface PlanLimit {
   memberLimit: number | string | null | undefined;        // For organization plans
@@ -295,7 +304,7 @@ export default function PlansPage() {
               <CardContent>
                 {loading ? (
                   <div className="flex justify-center py-10">
-                    <Loader2 className="h-8 w-8 text-blue-500 animate-spin" />
+                    <BusyMark className="h-8 w-8 text-blue-500" />
                   </div>
                 ) : error ? (
                   <div className="bg-red-900/20 border border-red-800 text-red-300 p-4 rounded-md">

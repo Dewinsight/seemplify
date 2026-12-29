@@ -13,17 +13,16 @@ import {
   ArrowRight,
   CheckCircle,
   Inbox,
-  Loader2,
   Mail,
   Save,
-  Sparkles,
   Star,
   TestTube,
   Trash2,
   UserCheck,
   UserX,
-  Wand2,
-} from 'lucide-react';
+  Lightbulb,
+  PenLine,
+} from '@/components/SeemplifyIcons';
 import candidateEmailService, { EmailSettings } from '../../services/candidateEmailService';
 import { EmailTemplateDesigner } from '@/components/ui/email-template-designer';
 import { useUser } from '@/context/UserContext';
@@ -37,6 +36,7 @@ import {
   getLegacyCandidateEmailTemplateReplacement,
 } from '@/lib/candidateEmailTemplatePresets';
 import type { CandidateEmailTemplateType } from '@/lib/candidateEmailTemplatePresets';
+import { BusyMark } from '@/components/BusyMark';
 
 interface JobEmailSettingsProps {
   jobId: string;
@@ -563,7 +563,7 @@ export function JobEmailSettings({ jobId, jobTitle, initialTemplate = 'rejection
   if (loading) {
     return (
       <div className="flex items-center justify-center py-10 text-sm text-muted-foreground">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+        <BusyMark className="mr-2 h-5 w-5" />
         {workspace.copy(" Loading candidate email templates... ")}</div>
     );
   }
@@ -658,7 +658,7 @@ export function JobEmailSettings({ jobId, jobTitle, initialTemplate = 'rejection
                 onClick={resetCurrentTemplateToSystemDefault}
                 disabled={saving || (!isActiveTemplateCustomized && !hasUnsavedChanges)}
               >
-                <Wand2 className="mr-2 h-4 w-4" />
+                <PenLine className="mr-2 h-4 w-4" />
                 Restore plain default
               </Button>
               <Button
@@ -666,7 +666,7 @@ export function JobEmailSettings({ jobId, jobTitle, initialTemplate = 'rejection
                 onClick={saveCurrentTemplateToJob}
                 disabled={saving || !hasUnsavedChanges || !activeTemplateContent.trim()}
               >
-                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                {saving ? <BusyMark className="mr-2 h-4 w-4" /> : <Save className="mr-2 h-4 w-4" />}
                 {saving ? 'Saving...' : 'Save email template'}
               </Button>
             </div>
@@ -674,7 +674,7 @@ export function JobEmailSettings({ jobId, jobTitle, initialTemplate = 'rejection
 
           <details className="border-b pb-4">
             <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium">
-              <Sparkles className="h-4 w-4" />
+              <Lightbulb className="h-4 w-4" />
               Reusable templates
             </summary>
             <div className="mt-3 space-y-3">
@@ -753,7 +753,7 @@ export function JobEmailSettings({ jobId, jobTitle, initialTemplate = 'rejection
                 variant="outline"
                 className="h-11 justify-start"
               >
-                {testingEmail ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <TestTube className="mr-2 h-4 w-4" />}
+                {testingEmail ? <BusyMark className="mr-2 h-4 w-4" /> : <TestTube className="mr-2 h-4 w-4" />}
                 {option.label}
               </Button>
             ))}

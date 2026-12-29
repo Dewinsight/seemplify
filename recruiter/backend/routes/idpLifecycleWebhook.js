@@ -1,8 +1,11 @@
 const crypto = require('crypto');
 const express = require('express');
+const mongoose = require('mongoose');
+const Candidate = require('../models/Candidate');
 const Organization = require('../models/Organization');
 const PeopleTransition = require('../models/CandidateOnboarding');
 const OnboardingAuditEvent = require('../models/OnboardingAuditEvent');
+const { completeWhenReady } = require('../services/employeeTransitionService');
 
 const router = express.Router();
 
@@ -29,6 +32,22 @@ router.post('/', async (req, res) => {
   const event = payload.event || req.get('x-idp-event');
   const supported = new Set(['organization.member.added', 'organization.member.deactivated', 'organization.member.reactivated', 'organization.member.updated']);
   if (!supported.has(event)) return res.status(202).json({ accepted: true, ignored: true });
+  // A promotion or transfer that was planned for a later date has been made.
+  if (event === 'organization.member.updated' && data.transitionId && !data.deactivationScheduled) {
+    const change = mongoose.isValidObjectId(data.transitionId) && await PeopleTransition.findOne({
+      _id: data.transitionId,
+      processType: { $in: ['promotion', 'transfer'] },
+      status: 'in_progress',
+      'subject.idpAccountId': { $in: [data.userId, data.idpSubject].filter(Boolean).map(String) }
+    });
+    if (!change) return res.status(202).json({ accepted: true, transitionFound: false });
+    change.identityAction.status = 'completed';
+    change.identityAction.completedAt = new Date(payload.occurredAt || Date.now());
+    change.identityAction.lastError = '';
+    await change.save();
+    await completeWhenReady(change);
+    return res.status(202).json({ accepted: true, transitionId: change._id });
+  }
   if (event === 'organization.member.updated' && !data.deactivationScheduled) return res.status(202).json({ accepted: true, ignored: true });
   if (!payload.eventId || !payload.organizationId || !payload.occurredAt) return res.status(400).json({ error: 'Invalid IDP event envelope' });
 
@@ -66,12 +85,19 @@ router.post('/', async (req, res) => {
     transition.identityAction.idpAccountId = data.userId || transition.identityAction.idpAccountId;
     transition.identityAction.lastError = '';
     if (action === 'provision') transition.status = 'provisioned';
-    if (action === 'deactivate' && ['exit', 'retirement'].includes(transition.processType)) {
+    if (action === 'deactivate' && ['exit', 'retirement'].includes(transition.processType) && !transition.decision?.status) {
       transition.status = 'completed';
       transition.completedAt = new Date(payload.occurredAt);
     }
   }
   await transition.save();
+  if (transition.decision?.status) await completeWhenReady(transition);
+  if (transition.status === 'provisioned' && transition.candidate) {
+    await Candidate.updateOne(
+      { _id: transition.candidate, 'employment.idpAccountId': { $in: [null, ''] } },
+      { $set: { status: 'Hired', employment: { idpAccountId: transition.identityAction.idpAccountId, onboarding: transition._id, activatedAt: new Date(payload.occurredAt) } } }
+    );
+  }
   await OnboardingAuditEvent.create({
     organization: transition.organization,
     onboarding: transition._id,

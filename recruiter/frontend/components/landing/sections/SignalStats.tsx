@@ -13,7 +13,7 @@ const STATS = [
 export default function SignalStats() {
   return (
     <section aria-label="Platform results" className="relative z-10 container mx-auto px-4 pb-8 pt-2 md:pb-14">
-      <div className="grid grid-cols-1 divide-y divide-white/10 rounded-3xl border border-white/10 bg-white/[0.03] backdrop-blur-xl sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      <div className="grid grid-cols-1 divide-y divide-white/10 rounded-3xl border border-white/10 bg-white/[0.03] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         {STATS.map((stat, i) => (
           <motion.div
             key={stat.label}
@@ -28,7 +28,7 @@ export default function SignalStats() {
                 value={stat.value}
                 decimals={stat.decimals}
                 suffix={stat.suffix}
-                className="bg-gradient-to-r from-blue-300 via-purple-300 to-pink-300 bg-clip-text text-transparent"
+                className="text-blue-300"
               />
             </div>
             <div className="mt-2 text-lg font-semibold text-white">{stat.label}</div>

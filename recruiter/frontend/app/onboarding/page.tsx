@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowRight,
@@ -14,7 +15,7 @@ import {
   Search,
   Send,
   ShieldAlert,
-} from "lucide-react";
+} from "@/components/SeemplifyIcons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -27,33 +28,58 @@ import {
   type OnboardingAuditEvent,
   type ProcessType,
 } from "@/services/onboardingService";
+import { EmployeeChangeList } from "@/components/people-transitions/employee-change-list";
+import { LoadingLine, Notice } from "@/components/people-transitions/parts";
+import { useTransitionAccess } from "@/components/people-transitions/use-transition-access";
+import { PROCESS_LABELS } from "@/services/employeeTransitionService";
 import { toast } from "sonner";
 
 const processOptions: Array<{ value: ProcessType | "all"; label: string }> = [
   { value: "all", label: "All transitions" },
   { value: "onboarding", label: "Onboarding" },
+  { value: "promotion", label: "Promotions" },
+  { value: "transfer", label: "Transfers" },
   { value: "exit", label: "Exits" },
   { value: "retirement", label: "Retirement" },
 ];
 
 function candidateName(transition: CandidateOnboarding) {
+  if (transition.subject?.name) return transition.subject.name;
   const candidate = transition.candidate || {};
-  return `${candidate.firstName || ""} ${candidate.lastName || ""}`.trim() || candidate.email || "Candidate";
+  return `${candidate.firstName || ""} ${candidate.lastName || ""}`.trim() || candidate.email || "New hire";
 }
 
 function processLabel(transition: CandidateOnboarding) {
-  if (transition.processType === "exit") return "Exit";
-  if (transition.processType === "retirement") return "Retirement";
-  return "Onboarding";
+  return PROCESS_LABELS[transition.processType || "onboarding"] || "Onboarding";
 }
 
 function formatEventAction(action: string) {
   return action
     .replace(/_/g, " ")
-    .replace(/\b\w/g, (character) => character.toUpperCase());
+    .replace(/^\w/, (character) => character.toUpperCase());
 }
 
-export default function OnboardingDashboardPage() {
+/** HR runs the whole workspace. A line manager sees the requests they made. Everyone else goes to their own documents. */
+export default function PeopleTransitionsHome() {
+  const { access, error } = useTransitionAccess();
+  const router = useRouter();
+  const ownDocumentsOnly = Boolean(access && !access.canManage && !access.canRequest);
+
+  useEffect(() => {
+    if (ownDocumentsOnly) router.replace("/my-documents");
+  }, [ownDocumentsOnly, router]);
+
+  if (access?.canManage) return <HrTransitionsHome />;
+  return (
+    <div className="mx-auto max-w-5xl px-4 py-6 lg:px-8">
+      {error ? <Notice tone="danger">{error}</Notice>
+        : !access || ownDocumentsOnly ? <LoadingLine>Loading people transitions</LoadingLine>
+        : <EmployeeChangeList />}
+    </div>
+  );
+}
+
+function HrTransitionsHome() {
   const [records, setRecords] = useState<CandidateOnboarding[]>([]);
   const [events, setEvents] = useState<OnboardingAuditEvent[]>([]);
   const [dashboard, setDashboard] = useState<Awaited<ReturnType<typeof getOnboardingDashboard>> | null>(null);
@@ -91,8 +117,8 @@ export default function OnboardingDashboardPage() {
   }, [search, processType]);
 
   const stats = useMemo(() => {
-    const active = records.filter((record) => ["pending", "in_progress"].includes(record.status)).length;
-    const completed = records.filter((record) => record.status === "completed").length;
+    const active = records.filter((record) => ["awaiting_approval", "pending", "in_progress", "ready_to_provision", "failed"].includes(record.status)).length;
+    const completed = records.filter((record) => ["completed", "provisioned"].includes(record.status)).length;
     const sentPackets = records.reduce(
       (count, record) => count + (record.envelopes || []).filter((envelope) =>
         ["sent", "viewed", "partially_signed"].includes(envelope.status)
@@ -119,7 +145,7 @@ export default function OnboardingDashboardPage() {
       iconClass: "text-amber-600 dark:text-amber-400",
     },
     {
-      label: "Candidate forms to review",
+      label: "New hire forms to review",
       detail: "Submitted information awaiting verification",
       value: dashboard?.formReviews || 0,
       icon: FileCheck2,
@@ -151,10 +177,9 @@ export default function OnboardingDashboardPage() {
       <div className="mx-auto max-w-screen-2xl px-4 py-6 lg:px-8">
         <header className="pt-dashboard__header flex flex-col gap-4 border-b border-gray-200 pb-6 dark:border-gray-800 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <div className="pt-dashboard__eyebrow">People operations workspace</div>
-            <h1 className="text-2xl font-semibold tracking-tight">People Transitions</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">People transitions</h1>
             <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-              Manage onboarding, exits, retirement, documents, signatures, and employee handoffs.
+              Bring new hires in, and handle promotions, transfers, exits and retirements.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -229,7 +254,7 @@ export default function OnboardingDashboardPage() {
             <div className="flex flex-col gap-3 border-b border-gray-200 p-4 dark:border-gray-800 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h2 className="font-semibold">Transition records</h2>
-                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Open a workspace to manage its forms, packets, and handoff.</p>
+                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Open one to see its steps, forms and documents.</p>
               </div>
               <div className="relative sm:w-72">
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
@@ -262,7 +287,7 @@ export default function OnboardingDashboardPage() {
                     <TableRow key={record._id}>
                       <TableCell>
                         <div className="font-medium">{candidateName(record)}</div>
-                        <div className="text-xs text-gray-500">{record.candidate?.email}</div>
+                        <div className="text-xs text-gray-500">{record.subject?.email || record.candidate?.email}</div>
                       </TableCell>
                       <TableCell>{processLabel(record)}</TableCell>
                       <TableCell><OnboardingStatusBadge status={record.status} /></TableCell>
@@ -270,7 +295,7 @@ export default function OnboardingDashboardPage() {
                       <TableCell>{new Date(record.createdAt).toLocaleDateString()}</TableCell>
                       <TableCell className="text-right">
                         <Button asChild size="sm" variant="outline">
-                          <Link href={`/people-transitions/${record._id}`}>Open</Link>
+                          <Link href={record.decision?.status ? `/people-transitions/changes/${record._id}` : `/people-transitions/${record._id}`}>Open</Link>
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -314,7 +339,7 @@ export default function OnboardingDashboardPage() {
                   <div key={event._id} className="border-b border-gray-200 pb-4 last:border-0 last:pb-0 dark:border-gray-800">
                     <div className="text-sm font-medium">{formatEventAction(event.action)}</div>
                     <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                      {event.actorEmail || event.actorType} · {new Date(event.createdAt).toLocaleString()}
+                      {event.actorName || event.actorEmail || event.actorType} · {new Date(event.createdAt).toLocaleString()}
                     </div>
                   </div>
                 ))}

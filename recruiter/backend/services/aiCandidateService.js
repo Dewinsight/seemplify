@@ -3,6 +3,7 @@
 // and embedding services for candidate-related operations.
 
 const Candidate = require('../models/Candidate');
+const { candidateSearchConditions } = require('./candidateSearchService');
 const embeddingService = require('./embeddingService');
 const AIModelService = require('./aiModelService');
 
@@ -126,18 +127,8 @@ class AiCandidateService {
         
         const searchFilters = { ...filters };
         
-        // Create regex pattern for flexible matching
-        const regex = new RegExp(query.split(' ').join('|'), 'i');
-        
-        searchFilters.$or = [
-            { firstName: regex },
-            { lastName: regex },
-            { position: regex },
-            { skills: regex },
-            { education: regex },
-            { location: regex },
-            { resumeText: regex }
-        ];
+        const conditions = await candidateSearchConditions(filters.organization, query);
+        if (conditions) searchFilters.$or = conditions;
 
         const candidates = await Candidate.find(searchFilters).limit(limit);
         

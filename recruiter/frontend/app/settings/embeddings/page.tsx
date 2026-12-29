@@ -8,18 +8,17 @@ import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Separator } from '@/components/ui/separator';
-import { 
-  AlertCircle, 
-  CheckCircle2, 
-  Clock, 
-  Database, 
-  RefreshCw, 
-  Users, 
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Database,
+  RefreshCw,
+  Users,
   Briefcase,
-  Loader2,
   AlertTriangle,
-  Info
-} from 'lucide-react';
+  Info,
+} from '@/components/SeemplifyIcons';
 import { 
   getEmbeddingStatus, 
   reEmbedAllJobs, 
@@ -28,6 +27,7 @@ import {
   type EmbeddingStatus,
   type ReEmbeddingResult 
 } from '@/services/embeddingService';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function EmbeddingManagementPage() {
   const [status, setStatus] = useState<EmbeddingStatus | null>(null);
@@ -99,7 +99,7 @@ export default function EmbeddingManagementPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100">
+    <div className="min-h-screen bg-slate-50">
       <div className="container mx-auto px-4 py-8">
         <div className="max-w-6xl mx-auto">
           {/* Header */}
@@ -164,7 +164,7 @@ export default function EmbeddingManagementPage() {
             <TabsContent value="overview" className="space-y-6">
               {loading ? (
                 <div className="flex items-center justify-center py-12">
-                  <Loader2 className="h-8 w-8 animate-spin" />
+                  <BusyMark className="h-8 w-8" />
                   <span className="ml-2">Loading embedding status...</span>
                 </div>
               ) : status ? (
@@ -336,7 +336,7 @@ export default function EmbeddingManagementPage() {
                       >
                         {reEmbedding === 'jobs' ? (
                           <>
-                            <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                            <BusyMark className="h-4 w-4 mr-2" />
                             Re-embedding Jobs...
                           </>
                         ) : (
@@ -370,7 +370,7 @@ export default function EmbeddingManagementPage() {
                     >
                       {reEmbedding === 'candidates' ? (
                         <>
-                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                          <BusyMark className="h-4 w-4 mr-2" />
                           Re-embedding Candidates...
                         </>
                       ) : (
@@ -411,7 +411,7 @@ export default function EmbeddingManagementPage() {
                     >
                       {reEmbedding === 'all' ? (
                         <>
-                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                          <BusyMark className="h-4 w-4 mr-2" />
                           Re-embedding Everything...
                         </>
                       ) : (
@@ -441,7 +441,7 @@ export default function EmbeddingManagementPage() {
                     >
                       {loading ? (
                         <>
-                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                          <BusyMark className="h-4 w-4 mr-2" />
                           Refreshing...
                         </>
                       ) : (

@@ -1,5 +1,6 @@
 'use client';
 
+import { ProductMark } from '@/components/ProductMark';
 import Link from "next/link";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
@@ -48,6 +49,7 @@ export const DynamicLogo = ({
 
   const LogoContent = () => (
     <div className="flex items-center gap-3">
+      {brand.id === 'smarthr' ? <ProductMark size={selectedSize.imgHeight} /> : (
       <div className="relative">
         {brand.useImageLogo && brand.logo ? (
           <Image
@@ -61,7 +63,7 @@ export const DynamicLogo = ({
         ) : (
           <div
             className={cn(
-              `bg-gradient-to-br ${brand.gradient} rounded-xl flex items-center justify-center shadow-xl transition-all duration-300`,
+              `${brand.gradient} rounded-xl flex items-center justify-center shadow-xl transition-all duration-300`,
               selectedSize.container
             )}
           >
@@ -79,6 +81,7 @@ export const DynamicLogo = ({
           ></div>
         )}
       </div>
+      )}
       <div>
         <span className={cn("font-heading font-bold text-white", selectedSize.nameText)}>
           {brand.name}
@@ -135,11 +138,15 @@ export const DynamicLogoIcon = ({
     );
   }
 
+  if (brand.id === 'smarthr') {
+    return <ProductMark size={selectedSize.imgHeight} className={className} />;
+  }
+
   return (
     <div className={cn("relative", className)}>
       <div
         className={cn(
-          `bg-gradient-to-br ${brand.gradient} rounded-xl flex items-center justify-center shadow-xl transition-all duration-300`,
+          `${brand.gradient} rounded-xl flex items-center justify-center shadow-xl transition-all duration-300`,
           selectedSize.container
         )}
       >

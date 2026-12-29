@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Calendar, MapPin, Video, Phone, Users, Mail, AlertCircle, ChevronLeft, Loader2, Bot } from 'lucide-react';
+import { Calendar, MapPin, Video, Phone, Users, Mail, AlertCircle, ChevronLeft, Bot } from '@/components/SeemplifyIcons';
 import { Button } from '../button';
 import { Card, CardContent } from '../card';
 import { Badge } from '../badge';
@@ -10,6 +10,7 @@ import { Checkbox } from '../checkbox';
 import { Label } from '../label';
 import { InterviewSchedulerData } from '../multi-step-interview-scheduler';
 import { format } from 'date-fns';
+import { BusyMark } from '@/components/BusyMark';
 
 interface MultiCandidateReviewStepProps {
   data: InterviewSchedulerData;
@@ -299,7 +300,7 @@ export function MultiCandidateReviewStep({
         >
           {isLoading ? (
             <>
-              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              <BusyMark className="h-4 w-4 mr-2" />
               Scheduling...
             </>
           ) : (

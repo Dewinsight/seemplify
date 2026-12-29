@@ -376,6 +376,9 @@ const JobSchema = new mongoose.Schema({
     }]
   },
 
+  // The approved hiring request this job came from, if any.
+  hiringRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'HiringRequest' },
+
   // Metadata
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,
@@ -583,6 +586,8 @@ JobSchema.index(
     name: 'uniq_public_application_processing_job'
   }
 );
+// One request opens one job, however often the button is pressed.
+JobSchema.index({ hiringRequest: 1 }, { unique: true, partialFilterExpression: { hiringRequest: { $type: 'objectId' } } });
 JobSchema.index({ status: 1 });
 JobSchema.index({ department: 1 });
 JobSchema.index({ location: 1 });

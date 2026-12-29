@@ -7,18 +7,18 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Separator } from '@/components/ui/separator';
 import { toast } from 'sonner';
-import { 
-  Mail, 
-  Building2, 
-  Clock, 
-  CheckCircle2, 
-  XCircle, 
+import {
+  Mail,
+  Building2,
+  Clock,
+  CheckCircle2,
+  XCircle,
   User,
   Shield,
   UserCheck,
   Eye,
-  Crown
-} from 'lucide-react';
+  Crown,
+} from '@/components/SeemplifyIcons';
 import organizationService from '@/services/organizationService';
 import { useOrganization } from '@/context/OrganizationContext';
 import { getIdpBaseUrl } from '@/utils/env';
@@ -239,7 +239,7 @@ const InvitationsPage = () => {
                 <div className="flex items-start justify-between">
                   <div className="flex items-start space-x-4">
                     <Avatar className="w-12 h-12">
-                      <AvatarFallback className="bg-gradient-to-br from-blue-500 to-purple-600 text-white">
+                      <AvatarFallback className="bg-blue-600 text-white">
                         <Building2 className="w-6 h-6" />
                       </AvatarFallback>
                     </Avatar>

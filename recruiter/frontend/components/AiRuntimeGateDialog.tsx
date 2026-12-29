@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { usePathname, useRouter } from "next/navigation"
-import { AlertCircle, Loader2 } from "lucide-react"
+import { AlertCircle } from "@/components/SeemplifyIcons"
 import { OpenAILogo } from "@/components/ui/openai-logo"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { setAiRuntimeGateHandler, type AiRuntimeGateError } from "@/utils/aiRuntimeGateHandler"
 import { aiAccountService, type AiRuntimeAccount } from "@/services/aiAccountService"
+import { BusyMark } from "@/components/BusyMark"
 
 const REOPEN_COOLDOWN_MS = 60_000
 
@@ -54,7 +55,7 @@ export function AiRuntimeGateDialog() {
         </DialogHeader>
         {loading ? (
           <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground" role="status">
-            <Loader2 className="h-4 w-4 animate-spin" />Checking your ChatGPT connection…
+            <BusyMark className="h-4 w-4" />Checking your ChatGPT connection…
           </div>
         ) : (
           <div className="flex gap-3 rounded-lg border p-4">

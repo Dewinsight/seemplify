@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, CheckCircle2, Download, FileSignature, Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, Download, FileSignature } from "@/components/SeemplifyIcons";
 import { toast } from "sonner";
 import { StatusPill } from "@/components/candidate-portal/candidate-ui";
 import { useCandidateBrand } from "@/lib/candidate-portal/use-candidate-brand";
 import { getMySigningEnvelope, type MySigningDocument, type MySigningEnvelope } from "@/services/onboardingService";
+import { BusyMark } from "@/components/BusyMark";
 
 function signerQuery(signerKey?: string) {
   return signerKey ? `?signer=${encodeURIComponent(signerKey)}` : "";
@@ -88,11 +89,11 @@ export default function MyDocumentCompletePage() {
         : "Your signature has been recorded. The packet may still require another signer before the final PDF is available.";
 
   return (
-    <main className={`min-h-[calc(100vh-76px)] bg-gradient-to-br ${brand.softGradientClass}`}>
+    <main className={`min-h-[calc(100vh-76px)] ${brand.softGradientClass}`}>
       <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
         {loading && (
           <div className="rounded-md border border-slate-200 bg-white p-6 text-center text-sm text-slate-600 shadow-sm">
-            <Loader2 className={`mr-2 inline h-4 w-4 animate-spin ${brand.accentTextClass}`} />
+            <BusyMark className={`mr-2 inline h-4 w-4 ${brand.accentTextClass}`} />
             Checking document status...
           </div>
         )}

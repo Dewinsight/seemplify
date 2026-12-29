@@ -4,7 +4,7 @@ import React from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Settings, CreditCard, Building2, Bell, Mail, Coins, DollarSign, Bot } from "lucide-react"
+import { Settings, CreditCard, Building2, Bell, Mail, Coins, DollarSign, Bot } from "@/components/SeemplifyIcons"
 
 
 // Navigation items with icon components and short names

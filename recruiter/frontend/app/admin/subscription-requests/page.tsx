@@ -14,17 +14,17 @@ import {
   Check,
   X,
   FileText,
-  Loader2,
   AlertCircle,
   Filter,
   Search,
   RefreshCw,
   User,
-  Building2
-} from "lucide-react";
+  Building2,
+} from "@/components/SeemplifyIcons";
 import { apiRequest } from "@/services/apiConfig";
 import { getAuthToken } from "@/services/authService";
 import { SubscriptionRequestManageModal } from "@/components/admin/subscription-request-manage-modal";
+import { BusyMark } from "@/components/BusyMark";
 
 interface SubscriptionRequest {
   _id: string;
@@ -215,7 +215,7 @@ export default function AdminSubscriptionRequestsPage() {
         <CardContent>
           {loading ? (
             <div className="flex justify-center items-center py-12">
-              <Loader2 className="h-8 w-8 animate-spin text-white" />
+              <BusyMark className="h-8 w-8 text-white" />
             </div>
           ) : error ? (
             <div className="flex justify-center items-center py-12 text-red-400 gap-2">

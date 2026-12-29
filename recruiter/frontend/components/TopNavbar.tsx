@@ -1,5 +1,6 @@
 "use client";
 
+import { ProductMark as PeopleTransitionsMark } from '@/components/PeopleTransitionsMark';
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -23,7 +24,7 @@ import {
   ListChecks,
   ListTodo,
   BarChart3,
-} from "lucide-react";
+} from "@/components/SeemplifyIcons";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -48,6 +49,8 @@ import OrganizationSwitcher from "@/components/OrganizationSwitcher";
 import { Logo } from "@/components/ui/Logo";
 import NotificationDropdown from "@/components/NotificationDropdown";
 import { OpenAILogo } from "@/components/ui/openai-logo";
+import { useTransitionAccess } from "@/components/people-transitions/use-transition-access";
+import { useRecruiterAccess, type RecruiterArea } from "@/components/use-recruiter-access";
 import { useFeatureFlags } from "@/context/FeatureFlagsContext";
 import type { PlatformFeatureKey } from "@/lib/platformFeatures";
 import { useBrandConfig } from "@/context/BrandContext";
@@ -57,6 +60,10 @@ type NavigationLink = {
   href: string;
   icon: React.ElementType;
   feature?: PlatformFeatureKey;
+  /** Who sees it in People transitions. The server decides who may use it. */
+  needs?: "manage" | "request";
+  /** The part of Recruiter it belongs to. */
+  area?: RecruiterArea;
 };
 
 type NavigationGroup = {
@@ -69,44 +76,45 @@ type NavigationGroup = {
 type NavigationItem = NavigationLink | NavigationGroup;
 
 const recruiterNavigationItems: NavigationItem[] = [
-  { title: "Dashboard", href: "/dashboard", icon: Home },
+  { title: "Dashboard", href: "/dashboard", icon: Home, area: "dashboard" },
   {
     title: "Recruitment",
     icon: Users,
     children: [
-      { title: "Candidates", href: "/candidates", icon: Users },
-      { title: "Jobs", href: "/jobs", icon: Briefcase },
-      { title: "Employee Assessments", href: "/employee-assessments", icon: ClipboardList },
-      { title: "CV Processing", href: "/cv-processing", icon: ListChecks },
-      { title: "AI Interviews", href: "/ai-interviews", icon: Bot, feature: "aiInterviews" },
+      { title: "Hiring needs", href: "/hiring", icon: ClipboardList, area: "hiring" },
+      { title: "Candidates", href: "/candidates", icon: Users, area: "candidates" },
+      { title: "Jobs", href: "/jobs", icon: Briefcase, area: "jobs" },
+      { title: "Employee Assessments", href: "/employee-assessments", icon: ClipboardList, area: "candidates" },
+      { title: "CV Processing", href: "/cv-processing", icon: ListChecks, area: "candidates" },
+      { title: "AI Interviews", href: "/ai-interviews", icon: Bot, feature: "aiInterviews", area: "candidates" },
     ],
   },
-  { title: "Calendar", href: "/calendar", icon: Calendar },
+  { title: "Calendar", href: "/calendar", icon: Calendar, area: "interviews" },
 ];
 
 const peopleTransitionsNavigationItems: NavigationItem[] = [
-  { title: "Dashboard", href: "/people-transitions", icon: Home, feature: "peopleTransitions" },
+  { title: "Dashboard", href: "/people-transitions", icon: Home, feature: "peopleTransitions", needs: "request" },
   {
     title: "Processes",
     icon: GraduationCap,
     feature: "peopleTransitions",
     children: [
-      { title: "Start Process", href: "/people-transitions/new", icon: PlusCircle },
-      { title: "Segments", href: "/people-transitions/segments", icon: ListChecks },
-      { title: "Tasks", href: "/people-transitions/tasks", icon: ListTodo },
+      { title: "Start a process", href: "/people-transitions/new", icon: PlusCircle, needs: "request" },
+      { title: "Segments", href: "/people-transitions/segments", icon: ListChecks, needs: "manage" },
+      { title: "Tasks", href: "/people-transitions/tasks", icon: ListTodo, needs: "manage" },
     ],
   },
   {
-    title: "Documents & Signing",
+    title: "Documents and signing",
     icon: FileSignature,
     feature: "peopleTransitions",
     children: [
-      { title: "Documents", href: "/people-transitions/documents", icon: FileText },
-      { title: "Templates", href: "/people-transitions/templates", icon: ClipboardList },
-      { title: "My Documents", href: "/my-documents", icon: FileSignature },
+      { title: "Documents", href: "/people-transitions/documents", icon: FileText, needs: "manage" },
+      { title: "Templates", href: "/people-transitions/templates", icon: ClipboardList, needs: "manage" },
+      { title: "My documents", href: "/my-documents", icon: FileSignature },
     ],
   },
-  { title: "Analytics", href: "/people-transitions/analytics", icon: BarChart3, feature: "peopleTransitions" },
+  { title: "Analytics", href: "/people-transitions/analytics", icon: BarChart3, feature: "peopleTransitions", needs: "manage" },
 ];
 
 // Directly use the Settings component for the icon
@@ -126,7 +134,7 @@ function isGroupActive(pathname: string | null, item: NavigationGroup) {
 
 const PeopleTransitionsLockup = () => (
   <Link href="/people-transitions" className="people-transitions-lockup" aria-label="Seemplify People Transitions">
-    <img src="/seemplify-wordmark.svg" alt="Seemplify" className="people-transitions-lockup__wordmark" />
+    <PeopleTransitionsMark size={34} />
     <span className="people-transitions-lockup__product">People Transitions</span>
   </Link>
 );
@@ -210,15 +218,20 @@ const TopNavbar = () => {
   const navigationItems = isPeopleTransitionsWorkspace
     ? peopleTransitionsNavigationItems
     : recruiterNavigationItems;
+  const { access } = useTransitionAccess(isPeopleTransitionsWorkspace);
+  const { access: recruiterAccess } = useRecruiterAccess(!isPeopleTransitionsWorkspace);
   const visibleNavigationItems = useMemo<NavigationItem[]>(() =>
     navigationItems.reduce<NavigationItem[]>((items, item) => {
+      const allowed = (link: NavigationLink) => (!link.area || Boolean(recruiterAccess?.[link.area])) &&
+        (!link.needs || Boolean(link.needs === "manage" ? access?.canManage : access?.canRequest));
+      if (!isNavigationGroup(item) && !allowed(item)) return items;
       if (item.feature && !isFeatureEnabled(item.feature)) {
         return items;
       }
 
       if (isNavigationGroup(item)) {
         const children = item.children.filter(
-          (child) => !child.feature || isFeatureEnabled(child.feature)
+          (child) => (!child.feature || isFeatureEnabled(child.feature)) && allowed(child)
         );
         if (children.length > 0) {
           items.push({ ...item, children });
@@ -229,7 +242,7 @@ const TopNavbar = () => {
       items.push(item);
       return items;
     }, []),
-  [isFeatureEnabled, navigationItems]);
+  [access, recruiterAccess, isFeatureEnabled, navigationItems]);
   
   return (
     <header
@@ -340,9 +353,9 @@ const TopNavbar = () => {
                 className="recruiter-nav__profile-trigger btn-sm group"
                 aria-label={`Open profile menu for ${getUserDisplayName()}`}
               >
-                <Avatar className="recruiter-nav__profile-avatar">
+                <Avatar className="recruiter-nav__profile-avatar user-mark">
                   <AvatarImage src={getUserAvatar() || undefined} alt={getUserDisplayName()} />
-                  <AvatarFallback>{user?.profile?.firstName?.[0] || 'U'}</AvatarFallback>
+                  <AvatarFallback className="bg-transparent text-inherit">{user?.profile?.firstName?.[0] || 'U'}</AvatarFallback>
                 </Avatar>
                 <span className="recruiter-nav__profile-copy">
                   <span className="recruiter-nav__profile-name">{getUserDisplayName()}</span>

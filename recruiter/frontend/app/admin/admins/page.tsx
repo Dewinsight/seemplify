@@ -34,17 +34,17 @@ import {
 } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { apiRequest } from '@/services/apiConfig';
-import { 
-  Search, 
-  UserPlus, 
+import {
+  Search,
+  UserPlus,
   Edit,
   Trash2,
   Key,
   UserCog,
   Shield,
   Eye,
-  EyeOff
-} from 'lucide-react';
+  EyeOff,
+} from '@/components/SeemplifyIcons';
 import { format } from 'date-fns';
 
 interface AdminUser {
@@ -299,7 +299,7 @@ export default function AdminManagementPage() {
 
   const getRoleBadgeColor = (role: string) => {
     switch (role) {
-      case 'super_admin': return 'bg-gradient-to-r from-yellow-500 to-orange-500';
+      case 'super_admin': return 'bg-yellow-500';
       case 'admin': return 'bg-blue-500';
       case 'support': return 'bg-green-500';
       default: return 'bg-gray-500';

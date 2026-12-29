@@ -2,7 +2,7 @@
 
 import { FeedbackFormTemplateManager } from '@/components/ui/feedback-form-template-manager';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { MessageSquare } from 'lucide-react';
+import { MessageSquare } from '@/components/SeemplifyIcons';
 
 export default function FeedbackTemplatesPage() {
   return (

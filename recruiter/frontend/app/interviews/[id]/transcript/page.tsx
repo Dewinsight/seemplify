@@ -20,7 +20,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu';
-import { ArrowLeft, Download, Mic, MicOff, RefreshCw, FileText, Calendar, Clock, Users, AlertCircle, Plus, Loader2, ExternalLink, Video, CheckCircle, XCircle, Clock3, Sparkles, AlertTriangle, Search, MessageSquare, Play, Zap, FileCheck, X, Bot, MoreHorizontal } from 'lucide-react';
+import { ArrowLeft, Download, Mic, MicOff, RefreshCw, FileText, Calendar, Clock, Users, AlertCircle, Plus, ExternalLink, Video, CheckCircle, XCircle, Clock3, AlertTriangle, Search, MessageSquare, Play, Zap, FileCheck, X, Bot, MoreHorizontal, Lightbulb } from '@/components/SeemplifyIcons';
 import interviewService from '@/services/interviewService';
 import { toast } from 'sonner';
 import { RealtimeTranscript } from '@/components/ui/realtime-transcript';
@@ -32,6 +32,7 @@ import {
 import { InterviewSummary } from '@/components/ui/interview-summary';
 import { InterviewFeedbackSimple } from '@/components/ui/interview-feedback-simple';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { BusyMark } from '@/components/BusyMark';
 
 const ACTIVE_NOTETAKER_STATUSES = new Set(['joining', 'joined', 'recording', 'processing', 'completed']);
 const TERMINAL_NOTETAKER_STATUSES = new Set(['failed', 'deleted', 'cancelled', 'stopped']);
@@ -221,11 +222,11 @@ function SummaryContent({
             <Button
               onClick={generateComprehensiveReport}
               disabled={generatingReport}
-              className="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white"
+              className="bg-blue-600 hover:bg-blue-700 text-white"
             >
               {generatingReport ? (
                 <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  <BusyMark className="mr-2 h-4 w-4" />
                   Generating Report...
                 </>
               ) : (
@@ -281,7 +282,7 @@ function SummaryContent({
       {/* Comprehensive Report Card */}
       {showReport && reportData && (
         <Card className="mt-6 border-2 border-blue-200">
-          <CardHeader className="bg-gradient-to-r from-blue-50 to-purple-50">
+          <CardHeader className="bg-blue-50">
             <div className="flex items-center justify-between">
               <CardTitle className="text-xl">Comprehensive Interview Report</CardTitle>
               <Badge variant="outline" className="text-sm">
@@ -457,7 +458,7 @@ function ParticipantsContent({ transcript }: { transcript: any }) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {transcript.participants && transcript.participants.length > 0 ? (
             transcript.participants.map((participant: any, index: number) => (
-              <Card key={index} className="border-l-4 border-l-blue-500">
+              <Card key={index}>
                 <CardContent className="pt-6">
                   <div className="space-y-3">
                     <div>
@@ -484,7 +485,7 @@ function ParticipantsContent({ transcript }: { transcript: any }) {
             ))
           ) : speakers.length > 0 ? (
             speakers.map((speaker: string, index: number) => (
-              <Card key={index} className="border-l-4 border-l-blue-500">
+              <Card key={index}>
                 <CardContent className="pt-6">
                   <div className="space-y-3">
                     <div>
@@ -1061,7 +1062,7 @@ export default function TranscriptPage() {
   const getStatusIcon = (status: string) => {
     switch (status) {
       case 'completed': return <CheckCircle className="h-4 w-4" />;
-      case 'processing': return <Loader2 className="h-4 w-4 animate-spin" />;
+      case 'processing': return <BusyMark className="h-4 w-4" />;
       case 'pending': return <Clock3 className="h-4 w-4" />;
       case 'enabled': return <Mic className="h-4 w-4" />;
       case 'recording': return <Mic className="h-4 w-4" />;
@@ -1199,7 +1200,7 @@ export default function TranscriptPage() {
         title: 'Processing recording',
         description: 'Nyla is preparing the transcript and recording.',
         color: 'bg-blue-100 text-blue-800 border-blue-200',
-        icon: Loader2
+        icon: BusyMark
       };
     }
 
@@ -1404,7 +1405,7 @@ export default function TranscriptPage() {
                 >
                   {nylaAction.state === 'joining' ? (
                     <>
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      <BusyMark className="h-4 w-4 mr-2" />
                       {nylaAction.label}
                     </>
                   ) : nylaAction.state === 'ready' ? (
@@ -1432,7 +1433,7 @@ export default function TranscriptPage() {
                   <DropdownMenuContent align="end" className="interview-transcript-menu w-56">
                     {interview?.notetakerEnabled && interview?.notetakerId && !completedTranscript && (
                       <DropdownMenuItem onSelect={() => void fetchCompletedTranscript()} disabled={loadingTranscript}>
-                        {loadingTranscript ? <Loader2 className="animate-spin" /> : <FileText />}
+                        {loadingTranscript ? <BusyMark /> : <FileText />}
                         {loadingTranscript ? 'Checking transcript…' : 'Check for transcript'}
                       </DropdownMenuItem>
                     )}
@@ -1444,7 +1445,7 @@ export default function TranscriptPage() {
                     )}
                     {interview?.notetakerEnabled && !completedTranscript && (
                       <DropdownMenuItem onSelect={() => void handleManualTranscriptSync()} disabled={syncingTranscript}>
-                        {syncingTranscript ? <Loader2 className="animate-spin" /> : <Download />}
+                        {syncingTranscript ? <BusyMark /> : <Download />}
                         {syncingTranscript ? 'Syncing transcript…' : 'Sync transcript'}
                       </DropdownMenuItem>
                     )}
@@ -1458,7 +1459,7 @@ export default function TranscriptPage() {
                       <>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem onSelect={() => void handleForceCompletion()} disabled={forcingCompletion}>
-                          {forcingCompletion ? <Loader2 className="animate-spin" /> : <FileCheck />}
+                          {forcingCompletion ? <BusyMark /> : <FileCheck />}
                           {forcingCompletion ? 'Completing interview…' : 'Mark interview complete'}
                         </DropdownMenuItem>
                       </>
@@ -1579,7 +1580,7 @@ export default function TranscriptPage() {
             <Card className="interview-transcript-card">
               <CardHeader>
                 <CardTitle className="interview-transcript-section-title">
-                  <Sparkles className="h-4 w-4" />
+                  <Lightbulb className="h-4 w-4" />
                   Analysis
                 </CardTitle>
               </CardHeader>
@@ -1686,7 +1687,7 @@ export default function TranscriptPage() {
                     <Card className="interview-transcript-card">
                       <CardContent className="pt-6">
                         <div className="flex items-center gap-3 text-gray-600">
-                          <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
+                          <BusyMark className="h-5 w-5 text-blue-600" />
                           <span className="font-medium">Checking for completed transcript...</span>
                         </div>
                       </CardContent>
@@ -1722,7 +1723,7 @@ export default function TranscriptPage() {
                               >
                                 {syncing ? (
                                   <>
-                                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                                    <BusyMark className="h-4 w-4 mr-2" />
                                     Syncing...
                                   </>
                                 ) : (
@@ -1884,7 +1885,7 @@ export default function TranscriptPage() {
               >
                 {enablingNotetaker ? (
                   <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    <BusyMark className="h-4 w-4 mr-2" />
                     Enabling...
                   </>
                 ) : (
@@ -1943,7 +1944,7 @@ export default function TranscriptPage() {
               >
                 {cancelling ? (
                   <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    <BusyMark className="h-4 w-4 mr-2" />
                     Cancelling...
                   </>
                 ) : (

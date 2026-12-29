@@ -5,11 +5,11 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
-import { 
-  User, 
-  Mail, 
-  Calendar, 
-  Star, 
+import {
+  User,
+  Mail,
+  Calendar,
+  Star,
   MessageSquare,
   Globe,
   FileText,
@@ -18,8 +18,8 @@ import {
   Target,
   BarChart3,
   Shield,
-  TrendingUp
-} from 'lucide-react';
+  TrendingUp,
+} from '@/components/SeemplifyIcons';
 import { Progress } from '@/components/ui/progress';
 
 interface FeedbackDetailModalProps {
@@ -79,7 +79,7 @@ export function FeedbackDetailModal({ open, onOpenChange, feedback, question }: 
         <ScrollArea className="max-h-[60vh] mt-4">
           <div className="space-y-6 pr-4">
             {/* Assessor Information */}
-            <div className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950 dark:to-indigo-950 rounded-lg p-4">
+            <div className="bg-blue-50 dark:bg-blue-950 rounded-lg p-4">
               <h3 className="font-semibold mb-3 flex items-center gap-2">
                 <User className="h-4 w-4" />
                 Assessor Information
@@ -87,7 +87,7 @@ export function FeedbackDetailModal({ open, onOpenChange, feedback, question }: 
               <div className="grid grid-cols-2 gap-4">
                 <div className="flex items-center gap-3">
                   <Avatar className="h-10 w-10">
-                    <AvatarFallback className="bg-gradient-to-br from-blue-500 to-purple-600 text-white">
+                    <AvatarFallback className="bg-blue-600 text-white">
                       {feedback.authorRole === 'public' ? (
                         <Globe className="h-5 w-5" />
                       ) : (
@@ -155,7 +155,7 @@ export function FeedbackDetailModal({ open, onOpenChange, feedback, question }: 
 
             {/* Comprehensive Rating Analysis */}
             {feedback.rating && (
-              <div className="bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-950/20 dark:to-orange-950/20 rounded-lg p-6">
+              <div className="bg-amber-50 dark:bg-amber-950/20 rounded-lg p-6">
                 <h3 className="font-semibold mb-4 flex items-center gap-2">
                   <BarChart3 className="h-5 w-5" />
                   Rating Analysis
@@ -240,7 +240,7 @@ export function FeedbackDetailModal({ open, onOpenChange, feedback, question }: 
                 Feedback Content
               </h3>
               <div className="prose prose-sm dark:prose-invert max-w-none">
-                <div className="bg-slate-50 dark:bg-slate-800 rounded-lg p-4 border-l-4 border-blue-500">
+                <div className="bg-slate-50 dark:bg-slate-800 rounded-lg p-4 border border-border">
                   <p className="text-gray-700 dark:text-gray-300 whitespace-pre-wrap leading-relaxed">
                     {feedback.content}
                   </p>
@@ -282,7 +282,7 @@ export function FeedbackDetailModal({ open, onOpenChange, feedback, question }: 
 
             {/* AI Analysis (if available) */}
             {feedback.aiFlags && (
-              <div className="bg-gradient-to-r from-purple-50 to-pink-50 dark:from-purple-950 dark:to-pink-950 rounded-lg p-4">
+              <div className="bg-purple-50 dark:bg-purple-950 rounded-lg p-4">
                 <h3 className="font-semibold mb-3 flex items-center gap-2">
                   <Heart className="h-4 w-4" />
                   AI Analysis

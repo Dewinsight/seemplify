@@ -13,12 +13,11 @@ import {
   X,
   Download,
   ArrowRight,
-  Loader2,
   Briefcase,
   Plus,
   Eye,
   FileSpreadsheet,
-} from "lucide-react"
+} from "@/components/SeemplifyIcons"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
@@ -28,6 +27,7 @@ import { toast } from "@/components/ui/use-toast"
 import { bulkUploadJobs } from "@/services/jobService"
 import { useCreditError } from "@/hooks/useCreditError"
 import { CreditErrorDialog } from "@/components/ui/credit-error-dialog"
+import { BusyMark } from "@/components/BusyMark"
 
 // File upload state
 type FileStatus = "uploading" | "processing" | "success" | "error"
@@ -235,7 +235,7 @@ export default function BulkJobUploadPage() {
     switch (status) {
       case "uploading":
       case "processing":
-        return <Loader2 className="h-4 w-4 animate-spin text-blue-500" />
+        return <BusyMark className="h-4 w-4 text-blue-500" />
       case "success":
         return <CheckCircle className="h-4 w-4 text-green-500" />
       case "error":

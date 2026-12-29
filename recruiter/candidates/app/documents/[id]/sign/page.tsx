@@ -3,7 +3,8 @@
 import Link from "next/link"
 import { ChangeEvent, MouseEvent, PointerEvent, TouchEvent, useEffect, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { ArrowLeft, CheckCircle2, Crop, Download, Eraser, ExternalLink, FileWarning, Loader2, PenLine, RefreshCw, Save, Trash2, Upload, X } from "lucide-react"
+import { ArrowLeft, CheckCircle2, Crop, Download, Eraser, ExternalLink, FileWarning, PenLine, RefreshCw, Save, Trash2, Upload, X } from "@/components/SeemplifyIcons"
+import { BusyMark } from "@/components/BusyMark"
 import { toast } from "sonner"
 import { CandidateShell, StatusPill } from "@/components/candidate-ui"
 import { PdfCanvasPreview } from "@/components/pdf-canvas-preview"
@@ -633,7 +634,7 @@ export default function CandidateSignDocumentPage() {
               <div className="h-[760px] bg-slate-100">
                 {previewLoading ? (
                   <div className="flex h-full items-center justify-center gap-3 p-6 text-sm text-slate-600">
-                    <Loader2 className={`h-5 w-5 animate-spin ${brand.accentTextClass}`} />
+                    <BusyMark className={`h-5 w-5 ${brand.accentTextClass}`} />
                     Preparing PDF preview...
                   </div>
                 ) : previewBlob ? (
@@ -1022,7 +1023,7 @@ export default function CandidateSignDocumentPage() {
                 disabled={downloading}
                 className="mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                {downloading ? <BusyMark className="h-4 w-4" /> : <Download className="h-4 w-4" />}
                 {downloading ? "Preparing PDF..." : "Download available copy"}
               </button>
               </section>

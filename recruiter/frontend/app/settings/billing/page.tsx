@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { ArrowRight, Check, FileText, Lock, Shield } from "lucide-react"
+import { ArrowRight, Check, FileText, Lock, Shield } from "@/components/SeemplifyIcons"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"

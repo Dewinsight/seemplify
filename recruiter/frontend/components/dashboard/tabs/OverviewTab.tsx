@@ -6,7 +6,7 @@ import { AreaChartEnhanced } from '@/components/charts/area-chart-enhanced';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
-import { Briefcase, TrendingUp } from 'lucide-react';
+import { Briefcase, TrendingUp } from '@/components/SeemplifyIcons';
 
 interface OverviewTabProps {
   analytics: any;

@@ -3,7 +3,7 @@
 import { PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { CalendarDays, ChevronLeft, ChevronRight, Download, Eye, ImageIcon, Mail, MousePointer2, Plus, Save, Signature, Type, UserRound, ZoomIn, ZoomOut } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Download, Eye, ImageIcon, Mail, MousePointer2, Plus, Save, Signature, Type, UserRound, ZoomIn, ZoomOut } from "@/components/SeemplifyIcons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

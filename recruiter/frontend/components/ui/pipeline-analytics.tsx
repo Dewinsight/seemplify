@@ -34,9 +34,10 @@ import {
   CheckCircle,
   RefreshCw,
   Target,
-} from "lucide-react"
+} from "@/components/SeemplifyIcons"
 import { toast } from "@/components/ui/use-toast"
 import pipelineService, { type PipelineAnalytics } from "@/services/pipelineService"
+import { BusyMark } from "@/components/BusyMark"
 
 interface PipelineAnalyticsProps {
   jobId: string
@@ -95,7 +96,7 @@ export function PipelineAnalytics({ jobId, refreshTrigger }: PipelineAnalyticsPr
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-semibold">Pipeline Analytics</h3>
           <Button variant="outline" size="sm" disabled>
-            <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+            <BusyMark className="h-4 w-4 mr-2" />
             Loading...
           </Button>
         </div>

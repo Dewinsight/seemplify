@@ -1,6 +1,6 @@
 "use client"
 
-import { AlertCircle, Clock } from "lucide-react"
+import { AlertCircle, Clock } from "@/components/SeemplifyIcons"
 import { OpenAILogo } from "@/components/ui/openai-logo"
 import type { AiPlanRateLimits, AiPlanUsageLimit, AiPlanWindow } from "@/services/aiAccountService"
 

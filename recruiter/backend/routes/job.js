@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const jobController = require('../controllers/jobController');
 const authMiddleware = require('../middleware/authMiddleware');
@@ -12,6 +13,7 @@ const Job = require('../models/Job');
 const Notification = require('../models/Notification');
 const User = require('../models/User');
 const publicApplicationCapacityService = require('../services/publicApplicationCapacityService');
+const publicJobListing = require('../services/publicJobListing');
 
 // Configure multer for file uploads
 const storage = multer.diskStorage({
@@ -50,67 +52,46 @@ router.get('/public', async (req, res) => {
       limit = 20
     } = req.query;
 
-    // Build query
-    const query = {
+    // Jobs an applicant can see: public, open, funded and not past their deadline
+    const listed = {
       isPublic: true,
       workflowType: { $ne: 'employee-assessment' },
       status: 'active',
-      candidateApplyLimit: { $gt: 0 }
+      candidateApplyLimit: { $gt: 0 },
+      $and: [publicJobListing.beforeDeadline()]
     };
+    const query = { ...listed, $and: [...listed.$and] };
+    const Department = require('../models/Department');
+    const Organization = require('../models/Organization');
 
-    // Text search (title, description, requirements, skills)
-    if (search) {
-      query.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } },
-        { requirements: { $regex: search, $options: 'i' } },
-        { skills: { $regex: search, $options: 'i' } }
-      ];
+    const text = publicJobListing.containsText(search);
+    if (text) {
+      query.$and.push({ $or: ['title', 'description', 'requirements', 'skills'].map((field) => ({ [field]: text })) });
     }
 
-    // Location filter (comma-separated values)
-    if (location) {
-      const locations = location.split(',').map(l => l.trim());
-      query.location = { $in: locations };
+    const locations = publicJobListing.filterValues(location);
+    if (locations.length) query.location = { $in: locations };
+
+    const types = publicJobListing.filterValues(type);
+    if (types.length) query.type = { $in: types };
+
+    const departments = publicJobListing.filterValues(department);
+    if (departments.length) {
+      query.department = { $in: await Department.find({ name: { $in: departments } }).distinct('_id') };
     }
 
-    // Department filter (comma-separated values)
-    if (department) {
-      const departmentNames = department.split(',').map(d => d.trim());
-      const Department = require('../models/Department');
-      const departmentIds = await Department.find({ name: { $in: departmentNames } }).select('_id');
-      query.department = { $in: departmentIds.map(d => d._id) };
-    }
+    if (remote === 'true') query.remote = true;
 
-    // Type filter (comma-separated values)
-    if (type) {
-      const types = type.split(',').map(t => t.trim());
-      query.type = { $in: types };
-    }
-
-    // Remote filter
-    if (remote === 'true') {
-      query.remote = true;
-    }
-
-    // Company filter (organization IDs)
-    if (company) {
-      const companies = company.split(',').map(c => c.trim());
-      query.organization = { $in: companies };
-    }
-
-    // orgName filter — case-insensitive partial match on organization name
-    if (orgName) {
-      const Organization = require('../models/Organization');
-      const matchedOrgs = await Organization.find({
-        name: { $regex: orgName, $options: 'i' }
-      }).select('_id');
-      query.organization = { $in: matchedOrgs.map(o => o._id) };
+    // Company filter (organization IDs), or part of a company's name
+    const companyName = publicJobListing.containsText(orgName);
+    if (company) query.organization = { $in: publicJobListing.idValues(company) };
+    if (companyName) {
+      query.organization = { $in: await Organization.find({ name: companyName }).distinct('_id') };
     }
 
     // Pagination
-    const pageNum = parseInt(page);
-    const limitNum = parseInt(limit);
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
     const skip = (pageNum - 1) * limitNum;
 
     // Sort options
@@ -119,109 +100,54 @@ router.get('/public', async (req, res) => {
 
     // Execute query
     const jobs = await Job.find(query)
-      .populate('organization', 'name logo website industry size')
-      .populate('department', 'name')
       .select(
         'title department location type level description requirements ' +
         'skills experience education salary benefits remote openings ' +
-        'applicationDeadline createdAt candidateApplyLimit publicApplicationCount'
+        'applicationDeadline createdAt candidateApplyLimit publicApplicationCount organization'
       )
       .sort(sortOptions)
       .skip(skip)
       .limit(limitNum)
       .lean();
 
+    // Joined here rather than with populate, so one job with a damaged reference cannot break the page
+    const joined = async (Model, field, select) => {
+      const ids = jobs.map((job) => job[field]).filter(mongoose.isObjectIdOrHexString);
+      const found = new Map((await Model.find({ _id: { $in: ids } }).select(select).lean()).map((item) => [String(item._id), item]));
+      jobs.forEach((job) => { job[field] = found.get(String(job[field])) || null; });
+    };
+    await Promise.all([
+      joined(Organization, 'organization', 'name logo website industry size'),
+      joined(Department, 'department', 'name')
+    ]);
+
     // Get total count for pagination
     const total = await Job.countDocuments(query);
 
-    // Get unique filter options (for dropdown lists)
-    // Fetch each job individually and populate, skipping ones with errors
-    const allPublicJobsRaw = await Job.find({
-      isPublic: true,
-      status: 'active',
-      candidateApplyLimit: { $gt: 0 }
-    })
-      .select('location department type organization')
-      .lean();
-
-    console.log('[Filters] Fetched', allPublicJobsRaw.length, 'public jobs');
-
-    // Populate departments manually to handle invalid ObjectIds gracefully
-    const Department = require('../models/Department');
-    const allPublicJobs = [];
-    
-    for (const job of allPublicJobsRaw) {
-      const jobCopy = { ...job };
-      
-      // Populate organization
-      if (job.organization) {
-        try {
-          const Organization = require('../models/Organization');
-          const org = await Organization.findById(job.organization).select('name').lean();
-          if (org) jobCopy.organization = org;
-        } catch (e) {
-          console.warn('[Filters] Invalid organization for job:', job._id);
-        }
-      }
-      
-      // Populate department
-      if (job.department) {
-        try {
-          const dept = await Department.findById(job.department).select('name').lean();
-          if (dept) {
-            jobCopy.department = dept;
-          } else {
-            console.warn('[Filters] Department not found for job:', job._id, 'deptId:', job.department);
-          }
-        } catch (e) {
-          console.warn('[Filters] Invalid department ObjectId for job:', job._id, 'value:', job.department);
-        }
-      }
-      
-      allPublicJobs.push(jobCopy);
-    }
-
-    console.log('[Filters] Jobs with populated department:', allPublicJobs.filter(j => j.department && j.department.name).length);
-
+    // Filter choices. Companies come from every listed job; the rest follow the chosen company.
+    const choicesFrom = query.organization ? { ...listed, organization: query.organization } : listed;
+    const byName = (left, right) => left.localeCompare(right);
+    const [locationNames, typeNames, departmentIds, organizationIds] = await Promise.all([
+      Job.distinct('location', choicesFrom),
+      Job.distinct('type', choicesFrom),
+      Job.distinct('department', choicesFrom),
+      Job.distinct('organization', listed)
+    ]);
+    const [departmentNames, companies] = await Promise.all([
+      Department.find({ _id: { $in: departmentIds.filter(mongoose.isObjectIdOrHexString) } }).distinct('name'),
+      Organization.find({ _id: { $in: organizationIds.filter(mongoose.isObjectIdOrHexString) } }).select('name').lean()
+    ]);
     const filterOptions = {
-      locations: [...new Set(allPublicJobs.map(j => j.location).filter(Boolean))].sort(),
-      departments: [...new Set(
-        allPublicJobs
-          .map(j => {
-            // Handle both populated object and string ObjectId
-            if (j.department && typeof j.department === 'object' && j.department.name) {
-              return j.department.name;
-            }
-            return null;
-          })
-          .filter(Boolean)
-      )].sort(),
-      types: [...new Set(allPublicJobs.map(j => j.type).filter(Boolean))].sort(),
-      companies: [...new Map(
-        allPublicJobs
-          .filter(j => j.organization && j.organization._id && j.organization.name)
-          .map(j => [j.organization._id.toString(), {
-            _id: j.organization._id,
-            name: j.organization.name
-          }])
-      ).values()].sort((a, b) => a.name.localeCompare(b.name))
+      locations: locationNames.filter(Boolean).sort(byName),
+      departments: departmentNames.filter(Boolean).sort(byName),
+      types: typeNames.filter(Boolean).sort(byName),
+      companies: companies.filter((item) => item.name).sort((left, right) => byName(left.name, right.name))
     };
-
-    console.log('[Filters] Final filter options:', {
-      locations: filterOptions.locations.length,
-      departments: filterOptions.departments.length,
-      departmentsList: filterOptions.departments,
-      types: filterOptions.types.length,
-      companies: filterOptions.companies.length
-    });
 
     res.json({
       jobs: jobs.map((job) => ({
         ...job,
-        acceptsApplications: Number(job.publicApplicationCount || 0) < Number(job.candidateApplyLimit || 0),
-        applicationStatus: Number(job.publicApplicationCount || 0) < Number(job.candidateApplyLimit || 0)
-          ? 'accepting'
-          : 'full'
+        ...publicJobListing.applicationState(job)
       })),
       pagination: {
         total,
@@ -242,6 +168,7 @@ router.get('/public', async (req, res) => {
 router.get('/public/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    if (!mongoose.isObjectIdOrHexString(id)) return res.status(404).json({ msg: 'Public job not found' });
 
     await publicApplicationCapacityService.reconcileInflatedCount({ jobId: id });
     const job = await Job.findOne({ 
@@ -260,17 +187,16 @@ router.get('/public/:id', async (req, res) => {
       return res.status(404).json({ msg: 'Public job not found' });
     }
 
-    // Increment public view count
-    await Job.findByIdAndUpdate(job._id, {
-      $inc: { 'analytics.publicViews': 1 }
-    });
+    // Count the view, unless this is only the page title being prepared
+    if (req.query.countView !== 'false') {
+      await Job.findByIdAndUpdate(job._id, {
+        $inc: { 'analytics.publicViews': 1 }
+      });
+    }
 
     res.json({
       ...job.toObject(),
-      acceptsApplications: Number(job.publicApplicationCount || 0) < Number(job.candidateApplyLimit || 0),
-      applicationStatus: Number(job.publicApplicationCount || 0) < Number(job.candidateApplyLimit || 0)
-        ? 'accepting'
-        : 'full'
+      ...publicJobListing.applicationState(job)
     });
   } catch (error) {
     console.error('Error fetching public job:', error);

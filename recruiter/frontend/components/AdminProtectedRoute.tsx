@@ -5,7 +5,6 @@ import { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAdmin } from '@/context/AdminContext';
 import { BrandedLoadingScreen } from '@/components/BrandedLoadingScreen';
-import { ShieldCheck } from 'lucide-react';
 
 interface AdminProtectedRouteProps {
   children: ReactNode;
@@ -54,7 +53,6 @@ export default function AdminProtectedRoute({ children }: AdminProtectedRoutePro
     return (
       <BrandedLoadingScreen
         message="Loading Recruiter administration…"
-        stages={[{ label: 'Checking administrator access', icon: ShieldCheck }]}
       />
     );
   }

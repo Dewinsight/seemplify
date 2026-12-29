@@ -4,7 +4,7 @@ import React from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ProgressiveDisclosure } from '@/components/ui/progressive-disclosure';
 import { useDashboardState } from '@/app/dashboard/hooks/useDashboardState';
-import { BarChart2, TrendingUp, Activity, Clock } from 'lucide-react';
+import { BarChart2, TrendingUp, Activity, Clock } from '@/components/SeemplifyIcons';
 import { cn } from '@/lib/utils';
 
 // Lazy load tab components for performance

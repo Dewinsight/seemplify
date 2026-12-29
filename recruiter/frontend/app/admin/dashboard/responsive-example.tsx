@@ -9,14 +9,14 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { format } from 'date-fns';
-import { 
-  LayoutDashboard, 
-  Users, 
-  Building2, 
+import {
+  LayoutDashboard,
+  Users,
+  Building2,
   Calendar,
   Mail,
-  Info
-} from 'lucide-react';
+  Info,
+} from '@/components/SeemplifyIcons';
 
 // Sample data types
 interface User {
@@ -105,28 +105,28 @@ export default function ResponsiveExample() {
       value: 1248, 
       icon: <Users className="h-5 w-5" />, 
       change: 12,
-      color: 'from-blue-500 to-blue-600'
+      color: 'bg-blue-500'
     },
     { 
       title: 'Organizations', 
       value: 84, 
       icon: <Building2 className="h-5 w-5" />, 
       change: 3,
-      color: 'from-purple-500 to-purple-600'
+      color: 'bg-purple-500'
     },
     { 
       title: 'Active Sessions', 
       value: 357, 
       icon: <Calendar className="h-5 w-5" />, 
       change: -5,
-      color: 'from-green-500 to-green-600'
+      color: 'bg-green-500'
     },
     { 
       title: 'Messages', 
       value: '1.2K', 
       icon: <Mail className="h-5 w-5" />, 
       change: 8,
-      color: 'from-amber-500 to-amber-600'
+      color: 'bg-amber-500'
     }
   ];
   
@@ -233,7 +233,7 @@ export default function ResponsiveExample() {
                         </p>
                       )}
                     </div>
-                    <div className={`bg-gradient-to-br ${stat.color} p-3 rounded-lg text-white`}>
+                    <div className={`${stat.color} p-3 rounded-lg text-white`}>
                       {stat.icon}
                     </div>
                   </div>
@@ -331,7 +331,7 @@ export default function ResponsiveExample() {
         {selectedUser && (
           <div className="space-y-4">
             <div className="bg-gray-700 p-4 rounded-md flex items-center space-x-4">
-              <div className="h-16 w-16 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-white text-2xl font-bold">
+              <div className="h-16 w-16 rounded-full bg-blue-600 flex items-center justify-center text-white text-2xl font-bold">
                 {selectedUser.name.charAt(0)}
               </div>
               <div>

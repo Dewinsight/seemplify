@@ -33,11 +33,11 @@ import {
 } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { apiRequest } from '@/services/apiConfig';
-import { 
-  Search, 
-  Building2, 
-  Users, 
-  Key, 
+import {
+  Search,
+  Building2,
+  Users,
+  Key,
   TrendingUp,
   Edit,
   Ban,
@@ -48,11 +48,11 @@ import {
   Briefcase,
   ExternalLink,
   Copy,
-  Loader2,
-  Check
-} from 'lucide-react';
+  Check,
+} from '@/components/SeemplifyIcons';
 import { format } from 'date-fns';
 import OrganizationCreditsModal from '@/components/admin/OrganizationCreditsModal';
+import { BusyMark } from '@/components/BusyMark';
 
 interface Organization {
   _id: string;
@@ -431,12 +431,12 @@ export default function AdminOrganizationsPage() {
   const getPlanBadgeColor = (plan: string) => {
     switch (plan) {
       case 'org-starter': return 'bg-blue-500';
-      case 'org-enterprise': return 'bg-gradient-to-r from-yellow-500 to-orange-500';
+      case 'org-enterprise': return 'bg-yellow-500';
       // Legacy plan support
       case 'free': return 'bg-gray-500';
       case 'basic': return 'bg-blue-500';
       case 'pro': return 'bg-purple-500';
-      case 'enterprise': return 'bg-gradient-to-r from-yellow-500 to-orange-500';
+      case 'enterprise': return 'bg-yellow-500';
       default: return 'bg-gray-400';
     }
   };
@@ -727,7 +727,7 @@ export default function AdminOrganizationsPage() {
                   <TableRow>
                     <TableCell colSpan={6} className="py-10 text-center text-gray-400">
                       <span className="inline-flex items-center gap-2">
-                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <BusyMark className="h-4 w-4" />
                         Loading jobs...
                       </span>
                     </TableCell>

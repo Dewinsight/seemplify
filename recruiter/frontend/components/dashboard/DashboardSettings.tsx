@@ -14,7 +14,7 @@ import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Separator } from '@/components/ui/separator';
-import { Settings, Eye, EyeOff, RotateCcw, Palette, Layout } from 'lucide-react';
+import { Settings, Eye, EyeOff, RotateCcw, Palette, Layout } from '@/components/SeemplifyIcons';
 import { useDashboardState } from '@/app/dashboard/hooks/useDashboardState';
 import { cn } from '@/lib/utils';
 

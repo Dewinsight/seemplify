@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Input } from "@/components/ui/input"
 import { useToast } from "@/hooks/use-toast"
-import { Bot, Users, Briefcase, Sparkles, TrendingUp, UserPlus, ArrowRight, Check, Zap, RefreshCw, AlertTriangle, ListPlus } from "lucide-react"
+import { Bot, Users, Briefcase, TrendingUp, UserPlus, ArrowRight, Check, Zap, RefreshCw, AlertTriangle, ListPlus, Lightbulb } from "@/components/SeemplifyIcons"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import assistantService from "@/services/assistantService"
@@ -17,6 +17,7 @@ import creditsService from "@/services/creditsService"
 import { useCreditError } from "@/hooks/useCreditError"
 import { CreditErrorDialog } from "@/components/ui/credit-error-dialog"
 import { AddToCandidateListDialog } from "@/components/candidate-lists/AddToCandidateListDialog"
+import { BusyMark } from "@/components/BusyMark"
 
 export default function TestAIMatchingPage() {
   const { toast } = useToast()
@@ -277,7 +278,7 @@ export default function TestAIMatchingPage() {
   return (
     <div className="container mx-auto py-8 max-w-7xl">
       <div className="mb-8">
-        <h1 className="text-3xl font-bold mb-2 bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+        <h1 className="text-3xl font-bold mb-2 text-blue-600">
           AI Matching Test with Embeddings
         </h1>
         <p className="text-gray-600">
@@ -333,7 +334,7 @@ export default function TestAIMatchingPage() {
               >
                 <CardHeader>
                   <CardTitle className="text-lg">{job.title}</CardTitle>
-                  <CardDescription>{job.department}</CardDescription>
+                  <CardDescription>{job.department?.name}</CardDescription>
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-2">
@@ -343,7 +344,7 @@ export default function TestAIMatchingPage() {
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-gray-600">Type:</span>
-                      <Badge variant="outline">{job.jobType || 'Full-time'}</Badge>
+                      <Badge variant="outline">{job.type || 'Full-time'}</Badge>
                     </div>
                     {job.isEmbedded && (
                       <Badge className="w-full justify-center" variant="secondary">
@@ -385,7 +386,7 @@ export default function TestAIMatchingPage() {
               <div className="flex items-center justify-between">
                 <div>
                   <CardTitle className="flex items-center gap-2">
-                    <Sparkles className="h-5 w-5 text-purple-500" />
+                    <Lightbulb className="h-5 w-5 text-purple-500" />
                     AI Matching Results for {selectedJob?.title}
                   </CardTitle>
                   <CardDescription>
@@ -628,11 +629,11 @@ export default function TestAIMatchingPage() {
                               candidate.similarityPercentage
                             )}
                             disabled={isAddingThis || !selectedStageId}
-                            className="bg-gradient-to-r from-blue-500 to-purple-500 hover:from-blue-600 hover:to-purple-600 text-white"
+                            className="bg-blue-600 hover:bg-blue-700 text-white"
                           >
                             {isAddingThis ? (
                               <>
-                                <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-white mr-2" />
+                                <BusyMark className="h-3 w-3 mr-2 text-primary" />
                                 Adding...
                               </>
                             ) : (

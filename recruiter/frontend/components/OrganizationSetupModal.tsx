@@ -11,9 +11,10 @@ import { useAuth } from '@/context/AuthContext';
 import { UserPendingInvitation } from '@/services/organizationService';
 import organizationService from '@/services/organizationService';
 import { toast } from 'sonner';
-import { Building2, Loader2, LogOut, Mail, Users, Check, X } from 'lucide-react';
+import { Building2, LogOut, Mail, Users, Check, X } from '@/components/SeemplifyIcons';
 import OrganizationForm from './OrganizationForm';
 import { getIdpBaseUrl } from '@/utils/env';
+import { BusyMark } from '@/components/BusyMark';
 
 interface OrganizationSetupModalProps {
   isOpen: boolean;
@@ -329,7 +330,7 @@ const OrganizationSetupModal: React.FC<OrganizationSetupModalProps> = ({
 
               {loadingInvites && !hasLoadedOnce ? (
                 <div className="text-center py-8">
-                  <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+                  <BusyMark className="w-8 h-8 mx-auto mb-4 text-blue-600" />
                   <p className="text-gray-500">Loading invitations...</p>
                 </div>
               ) : pendingInvites.length === 0 ? (
@@ -368,7 +369,7 @@ const OrganizationSetupModal: React.FC<OrganizationSetupModalProps> = ({
                           >
                             {acceptingInvite === invite._id ? (
                               <>
-                                <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+                                <BusyMark className="mr-2 h-3 w-3" />
                                 Accepting...
                               </>
                             ) : (
@@ -387,7 +388,7 @@ const OrganizationSetupModal: React.FC<OrganizationSetupModalProps> = ({
                           >
                             {rejectingInvite === invite._id ? (
                               <>
-                                <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+                                <BusyMark className="mr-2 h-3 w-3" />
                                 Declining...
                               </>
                             ) : (

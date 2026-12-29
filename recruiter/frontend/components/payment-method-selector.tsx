@@ -3,7 +3,7 @@
 import type React from "react"
 
 import { useState } from "react"
-import { CreditCard, Plus, Trash } from "lucide-react"
+import { CreditCard, Plus, Trash } from "@/components/SeemplifyIcons"
 
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"

@@ -2,15 +2,8 @@
 
 import React from "react";
 import Link from "next/link";
-import {
-	ArrowRight,
-	Briefcase,
-	Calendar,
-	Settings,
-	Upload,
-	UserPlus,
-	Users,
-} from "lucide-react";
+import { ArrowRight } from "@/components/SeemplifyIcons";
+import { ActionIcon, type ActionIconName } from "@/components/ActionIcon";
 import { useUser } from "@/context/UserContext";
 import { useFeatureFlags } from "@/context/FeatureFlagsContext";
 import interviewService from "@/services/interviewService";
@@ -22,7 +15,7 @@ interface RecruiterAction {
 	title: string;
 	subtitle: string;
 	href: string;
-	icon: React.ElementType;
+	icon: ActionIconName;
 	stats?: {
 		value: string;
 		label: string;
@@ -58,7 +51,7 @@ export function MetroQuickActions({ className, compact = false }: MetroQuickActi
 			title: "Candidates",
 			subtitle: "Manage talent pipeline",
 			href: "/candidates",
-			icon: Users,
+			icon: "people",
 			stats: {
 				value: String(analytics?.overview?.totalCandidates?.value ?? 0),
 				label: "Total candidates",
@@ -69,7 +62,7 @@ export function MetroQuickActions({ className, compact = false }: MetroQuickActi
 			title: "Jobs",
 			subtitle: "Open positions",
 			href: "/jobs",
-			icon: Briefcase,
+			icon: "job",
 			stats: {
 				value: String(analytics?.overview?.activeJobs?.value ?? 0),
 				label: "Active jobs",
@@ -77,13 +70,13 @@ export function MetroQuickActions({ className, compact = false }: MetroQuickActi
 		},
 	];
 
-	const supportingActions: RecruiterAction[] = [
+	const supportingActions: RecruiterAction[] = ([
 		{
 			id: "interviews",
 			title: "Interviews",
 			subtitle: "Today's schedule",
 			href: "/calendar",
-			icon: Calendar,
+			icon: "calendar",
 			stats: {
 				value: String(todayInterviews),
 				label: "Today",
@@ -94,23 +87,23 @@ export function MetroQuickActions({ className, compact = false }: MetroQuickActi
 			title: "Post job",
 			subtitle: "Create new position",
 			href: "/jobs/new",
-			icon: UserPlus,
+			icon: "invite",
 		},
 		{
 			id: "uploads",
 			title: "Bulk upload",
 			subtitle: "Import CVs",
 			href: "/bulk-upload",
-			icon: Upload,
+			icon: "upload",
 		},
 		{
 			id: "settings",
 			title: "Settings",
 			subtitle: "Configure workspace",
 			href: "/settings",
-			icon: Settings,
+			icon: "settings",
 		},
-	].filter((action) => action.id !== "uploads" || isFeatureEnabled("bulkCvUpload"));
+	] as RecruiterAction[]).filter((action) => action.id !== "uploads" || isFeatureEnabled("bulkCvUpload"));
 
 	return (
 		<div
@@ -125,14 +118,10 @@ export function MetroQuickActions({ className, compact = false }: MetroQuickActi
 		>
 			<div className="recruiter-action-primary" aria-label="Primary recruitment areas">
 				{primaryActions.map((action) => {
-					const Icon = action.icon;
-
 					return (
 						<Link key={action.id} href={action.href} className="recruiter-action-card">
 							<div className="recruiter-action-card-top">
-								<span className="recruiter-action-icon" aria-hidden="true">
-									<Icon />
-								</span>
+								<ActionIcon name={action.icon} size={40} />
 								<ArrowRight className="recruiter-action-arrow" aria-hidden="true" />
 							</div>
 
@@ -154,11 +143,9 @@ export function MetroQuickActions({ className, compact = false }: MetroQuickActi
 
 			<nav className="recruiter-action-support" aria-label="Recruitment shortcuts">
 				{supportingActions.map((action) => {
-					const Icon = action.icon;
-
 					return (
 						<Link key={action.id} href={action.href} className="recruiter-action-row">
-							<Icon className="recruiter-action-row-icon" aria-hidden="true" />
+							<ActionIcon name={action.icon} size={36} />
 							<span className="recruiter-action-row-copy">
 								<span className="recruiter-action-row-title">{action.title}</span>
 								<span className="recruiter-action-row-subtitle">{action.subtitle}</span>

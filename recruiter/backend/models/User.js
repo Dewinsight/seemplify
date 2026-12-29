@@ -234,8 +234,11 @@ const UserSchema = new mongoose.Schema({
       default: true
     },
     idpPermissions: { type: [String], default: undefined },
+    // Whose pay Identity lets this person see: everyone's, their team's, or nobody's.
+    idpPayAccess: { type: String, enum: ['none', 'team', 'all'], default: 'none' },
     idpPermissionScopes: { type: mongoose.Schema.Types.Mixed, default: undefined },
     idpAccessRoleKeys: { type: [String], default: undefined },
+    idpAuthorizationSchema: { type: Number, default: null },
     idpAuthorizationRevision: { type: Number, default: null }
   }],
   currentOrganization: {
@@ -407,12 +410,12 @@ UserSchema.methods.hasOrganizationPermission = function(organizationId, permissi
   const permissions = {
     owner: ['all'],
     admin: ['all'],
-    hr_manager: ['manage_users', 'manage_settings', 'view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
-    recruiter: ['view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
-    interviewer: ['view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
-    employee: ['view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
-    member: ['view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
-    staff: ['view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics']
+    hr_manager: ['manage_people_transitions', 'request_employee_changes', 'request_hire', 'view_hiring_requests', 'review_hiring_requests', 'manage_hiring_form', 'manage_users', 'manage_settings', 'view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
+    recruiter: ['view_hiring_requests', 'view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
+    interviewer: ['submit_interview_feedback'],
+    employee: [],
+    member: [],
+    staff: []
   };
 
   const rolePermissions = permissions[role] || [];

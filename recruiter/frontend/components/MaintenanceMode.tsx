@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { maintenanceConfig } from '@/config/maintenance';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from '@/components/SeemplifyIcons';
 
 export default function MaintenanceMode() {
   // Use state to handle hydration properly (avoid server/client mismatch)
@@ -25,7 +25,7 @@ export default function MaintenanceMode() {
   if (!isMaintenance) return null;
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-background/80 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-background">
       <div className="bg-card p-8 rounded-lg shadow-lg max-w-md w-full text-center border border-border">
         <div className="flex justify-center mb-4">
           <AlertTriangle className="h-12 w-12 text-warning" />

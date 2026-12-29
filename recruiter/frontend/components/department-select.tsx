@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
-import { Plus, Loader2 } from 'lucide-react';
+import { Plus } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import departmentService, { Department } from '@/services/departmentService';
+import { BusyMark } from '@/components/BusyMark';
 
 interface DepartmentSelectProps {
   value?: string;
@@ -85,7 +86,7 @@ export default function DepartmentSelect({
       <Select disabled>
         <SelectTrigger>
           <div className="flex items-center">
-            <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+            <BusyMark className="h-4 w-4 mr-2" />
             <span>Loading departments...</span>
           </div>
         </SelectTrigger>

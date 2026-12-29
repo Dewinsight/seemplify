@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ListChecks, PlusCircle, RefreshCw, Users } from "lucide-react";
+import { ArrowLeft, ListChecks, PlusCircle, RefreshCw, Users } from "@/components/SeemplifyIcons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";

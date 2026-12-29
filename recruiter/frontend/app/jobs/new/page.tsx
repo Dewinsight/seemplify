@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm, useWatch, type SubmitHandler } from "react-hook-form"
 import { z } from "zod"
-import { ChevronRight, Check, Loader2, Sparkles, Wand2, Plus, CheckCircle, XCircle, Settings } from "lucide-react"
+import { ChevronRight, Check, Plus, CheckCircle, XCircle, Settings, Lightbulb, PenLine } from "@/components/SeemplifyIcons"
 import { Button } from "@/components/ui/button"
 import Link from "next/link"
 import { isUsageLimitFailure, messageFromAiFailure } from "@/utils/aiError"
@@ -35,6 +35,7 @@ import { getCurrencies } from "@/services/currencyService"
 import { useCreditError } from "@/hooks/useCreditError"
 import { CreditErrorDialog } from "@/components/ui/credit-error-dialog"
 import { useFeatureFlags } from "@/context/FeatureFlagsContext"
+import { BusyMark } from "@/components/BusyMark"
 
 const jobFormSchema = z.object({
   title: z.string().min(2, {
@@ -506,7 +507,7 @@ export default function CreateJobPage() {
           {showProgress && (
             <div className="mt-4 p-4 bg-blue-50 rounded-lg border border-blue-200">
               <div className="flex items-center space-x-3">
-                <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
+                <BusyMark className="h-5 w-5 text-blue-600" />
                 <div>
                   <p className="text-sm font-medium text-blue-900">{workspace.copy("Creating your job posting...")}</p>
                   <p className="text-xs text-blue-600">{creationStep}</p>
@@ -725,12 +726,12 @@ export default function CreateJobPage() {
                               >
                                 {isGeneratingDescription ? (
                                   <>
-                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                    <BusyMark className="h-4 w-4" />
                                     Generating...
                                   </>
                                 ) : (
                                   <>
-                                    <Wand2 className="h-4 w-4" />
+                                    <PenLine className="h-4 w-4" />
                                     Generate with AI
                                   </>
                                 )}
@@ -806,12 +807,12 @@ export default function CreateJobPage() {
                               >
                                 {isGeneratingRequirements ? (
                                   <>
-                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                    <BusyMark className="h-4 w-4" />
                                     Generating...
                                   </>
                                 ) : (
                                   <>
-                                    <Wand2 className="h-4 w-4" />
+                                    <PenLine className="h-4 w-4" />
                                     Generate with AI
                                   </>
                                 )}
@@ -1096,7 +1097,7 @@ export default function CreateJobPage() {
                         <Button type="submit" disabled={isSubmitting}>
                           {isSubmitting ? (
                             <>
-                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                              <BusyMark className="mr-2 h-4 w-4" />
                               {creationStep || "Creating..."}
                             </>
                           ) : (
@@ -1125,12 +1126,12 @@ export default function CreateJobPage() {
             <CardContent className="space-y-4">
               <div className="rounded-md bg-muted p-4">
                 <h3 className="text-sm font-medium mb-2 flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-purple-500" />
+                  <Lightbulb className="h-4 w-4 text-purple-500" />
                   AI-Powered Features
                 </h3>
                 <ul className="space-y-3 text-sm">
                   <li className="flex items-start gap-2">
-                    <Wand2 className="h-4 w-4 text-purple-500 mt-0.5 shrink-0" />
+                    <PenLine className="h-4 w-4 text-purple-500 mt-0.5 shrink-0" />
                     <span>{workspace.copy("Generate job descriptions and requirements with one click")}</span>
                   </li>
                 </ul>
@@ -1165,9 +1166,9 @@ export default function CreateJobPage() {
                   disabled={isGeneratingDescription}
                 >
                   {isGeneratingDescription ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <BusyMark className="h-4 w-4" />
                   ) : (
-                    <Wand2 className="h-4 w-4" />
+                    <PenLine className="h-4 w-4" />
                   )}
                   {workspace.copy(" Generate Job Description ")}</Button>
 
@@ -1178,9 +1179,9 @@ export default function CreateJobPage() {
                   disabled={isGeneratingRequirements}
                 >
                   {isGeneratingRequirements ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <BusyMark className="h-4 w-4" />
                   ) : (
-                    <Wand2 className="h-4 w-4" />
+                    <PenLine className="h-4 w-4" />
                   )}
                   Generate Requirements
                 </Button>

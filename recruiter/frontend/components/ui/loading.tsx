@@ -1,7 +1,8 @@
 import { cn } from "@/lib/utils"
-import { Loader2, Users, Briefcase, Settings, Upload } from "lucide-react"
+import { Users } from "@/components/SeemplifyIcons"
 import { Skeleton } from "./skeleton"
 import { BrandedLoadingScreen } from "@/components/BrandedLoadingScreen"
+import { BusyMark } from "@/components/BusyMark"
 
 // Basic spinner component
 export function Spinner({ className, size = "default" }: { 
@@ -15,7 +16,7 @@ export function Spinner({ className, size = "default" }: {
   }
   
   return (
-    <Loader2 className={cn("animate-spin", sizeClasses[size], className)} />
+    <BusyMark className={cn("", sizeClasses[size], className)} />
   )
 }
 
@@ -53,21 +54,10 @@ export function PageLoader({
   variant?: "default" | "candidates" | "jobs" | "settings" | "upload"
   message?: string
 }) {
-  const getIcon = () => {
-    switch (variant) {
-      case "candidates": return Users
-      case "jobs": return Briefcase
-      case "settings": return Settings
-      case "upload": return Upload
-      default: return Loader2
-    }
-  }
-
   return (
     <BrandedLoadingScreen
       inAppShell
-      message="Please wait while Recruiter prepares this page."
-      stages={[{ label: message.replace(/\.+$/, ''), icon: getIcon() }]}
+      message={message}
     />
   )
 }
@@ -205,7 +195,7 @@ export function LoadingOverlay({
     <div className="relative">
       {children}
       {isLoading && (
-        <div className="absolute inset-0 bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-10 rounded-lg">
+        <div className="absolute inset-0 bg-white dark:bg-gray-900 flex items-center justify-center z-10 rounded-lg">
           <div className="text-center">
             <Spinner size="lg" className="mb-2" />
             <p className="text-sm text-gray-600 dark:text-gray-400">{message}</p>
@@ -246,7 +236,7 @@ export function EmptyState({
 }) {
   return (
     <div className="text-center py-12">
-      <div className="w-16 h-16 rounded-full bg-gradient-to-br from-blue-100 to-purple-100 dark:from-blue-900/30 dark:to-purple-900/30 flex items-center justify-center mx-auto mb-4">
+      <div className="w-16 h-16 rounded-full bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center mx-auto mb-4">
         <Icon className="h-8 w-8 text-blue-500 dark:text-blue-400" />
       </div>
       <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">

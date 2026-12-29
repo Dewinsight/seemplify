@@ -13,19 +13,19 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { toast } from 'sonner';
-import { 
-  Bell, 
+import {
+  Bell,
   BellRing,
-  Mail, 
-  Building2, 
+  Mail,
+  Building2,
   Calendar,
   FileSignature,
   User,
   Briefcase,
   Check,
   ChevronRight,
-  Sparkles,
-} from 'lucide-react';
+  Lightbulb,
+} from '@/components/SeemplifyIcons';
 import notificationService, { Notification } from '@/services/notificationService';
 import { useOrganization } from '@/context/OrganizationContext';
 
@@ -90,6 +90,8 @@ const NotificationDropdown = () => {
       case 'job_posted':
       case 'job_created':
         return <Briefcase className="w-5 h-5 text-purple-600" />;
+      case 'hiring_request':
+        return <Briefcase className="w-5 h-5 text-suite-muted" />;
       case 'people_transition_started':
       case 'people_transition_action':
       case 'people_transition_completed':
@@ -221,13 +223,19 @@ const NotificationDropdown = () => {
           }
           break;
 
+        case 'hiring_request':
+          router.push(notification.actionUrl?.startsWith('/hiring/') ? notification.actionUrl : '/hiring');
+          break;
+
         case 'people_transition_started':
         case 'people_transition_action':
         case 'people_transition_completed':
         case 'people_transition_task_assigned':
         case 'people_transition_due_soon':
         case 'people_transition_overdue':
-          if (notification.data?.transitionId || notification.data?.onboardingId) {
+          if (notification.actionUrl?.startsWith('/people-transitions/')) {
+            router.push(notification.actionUrl);
+          } else if (notification.data?.transitionId || notification.data?.onboardingId) {
             router.push(`/people-transitions/${notification.data.transitionId || notification.data.onboardingId}`);
           } else {
             router.push('/people-transitions');
@@ -406,7 +414,7 @@ const NotificationDropdown = () => {
                         
                         {!notification.read && (
                           <Badge className="recruiter-notification-menu__new-badge h-5 px-1.5 text-[10px] font-medium">
-                            <Sparkles className="h-2.5 w-2.5 mr-0.5" />
+                            <Lightbulb className="h-2.5 w-2.5 mr-0.5" />
                             New
                           </Badge>
                         )}

@@ -1,7 +1,7 @@
 "use client"
 
 import React from 'react'
-import { CheckCircle, Lightbulb } from 'lucide-react'
+import { CheckCircle, Lightbulb } from '@/components/SeemplifyIcons'
 
 interface Step {
   number: number
@@ -26,7 +26,7 @@ export function TutorialSteps({ steps }: TutorialStepsProps) {
         {steps.map((step, index) => (
           <li key={index} className="flex gap-3 group">
             {/* Step Number Circle */}
-            <div className="flex-shrink-0 w-8 h-8 rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center text-sm font-bold shadow-md group-hover:scale-110 transition-transform">
+            <div className="flex-shrink-0 w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center text-sm font-bold shadow-md group-hover:scale-110 transition-transform">
               {step.number}
             </div>
             
@@ -41,7 +41,7 @@ export function TutorialSteps({ steps }: TutorialStepsProps) {
               
               {/* Tip */}
               {step.tip && (
-                <div className="flex items-start gap-2 mt-2 p-2 bg-yellow-50 dark:bg-yellow-900/20 border-l-2 border-yellow-400 rounded">
+                <div className="flex items-start gap-2 mt-2 p-2 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-400 rounded">
                   <Lightbulb className="h-4 w-4 text-yellow-600 dark:text-yellow-400 flex-shrink-0 mt-0.5" />
                   <p className="text-xs text-yellow-800 dark:text-yellow-300">
                     <span className="font-semibold">Tip:</span> {step.tip}

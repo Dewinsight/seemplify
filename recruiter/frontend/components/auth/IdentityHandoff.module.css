@@ -40,7 +40,7 @@
   position: fixed;
   inset: 64px 0 0;
   pointer-events: none;
-  background-image: radial-gradient(circle, color-mix(in srgb, var(--auth-ink) 12%, transparent) 0.7px, transparent 0.8px);
+  background-image: none;
   background-size: 4px 4px;
   mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.76) 62%, transparent 100%);
   opacity: 0.22;
@@ -69,6 +69,8 @@
   color: var(--auth-ink);
   text-decoration: none;
 }
+
+:global(html:is(.dark, [data-theme='dark'])) .wordmark { content: url('/seemplify-wordmark-dark.svg'); }
 
 .wordmark {
   display: block;
@@ -168,9 +170,9 @@
   max-width: 650px;
   margin: 0;
   color: var(--auth-ink);
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: clamp(48px, 5.1vw, 70px);
-  font-weight: 400;
+  font-family: var(--suite-font);
+  font-size: clamp(36px, 4vw, 52px);
+  font-weight: 600;
   line-height: 0.98;
   letter-spacing: -0.05em;
 }

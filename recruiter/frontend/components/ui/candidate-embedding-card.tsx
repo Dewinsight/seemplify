@@ -3,8 +3,9 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { useToast } from "@/hooks/use-toast"
-import { Loader2, CheckCircle, XCircle, RefreshCw, AlertTriangle, Sparkles } from "lucide-react"
+import { CheckCircle, XCircle, RefreshCw, AlertTriangle, Lightbulb } from "@/components/SeemplifyIcons"
 import * as candidateService from "@/services/candidateService"
+import { BusyMark } from "@/components/BusyMark"
 
 interface CandidateEmbeddingCardProps {
   embeddingStatus: any
@@ -62,7 +63,7 @@ export function CandidateEmbeddingCard({
   if (checkingEmbedding) {
     return (
       <div className="flex items-center gap-3 text-gray-600">
-        <Loader2 className="h-5 w-5 animate-spin" />
+        <BusyMark className="h-5 w-5" />
         <span>Checking embedding status...</span>
       </div>
     )
@@ -98,16 +99,16 @@ export function CandidateEmbeddingCard({
             <Button 
               onClick={handleCreateEmbedding}
               disabled={creatingEmbedding}
-              className="flex-1 bg-gradient-to-r from-purple-600 to-purple-700 hover:from-purple-700 hover:to-purple-800"
+              className="flex-1 bg-purple-600 hover:bg-purple-700"
             >
               {creatingEmbedding ? (
                 <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  <BusyMark className="mr-2 h-4 w-4" />
                   Creating...
                 </>
               ) : (
                 <>
-                  <Sparkles className="mr-2 h-4 w-4" />
+                  <Lightbulb className="mr-2 h-4 w-4" />
                   Create AI Embedding
                 </>
               )}
@@ -123,7 +124,7 @@ export function CandidateEmbeddingCard({
             >
               {refreshing ? (
                 <>
-                  <Loader2 className="animate-spin h-4 w-4 mr-2" />
+                  <BusyMark className="h-4 w-4 mr-2" />
                   Refreshing...
                 </>
               ) : (
@@ -155,16 +156,16 @@ export function CandidateEmbeddingCard({
       <Button 
         onClick={handleCreateEmbedding}
         disabled={creatingEmbedding}
-        className="w-full bg-gradient-to-r from-purple-600 to-purple-700 hover:from-purple-700 hover:to-purple-800"
+        className="w-full bg-purple-600 hover:bg-purple-700"
       >
         {creatingEmbedding ? (
           <>
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            <BusyMark className="mr-2 h-4 w-4" />
             Creating Embedding...
           </>
         ) : (
           <>
-            <Sparkles className="mr-2 h-4 w-4" />
+            <Lightbulb className="mr-2 h-4 w-4" />
             Create AI Embedding
           </>
         )}

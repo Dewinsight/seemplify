@@ -17,7 +17,7 @@ import {
   Bot,
   ArrowRight,
   Send,
-} from "lucide-react"
+} from "@/components/SeemplifyIcons"
 import { Skeleton } from "@/components/ui/skeleton"
 import Link from "next/link"
 import { useUser } from "@/context/UserContext"

@@ -12,7 +12,6 @@ import {
   Clock3,
   Coins,
   FileText,
-  Loader2,
   LogIn,
   Menu,
   MonitorSmartphone,
@@ -21,8 +20,8 @@ import {
   Search,
   ShieldAlert,
   UserRound,
-  UsersRound
-} from 'lucide-react';
+  UsersRound,
+} from '@/components/SeemplifyIcons';
 import {
   CartesianGrid,
   Legend,
@@ -64,6 +63,7 @@ import {
 } from '@/components/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { formatTrendDate } from '@/lib/adminActivityFormatters';
+import { BusyMark } from '@/components/BusyMark';
 
 type RangeKey = '7d' | '30d' | '90d' | 'all';
 type LedgerTab = 'organizations' | 'people' | 'events';
@@ -955,11 +955,11 @@ function ResultText({ statusCode }: { statusCode?: number }) {
 }
 
 function LoadingBlock({ label }: { label: string }) {
-  return <div className="flex h-40 items-center justify-center text-sm text-gray-400"><Loader2 className="mr-2 h-5 w-5 animate-spin" />{label}</div>;
+  return <div className="flex h-40 items-center justify-center text-sm text-gray-400"><BusyMark className="mr-2 h-5 w-5" />{label}</div>;
 }
 
 function LoadingRow({ columns, label }: { columns: number; label: string }) {
-  return <TableRow className="border-gray-800"><TableCell colSpan={columns} className="h-32 text-center text-gray-400"><Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" />{label}</TableCell></TableRow>;
+  return <TableRow className="border-gray-800"><TableCell colSpan={columns} className="h-32 text-center text-gray-400"><BusyMark className="mx-auto mb-2 h-5 w-5" />{label}</TableCell></TableRow>;
 }
 
 function EmptyRow({ columns, message }: { columns: number; message: string }) {

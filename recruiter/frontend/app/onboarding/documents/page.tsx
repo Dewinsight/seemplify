@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { FilePlus2, FileText, Trash2, Upload } from "lucide-react";
+import { FilePlus2, FileText, Trash2, Upload } from "@/components/SeemplifyIcons";
 import {
   AlertDialog,
   AlertDialogAction,

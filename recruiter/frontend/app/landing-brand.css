@@ -25,9 +25,9 @@
   --marketing-positive: #007a56;
   --marketing-warning: #9f6200;
   --marketing-shadow: 0 1px 2px rgba(23, 21, 18, 0.06), 0 18px 40px -22px rgba(23, 21, 18, 0.42);
-  --marketing-font: var(--font-suite-sans), 'IBM Plex Sans', system-ui, sans-serif;
-  --marketing-heading: var(--font-suite-display), 'Space Grotesk', var(--marketing-font);
-  --marketing-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --marketing-font: var(--suite-font);
+  --marketing-heading: var(--suite-font);
+  --marketing-mono: var(--suite-font-mono);
 
   background: var(--marketing-canvas);
   color: var(--marketing-text);
@@ -228,6 +228,12 @@
   background-color: var(--marketing-warning);
 }
 
+/* These 400 shades become the deep brand purple above, so their labels stay white. */
+.landing-seemplify :is(.bg-blue-400, .bg-purple-400, .bg-indigo-400):is(.text-white),
+.landing-seemplify :is(.bg-blue-400, .bg-purple-400, .bg-indigo-400) .text-white {
+  color: #ffffff;
+}
+
 /* Translucent accent tints: badges, kickers, soft panels. */
 .landing-seemplify .bg-blue-500\/5,
 .landing-seemplify .bg-blue-500\/10,
@@ -377,6 +383,24 @@
 
 .landing-seemplify :is(button, a)[class*='bg-gradient-to-r'] .bg-gradient-to-r {
   background-color: transparent;
+}
+
+/* The same main action, now that buttons are one solid colour. */
+.landing-seemplify :is(button, a):is(.bg-blue-500, .bg-blue-600) {
+  background-color: var(--marketing-text);
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+/* The fill turns light in dark mode, so the label follows the canvas colour.
+   :root is repeated to outrank the shared white-on-colour rule in suite.css. */
+:root:root:root:root .landing-seemplify :is(button, a):is(.bg-blue-500, .bg-blue-600),
+:root:root:root:root .landing-seemplify :is(button, a):is(.bg-blue-500, .bg-blue-600) :is(.text-white, span, svg) {
+  color: var(--marketing-canvas) !important;
+}
+
+.landing-seemplify :is(button, a):is(.bg-blue-500, .bg-blue-600):hover {
+  background-color: color-mix(in srgb, var(--marketing-text) 88%, var(--marketing-canvas));
 }
 
 /* Secondary buttons (outline variant). */

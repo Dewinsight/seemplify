@@ -18,7 +18,6 @@ import {
   Plus,
   Edit,
   Trash2,
-  Loader2,
   RefreshCw,
   Package,
   Coins,
@@ -30,10 +29,11 @@ import {
   Check,
   X,
   User,
-  Building2
-} from "lucide-react";
+  Building2,
+} from "@/components/SeemplifyIcons";
 import { apiRequest } from "@/services/apiConfig";
 import { toast } from "sonner";
+import { BusyMark } from "@/components/BusyMark";
 
 // ==================== INTERFACES ====================
 
@@ -560,7 +560,7 @@ export default function AdminCreditsPage() {
                   <CardContent>
                     {packsLoading ? (
                       <div className="flex justify-center py-8">
-                        <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+                        <BusyMark className="w-8 h-8 text-gray-400" />
                       </div>
                     ) : packsError ? (
                       <div className="text-center py-8">
@@ -676,7 +676,7 @@ export default function AdminCreditsPage() {
 
                       {requestsLoading ? (
                         <div className="flex justify-center py-8">
-                          <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+                          <BusyMark className="w-8 h-8 text-gray-400" />
                         </div>
                       ) : requestsError ? (
                         <div className="text-center py-8">
@@ -944,7 +944,7 @@ export default function AdminCreditsPage() {
             <Button onClick={handleSubmit} disabled={processing} className="bg-blue-600 hover:bg-blue-700">
               {processing ? (
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  <BusyMark className="w-4 h-4 mr-2" />
                   Saving...
                 </>
               ) : (
@@ -972,7 +972,7 @@ export default function AdminCreditsPage() {
             <Button onClick={confirmDelete} disabled={processing} variant="destructive">
               {processing ? (
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  <BusyMark className="w-4 h-4 mr-2" />
                   Deleting...
                 </>
               ) : (
@@ -1027,7 +1027,7 @@ export default function AdminCreditsPage() {
             >
               {processing ? (
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  <BusyMark className="w-4 h-4 mr-2" />
                   Processing...
                 </>
               ) : (

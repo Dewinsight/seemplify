@@ -12,6 +12,7 @@ const { logOnboardingEvent } = require('./onboardingAuditService');
 const { resolveOrganizationForEmail } = require('../utils/organizationEmailContext');
 const { normalizeOrganizationBrand } = require('../utils/organizationBrand');
 const { performIdentityAction } = require('./idpMembershipLifecycleService');
+const { usersWithPermission } = require('./transitionAccess');
 const {
   encryptValue,
   isSensitiveField,
@@ -23,7 +24,7 @@ function candidateDisplayName(candidate = {}) {
   return `${candidate.firstName || ''} ${candidate.lastName || ''}`.trim() || candidate.email || 'Candidate';
 }
 
-const PROCESS_TYPES = ['onboarding', 'exit', 'retirement', 'agreement', 'policy', 'general', 'team_signing', 'compliance_documents'];
+const PROCESS_TYPES = ['onboarding', 'exit', 'retirement', 'promotion', 'transfer', 'agreement', 'policy', 'general', 'team_signing', 'compliance_documents'];
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ACTIVE_ENVELOPE_STATUSES = ['sent', 'viewed', 'partially_signed'];
 const ACTIVE_WORKFLOW_STATUSES = ['not_started', 'pending', 'in_progress', 'blocked', 'failed'];
@@ -58,17 +59,17 @@ const DEFAULT_DUE_OFFSETS = {
 const PROCESS_COPY = {
   onboarding: {
     label: 'Onboarding',
-    defaultTitle: 'Candidate data and payroll details',
-    defaultDescription: 'Reusable candidate form for legal, emergency contact, bank, tax, and identity fields.',
+    defaultTitle: 'New employee details',
+    defaultDescription: 'Personal details, passport photograph, emergency contact, bank, tax and identity documents.',
     category: 'candidate-data',
     formTitle: 'Complete onboarding details',
-    formDescription: 'Candidate completes legal, contact, bank, tax, and custom onboarding fields.',
+    formDescription: 'The new hire completes their personal, contact, bank and tax details and uploads their documents.',
     documentTitle: 'Review and sign onboarding documents',
-    documentDescription: 'Candidate and any internal signers complete the prepared document packet.',
+    documentDescription: 'The new hire and any internal signers complete the documents that were sent.',
     approvalTitle: 'HR review sensitive information',
     approvalDescription: 'HR reviews encrypted sensitive onboarding data before completion.',
-    handoffTitle: 'Create employee handoff',
-    handoffDescription: 'Mark the candidate as hired and prepare internal employee handoff data.',
+    handoffTitle: 'Activate employee',
+    handoffDescription: 'HR confirms, and the new hire becomes an employee with their own account.',
     handoffTarget: 'internal_employee_profile',
     candidateStatus: 'Hired',
     dateField: 'hireDate',
@@ -109,6 +110,14 @@ const PROCESS_COPY = {
     candidateStatus: 'Retired',
     dateField: 'retirementDate',
     handoffAction: 'retirement_handoff_completed'
+  },
+  promotion: {
+    label: 'Promotion', defaultTitle: 'Promotion', defaultDescription: 'A new job title, with a new team where needed.', category: 'promotion',
+    handoffTarget: 'custom', candidateStatus: undefined, dateField: undefined, handoffAction: 'promotion_completed'
+  },
+  transfer: {
+    label: 'Transfer', defaultTitle: 'Transfer', defaultDescription: 'A move to a different team.', category: 'transfer',
+    handoffTarget: 'custom', candidateStatus: undefined, dateField: undefined, handoffAction: 'transfer_completed'
   },
   agreement: {
     label: 'Agreement', defaultTitle: 'Agreement workflow', defaultDescription: 'Agreement review and signing workflow.', category: 'agreement',
@@ -361,15 +370,6 @@ function defaultWorkflowItemDefinitions(processType = 'onboarding') {
       order: 10
     },
     {
-      id: 'onboarding-documents',
-      type: 'document',
-      title: copy.documentTitle,
-      description: copy.documentDescription,
-      ownerType: 'candidate',
-      dueOffsetDays: 3,
-      order: 20
-    },
-    {
       id: 'onboarding-hr-review',
       type: 'approval',
       title: copy.approvalTitle,
@@ -388,7 +388,7 @@ function defaultWorkflowItemDefinitions(processType = 'onboarding') {
       ownerType: 'system',
       dueOffsetDays: 7,
       order: 40,
-      dependencyKeys: ['onboarding-documents', 'onboarding-hr-review'],
+      dependencyKeys: ['onboarding-hr-review'],
       metadata: { handoffTarget: 'internal_employee_profile' }
     }
   ];
@@ -480,6 +480,9 @@ function defaultFormFields(processType = 'onboarding') {
     { id: 'email', key: 'email', label: 'Email', type: 'email', required: true, defaultValuePath: 'candidate.email', order: 30 },
     { id: 'phone', key: 'phone', label: 'Mobile phone', type: 'phone', required: true, defaultValuePath: 'candidate.phone', order: 40 },
     { id: 'date-of-birth', key: 'dateOfBirth', label: 'Date of birth', type: 'date', required: true, sensitive: true, order: 50 },
+    { id: 'gender', key: 'gender', label: 'Gender', type: 'select', options: ['Female', 'Male', 'Prefer not to say'], order: 52 },
+    { id: 'marital-status', key: 'maritalStatus', label: 'Marital status', type: 'select', options: ['Single', 'Married', 'Divorced', 'Widowed', 'Prefer not to say'], order: 54 },
+    { id: 'nationality', key: 'nationality', label: 'Nationality', type: 'text', required: true, order: 56 },
     { id: 'address', key: 'address', label: 'Home address', type: 'address', required: true, order: 60 },
     { id: 'emergency-contact-name', key: 'emergencyContactName', label: 'Emergency contact name', type: 'text', required: true, order: 70 },
     { id: 'emergency-contact-relationship', key: 'emergencyContactRelationship', label: 'Emergency contact relationship', type: 'text', required: true, order: 80 },
@@ -493,8 +496,9 @@ function defaultFormFields(processType = 'onboarding') {
     { id: 'tax-id', key: 'taxId', label: 'Tax or national insurance ID', type: 'tax_id', required: true, sensitive: true, order: 160 },
     { id: 'dependents-status', key: 'dependentsStatus', label: 'Dependents declaration', type: 'select', required: true, options: ['none', 'provided'], order: 170 },
     { id: 'dependents-count', key: 'dependentsCount', label: 'Number of dependents', type: 'number', required: true, helpText: 'Enter 0 when you have no dependents.', order: 180 },
-    { id: 'profile-or-id-image', key: 'profileOrIdImage', label: 'Profile or ID image', type: 'image', helpText: 'Upload a clear image requested by HR, such as a profile photo or ID scan.', order: 190 },
-    { id: 'supporting-document', key: 'supportingDocument', label: 'Supporting document', type: 'file', order: 200 }
+    { id: 'passport-photograph', key: 'passportPhotograph', label: 'Passport photograph', type: 'image', required: true, helpText: 'A recent, clear photo of your face on a plain background.', order: 190 },
+    { id: 'identity-document', key: 'identityDocument', label: 'Identity document', type: 'file', required: true, helpText: 'National ID card, international passport, driving licence or voter card.', order: 200 },
+    { id: 'supporting-document', key: 'supportingDocument', label: 'Certificates and other documents', type: 'file', helpText: 'Qualifications or anything else HR asked for.', order: 210 }
   ];
 }
 
@@ -801,12 +805,55 @@ async function initializeDefaultWorkflow({ onboarding, candidate, userId, req, p
   return { formTemplates, submissions, items: insertedItems };
 }
 
+async function createDocumentStep(onboardingId) {
+  const onboarding = await CandidateOnboarding.findById(onboardingId).select('organization processType decision');
+  if (!onboarding || onboarding.decision?.status) return null;
+  const copy = processCopy(onboarding.processType);
+  if (!copy.documentTitle) return null;
+  const item = await OnboardingWorkflowItem.create({
+    organization: onboarding.organization,
+    onboarding: onboarding._id,
+    type: 'document',
+    title: copy.documentTitle,
+    description: copy.documentDescription,
+    status: 'pending',
+    ownerType: 'candidate',
+    required: true,
+    sourceType: 'envelope',
+    order: 20,
+    dueAt: dueDateFromOffset(Date.now(), workflowDueOffset(onboarding.processType, 'document')),
+    metadata: { templateItemId: `${normalizeProcessType(onboarding.processType)}-documents` }
+  });
+  await CandidateOnboarding.updateOne({ _id: onboarding._id }, { $addToSet: { workflowItems: item._id } });
+  // HR should not activate anyone before their documents are signed.
+  await OnboardingWorkflowItem.updateMany({ onboarding: onboarding._id, type: 'handoff' }, { $addToSet: { dependencies: item._id }, $set: { status: 'blocked' } });
+  return item;
+}
+
+/**
+ * Processes started before the step became optional have a document step with
+ * no document behind it, which nobody can complete.
+ */
+async function skipEmptyDocumentSteps(onboarding) {
+  if (onboarding.envelopes?.length || onboarding.templateSnapshot?.packetTemplate?.documents?.length) return 0;
+  const result = await OnboardingWorkflowItem.updateMany(
+    { onboarding: onboarding._id, type: 'document', sourceId: { $in: [null] }, status: { $nin: ['completed', 'skipped'] } },
+    { $set: { status: 'skipped', notes: 'Skipped: no document was attached to this step.' } }
+  );
+  if (result.modifiedCount) await refreshBlockedWorkflowItems(onboarding._id);
+  return result.modifiedCount;
+}
+
 async function attachEnvelopeToWorkflow({ onboardingId, envelopeId }) {
-  const item = await OnboardingWorkflowItem.findOne({
+  let item = await OnboardingWorkflowItem.findOne({
     onboarding: onboardingId,
     type: 'document'
   }).sort({ order: 1 });
+  // The step appears with the first document sent, so nobody is asked to sign
+  // a document that does not exist.
+  if (!item) item = await createDocumentStep(onboardingId);
   if (!item) return null;
+  if (item.status === 'skipped') item.status = 'pending';
   item.sourceType = 'envelope';
   item.sourceId = envelopeId;
   if (item.status === 'not_started') item.status = 'pending';
@@ -837,6 +884,15 @@ async function markDocumentWorkflowComplete(onboardingId, envelopeId) {
   return item;
 }
 
+function validFieldValue(field, value) {
+  const text = String(value).trim();
+  if (field.type === 'email') return /^\S+@\S+\.\S+$/.test(text);
+  if (field.type === 'date') return !Number.isNaN(Date.parse(text));
+  if (field.type === 'number') return Number.isFinite(Number(text)) && Number(text) >= 0;
+  if (field.type === 'select' && field.options?.length) return field.options.includes(text);
+  return true;
+}
+
 function validateSubmissionFields(templateSnapshot, values = {}, existingValues = [], uploadedFilesByKey = {}) {
   const errors = [];
   const byKey = values || {};
@@ -850,9 +906,13 @@ function validateSubmissionFields(templateSnapshot, values = {}, existingValues 
         ? !files.length
         : value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)
     );
-    if (field.required && empty) {
+    // Saved bank and tax details are never sent back to the page, so an empty
+    // box there means "keep what I saved".
+    const keepsSaved = empty && Boolean(existing.encryptedValue);
+    if (field.required && ((empty && !keepsSaved) || (field.type === 'checkbox' && ![true, 'true'].includes(value)))) {
       errors.push(`${field.label} is required`);
     }
+    if (!empty && !validFieldValue(field, value)) errors.push(`${field.label} is not valid`);
     if (!empty && field.validation?.maxLength && String(value).length > field.validation.maxLength) {
       errors.push(`${field.label} is too long`);
     }
@@ -869,6 +929,9 @@ function buildSubmissionEntries(templateSnapshot, existingValues = [], incomingV
     const rawValue = provided ? (incomingValues[field.key] ?? incomingValues[field.id]) : existing.value;
     const files = uploadedFilesByKey[field.key] || existing.files || [];
     const sensitive = isSensitiveField(field);
+    if (sensitive && existing.encryptedValue && (rawValue === undefined || rawValue === null || rawValue === '')) {
+      return typeof existing.toObject === 'function' ? existing.toObject() : existing;
+    }
     return {
       fieldId: field.id,
       key: field.key,
@@ -880,7 +943,7 @@ function buildSubmissionEntries(templateSnapshot, existingValues = [], incomingV
         ? encryptValue(rawValue)
         : existing.encryptedValue,
       valuePreview: files.length
-        ? `${files.length} file(s)`
+        ? files.map((file) => file.originalName).filter(Boolean).join(', ').slice(0, 300) || `${files.length} file(s)`
         : provided
           ? valuePreview(rawValue, field)
           : existing.valuePreview || valuePreview(rawValue, field),
@@ -1056,7 +1119,14 @@ async function reviewFormSubmission({ submission, decision, reviewerId, reviewer
 
 async function tryCompleteOnboarding(onboardingId, { req } = {}) {
   const onboarding = await CandidateOnboarding.findById(onboardingId).populate('candidate');
-  if (!onboarding || onboarding.status === 'cancelled') return null;
+  if (!onboarding || ['cancelled', 'completed', 'provisioned'].includes(onboarding.status)) return null;
+  // Exits, retirements, promotions and transfers have their own finish line.
+  if (onboarding.decision?.status) {
+    await updateProgress(onboardingId);
+    await require('./employeeTransitionService').completeWhenReady(onboarding, { req });
+    return null;
+  }
+  await skipEmptyDocumentSteps(onboarding);
   const normalizedProcessType = normalizeProcessType(onboarding.processType);
   const copy = processCopy(normalizedProcessType);
 
@@ -1066,7 +1136,7 @@ async function tryCompleteOnboarding(onboardingId, { req } = {}) {
     item.required !== false &&
     item.status !== 'skipped'
   );
-  const ready = requiredItems.every((item) => item.status === 'completed');
+  const ready = requiredItems.length > 0 && requiredItems.every((item) => item.status === 'completed');
 
   if (!ready) {
     await updateProgress(onboardingId);
@@ -1193,24 +1263,25 @@ async function createPeopleTransitionNotifications({
     if (!organizationId || !onboarding?._id) return [];
 
     const orgDoc = await Organization.findById(organizationId)
-      .select('name members idpOrganizationId')
+      .select('name idpOrganizationId')
       .lean();
     if (!orgDoc) return [];
 
-    const organizationUserIds = (orgDoc.members || [])
-      .filter((member) => member.status === 'active' && member.user)
-      .map((member) => member.user);
+    // Exits, pay details and documents are HR's business, not the whole company's.
+    const organizationUserIds = Array.isArray(userIds) && userIds.length
+      ? []
+      : (await usersWithPermission(organizationId)).map((user) => user._id);
 
-    const recipientIds = Array.isArray(userIds) && userIds.length ? userIds : organizationUserIds;
+    const recipientIds = Array.isArray(userIds) ? userIds.filter(Boolean) : organizationUserIds;
     const uniqueUserIds = Array.from(new Set([
       ...recipientIds.map((id) => String(id)),
-      ...(actorUserId && !(Array.isArray(userIds) && userIds.length) ? [String(actorUserId)] : [])
+      ...(actorUserId && !Array.isArray(userIds) ? [String(actorUserId)] : [])
     ]));
     if (!uniqueUserIds.length) return [];
 
     const resolvedOrganization = await resolveOrganizationForEmail({
       organization: orgDoc,
-      userId: actorUserId || onboarding.startedBy?._id || onboarding.startedBy || organizationUserIds[0]
+      userId: actorUserId || onboarding.startedBy?._id || onboarding.startedBy || uniqueUserIds[0]
     });
     const organizationName = normalizeOrganizationBrand(resolvedOrganization.name);
 
@@ -1235,8 +1306,8 @@ async function createPeopleTransitionNotifications({
         candidateId,
         candidateName: candidateLabel
       },
-      actionUrl: `/people-transitions/${onboarding._id}`,
-      actionText: 'Open transition',
+      actionUrl: onboarding.decision?.status ? `/people-transitions/changes/${onboarding._id}` : `/people-transitions/${onboarding._id}`,
+      actionText: 'Open',
       priority
     })), { ordered: false });
   } catch (error) {
@@ -1484,6 +1555,7 @@ module.exports = {
   saveCandidateFormSubmission,
   serializeOnboardingPlatform,
   serializeWorkflowItem,
+  skipEmptyDocumentSteps,
   tryCompleteOnboarding,
   updateProgress
 };

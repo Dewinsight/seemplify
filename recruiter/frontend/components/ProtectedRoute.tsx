@@ -5,7 +5,6 @@ import { useAuth } from '../context/AuthContext';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { BrandedLoadingScreen } from '@/components/BrandedLoadingScreen';
-import { ShieldCheck } from 'lucide-react';
 
 interface ProtectedRouteProps {
   children: ReactNode;
@@ -52,7 +51,6 @@ const ProtectedRoute = ({ children }: ProtectedRouteProps): React.ReactElement |
     return (
       <BrandedLoadingScreen
         message="Loading your secure Recruiter session…"
-        stages={[{ label: 'Checking your session', icon: ShieldCheck }]}
       />
     );
   }

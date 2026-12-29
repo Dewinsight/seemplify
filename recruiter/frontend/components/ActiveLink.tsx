@@ -46,7 +46,7 @@ const ActiveLink = ({ href, children }: ActiveLinkProps) => {
       {children}
       {isActive && (
         <motion.div
-          className="absolute -bottom-1 left-0 w-full h-0.5 bg-gradient-to-r from-blue-400 to-purple-500"
+          className="absolute -bottom-1 left-0 w-full h-0.5 bg-blue-400"
           layoutId="activeSection"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}

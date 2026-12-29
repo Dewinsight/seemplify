@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef } from "react"
-import { Play, Pause, Volume2, VolumeX } from "lucide-react"
+import { Play, Pause, Volume2, VolumeX } from "@/components/SeemplifyIcons"
 import { Button } from "@/components/ui/button"
 import { Slider } from "@/components/ui/slider"
 

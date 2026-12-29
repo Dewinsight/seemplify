@@ -13,23 +13,23 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { toast } from '@/hooks/use-toast';
 import { apiRequest } from '@/services/apiConfig';
 import { useFeatureFlags } from '@/context/FeatureFlagsContext';
-import { 
-  Settings, 
-  Palette, 
-  Sun, 
-  Moon, 
-  Monitor, 
+import {
+  Settings,
+  Palette,
+  Sun,
+  Moon,
+  Monitor,
   AlertCircle,
   Info,
   Code,
   Bot,
-  Loader2,
-  Sparkles,
   Upload,
-  Wand2,
-  Workflow
-} from 'lucide-react';
+  Workflow,
+  Lightbulb,
+  PenLine,
+} from '@/components/SeemplifyIcons';
 import { getThemeConfig } from '@/utils/themeConfig';
+import { BusyMark } from '@/components/BusyMark';
 
 interface PlatformFeatureDefinition {
   key: string;
@@ -40,8 +40,8 @@ interface PlatformFeatureDefinition {
 
 const FEATURE_ICONS = {
   aiInterviews: Bot,
-  aiAssistant: Sparkles,
-  candidateEnrichment: Wand2,
+  aiAssistant: Lightbulb,
+  candidateEnrichment: PenLine,
   bulkCvUpload: Upload,
   peopleTransitions: Workflow,
 } as const;
@@ -296,7 +296,7 @@ export default function AdminSettingsPage() {
 
                 {featuresLoading ? (
                   <div className="flex items-center justify-center py-10 text-sm text-gray-400">
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    <BusyMark className="mr-2 h-4 w-4" />
                     Loading platform features...
                   </div>
                 ) : (

@@ -1,14 +1,14 @@
 "use client"
 
 import Link from "next/link"
-import { Check, ClipboardList, FileSignature, Hourglass, Lock, type LucideIcon } from "lucide-react"
+import { Check, ClipboardList, FileSignature, Hourglass, Lock, type SeemplifyIcon } from "@/components/SeemplifyIcons"
 import { StatusPill } from "@/components/candidate-ui"
 import type { CandidateBrand } from "@/lib/brand"
 import type { CandidateOnboarding } from "@/lib/types"
 import { buildTransitionFlow, type TransitionFlowStep, type TransitionFlowStepType } from "@/lib/transition-flow"
 import { cn } from "@/lib/utils"
 
-const stepIcons: Record<TransitionFlowStepType, LucideIcon> = {
+const stepIcons: Record<TransitionFlowStepType, SeemplifyIcon> = {
   form: ClipboardList,
   document_fill: ClipboardList,
   document_sign: FileSignature,
