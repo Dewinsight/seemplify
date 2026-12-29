@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { ArrowRight, MapPin } from 'lucide-react'
+import { ArrowRight, MapPin } from '@/components/SeemplifyIcons'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import JsonLd from '@/components/JsonLd'

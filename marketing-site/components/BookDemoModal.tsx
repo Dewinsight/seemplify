@@ -8,7 +8,8 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, LoaderCircle, X } from 'lucide-react'
+import { Check, X } from '@/components/SeemplifyIcons'
+import { BusyMark } from './BusyMark'
 import { ensureAttributionState, trackMarketingVisit } from '@/lib/marketingAttribution'
 import { hasAcceptedMarketingConsent } from '@/lib/marketingConsent'
 import { idpUrl } from '@/app/site-config'
@@ -294,7 +295,7 @@ export default function BookDemoModal({ isOpen, onClose }: BookDemoModalProps) {
                 disabled={status === 'submitting'}
               >
                 {status === 'submitting' ? (
-                  <><LoaderCircle className="marketing-spin" aria-hidden="true" size={17} /> Sending request…</>
+                  <><BusyMark size={17} /> Sending request…</>
                 ) : 'Book my walkthrough'}
               </button>
             </form>

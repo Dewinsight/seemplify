@@ -13,7 +13,7 @@ export function TeamIllustration() {
 
       {/* Central Hub */}
       <motion.div
-        className="relative z-10 w-24 h-24 rounded-full border border-violet-500/30 bg-violet-900/10 backdrop-blur-sm flex items-center justify-center"
+        className="relative z-10 w-24 h-24 rounded-full border border-violet-500/30 bg-violet-900/10 flex items-center justify-center"
         initial={{ scale: 0.8, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         transition={{ duration: 1.5, ease: fluidEase }}
@@ -38,7 +38,7 @@ export function TeamIllustration() {
           />
           {/* Connecting Lines */}
           <motion.div
-            className="absolute top-1/2 left-1/2 h-[1px] bg-gradient-to-r from-violet-500/0 via-violet-500/20 to-violet-500/0"
+            className="absolute top-1/2 left-1/2 h-[1px] bg-violet-500/0"
             style={{
               width: `${80 + i * 25}px`,
               transformOrigin: "left center",
@@ -62,7 +62,7 @@ export function CalendarIllustration() {
         {[...Array(7)].map((_, i) => (
           <motion.div
             key={i}
-            className="w-8 rounded-t-sm bg-gradient-to-t from-violet-900/40 to-violet-500/10 border-x border-t border-violet-500/20 backdrop-blur-sm relative overflow-hidden"
+            className="w-8 rounded-t-sm bg-violet-900/40 border-x border-t border-violet-500/20 relative overflow-hidden"
             initial={{ height: "20%" }}
             animate={{ height: ["20%", "60%", "40%", "80%", "30%"][i % 5] }}
             transition={{
@@ -165,7 +165,7 @@ export function PayrollIllustration() {
       ))}
 
       {/* Central Processor */}
-      <div className="relative z-10 w-32 h-20 border border-amber-500/20 bg-amber-900/10 backdrop-blur-md rounded flex items-center justify-center">
+      <div className="relative z-10 w-32 h-20 border border-amber-500/20 bg-amber-900/10 rounded flex items-center justify-center">
         <div className="text-amber-400 font-mono text-xs tracking-widest">PROCESSING</div>
         <motion.div
           className="absolute inset-0 border border-amber-400/30 rounded"
@@ -205,7 +205,7 @@ export function LearningIllustration() {
           animate={{ scale: 1, x: '-50%' }}
           transition={{ delay: 0.5 + (i * 0.3), duration: 0.8, ease: "backOut" }}
         >
-          <div className={`w-${16 - i * 4} h-${16 - i * 4} rounded-full border border-sky-400/30 bg-sky-500/10 backdrop-blur-sm`} />
+          <div className={`w-${16 - i * 4} h-${16 - i * 4} rounded-full border border-sky-400/30 bg-sky-500/10`} />
         </motion.div>
       ))}
 
@@ -231,7 +231,7 @@ export function KnowledgeIllustration() {
       <div className="relative w-48 h-48">
         {/* Central Doc */}
         <motion.div
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-20 bg-blue-500/10 border border-blue-400/30 rounded-lg backdrop-blur-md z-10"
+          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-20 bg-blue-500/10 border border-blue-400/30 rounded-lg z-10"
           initial={{ scale: 0.8, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={{ duration: 0.8 }}
@@ -244,7 +244,7 @@ export function KnowledgeIllustration() {
         {[0, 1, 2, 3].map((i) => (
           <motion.div
             key={i}
-            className="absolute top-1/2 left-1/2 w-12 h-14 bg-white/5 border border-blue-300/20 rounded backdrop-blur-sm"
+            className="absolute top-1/2 left-1/2 w-12 h-14 bg-white/5 border border-blue-300/20 rounded"
             initial={{ x: '-50%', y: '-50%', opacity: 0 }}
             animate={{
               x: `calc(-50% + ${Math.cos(i * 1.57) * 80}px)`,
@@ -315,7 +315,7 @@ export function ChatIllustration() {
 
       {/* Central Pulse */}
       <motion.div
-        className="relative z-10 w-12 h-12 rounded-full bg-violet-500/20 backdrop-blur-md border border-violet-400/50 flex items-center justify-center"
+        className="relative z-10 w-12 h-12 rounded-full bg-violet-500/20 border border-violet-400/50 flex items-center justify-center"
         animate={{ scale: [1, 1.1, 1] }}
         transition={{ duration: 2, repeat: Infinity }}
       >

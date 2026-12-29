@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { motion, useMotionValue, useReducedMotion, useSpring } from 'framer-motion'
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight } from '@/components/SeemplifyIcons'
 import { useCallback, useRef, type MouseEvent, type ReactNode } from 'react'
 import MotionIcon from '../motion/MotionIcon'
 import styles from '../LandingEffects.module.css'

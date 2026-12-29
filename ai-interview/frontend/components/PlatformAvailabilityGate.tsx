@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { CircleOff, Loader2 } from "lucide-react";
+import { CircleOff } from "@/components/SeemplifyIcons";
 import { apiRequest } from "@/services/apiConfig";
+import { BusyMark } from "@/components/BusyMark";
 
 export function PlatformAvailabilityGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -40,7 +41,7 @@ export function PlatformAvailabilityGate({ children }: { children: React.ReactNo
   if (isEnabled === null) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-slate-50">
-        <Loader2 className="h-6 w-6 animate-spin text-slate-500" aria-label="Checking platform availability" />
+        <BusyMark className="h-6 w-6 text-slate-500" aria-label="Checking platform availability" />
       </main>
     );
   }
@@ -48,7 +49,7 @@ export function PlatformAvailabilityGate({ children }: { children: React.ReactNo
   if (!isEnabled) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-slate-50 px-6">
-        <div className="w-full max-w-lg border-l-4 border-slate-300 bg-white px-6 py-8 shadow-sm">
+        <div className="w-full max-w-lg rounded-lg border border-slate-300 bg-white px-6 py-8 shadow-sm">
           <CircleOff className="mb-4 h-7 w-7 text-slate-500" />
           <h1 className="text-xl font-semibold text-slate-950">AI Interview is unavailable</h1>
           <p className="mt-2 text-sm leading-6 text-slate-600">

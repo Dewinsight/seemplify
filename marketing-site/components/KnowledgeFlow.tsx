@@ -14,27 +14,19 @@ import { motion } from 'framer-motion'
 
 // Icons
 const DraftIcon = () => (
-    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />
-    </svg>
+    <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M4.23 14.93L3.23 19.33A1.2 1.2 0 0 0 3.23 19.87A1.2 1.2 0 0 0 3.76 20.62A1.2 1.2 0 0 0 4.67 20.77L9.07 19.77A1.2 1.2 0 0 0 9.65 19.45L19.65 9.45Q20.6 8.5 20.6 7.4Q20.6 6.3 19.65 5.35L18.65 4.35Q16.6 2.3 14.55 4.35L4.55 14.35A1.2 1.2 0 0 0 4.23 14.93ZM17.2 10L14 6.8A.85 .85 0 0 0 12.8 6.8A.85 .85 0 0 0 12.8 8L16 11.2A.85 .85 0 0 0 17.2 11.2A.85 .85 0 0 0 17.2 10Z" /></svg>
 )
 
 const CollabIcon = () => (
-    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z" />
-    </svg>
+    <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M13.82 8.93A3.44 3.44 0 0 0 16.2 9.88A3.44 3.44 0 0 0 18.63 8.87A3.44 3.44 0 0 0 19.64 6.44A3.44 3.44 0 0 0 18.63 4.01A3.44 3.44 0 0 0 16.2 3A3.44 3.44 0 0 0 13.77 4.01A3.44 3.44 0 0 0 13.38 4.47Q14.09 5.68 14.09 7.19Q14.09 8.11 13.82 8.93ZM8.6 11.18A3.99 3.99 0 0 1 4.61 7.19A3.99 3.99 0 0 1 8.6 3.2A3.99 3.99 0 0 1 12.59 7.19A3.99 3.99 0 0 1 8.6 11.18ZM18.41 18.74L16.97 18.74Q17.13 17.94 17.13 16.98Q17.13 14.01 15.63 12.51Q14.57 11.45 12.77 11.14C13.13 11.07 13.54 11.04 13.99 11.04L18.41 11.04C21.11 11.04 22.27 12.19 22.27 14.89C22.27 17.59 21.11 18.74 18.41 18.74ZM6.03 12.51L11.16 12.51C14.29 12.51 15.63 13.85 15.63 16.98C15.63 20.1 14.29 21.44 11.16 21.44L6.03 21.44C2.91 21.44 1.57 20.1 1.57 16.98C1.57 13.85 2.91 12.51 6.03 12.51Z" /></svg>
 )
 
 const CloudIcon = () => (
-    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M12 16.5V9.75m0 0l3 3m-3-3l-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z" />
-    </svg>
+    <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M11.19 2.39L6.19 7.39A1.15 1.15 0 0 0 5.85 8.2A1.15 1.15 0 0 0 6.19 9.01A1.15 1.15 0 0 0 7.81 9.01L10.85 5.98L10.85 15.4A1.15 1.15 0 0 0 12 16.55A1.15 1.15 0 0 0 13.15 15.4L13.15 5.98L16.19 9.01A1.15 1.15 0 0 0 17.81 9.01A1.15 1.15 0 0 0 18.15 8.2A1.15 1.15 0 0 0 17.81 7.39L12.81 2.39A1.15 1.15 0 0 0 12 2.05A1.15 1.15 0 0 0 11.19 2.39ZM5.15 18L5.15 16.4A1.15 1.15 0 0 0 4 15.25A1.15 1.15 0 0 0 2.85 16.4L2.85 18Q2.85 21.75 6.6 21.75L17.4 21.75Q19.18 21.75 20.16 20.76Q21.15 19.78 21.15 18L21.15 16.4A1.15 1.15 0 0 0 20 15.25A1.15 1.15 0 0 0 18.85 16.4L18.85 18Q18.85 19.45 17.4 19.45L6.6 19.45Q5.78 19.45 5.46 19.14Q5.15 18.82 5.15 18Z" /></svg>
 )
 
 const GlobeIcon = () => (
-    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 017.843 4.582M12 3a8.997 8.997 0 00-7.843 4.582m15.686 0A11.953 11.953 0 0112 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0121 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0112 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 013 12c0-1.605.42-3.113 1.157-4.418" />
-    </svg>
+    <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M2.03 11.2A10 10 0 0 1 10.92 2.06Q7.97 5.89 7.77 11.2L2.03 11.2ZM13.08 2.06A10 10 0 0 1 21.97 11.2L16.23 11.2Q16.03 5.89 13.08 2.06ZM14.63 11.2L9.37 11.2Q9.56 6.61 12 3.29Q14.44 6.61 14.63 11.2ZM10.92 21.94A10 10 0 0 1 2.03 12.8L7.77 12.8Q7.97 18.11 10.92 21.94ZM9.37 12.8Q9.56 17.39 12 20.71Q14.44 17.39 14.63 12.8L9.37 12.8ZM21.97 12.8A10 10 0 0 1 13.08 21.94Q16.03 18.11 16.23 12.8L21.97 12.8Z" /></svg>
 )
 
 const KnowledgeNode = ({ data }: { data: { label: string; subtext: string; color: string; icon: React.ReactNode } }) => {
@@ -43,7 +35,7 @@ const KnowledgeNode = ({ data }: { data: { label: string; subtext: string; color
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, ease: "easeOut" }}
-            className={`px-5 py-3.5 rounded-xl border ${data.color} bg-white dark:bg-zinc-900/90 backdrop-blur min-w-[140px] shadow-sm dark:shadow-none`}
+            className={`px-5 py-3.5 rounded-xl border ${data.color} bg-white dark:bg-zinc-900 min-w-[140px] shadow-sm dark:shadow-none`}
         >
             <div className="flex items-center gap-3">
                 <div className="text-zinc-500 dark:text-zinc-400 p-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-lg">{data.icon}</div>

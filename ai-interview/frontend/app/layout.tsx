@@ -3,6 +3,7 @@ import type React from "react";
 import { Toaster } from "sonner";
 import { PlatformAvailabilityGate } from "@/components/PlatformAvailabilityGate";
 import "./globals.css";
+import "../design-system/suite.css";
 
 export const metadata: Metadata = {
   title: "Seemplify AI Interview",

@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -20,8 +19,8 @@
   --marketing-positive: #007a56;
   --marketing-warning: #9f6200;
   --marketing-shadow: 0 1px 2px rgba(23, 21, 18, 0.06), 0 18px 40px -22px rgba(23, 21, 18, 0.42);
-  --marketing-font: 'IBM Plex Sans', system-ui, sans-serif;
-  --marketing-heading: 'Space Grotesk', 'IBM Plex Sans', system-ui, sans-serif;
+  --marketing-font: var(--suite-font);
+  --marketing-heading: var(--suite-font);
   --marketing-editorial: var(--marketing-heading);
 
   /* Keep the existing Tailwind RGB variables usable by the Akwa tenant. */
@@ -408,7 +407,7 @@ a {
   position: relative;
   overflow: hidden;
   border-bottom: 1px solid var(--marketing-line);
-  background-image: radial-gradient(circle, color-mix(in srgb, var(--marketing-text) 11%, transparent) 0.7px, transparent 0.8px);
+  background-image: none;
   background-size: 4px 4px;
 }
 
@@ -1664,14 +1663,6 @@ a {
   margin-bottom: 20px;
 }
 
-.marketing-spin {
-  animation: marketing-spin 800ms linear infinite;
-}
-
-@keyframes marketing-spin {
-  to { transform: rotate(360deg); }
-}
-
 /* Shared secondary-page shell */
 .marketing-page {
   min-height: 100vh;
@@ -1685,7 +1676,7 @@ a {
 
 .marketing-page-hero {
   border-bottom: 1px solid var(--marketing-line);
-  background-image: radial-gradient(circle, color-mix(in srgb, var(--marketing-text) 10%, transparent) 0.7px, transparent 0.8px);
+  background-image: none;
   background-size: 4px 4px;
   padding-block: 78px 64px;
 }
@@ -1778,17 +1769,9 @@ a {
 /* Akwa Ibom remains an independent government brand. */
 .akwaibom-theme {
   --accent: 21 128 61;
-  font-family: 'IBM Plex Sans', system-ui, sans-serif;
+  font-family: var(--suite-font);
 }
 
-.bg-noise {
-  position: fixed;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  opacity: 0.02;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-}
 
 .akwaibom-theme main {
   position: relative;
@@ -3382,3 +3365,6 @@ a {
     padding-left: 20px;
   }
 }
+
+/* The Seemplify logo has dark letters, so dark pages use its light version. */
+[data-theme='dark'] img[src*='seemplifylogo'] { content: url('/images/seemplifylogo-dark.svg'); }

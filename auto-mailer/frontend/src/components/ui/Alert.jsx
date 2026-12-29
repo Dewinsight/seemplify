@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle, AlertCircle, XCircle, Info, X } from 'lucide-react';
+import { CheckCircle, AlertCircle, XCircle, Info, X } from '../SeemplifyIcons';
 
 const Alert = ({
   type = 'info',

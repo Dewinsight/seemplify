@@ -1,9 +1,10 @@
 "use client";
 
+import { ProductMark } from "@/components/ProductMark";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
-import { LockKeyhole, Mic2 } from "lucide-react";
+import { Mic2 } from "@/components/SeemplifyIcons";
 import { toast } from "sonner";
 import { ADMIN_TOKEN_KEY, apiRequest, TOKEN_KEY } from "@/services/apiConfig";
 
@@ -37,7 +38,7 @@ export default function RecruiterLoginPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top_left,rgba(37,99,235,0.14),transparent_34%),linear-gradient(135deg,#f8fafc_0%,#edf6ff_54%,#f6f7fb_100%)] px-4 py-10 text-slate-950">
+    <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-950">
       <section className="mx-auto flex min-h-[calc(100vh-5rem)] max-w-5xl items-center justify-center">
         <div className="grid w-full overflow-hidden rounded-[2rem] border bg-white shadow-2xl lg:grid-cols-[1fr_440px]">
           <div className="hidden bg-slate-950 p-10 text-white lg:block">
@@ -51,9 +52,7 @@ export default function RecruiterLoginPage() {
             </p>
           </div>
           <form onSubmit={submit} className="p-6 sm:p-10">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-950 text-white">
-              <LockKeyhole className="h-5 w-5" />
-            </div>
+            <ProductMark size={44} />
             <h2 className="mt-6 text-3xl font-bold">Recruiter login</h2>
             <p className="mt-2 text-sm text-slate-500">Use your AI Interview recruiter account.</p>
             <div className="mt-8 space-y-4">

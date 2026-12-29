@@ -6,14 +6,11 @@ const config: Config = {
     "./components/**/*.{js,ts,jsx,tsx,mdx}",
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
   ],
+  presets: [require("./design-system/tailwind-preset.cjs")],
   darkMode: 'selector',
   theme: {
     extend: {
-      fontFamily: {
-        sans: ['"IBM Plex Sans"', 'system-ui', 'sans-serif'],
-        display: ['"Space Grotesk"', '"IBM Plex Sans"', 'sans-serif'],
-        mono: ['"IBM Plex Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
-      },
+      fontFamily: { display: ['var(--suite-font)'] },
       animation: {
         'gradient': 'gradient 20s ease infinite',
         'float': 'float 8s cubic-bezier(0.4, 0, 0.2, 1) infinite',

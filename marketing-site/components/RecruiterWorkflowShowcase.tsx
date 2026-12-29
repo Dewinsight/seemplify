@@ -4,7 +4,7 @@ import {
   FileUp,
   ScanSearch,
   UserRoundCheck,
-} from 'lucide-react'
+} from '@/components/SeemplifyIcons'
 import ThemedImage from '@/components/ThemedImage'
 import Link from 'next/link'
 import styles from './RecruiterWorkflowShowcase.module.css'

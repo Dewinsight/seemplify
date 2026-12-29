@@ -1,5 +1,5 @@
 import Image from 'next/image'
-import { MapPin, ShieldCheck } from 'lucide-react'
+import { MapPin, ShieldCheck } from '@/components/SeemplifyIcons'
 import { ProductStoryRail } from './MarketingMotion'
 import styles from './MarketingVisualStories.module.css'
 

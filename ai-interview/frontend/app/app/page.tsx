@@ -1,5 +1,6 @@
 "use client";
 
+import { ProductMark } from "@/components/ProductMark";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -14,14 +15,14 @@ import {
   Play,
   RefreshCw,
   Send,
-  Sparkles,
   SquarePen,
   Trophy,
   Upload,
   UserRound,
-  WandSparkles,
-  Users
-} from "lucide-react";
+  Users,
+  Lightbulb,
+  PenLine,
+} from "@/components/SeemplifyIcons";
 import { toast } from "sonner";
 import { AIVoiceAvatar, AIVoiceWave } from "@/components/ai-voice-avatar";
 import { getAIInterviewVoiceAvatar } from "@/lib/aiVoiceAvatars";
@@ -633,13 +634,11 @@ export default function AIInterviewStandalonePage() {
   }
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top_left,rgba(37,99,235,0.10),transparent_34%),linear-gradient(135deg,#f8fafc_0%,#eef6ff_54%,#f6f7fb_100%)] text-slate-950">
-      <header className="sticky top-0 z-30 border-b bg-white/85 backdrop-blur-xl">
+    <main className="min-h-screen bg-slate-50 text-slate-950">
+      <header className="sticky top-0 z-30 border-b bg-white">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-950 text-white shadow-lg">
-              <Mic2 className="h-5 w-5" />
-            </div>
+            <ProductMark size={40} />
             <div>
               <div className="text-lg font-semibold">AI Interview</div>
               <div className="text-xs text-slate-500">Standalone workflow, voice, scoring, and proctoring</div>
@@ -760,7 +759,7 @@ export default function AIInterviewStandalonePage() {
                   <div className="mt-3 rounded-2xl border bg-violet-50/60 p-3">
                     <div className="flex items-center justify-between gap-3">
                       <div>
-                        <div className="flex items-center gap-2 text-sm font-semibold text-violet-950"><WandSparkles className="h-4 w-4" />Generate with AI harness</div>
+                        <div className="flex items-center gap-2 text-sm font-semibold text-violet-950"><PenLine className="h-4 w-4" />Generate with AI harness</div>
                         <div className="mt-1 text-xs text-violet-700">Uses the standalone Llama/Azure harness and this job profile.</div>
                       </div>
                       <button onClick={() => void generateQuestions()} disabled={generating} className="rounded-xl bg-violet-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60">
@@ -919,7 +918,7 @@ export default function AIInterviewStandalonePage() {
                 <div className="text-lg font-semibold">Add interview question</div>
                 <div className="mt-2 text-xs text-slate-500">Hidden scoring notes stay recruiter-only and are used by final scoring.</div>
                 <div className="mt-4 rounded-2xl border bg-violet-50 p-3">
-                  <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-violet-950"><WandSparkles className="h-4 w-4" />Generate from job context</div>
+                  <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-violet-950"><PenLine className="h-4 w-4" />Generate from job context</div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <input type="number" min={1} max={20} className={fieldClass} value={questionGeneration.questionCount} onChange={(event) => setQuestionGeneration({ ...questionGeneration, questionCount: Number(event.target.value) })} />
                     <select className={fieldClass} value={questionGeneration.difficulty} onChange={(event) => setQuestionGeneration({ ...questionGeneration, difficulty: event.target.value })}>
@@ -952,7 +951,7 @@ export default function AIInterviewStandalonePage() {
         {tab === "create" && options && (
           <section className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_390px]">
             <div className={`${panelClass} p-5`}>
-              <div className="flex items-center gap-2 text-xl font-semibold"><Sparkles className="h-5 w-5 text-blue-600" />Create AI interview</div>
+              <div className="flex items-center gap-2 text-xl font-semibold"><Lightbulb className="h-5 w-5 text-blue-600" />Create AI interview</div>
               <div className="mt-5 grid gap-4 md:grid-cols-2">
                 <label className="space-y-1.5 text-sm font-medium">Interview title
                   <input className={fieldClass} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />

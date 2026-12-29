@@ -15,33 +15,23 @@ import { motion } from 'framer-motion'
 
 // Icon components for professional look
 const InboxIcon = () => (
-  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 13.5h3.86a2.25 2.25 0 012.012 1.244l.256.512a2.25 2.25 0 002.013 1.244h3.218a2.25 2.25 0 002.013-1.244l.256-.512a2.25 2.25 0 012.013-1.244h3.859m-19.5.338V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18v-4.162c0-.224-.034-.447-.1-.661L19.24 5.338a2.25 2.25 0 00-2.15-1.588H6.911a2.25 2.25 0 00-2.15 1.588L2.35 13.177a2.25 2.25 0 00-.1.661z" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M17.6 2.9L6.4 2.9A1.3 1.3 0 0 0 5.19 3.73L1.99 11.93A1.3 1.3 0 0 0 1.9 12.4L1.9 17.8Q1.9 21.1 5.2 21.1L18.8 21.1Q22.1 21.1 22.1 17.8L22.1 12.4A1.3 1.3 0 0 0 22.01 11.93L18.81 3.73A1.3 1.3 0 0 0 17.6 2.9ZM8.2 11.65L4.6 11.65A.95 .95 0 0 0 3.65 12.6A.95 .95 0 0 0 4.6 13.55L7.45 13.55Q8.42 16.95 12 16.95Q15.58 16.95 16.55 13.55L19.4 13.55A.95 .95 0 0 0 20.35 12.6A.95 .95 0 0 0 19.4 11.65L15.8 11.65A.95 .95 0 0 0 14.87 12.43Q14.39 15.05 12 15.05Q9.61 15.05 9.13 12.43A.95 .95 0 0 0 8.2 11.65Z" /></svg>
 )
 
 const SearchIcon = () => (
-  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M2.75 10.6Q2.75 7.35 5.05 5.05Q7.35 2.75 10.6 2.75Q13.85 2.75 16.15 5.05Q18.45 7.35 18.45 10.6Q18.45 13.13 17.06 15.08L21.19 19.21A1.4 1.4 0 0 1 21.19 21.19A1.4 1.4 0 0 1 19.21 21.19L15.08 17.06Q13.13 18.45 10.6 18.45Q7.35 18.45 5.05 16.15Q2.75 13.85 2.75 10.6ZM5.25 10.6Q5.25 12.82 6.82 14.38Q8.38 15.95 10.6 15.95Q12.82 15.95 14.38 14.38Q15.95 12.82 15.95 10.6Q15.95 8.38 14.38 6.82Q12.82 5.25 10.6 5.25Q8.38 5.25 6.82 6.82Q5.25 8.38 5.25 10.6Z" /></svg>
 )
 
 const ChatIcon = () => (
-  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 8.511c.884.284 1.5 1.128 1.5 2.097v4.286c0 1.136-.847 2.1-1.98 2.193-.34.027-.68.052-1.02.072v3.091l-3-3c-1.354 0-2.694-.055-4.02-.163a2.115 2.115 0 01-.825-.242m9.345-8.334a2.126 2.126 0 00-.476-.095 48.64 48.64 0 00-8.048 0c-1.131.094-1.976 1.057-1.976 2.192v4.286c0 .837.46 1.58 1.155 1.951m9.345-8.334V6.637c0-1.621-1.152-3.026-2.76-3.235A48.455 48.455 0 0011.25 3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76 3.235v6.226c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14 1.74.194V21l4.155-4.155" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M11 2.3L18 2.3Q21.9 2.3 21.9 6.2L21.9 9.4Q21.9 12.43 19.5 13.12L19.5 14.4A1.1 1.1 0 0 1 18.4 15.5A1.1 1.1 0 0 1 17.96 15.41Q18 15.02 18 14.6L18 11.6Q18 9.12 16.54 7.66Q15.08 6.2 12.6 6.2L7.1 6.2Q7.1 4.34 8.12 3.32Q9.14 2.3 11 2.3ZM6 7.7L12.6 7.7Q16.5 7.7 16.5 11.6L16.5 14.6Q16.5 18.5 12.6 18.5L9.41 18.5L6.72 20.83A1.1 1.1 0 0 1 5.17 20.72A1.1 1.1 0 0 1 4.9 20L4.9 18.35Q2.1 17.7 2.1 14.6L2.1 11.6Q2.1 9.74 3.12 8.72Q4.14 7.7 6 7.7Z" /></svg>
 )
 
 const DocumentIcon = () => (
-  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M8.5 2L15.5 2C18.65 2 20 3.35 20 6.5L20 17.5C20 20.65 18.65 22 15.5 22L8.5 22C5.35 22 4 20.65 4 17.5L4 6.5C4 3.35 5.35 2 8.5 2ZM15.6 6.45L8.4 6.45A.95 .95 0 0 0 7.45 7.4A.95 .95 0 0 0 8.4 8.35L15.6 8.35A.95 .95 0 0 0 16.55 7.4A.95 .95 0 0 0 15.6 6.45ZM15.6 11.05L8.4 11.05A.95 .95 0 0 0 7.45 12A.95 .95 0 0 0 8.4 12.95L15.6 12.95A.95 .95 0 0 0 16.55 12A.95 .95 0 0 0 15.6 11.05ZM12.2 15.65L8.4 15.65A.95 .95 0 0 0 7.45 16.6A.95 .95 0 0 0 8.4 17.55L12.2 17.55A.95 .95 0 0 0 13.15 16.6A.95 .95 0 0 0 12.2 15.65Z" /></svg>
 )
 
 const CheckCircleIcon = () => (
-  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM10.65 13.89L8.38 11.62A1.1 1.1 0 0 0 7.6 11.3A1.1 1.1 0 0 0 6.82 11.62A1.1 1.1 0 0 0 6.82 13.18L9.92 16.28A1.1 1.1 0 0 0 10.7 16.6A1.1 1.1 0 0 0 11.48 16.28A1.1 1.1 0 0 0 11.53 16.23L17.23 9.73A1.1 1.1 0 0 0 17.5 8.93A1.1 1.1 0 0 0 17.13 8.17A1.1 1.1 0 0 0 15.57 8.27L10.65 13.89Z" /></svg>
 )
 
 // Custom node component for pipeline stages
@@ -51,7 +41,7 @@ const PipelineNode = ({ data }: { data: { label: string; count: number; color: s
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-      className={`px-5 py-3.5 rounded-xl border ${data.color} bg-white dark:bg-zinc-900/90 backdrop-blur min-w-[130px] shadow-sm dark:shadow-none`}
+      className={`px-5 py-3.5 rounded-xl border ${data.color} bg-white dark:bg-zinc-900 min-w-[130px] shadow-sm dark:shadow-none`}
     >
       <div className="flex items-center gap-3">
         <div className="text-zinc-500 dark:text-zinc-400">{data.icon}</div>

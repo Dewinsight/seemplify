@@ -1,7 +1,7 @@
 'use client'
 
 import createGlobe, { type Arc, type COBEOptions, type Marker } from 'cobe'
-import { MapPin } from 'lucide-react'
+import { MapPin } from '@/components/SeemplifyIcons'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { useReducedMotion } from 'framer-motion'
 import { useMarketingTheme, type MarketingTheme } from '@/lib/useMarketingTheme'

@@ -7,10 +7,10 @@ import {
   AlertCircle,
   CheckCircle2,
   XCircle,
-  Loader2,
-} from 'lucide-react';
+} from './SeemplifyIcons';
 import campaignsAPI from '../api/campaigns';
 import Button from './ui/Button';
+import { BusyMark } from './BusyMark';
 
 const normalizeVar = (h) => String(h || '').trim().toLowerCase().replace(/\s+/g, '_');
 
@@ -317,7 +317,7 @@ const CampaignComposer = () => {
                   className="flex items-center gap-2"
                 >
                   {isSending ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <BusyMark className="h-4 w-4" />
                   ) : (
                     <Send className="h-4 w-4" />
                   )}
