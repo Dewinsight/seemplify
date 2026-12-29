@@ -11,7 +11,7 @@ import {
   Card,
   CardContent,
   Chip,
-  CircularProgress,
+
   Dialog,
   DialogActions,
   DialogContent,
@@ -48,12 +48,12 @@ import {
   Refresh,
   Send,
   TrendingUp,
-} from '@mui/icons-material';
+} from '@/components/SeemplifyMuiIcons';
 import api from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
-import { usePerformanceWorkspace } from '@/context/PerformanceWorkspaceContext';
 import { useDirectReports, useUserContext } from '@/lib/hooks';
 import GoalDetailsDialog from './GoalDetailsDialog';
+import { BusyMark } from '@/components/BusyMark';
 
 type MetricType = 'percentage' | 'number' | 'currency' | 'boolean' | 'milestone';
 type GoalType = 'individual' | 'team' | 'department' | 'organization';
@@ -346,9 +346,7 @@ export default function GoalWorkspace({ embedded = false, reviewPeriod, particip
   const searchParams = useSearchParams();
   const requestedView = embedded ? null : searchParams.get('view') as WorkspaceView | null;
   const { user: authUser, currentOrganization: authOrganization } = useAuth();
-  const { workspace: activeWorkspace } = usePerformanceWorkspace();
   const { user, role, isManager, isHRAdmin, teams, isLoading: contextLoading } = useUserContext();
-  const workspace = embedded ? isHRAdmin ? 'admin' : isManager ? 'manager' : 'personal' : activeWorkspace;
   const { directReports, managedTeams, isLoading: reportsLoading } = useDirectReports();
   const [goals, setGoals] = useState<Goal[]>([]);
   const [periodDefinitions, setPeriodDefinitions] = useState<GoalPeriod[]>([]);
@@ -626,16 +624,15 @@ export default function GoalWorkspace({ embedded = false, reviewPeriod, particip
 
   const views = useMemo(() => {
     const items: Array<{ value: WorkspaceView; label: string; count?: number }> = [];
-    if (workspace === 'personal') {
-      items.push({ value: 'my', label: 'My Goals', count: myGoals.length });
-      return items;
-    }
-    if (workspace === 'admin' && isHRAdmin) items.push({ value: 'organization', label: 'Organization Goals', count: organizationGoals.length });
-    if (canManageGoalWorkspace) items.push({ value: 'team', label: 'Team & Department Goals', count: teamGoals.length });
+    // Inside a review the goals belong to its participants, so "My Goals" is left out for reviewers.
+    if (!embedded || !canManageGoalWorkspace) items.push({ value: 'my', label: 'My Goals', count: myGoals.length });
+    if (!canManageGoalWorkspace) return items;
+    items.push({ value: 'team', label: 'Team & Department Goals', count: teamGoals.length });
+    if (isHRAdmin) items.push({ value: 'organization', label: 'Organization Goals', count: organizationGoals.length });
     items.push({ value: 'alignment', label: 'Organization Alignment' });
-    if (canManageGoalWorkspace || approvalGoals.length > 0) items.push({ value: 'approvals', label: 'Approvals', count: approvalGoals.length });
+    items.push({ value: 'approvals', label: 'Approvals', count: approvalGoals.length });
     return items;
-  }, [approvalGoals.length, canManageGoalWorkspace, isHRAdmin, myGoals.length, organizationGoals.length, teamGoals.length, workspace]);
+  }, [approvalGoals.length, canManageGoalWorkspace, embedded, isHRAdmin, myGoals.length, organizationGoals.length, teamGoals.length]);
 
   const availableViewKeys = views.map((item) => item.value).join(',');
 
@@ -644,7 +641,7 @@ export default function GoalWorkspace({ embedded = false, reviewPeriod, particip
     setView((current) => requestedView && allowed.includes(requestedView)
       ? requestedView
       : allowed.includes(current) ? current : allowed[0] || 'my');
-  }, [availableViewKeys, requestedView, workspace]);
+  }, [availableViewKeys, requestedView]);
 
   const changeView = (nextView: WorkspaceView) => {
     if (!embedded) {
@@ -682,7 +679,7 @@ export default function GoalWorkspace({ embedded = false, reviewPeriod, particip
       || periodDefinitions.find((item) => !['closed', 'archived'].includes(String(item.status || '')));
     setForm({
       title: '',
-      type: workspace === 'admin' && isHRAdmin && view === 'organization' ? 'organization' : 'individual',
+      type: isHRAdmin && view === 'organization' ? 'organization' : 'individual',
       period: period?.name || period?.code || selectedPeriod,
       periodId: period?._id || '',
       assignees: embedded ? people.filter(person => participantIds.includes(person.id)) : [],
@@ -692,7 +689,7 @@ export default function GoalWorkspace({ embedded = false, reviewPeriod, particip
       objectives: [emptyObjective()],
     });
     setAlignableGoals([]);
-  }, [embedded, isHRAdmin, participantIds, people, periodDefinitions, selectedPeriod, view, workspace]);
+  }, [embedded, isHRAdmin, participantIds, people, periodDefinitions, selectedPeriod, view]);
 
   const lateGoalPeriod = periodDefinitions.find(period => period._id === form.periodId);
   const lateReviewGoal = embedded && form.type === 'individual' && !editingGoal
@@ -815,8 +812,9 @@ export default function GoalWorkspace({ embedded = false, reviewPeriod, particip
         const now = Date.now();
         setPeriodBand(period && (period.status === 'closed' || period.status === 'archived' || new Date(period.endDate).getTime() < now)
           ? 'past' : period && (period.status === 'upcoming' || period.status === 'draft' || new Date(period.startDate).getTime() > now) ? 'upcoming' : classifyPeriod(createdGoal.period));
-        if (createdGoal.type === 'organization' && workspace === 'admin') changeView('organization');
-        else if (canManageGoalWorkspace && workspace !== 'personal') changeView('team');
+        if (createdGoal.type === 'organization' && isHRAdmin) changeView('organization');
+        else if (canManageGoalWorkspace && (embedded || !currentUserIds.has(normalizedId(createdGoal.ownerId)))) changeView('team');
+        else if (!embedded) changeView('my');
       }
       setMessage({
         text: targets.length > 1 ? `Goal created for ${targets.length} people.` : 'Goal created.',
@@ -1225,7 +1223,7 @@ export default function GoalWorkspace({ embedded = false, reviewPeriod, particip
   );
 
   if (contextLoading || reportsLoading) {
-    return <Box sx={{ display: 'flex', justifyContent: 'center', py: 10 }}><CircularProgress /></Box>;
+    return <Box sx={{ display: 'flex', justifyContent: 'center', py: 10 }}><BusyMark /></Box>;
   }
 
   return (
@@ -1235,11 +1233,11 @@ export default function GoalWorkspace({ embedded = false, reviewPeriod, particip
         <Box>
           <Typography component={embedded ? 'h3' : 'h4'} variant={embedded ? 'h6' : 'h4'} fontWeight={700}>Goals</Typography>
           <Typography variant="body1" color="text.secondary" sx={{ mt: 0.5 }}>
-            {workspace === 'personal'
+            {view === 'my'
               ? 'Set your direction and keep your own progress current.'
-              : workspace === 'manager'
-                ? 'Assign, align, approve, and monitor goals for your team.'
-                : 'Set organization direction and monitor goal alignment.'}
+              : view === 'organization' || view === 'alignment'
+                ? 'Set organization direction and monitor goal alignment.'
+                : 'Assign, align, approve, and monitor goals for your team.'}
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} alignItems="center">
@@ -1335,7 +1333,7 @@ export default function GoalWorkspace({ embedded = false, reviewPeriod, particip
         <DialogContent dividers>
           {editLoading ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
-              <CircularProgress aria-label="Loading goal" />
+              <BusyMark aria-label="Loading goal" />
             </Box>
           ) : (
           <>
@@ -1569,7 +1567,7 @@ export default function GoalWorkspace({ embedded = false, reviewPeriod, particip
             variant="contained"
             onClick={editingGoal ? saveGoalEdit : createGoal}
             disabled={saving || editLoading}
-            startIcon={saving ? <CircularProgress size={16} color="inherit" /> : editingGoal ? <Edit /> : <Add />}
+            startIcon={saving ? <BusyMark size={16} /> : editingGoal ? <Edit /> : <Add />}
           >
             {editingGoal ? 'Save changes' : 'Create goal'}
           </Button>
@@ -1579,7 +1577,7 @@ export default function GoalWorkspace({ embedded = false, reviewPeriod, particip
       <Dialog open={!!progressGoal} onClose={() => !saving && setProgressGoal(null)} maxWidth="sm" fullWidth>
         <DialogTitle>Update progress</DialogTitle>
         <DialogContent dividers>
-          {progressLoading ? <CircularProgress /> : progressGoal ? (
+          {progressLoading ? <BusyMark /> : progressGoal ? (
             <Stack spacing={3}>
               <Box>
                 <Typography variant="subtitle1" fontWeight={600}>{goalTitle(progressGoal)}</Typography>

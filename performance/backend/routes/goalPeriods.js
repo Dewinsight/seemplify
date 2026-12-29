@@ -3,6 +3,7 @@ const GoalPeriod = require('../models/GoalPeriod');
 const OKR = require('../models/OKR');
 const { requirePermission } = require('../middleware/rbac');
 const { getActor, resolveOrganizationId } = require('../services/goalPermissionService');
+const periods = require('../services/goalPeriodService');
 
 const router = express.Router();
 
@@ -64,21 +65,16 @@ async function cancelPeriodCheckInReminders(period) {
   }
 }
 
-function startOfUtcMonth(year, monthOneBased) {
-  return new Date(Date.UTC(year, monthOneBased - 1, 1, 0, 0, 0, 0));
-}
-
-function addUtcMonths(date, months) {
-  return new Date(Date.UTC(
-    date.getUTCFullYear(),
-    date.getUTCMonth() + months,
-    1,
-    0,
-    0,
-    0,
-    0
-  ));
-}
+const answer = work => async (req, res) => {
+  try {
+    const organizationId = resolveOrganizationId(req);
+    if (!organizationId) throw periods.problem(400, 'No active organization selected');
+    return res.json({ success: true, data: await work(req, organizationId) });
+  } catch (error) {
+    if (!error.status) console.error('Goal period request failed:', error);
+    return res.status(error.status || 500).json({ success: false, error: error.status ? error.message : 'Something went wrong. Try again.' });
+  }
+};
 
 // Static routes must remain before /:periodId.
 router.get('/current', requirePermission('goal_period:view'), async (req, res) => {
@@ -88,6 +84,7 @@ router.get('/current', requirePermission('goal_period:view'), async (req, res) =
       return res.status(400).json({ success: false, error: 'No active organization selected' });
     }
     const now = new Date();
+    await periods.keepCurrent(organizationId, now);
     const period = await GoalPeriod.findOne({
       organizationId,
       startDate: { $lte: now },
@@ -107,17 +104,36 @@ router.get('/upcoming', requirePermission('goal_period:view'), async (req, res) 
     if (!organizationId) {
       return res.status(400).json({ success: false, error: 'No active organization selected' });
     }
-    const periods = await GoalPeriod.find({
+    await periods.keepCurrent(organizationId);
+    const found = await GoalPeriod.find({
       organizationId,
       endDate: { $gte: new Date() },
       status: { $in: ['draft', 'upcoming', 'open'] }
     }).sort({ startDate: 1 });
-    return res.json({ success: true, data: periods, count: periods.length });
+    return res.json({ success: true, data: found, count: found.length });
   } catch (error) {
     console.error('Get upcoming goal periods error:', error);
     return res.status(500).json({ success: false, error: 'Failed to fetch upcoming goal periods' });
   }
 });
+
+router.post('/next-year', requirePermission('goal_period:manage'), answer(async (req, organizationId) => {
+  const created = await periods.addNextYear(organizationId, getActor(req));
+  await Promise.all(created.map(period => periodEvent(req, period, 'goal_period.created', { generatedFiscalSet: true })));
+  return created;
+}));
+
+// Send preview: true to see what would change without changing it.
+router.post('/start-month', requirePermission('goal_period:manage'), answer(async (req, organizationId) => {
+  const month = Number(req.body?.startMonth);
+  if (req.body?.preview === true) return periods.describePlan(await periods.planStartMonth(organizationId, month));
+  const result = await periods.changeStartMonth(organizationId, month, getActor(req));
+  await recordEvent({
+    eventType: 'goal_period.start_month_changed', aggregateType: 'goal_period', aggregateId: organizationId, organizationId,
+    actor: getActor(req), occurredAt: new Date(), payload: { startMonth: month, ...result }
+  });
+  return result;
+}));
 
 router.post('/generate-fiscal', requirePermission('goal_period:manage'), async (req, res) => {
   try {
@@ -156,56 +172,19 @@ router.post('/generate-fiscal', requirePermission('goal_period:manage'), async (
     const definitions = [];
 
     for (let yearOffset = 0; yearOffset < years; yearOffset += 1) {
-      const generatedYear = fiscalYear + yearOffset;
-      const fiscalStart = startOfUtcMonth(generatedYear, startMonth);
-      const fiscalEndBoundary = addUtcMonths(fiscalStart, 12);
-      const fiscalStatus = fiscalEndBoundary <= now ? 'closed' : (fiscalStart <= now ? 'open' : 'upcoming');
-      definitions.push({
-        organizationId,
-        name: yearOffset === 0 && req.body?.name ? req.body.name : `Fiscal Year ${generatedYear}`,
-        code: yearOffset === 0 && req.body?.code ? req.body.code : `FY${generatedYear}`,
-        type: 'fiscal_year',
-        fiscalYear: generatedYear,
-        fiscalYearStartMonth: startMonth,
-        startDate: fiscalStart,
-        endDate: new Date(fiscalEndBoundary.getTime() - 1),
-        planningStartDate: yearOffset === 0 ? normalizeDate(req.body?.planningStartDate) : null,
-        planningEndDate: yearOffset === 0 ? normalizeDate(req.body?.planningEndDate) : null,
-        status: yearOffset === 0 && req.body?.status ? req.body.status : fiscalStatus,
-        checkInCadence: req.body?.checkInCadence || 'monthly',
-        timezone: req.body?.timezone || 'UTC',
-        settings: commonSettings,
-        createdBy: actor,
-        updatedBy: actor
+      const [year, ...quarters] = periods.yearDefinitions({
+        organizationId, now, actor, quarters: includeQuarters, leadDays: planningLeadDays, graceDays: planningGraceDays,
+        start: new Date(Date.UTC(fiscalYear + yearOffset, startMonth - 1, 1)),
+        shared: { checkInCadence: req.body?.checkInCadence || 'monthly', timezone: req.body?.timezone || 'UTC', settings: commonSettings },
+        quarterShared: { checkInCadence: req.body?.quarterCheckInCadence || 'monthly' }
       });
-
-      if (includeQuarters) {
-        for (let quarter = 1; quarter <= 4; quarter += 1) {
-          const quarterStart = addUtcMonths(fiscalStart, (quarter - 1) * 3);
-          const quarterEndBoundary = addUtcMonths(quarterStart, 3);
-          const planningStartDate = new Date(quarterStart.getTime() - planningLeadDays * 24 * 60 * 60 * 1000);
-          const planningEndDate = new Date(quarterStart.getTime() + planningGraceDays * 24 * 60 * 60 * 1000);
-          definitions.push({
-            organizationId,
-            name: `FY${generatedYear} Q${quarter}`,
-            code: `FY${generatedYear}-Q${quarter}`,
-            type: 'fiscal_quarter',
-            fiscalYear: generatedYear,
-            fiscalYearStartMonth: startMonth,
-            fiscalQuarter: quarter,
-            startDate: quarterStart,
-            endDate: new Date(quarterEndBoundary.getTime() - 1),
-            planningStartDate,
-            planningEndDate,
-            status: quarterEndBoundary <= now ? 'closed' : (quarterStart <= now ? 'open' : 'upcoming'),
-            checkInCadence: req.body?.quarterCheckInCadence || 'monthly',
-            timezone: req.body?.timezone || 'UTC',
-            settings: commonSettings,
-            createdBy: actor,
-            updatedBy: actor
-          });
-        }
+      if (yearOffset === 0) {
+        Object.assign(year, {
+          name: req.body?.name || year.name, code: req.body?.code || year.code, status: req.body?.status || year.status,
+          planningStartDate: normalizeDate(req.body?.planningStartDate), planningEndDate: normalizeDate(req.body?.planningEndDate)
+        });
       }
+      definitions.push(year, ...quarters);
     }
 
     const existing = await GoalPeriod.find({
@@ -218,19 +197,19 @@ router.post('/generate-fiscal', requirePermission('goal_period:manage'), async (
     await Promise.all(created.map((period) => periodEvent(req, period, 'goal_period.created', {
       generatedFiscalSet: true
     })));
-    const periods = await GoalPeriod.find({
+    const found = await GoalPeriod.find({
       organizationId,
       code: { $in: definitions.map((definition) => definition.code) }
     }).sort({ startDate: 1, type: 1 });
     return res.status(created.length > 0 ? 201 : 200).json({
       success: true,
-      data: periods,
-      count: periods.length,
+      data: found,
+      count: found.length,
       created: created.length,
-      existing: periods.length - created.length,
-      quarterCount: periods.filter((period) => period.type === 'fiscal_quarter').length,
+      existing: found.length - created.length,
+      quarterCount: found.filter((period) => period.type === 'fiscal_quarter').length,
       message: created.length > 0
-        ? `Created ${created.length} fiscal goal periods and retained ${periods.length - created.length} existing periods`
+        ? `Created ${created.length} fiscal goal periods and retained ${found.length - created.length} existing periods`
         : 'Fiscal goal periods already exist; no duplicates were created'
     });
   } catch (error) {
@@ -246,12 +225,13 @@ router.get('/', requirePermission('goal_period:view'), async (req, res) => {
     if (!organizationId) {
       return res.status(400).json({ success: false, error: 'No active organization selected' });
     }
+    await periods.keepCurrent(organizationId);
     const query = { organizationId };
     if (req.query.status) query.status = req.query.status;
     if (req.query.type) query.type = req.query.type;
     if (req.query.includePast !== 'true') query.endDate = { $gte: new Date() };
-    const periods = await GoalPeriod.find(query).sort({ startDate: 1 });
-    return res.json({ success: true, data: periods, count: periods.length });
+    const found = await GoalPeriod.find(query).sort({ startDate: 1 });
+    return res.json({ success: true, data: found, count: found.length });
   } catch (error) {
     console.error('List goal periods error:', error);
     return res.status(500).json({ success: false, error: 'Failed to fetch goal periods' });

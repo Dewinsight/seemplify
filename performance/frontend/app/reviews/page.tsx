@@ -17,7 +17,7 @@ import {
   alpha,
   useTheme,
 } from '@mui/material';
-import { RateReview, OpenInNew } from '@mui/icons-material';
+import { RateReview, OpenInNew } from '@/components/SeemplifyMuiIcons';
 
 export default function ReviewsPage() {
   const theme = useTheme();

@@ -6,12 +6,10 @@ import { useUserContext } from '@/lib/hooks';
 import api from '@/lib/api';
 import {
     Box, Typography, Card, CardContent, Grid, Button, Chip,
-    LinearProgress, Divider, CircularProgress, Alert
+    LinearProgress, Divider, Alert
 } from '@mui/material';
-import {
-    ArrowBack, Edit,
-    CheckCircle
-} from '@mui/icons-material';
+import { ArrowBack, Edit, CheckCircle } from '@/components/SeemplifyMuiIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 interface AppraisalCycle {
     _id: string;
@@ -99,7 +97,7 @@ export default function AppraisalCycleDetailsPage() {
     if (loading) {
         return (
             <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
-                <CircularProgress />
+                <BusyMark />
             </Box>
         );
     }

@@ -6,20 +6,16 @@ import {
   Box,
   Button,
   Chip,
-  CircularProgress,
+
   Divider,
   LinearProgress,
   Paper,
   Stack,
   Typography,
 } from '@mui/material';
-import {
-  ArrowBack,
-  ArrowForward,
-  LockOutlined,
-  OpenInNew,
-} from '@mui/icons-material';
+import { ArrowBack, ArrowForward, LockOutlined, OpenInNew } from '@/components/SeemplifyMuiIcons';
 import { useAppraisal } from '@/lib/hooks';
+import { BusyMark } from '@/components/BusyMark';
 
 interface SnapshotKeyResult {
   _id?: string;
@@ -83,7 +79,7 @@ export default function GoalSettingPage() {
   if (isLoading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', py: 10 }}>
-        <CircularProgress aria-label="Loading appraisal goals" />
+        <BusyMark aria-label="Loading appraisal goals" />
       </Box>
     );
   }
@@ -155,7 +151,13 @@ export default function GoalSettingPage() {
         </Stack>
       </Paper>
 
-      {snapshots.length === 0 ? (
+      {summary.scorecard && (
+        <Alert severity="info" sx={{ mb: 3 }}>
+          The goals part of this appraisal uses the balanced scorecard, which scored {Math.round(summary.scorecard.score * 100) / 100} when the appraisal began. The goals below stay on record but do not change the score.
+        </Alert>
+      )}
+
+      {snapshots.length === 0 ? (!summary.scorecard &&
         <Alert severity="warning" sx={{ mb: 3 }}>
           No eligible approved individual goals were available at the appraisal cutoff. The goal component will be omitted and the remaining appraisal components will be rebalanced automatically.
         </Alert>

@@ -1,7 +1,7 @@
 'use client';
 
 import { Box, Stack, Typography } from '@mui/material';
-import { CheckCircleOutline, ErrorOutline, RemoveCircleOutline } from '@mui/icons-material';
+import { CheckCircleOutline, ErrorOutline, RemoveCircleOutline } from '@/components/SeemplifyMuiIcons';
 import {
     STEP_LABELS,
     STEP_ORDER,

@@ -11,7 +11,7 @@ import {
   Button,
   Paper,
   Alert,
-  CircularProgress,
+
   Chip,
   Rating,
   TextField,
@@ -19,7 +19,8 @@ import {
   Card,
   CardContent
 } from '@mui/material';
-import { ArrowBack, CheckCircle, SmartToy, Person, Star, TrendingUp } from '@mui/icons-material';
+import { ArrowBack, CheckCircle, SmartToy, Person, Star, TrendingUp } from '@/components/SeemplifyMuiIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 interface AIRatingSuggestion {
     suggestedRating: number;
@@ -166,7 +167,7 @@ export default function FinalReviewPage() {
 
                 {isLoading && (
                     <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
-                        <CircularProgress />
+                        <BusyMark />
                     </Box>
                 )}
 
@@ -244,7 +245,7 @@ export default function FinalReviewPage() {
                                         <Button
                                             size="small"
                                             variant="outlined"
-                                            startIcon={aiLoading ? <CircularProgress size={16} /> : <SmartToy />}
+                                            startIcon={aiLoading ? <BusyMark size={16} /> : <SmartToy />}
                                             onClick={fetchAiSuggestion}
                                             disabled={aiLoading || !canFinalize}
                                         >
@@ -338,7 +339,7 @@ export default function FinalReviewPage() {
                             <Button
                                 variant="contained"
                                 color="success"
-                                startIcon={submitting ? <CircularProgress size={18} color="inherit" /> : <CheckCircle />}
+                                startIcon={submitting ? <BusyMark size={18} /> : <CheckCircle />}
                                 disabled={!canFinalize || !hasManagerAccess || !evidenceLoaded || submitting || !!scoreError || (overridingEvidence && justification.trim().length < 10)}
                                 onClick={async () => {
                                     setSubmitError(null);

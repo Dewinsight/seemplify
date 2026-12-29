@@ -19,7 +19,6 @@ async function setup(page: Page, mode: 'employee' | 'reviewer' | 'hr') {
   const organization = { id: 'metadata-org', name: 'Metadata QA', role: mode === 'hr' ? 'hr_manager' : 'staff' };
   await page.addInitScript(({ user, organization, mode }) => {
     localStorage.setItem('accessToken', 'isolated-metadata-test');
-    localStorage.setItem(`performance-workspace:${organization.id}:${user.id}`, mode === 'employee' ? 'personal' : mode === 'hr' ? 'admin' : 'manager');
   }, { user, organization, mode });
   await page.route('**/__mock-api/**', async route => {
     const path = new URL(route.request().url()).pathname.replace('/__mock-api', '');
@@ -35,7 +34,7 @@ async function setup(page: Page, mode: 'employee' | 'reviewer' | 'hr') {
 for (const mode of ['employee', 'reviewer', 'hr'] as const) test(`${mode} can identify newest appraisals, creator and deadlines`, async ({ page }, testInfo) => {
   if (mode === 'hr') await page.setViewportSize({ width: 390, height: 844 });
   await setup(page, mode);
-  await page.goto(mode === 'reviewer' ? '/appraisals?section=conducting' : '/appraisals');
+  await page.goto(mode === 'reviewer' ? '/appraisals?section=conducting' : mode === 'hr' ? '/appraisals?view=organization' : '/appraisals');
   const cards = page.getByRole('article');
   await expect(cards).toHaveCount(3);
   await expect(cards.nth(0)).toHaveAccessibleName('Latest review — Taylor Employee');
@@ -49,7 +48,7 @@ for (const mode of ['employee', 'reviewer', 'hr'] as const) test(`${mode} can id
   await expect(cards.last().getByText('Not set', { exact: true })).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath(`${mode}-appraisal-dates.png`), fullPage: true });
-  await page.goto('/appraisals?section=history');
+  await page.goto(`/appraisals?view=${mode === 'hr' ? 'organization' : mode === 'reviewer' ? 'team' : 'personal'}&section=history`);
   await expect(page.getByText('Completed review', { exact: true })).toBeVisible();
   await expect(page.getByText('Finalized', { exact: true })).toBeVisible();
   await expect(page.getByText('Employee acknowledged', { exact: true })).toBeVisible();

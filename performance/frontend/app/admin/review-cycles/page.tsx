@@ -12,7 +12,7 @@ import {
   DialogActions, TextField, FormControl, InputLabel, Select, MenuItem,
   Grid, Skeleton
 } from '@mui/material';
-import { Add, Edit, PlayArrow, Stop, Visibility, Delete } from '@mui/icons-material';
+import { Add, Edit, PlayArrow, Stop, Visibility, Delete } from '@/components/SeemplifyMuiIcons';
 
 export default function ReviewCyclesPage() {
   const { isHRAdmin, isLoading: contextLoading } = useUserContext();

@@ -9,11 +9,9 @@ async function setup(page: Page, admin: boolean, detailed = false) {
     { userId: 'two', name: 'Operations Person', email: 'two@example.test', teamId: 'operations', teamIds: ['operations'], teamName: 'Delivery' },
     { userId: 'shared', name: 'Shared Person', email: 'shared@example.test', teamId: 'product', teamIds: ['product','operations'], teamName: 'Delivery' },
   ];
-  await page.addInitScript(({ user, organization, admin }) => {
+  await page.addInitScript(() => {
     localStorage.setItem('accessToken', 'isolated-team-filter-test');
-    const key = `performance-workspace:${organization.id}:${user.id}`;
-    if (!localStorage.getItem(key)) localStorage.setItem(key, admin ? 'admin' : 'manager');
-  }, { user, organization, admin });
+  });
   const scopes: string[] = [];
   await page.route('**/__mock-api/**', async route => {
     const url = new URL(route.request().url()); const path = url.pathname.replace('/__mock-api','');
@@ -49,15 +47,14 @@ test('Admin uses the complete team directory and filters by IDs even when team n
   await expect(page.getByLabel('Team summary').getByText('25%', { exact:true })).toBeVisible();
   await filter.selectOption('empty'); await expect(page.getByRole('heading', { level:3 })).toHaveCount(0);
   expect(scopes).toContain('organization');
-  await page.getByRole('button', { name:'Admin', exact:true }).click();
-  await page.getByRole('menuitemradio', { name:/^Manager/ }).click(); await page.goto('/team');
+  await page.goto('/team?view=team');
   await expect(page.getByRole('heading', { name:'My teams', exact:true })).toBeVisible();
   await expect(page.getByRole('combobox', { name:'Filter by team' })).toHaveValue('all');
   await expect(page.getByRole('heading', { name:'Operations Person', exact:true })).toHaveCount(0);
   expect(scopes).toContain('managed');
 });
 
-test('Manager view explains its scope and keeps the team filter available for a single team', async ({ page }) => {
+test('The team page explains its scope and keeps the team filter available for a single team', async ({ page }) => {
   const scopes = await setup(page, false); await page.setViewportSize({ width:390, height:844 }); await page.goto('/team');
   await expect(page.getByRole('heading', { name:'My teams', exact:true })).toBeVisible();
   await expect(page.getByText('Your managed team hierarchy · 1 team · 2 people')).toBeVisible();

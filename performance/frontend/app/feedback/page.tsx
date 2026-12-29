@@ -10,7 +10,7 @@ import {
   Card,
   CardContent,
   Chip,
-  CircularProgress,
+
   Dialog,
   DialogActions,
   DialogContent,
@@ -29,11 +29,12 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { Add, Check, Lightbulb, Send, ThumbUp } from '@mui/icons-material';
+import { Add, Check, Lightbulb, Send, ThumbUp } from '@/components/SeemplifyMuiIcons';
 import api from '@/lib/api';
 import { useDirectReports, useFeedback, useMyAppraisals, useUserContext, useUserSearch } from '@/lib/hooks';
 import RequestFeedbackDialog from '@/components/feedback/RequestFeedbackDialog';
 import FeedbackRequestProgress from '@/components/feedback/FeedbackRequestProgress';
+import { BusyMark } from '@/components/BusyMark';
 
 type FeedbackTab = 'all' | 'received' | 'sent' | 'requests' | 'requested' | 'subject';
 type FeedbackType = 'praise' | 'coaching' | 'general';
@@ -586,7 +587,7 @@ export default function FeedbackPage() {
                   required
                   InputProps={{
                     ...params.InputProps,
-                    endAdornment: <>{searchLoading && <CircularProgress size={18} />}{params.InputProps.endAdornment}</>,
+                    endAdornment: <>{searchLoading && <BusyMark size={18} />}{params.InputProps.endAdornment}</>,
                   }}
                 />
               )}

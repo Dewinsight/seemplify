@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, X } from 'lucide-react';
+import { AlertCircle, X } from '@/components/SeemplifyIcons';
 import {
   PERFORMANCE_AI_ATTENTION_EVENT,
   type PerformanceAIErrorDetail

@@ -15,13 +15,25 @@ import {
   Box, Typography, Card, CardContent, Grid, Button, Chip, Alert,
   Paper, Stepper, Step, StepLabel, Rating,
   Accordion, AccordionSummary, AccordionDetails, Avatar,
-  CircularProgress, Tabs, Tab, useTheme, useMediaQuery
+ Tabs, Tab, useTheme, useMediaQuery
 } from '@mui/material';
 import {
-  ArrowBack, Edit, CheckCircle, Schedule, Person,
-  ExpandMore, Assignment, TrendingUp, Chat,
-  Psychology, Warning, Groups, ArrowForward, AssessmentOutlined
-} from '@mui/icons-material';
+  ArrowBack,
+  Edit,
+  CheckCircle,
+  Schedule,
+  Person,
+  ExpandMore,
+  Assignment,
+  TrendingUp,
+  Chat,
+  Psychology,
+  Warning,
+  Groups,
+  ArrowForward,
+  AssessmentOutlined,
+} from '@/components/SeemplifyMuiIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -109,7 +121,7 @@ export default function AppraisalDetailPage() {
   if (isLoading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <CircularProgress />
+        <BusyMark />
       </Box>
     );
   }
@@ -212,7 +224,7 @@ export default function AppraisalDetailPage() {
     <Box>
       {/* Header */}
       <Box sx={{ mb: 4 }}>
-        <Button startIcon={<ArrowBack />} onClick={() => router.push('/appraisals')} sx={{ mb: 2 }}>
+        <Button startIcon={<ArrowBack />} onClick={() => router.push(isEmployee ? '/appraisals' : '/appraisals?view=team')} sx={{ mb: 2 }}>
           Back to Appraisals
         </Button>
 

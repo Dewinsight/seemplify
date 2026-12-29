@@ -7,7 +7,7 @@ import {
   Box,
   Button,
   Chip,
-  CircularProgress,
+
   Divider,
   Paper,
   Stack,
@@ -20,8 +20,9 @@ import {
   LinkOff,
   Refresh,
   Security,
-} from '@mui/icons-material';
+} from '@/components/SeemplifyMuiIcons';
 import api from '@/lib/api';
+import { BusyMark } from '@/components/BusyMark';
 
 type AccountStatus = 'disconnected' | 'pending' | 'connected';
 
@@ -208,7 +209,7 @@ export default function AiAccountPage() {
         <Box sx={{ p: { xs: 2.5, md: 3.5 } }}>
           {loading ? (
             <Stack alignItems="center" spacing={2} sx={{ py: 7 }}>
-              <CircularProgress size={28} />
+              <BusyMark size={28} />
               <Typography color="text.secondary">Checking your connection…</Typography>
             </Stack>
           ) : (

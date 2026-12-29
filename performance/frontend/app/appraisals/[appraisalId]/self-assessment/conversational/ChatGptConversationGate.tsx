@@ -6,7 +6,7 @@ import {
   Alert,
   Box,
   Button,
-  CircularProgress,
+
   Dialog,
   DialogActions,
   DialogContent,
@@ -14,9 +14,10 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { ArrowBack, Refresh } from '@mui/icons-material';
+import { ArrowBack, Refresh } from '@/components/SeemplifyMuiIcons';
 import OpenAILogo from '@/components/OpenAILogo';
 import api from '@/lib/api';
+import { BusyMark } from '@/components/BusyMark';
 
 type GateState = 'checking' | 'ready' | 'required' | 'unavailable' | 'disabled';
 
@@ -170,7 +171,7 @@ export default function ChatGptConversationGate({
         <DialogContent data-testid="chatgpt-conversation-gate">
           {state === 'checking' ? (
             <Stack direction="row" spacing={1.5} alignItems="center" sx={{ py: 2 }} role="status">
-              <CircularProgress size={22} />
+              <BusyMark size={22} />
               <Typography color="text.secondary">Confirming your connection before the conversation opens…</Typography>
             </Stack>
           ) : (

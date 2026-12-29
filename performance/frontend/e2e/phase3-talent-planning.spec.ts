@@ -30,7 +30,7 @@ function muiSelect(scope: Locator, label: string) { return scope.locator('label'
 async function install(page: Page, state: State) {
   await page.addInitScript((mode: Mode) => {
     localStorage.setItem('accessToken', 'phase3-playwright-token');
-    localStorage.setItem('performance-workspace:org-1:manager-1', mode === 'admin' ? 'admin' : 'manager');
+
     const NativeWebSocket = window.WebSocket;
     class MockSocket { static OPEN = 1; readyState = 1; onopen: ((event: Event) => void) | null = null; constructor() { window.setTimeout(() => this.onopen?.(new Event('open')), 0); } send() {} close() {} }
     Object.defineProperty(window, 'WebSocket', { configurable: true, value: new Proxy(NativeWebSocket, { construct(Target, args) { if (String(args[0]).includes('/__mock-ws')) return new MockSocket(); return Reflect.construct(Target, args); } }) });

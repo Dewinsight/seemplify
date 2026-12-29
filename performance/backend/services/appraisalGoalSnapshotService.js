@@ -240,18 +240,23 @@ async function buildGoalSnapshots({ organizationId, employeeId, cycle }) {
     ? Math.round((rated.reduce((sum, snapshot) => sum + snapshot.achievement.score, 0) / rated.length) * 100) / 100
     : null;
 
+  // An organization can choose, on its scorecard template, to use the balanced
+  // scorecard as the goals part of the appraisal. The goals stay on record.
+  const scorecard = await require('./scorecardService').appraisalEvidence({ organizationId, employeeId, periodStart, periodEnd });
+
   return {
     goalIds: snapshots.map((snapshot) => snapshot.sourceGoalId),
     snapshots,
     evidenceSummary: {
-      rated: rated.length > 0,
-      score,
+      rated: Boolean(scorecard) || rated.length > 0,
+      score: scorecard ? Math.min(100, scorecard.score) : score,
+      ...(scorecard ? { scorecard } : {}),
       ratedGoals: rated.length,
       totalGoals: snapshots.length,
       okrWeight: Number(cycle.okrWeight ?? 40),
       capturedAt: new Date(),
       cutoffAt: periodEnd,
-      unavailableReason: rated.length ? null : 'No eligible goals had reportable progress at the evaluation cutoff'
+      unavailableReason: scorecard || rated.length ? null : 'No eligible goals had reportable progress at the evaluation cutoff'
     }
   };
 }

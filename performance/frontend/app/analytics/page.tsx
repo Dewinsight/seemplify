@@ -11,7 +11,7 @@ import {
   Card,
   CardContent,
   Chip,
-  CircularProgress,
+
   FormControl,
   Grid,
   InputLabel,
@@ -30,7 +30,8 @@ import {
   Typography
 } from '@mui/material';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Refresh, TrendingUp } from '@mui/icons-material';
+import { Refresh, TrendingUp } from '@/components/SeemplifyMuiIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 type AnalyticsFilters = { cycleId: string; teamId: string; department: string };
 type IdName = { id: string; name: string };
@@ -60,10 +61,10 @@ export default function AnalyticsPage() {
   })), [analytics?.trends]);
 
   if (contextLoading || isLoading) {
-    return <Box sx={{ display: 'flex', justifyContent: 'center', py: 10 }}><CircularProgress /></Box>;
+    return <Box sx={{ display: 'flex', justifyContent: 'center', py: 10 }}><BusyMark /></Box>;
   }
   if (!isManager && !isHRAdmin) {
-    return <Alert severity="info">Analytics are available in Manager or Admin workspace.</Alert>;
+    return <Alert severity="info">Analytics are available to managers and HR administrators.</Alert>;
   }
   if (isError || !analytics) {
     return <Alert severity="error" action={<Button onClick={() => mutate()}>Retry</Button>}>Performance analytics could not be loaded.</Alert>;

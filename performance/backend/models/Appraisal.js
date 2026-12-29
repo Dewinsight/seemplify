@@ -74,6 +74,8 @@ const appraisalSchema = new mongoose.Schema({
     ratedGoals: { type: Number, default: 0 },
     totalGoals: { type: Number, default: 0 },
     okrWeight: Number,
+    // Set when the person's balanced scorecard supplied this score.
+    scorecard: { type: mongoose.Schema.Types.Mixed, default: undefined },
     capturedAt: Date,
     cutoffAt: Date,
     unavailableReason: String

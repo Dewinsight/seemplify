@@ -10,11 +10,24 @@ import {
   ListItemText, Alert, useTheme, useMediaQuery
 } from '@mui/material';
 import {
-  Assessment, Person, Groups, Feedback, Flag,
-  CheckCircle, ArrowForward, ExpandMore, Lightbulb,
-  Psychology, TrendingUp, VideoCall, Chat, Description, Settings,
-  Timeline, Rocket
-} from '@mui/icons-material';
+  Assessment,
+  Person,
+  Groups,
+  Feedback,
+  Flag,
+  CheckCircle,
+  ArrowForward,
+  ExpandMore,
+  Lightbulb,
+  Psychology,
+  TrendingUp,
+  VideoCall,
+  Chat,
+  Description,
+  Settings,
+  Timeline,
+  Rocket,
+} from '@/components/SeemplifyMuiIcons';
 
 interface TutorialStep {
   title: string;
@@ -204,7 +217,7 @@ const hrAdminSteps: TutorialStep[] = [
     description: 'HR managers and organization administrators set shared organization goals',
     icon: <Flag color="primary" />,
     details: [
-      'Open Goals in the Admin workspace and choose the organization view',
+      'Open Administration, then Organization OKRs',
       'Create organization goals in an open goal period',
       'Teams and individuals can align their goals to these organization priorities'
     ],

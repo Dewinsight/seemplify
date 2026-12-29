@@ -2,7 +2,8 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Box, CircularProgress, Typography } from '@mui/material';
+import { Box, Typography } from '@mui/material';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function NewOneOnOneRedirect() {
   const router = useRouter();
@@ -15,7 +16,7 @@ export default function NewOneOnOneRedirect() {
 
   return (
     <Box sx={{ py: 8, textAlign: 'center' }}>
-      <CircularProgress size={24} />
+      <BusyMark size={24} />
       <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>Opening scheduling form…</Typography>
     </Box>
   );

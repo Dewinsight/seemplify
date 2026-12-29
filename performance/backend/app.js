@@ -44,6 +44,7 @@ const recognitionRoutes = require('./routes/recognition');
 const performanceProjectRoutes = require('./routes/performanceProjects');
 const managerInsightRoutes = require('./routes/managerInsights');
 const talentRoutes = require('./routes/talent');
+const scorecardRoutes = require('./routes/scorecards');
 
 // Import RBAC middleware
 const { getUserRole, getDirectReports, getManagedTeams, getCurrentOrganization, requireAuth } = require('./middleware/rbac');
@@ -307,6 +308,7 @@ app.use('/api/performance-projects', requireAuth, requireOrganization, continuou
 app.use('/api/manager-insights', requireAuth, requireOrganization, continuousPerformanceEnabled, managerPracticeInsightsEnabled, managerInsightRoutes);
 app.use('/api/talent', requireAuth, requireOrganization, canonicalAppraisalsEnabled, talentPlanningEnabled, talentRoutes);
 app.use('/api/calibration', requireAuth, requireOrganization, canonicalAppraisalsEnabled, calibrationRoutes);
+app.use('/api/scorecards', requireAuth, requireOrganization, scorecardRoutes);
 app.use('/api/bulk', bulkRoutes);
 app.use('/api/reports', reportsRoutes);
 app.post('/api/appraisals/:appraisalId/finalize', requireAuth, requireOrganization, require('./services/competency/appraisalBridgeService').guardFinalOutcome);

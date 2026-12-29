@@ -11,7 +11,7 @@ import {
   Card,
   CardContent,
   Chip,
-  CircularProgress,
+
   Divider,
   Grid,
   Paper,
@@ -24,7 +24,8 @@ import {
   TableRow,
   Typography
 } from '@mui/material';
-import { ArrowBack, Assessment, Business, Flag, Groups, TrackChanges } from '@mui/icons-material';
+import { ArrowBack, Assessment, Business, Flag, Groups, TrackChanges } from '@/components/SeemplifyMuiIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 type DepartmentEmployee = {
   userId: string;
@@ -175,7 +176,7 @@ export default function DepartmentDetailsPage() {
   if (userLoading || loading) {
     return (
       <Box sx={{ minHeight: '50vh', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-        <CircularProgress />
+        <BusyMark />
       </Box>
     );
   }

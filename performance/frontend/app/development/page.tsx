@@ -4,16 +4,25 @@ import { useEffect, useState } from 'react';
 import { useDevelopmentPlans, useUserContext, useDirectReports, useLearningRecords, useTeamLearningRecords } from '@/lib/hooks';
 import api from '@/lib/api';
 import {
-  Typography, Box, CircularProgress, Button, Card, CardContent, Chip,
+  Typography, Box, Button, Card, CardContent, Chip,
   Grid, Dialog, DialogTitle, DialogContent, DialogActions, TextField,
   LinearProgress, Alert, Tabs, Tab, List, ListItem, ListItemText,
   ListItemIcon, Accordion, AccordionSummary, AccordionDetails, Avatar,
   Snackbar, Stack, FormControl, InputLabel, Select, MenuItem, Divider, Paper
 } from '@mui/material';
 import {
-  Add, TrendingUp, School, EmojiEvents, ExpandMore, CheckCircle,
-  RadioButtonUnchecked, Star, MenuBook, Person
-} from '@mui/icons-material';
+  Add,
+  TrendingUp,
+  School,
+  EmojiEvents,
+  ExpandMore,
+  CheckCircle,
+  RadioButtonUnchecked,
+  Star,
+  MenuBook,
+  Person,
+} from '@/components/SeemplifyMuiIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 type ProgressRow = { _id?: string; title?: string; skillName?: string; progress?: number; currentLevel?: string; notes?: string; [key: string]: unknown };
 type EditableDevelopmentPlan = { _id: string; userId: string; managerId: string; status: string; careerGoals: ProgressRow[]; skillDevelopment: ProgressRow[] };
@@ -77,7 +86,7 @@ export default function DevelopmentPlansPage() {
   if (userLoading || isLoading) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" minHeight="50vh">
-        <CircularProgress />
+        <BusyMark />
       </Box>
     );
   }

@@ -93,6 +93,13 @@ const PERMISSIONS = {
   'competency.audit.view': ['hr_admin'],
   'competency.ai.use': ['team_lead', 'line_manager', 'hr_admin'],
   'competency.retention.manage': ['hr_admin'],
+  // Balanced scorecard
+  'scorecard:view:own': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
+  'scorecard:update:own': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
+  'scorecard:view:team': ['team_lead', 'line_manager', 'hr_admin'],
+  'scorecard:manage:team': ['team_lead', 'line_manager', 'hr_admin'],
+  'scorecard:view:all': ['hr_admin'],
+  'scorecard:manage:all': ['hr_admin'],
   // OKR Permissions
   'okr:view:own': ['employee', 'team_lead', 'line_manager', 'hr_admin'],
   'okr:create:own': ['employee', 'team_lead', 'line_manager', 'hr_admin'],

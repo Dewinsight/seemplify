@@ -2,11 +2,12 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Alert, Box, Button, Checkbox, CircularProgress, Divider, FormControlLabel, MenuItem, Stack, Step, StepLabel, Stepper, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Divider, FormControlLabel, MenuItem, Stack, Step, StepLabel, Stepper, TextField, Typography } from '@mui/material';
 import api from '@/lib/api';
 import { competencyRequest, competencyError, newIdempotencyKey } from '@/lib/competency-api';
 import { useCompetencyBootstrap, Surface } from '@/components/competency/CompetencyPage';
 import AppraisalFlowEditor, { defaultFlow, flowError, type AppraisalFlow } from './AppraisalFlowEditor';
+import { BusyMark } from '@/components/BusyMark';
 
 type Person = { userId: string; name: string; email: string; teamName?: string; isSelectableForAppraisal?: boolean; selectionBlockedReason?: string; reviewerOptions: Array<{ userId: string; name: string }> };
 type Review = { _id: string; employee: { name: string }; manager: { name: string } };
@@ -73,11 +74,11 @@ export default function UnifiedAppraisalStart() {
     catch (failure) { setError(competencyError(failure).message); }
     finally { setBusy(false); }
   }
-  if (bootstrap.isLoading) return <CircularProgress aria-label="Loading appraisal setup" />;
+  if (bootstrap.isLoading) return <BusyMark aria-label="Loading appraisal setup" />;
   if (bootstrap.error) return <Alert severity="error" action={<Button onClick={() => void bootstrap.mutate()}>Retry</Button>}>{competencyError(bootstrap.error).message}</Alert>;
   if (!bootstrap.data?.capabilities.assessmentLaunch) return <Alert severity="info">A manager or administrator starts appraisals. <Link href="/appraisals">View my appraisals</Link>.</Alert>;
   return <Box sx={{ maxWidth: 1000, mx: 'auto', minWidth: 0 }}>
-    <Button component={Link} href="/appraisals" sx={{ mb: 2 }}>Back to appraisals</Button>
+    <Button component={Link} href="/appraisals?view=team" sx={{ mb: 2 }}>Back to appraisals</Button>
     <Typography component="h1" variant="h4" fontWeight={700} ref={heading} tabIndex={-1}>{receipt ? 'Appraisals started' : 'Start appraisals'}</Typography>
     {error && <Alert severity="error" sx={{ my: 2 }}>{error}</Alert>}
     {receipt ? <Stack gap={2} mt={3}>
@@ -102,7 +103,7 @@ export default function UnifiedAppraisalStart() {
           </TextField>
           {needsRole && !cvRequired && <Box><FormControlLabel control={<Checkbox checked={cvRequested} onChange={event => setCvRequested(event.target.checked)} />} label="Request a CV for this appraisal" /><Typography variant="body2" color="text.secondary">A CV is optional evidence for the selected role. A missing CV does not block submission.</Typography></Box>}
           <TextField label="Find staff" value={search} onChange={event => setSearch(event.target.value)} />
-          {loading ? <CircularProgress aria-label="Loading eligible staff" /> : !people.length ? <Alert severity="info" action={<Button onClick={() => void loadPeople()}>Refresh</Button>}>No staff are available in your current scope.</Alert> : <Stack divider={<Divider />}>
+          {loading ? <BusyMark aria-label="Loading eligible staff" /> : !people.length ? <Alert severity="info" action={<Button onClick={() => void loadPeople()}>Refresh</Button>}>No staff are available in your current scope.</Alert> : <Stack divider={<Divider />}>
             {people.filter(person => `${person.name} ${person.teamName || ''}`.toLowerCase().includes(search.toLowerCase())).map(person => <Box key={person.userId} sx={{ py: 2 }}>
               <Stack direction="row" alignItems="center"><Checkbox checked={selected.includes(person.userId)} disabled={person.isSelectableForAppraisal === false || !cycle} inputProps={{ 'aria-label': `Select ${person.name}` }} onChange={event => { setSelected(previous => event.target.checked ? [...previous, person.userId] : previous.filter(id => id !== person.userId)); if (event.target.checked && person.reviewerOptions.length === 1) setReviewers(previous => ({ ...previous, [person.userId]: person.reviewerOptions[0].userId })); if (event.target.checked && eligibleRoles.length === 1) setRoles(previous => ({ ...previous, [person.userId]: eligibleRoles[0].versionId })); }} /><Box><Typography fontWeight={600}>{person.name}</Typography><Typography variant="body2" color="text.secondary">{person.selectionBlockedReason || person.teamName}</Typography></Box></Stack>
               {selected.includes(person.userId) && <Stack direction={{ xs: 'column', sm: 'row' }} gap={2} mt={2}>

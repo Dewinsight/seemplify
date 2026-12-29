@@ -28,7 +28,7 @@ import {
     CardContent,
     Checkbox,
     Chip,
-    CircularProgress,
+
     Divider,
     FormControl,
     FormControlLabel,
@@ -49,14 +49,15 @@ import {
     Typography
 } from '@mui/material';
 import {
-    ArrowBack,
-    CheckCircle,
-    Groups,
-    RocketLaunch,
-    Save,
-    Search,
-    WarningAmber
-} from '@mui/icons-material';
+  ArrowBack,
+  CheckCircle,
+  Groups,
+  RocketLaunch,
+  Save,
+  Search,
+  WarningAmber,
+} from '@/components/SeemplifyMuiIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 interface AssignableEmployee {
     reviewerOptions?: Array<{ userId: string; name: string; email: string; role: string }>;
@@ -534,7 +535,7 @@ export default function EditAppraisalCyclePage() {
     if (loading) {
         return (
             <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
-                <CircularProgress />
+                <BusyMark />
             </Box>
         );
     }
@@ -579,7 +580,7 @@ export default function EditAppraisalCyclePage() {
                     )}
                     <Button
                         variant="contained"
-                        startIcon={saving ? <CircularProgress size={18} color="inherit" /> : (isNewCycle && setupStep === 3 ? <RocketLaunch /> : (!isNewCycle ? <Save /> : undefined))}
+                        startIcon={saving ? <BusyMark size={18} /> : (isNewCycle && setupStep === 3 ? <RocketLaunch /> : (!isNewCycle ? <Save /> : undefined))}
                         onClick={handlePrimaryAction}
                         disabled={saving || (isNewCycle && loadingEmployees)}
                     >
@@ -824,7 +825,7 @@ export default function EditAppraisalCyclePage() {
 
                                 {loadingEmployees ? (
                                     <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
-                                        <CircularProgress />
+                                        <BusyMark />
                                     </Box>
                                 ) : (
                                     <>

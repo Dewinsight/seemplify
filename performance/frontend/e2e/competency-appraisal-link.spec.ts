@@ -5,7 +5,7 @@ import { expect, test, Page } from '@playwright/test';
 async function setup(page:Page,{enabled=true,linkFailure=false,validationFailure=false,existing=false}={}){
  let launches=0;let links=0;const keys:string[]=[];let validations=0;
  const manager={id:'manager-1',sub:'manager-1',name:'Alex Morgan',email:'alex@example.test'};const organization={id:'org-1',name:'Atlas Synthetic QA',role:'employee'};const teams=[{id:'team-1',name:'Product',organizationId:organization.id,role:'line_manager',isManager:true}];
- await page.clock.setFixedTime(new Date('2026-10-17T12:00:00Z'));await page.addInitScript(()=>{localStorage.setItem('accessToken','synthetic-role-link-test');localStorage.setItem('performance-workspace:org-1:manager-1','manager');});
+ await page.clock.setFixedTime(new Date('2026-10-17T12:00:00Z'));await page.addInitScript(()=>{localStorage.setItem('accessToken','synthetic-role-link-test');});
  await page.route('**/__mock-api/**',async route=>{const path=new URL(route.request().url()).pathname.replace('/__mock-api','');let data:unknown=[];const method=route.request().method();
  if(path==='/auth/me'){await route.fulfill({json:{success:true,user:{...manager,organizations:[organization]},currentOrganization:organization,currentOrganizationId:organization.id}});return;}
  if(path==='/user/context')data={user:manager,role:{name:'line_manager',isManager:true,isHRAdmin:false},organization,teams,currentTeam:teams[0],features:{canonicalAppraisals:true},stats:{}};

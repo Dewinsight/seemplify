@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, Stack, Typography } from '@mui/material';
-import { ExpandMore } from '@mui/icons-material';
+import { ExpandMore } from '@/components/SeemplifyMuiIcons';
 import api from '@/lib/api';
 
 type Observation = { state: string; meetingState?: string | null; observedAt: string; source?: 'provider' };

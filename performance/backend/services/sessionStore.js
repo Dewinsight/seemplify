@@ -39,6 +39,23 @@ function buildSessionIdentityFilter(userId) {
   }
 }
 
+/** Sessions that hold claims for an organization, in either storage shape. */
+function buildOrganizationSessionFilter(organizationId) {
+  const normalized = String(organizationId || '').trim()
+  if (!normalized) return null
+  const serialized = new RegExp(
+    `"(?:id|organizationId|currentOrganizationId)"\\s*:\\s*"${escapeRegExp(normalized)}"`
+  )
+  return {
+    $or: [
+      { 'session.currentOrganizationId': normalized },
+      { 'session.user.organizations.id': normalized },
+      { 'session.user.currentOrganization.id': normalized },
+      { session: { $regex: serialized } },
+    ],
+  }
+}
+
 /**
  * Initialize session store connection
  * Call this during app startup
@@ -73,8 +90,7 @@ async function requireSessionCollection(store) {
   return collection
 }
 
-async function markSessionClaims(userId, changes) {
-  const identityFilter = buildSessionIdentityFilter(userId)
+async function markSessionClaims(identityFilter, changes) {
   if (!identityFilter) return 0
   const collection = await requireSessionCollection(requireMongoClient())
   const sessions = await collection.find(identityFilter).toArray()
@@ -131,15 +147,19 @@ async function invalidateUserSessions(userId) {
  * Used when user is added to a team
  */
 async function updateUserTeamClaims(userId, newTeamData) {
-  return markSessionClaims(userId, { pendingTeamUpdate: newTeamData })
+  return markSessionClaims(buildSessionIdentityFilter(userId), { pendingTeamUpdate: newTeamData })
 }
 
 async function updateUserOrgClaims(userId, newOrgData) {
-  return markSessionClaims(userId, { pendingOrgUpdate: newOrgData })
+  return markSessionClaims(buildSessionIdentityFilter(userId), { pendingOrgUpdate: newOrgData })
 }
 
 async function refreshUserClaims(userId) {
-  return markSessionClaims(userId, {})
+  return markSessionClaims(buildSessionIdentityFilter(userId), {})
+}
+
+async function refreshOrganizationClaims(organizationId) {
+  return markSessionClaims(buildOrganizationSessionFilter(organizationId), {})
 }
 
 /**
@@ -169,5 +189,6 @@ module.exports = {
   updateUserTeamClaims,
   updateUserOrgClaims,
   refreshUserClaims,
+  refreshOrganizationClaims,
   getUserSessionCount,
 }

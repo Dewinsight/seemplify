@@ -3,19 +3,20 @@
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import useSWR, { mutate as refreshResource } from 'swr';
-import { Alert, Box, Button, Chip, CircularProgress, Paper, Stack, Typography } from '@mui/material';
-import { ArrowBack } from '@mui/icons-material';
+import { Alert, Box, Button, Chip, Paper, Stack, Typography } from '@mui/material';
+import { ArrowBack } from '@/components/SeemplifyMuiIcons';
 import { useUserContext } from '@/lib/hooks';
 import api from '@/lib/api';
 import AppraisalMeetings from '@/components/appraisals/AppraisalMeetings';
 import { useState } from 'react';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function OneOnOneDetails() {
   const { meetingId } = useParams<{ meetingId: string }>();
   const { user, isHRAdmin } = useUserContext();
   const { data: meeting, error, isLoading, mutate } = useSWR(`/one-on-ones/${meetingId}`, async url => (await api.get(url)).data.data);
   const [actionError, setActionError] = useState(''); const [busy, setBusy] = useState(false);
-  if (isLoading) return <CircularProgress aria-label="Loading meeting" />;
+  if (isLoading) return <BusyMark aria-label="Loading meeting" />;
   if (error || !meeting) return <Stack spacing={2}><Button component={Link} href="/one-on-ones" startIcon={<ArrowBack />}>Back to 1:1 meetings</Button><Alert severity="error" action={<Button onClick={() => mutate()}>Retry</Button>}>This meeting could not be loaded. It may no longer be available to your account.</Alert></Stack>;
   const ownIds = [user?.id, user?.sub, user?.idpSub].filter(Boolean).map(String);
   const organizer = ownIds.includes(String(meeting.managerId));

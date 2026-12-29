@@ -7,7 +7,7 @@ import {
   Badge,
   Box,
   Button,
-  CircularProgress,
+
   Divider,
   IconButton,
   List,
@@ -18,13 +18,9 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import {
-  AccessTime,
-  ArrowForward,
-  DoneAll,
-  NotificationsNone,
-} from '@mui/icons-material';
+import { AccessTime, ArrowForward, DoneAll, NotificationsNone } from '@/components/SeemplifyMuiIcons';
 import api from '@/lib/api';
+import { BusyMark } from '@/components/BusyMark';
 
 export type ActionStatus = 'open' | 'snoozed' | 'completed' | 'dismissed';
 
@@ -169,7 +165,7 @@ export function ActionCentreBell() {
         </Stack>
         <Divider />
         {loading ? (
-          <Stack alignItems="center" sx={{ py: 4 }}><CircularProgress size={24} /></Stack>
+          <Stack alignItems="center" sx={{ py: 4 }}><BusyMark size={24} /></Stack>
         ) : error ? (
           <Alert severity="warning" sx={{ m: 2 }}>{error}</Alert>
         ) : items.length === 0 ? (

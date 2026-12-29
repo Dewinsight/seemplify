@@ -1,21 +1,23 @@
 /** Performance-only design values shared by SSR CSS, Tailwind and Material UI. */
-export const systemFont = '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+export const suiteFont = 'var(--suite-font)';
 
+// The neutral and status colours repeat design-system/suite/suite.css, because
+// Material UI needs real values. Change both together.
 export const performancePalettes = {
   light: {
-    canvas: '#f5f5f7', surface: '#ffffff', mutedSurface: '#eeeef2',
-    ink: '#1d1d1f', muted: '#62636b', subtle: '#6e7079',
-    line: '#dcdde3', strongLine: '#858791', accent: '#0066cc', accentSoft: '#eaf3ff',
-    actionInk: '#ffffff', positive: '#167348', warning: '#925700', danger: '#bd2935',
-    chrome: 'rgba(250, 250, 252, .92)', shadow: '0 1px 3px rgba(20, 24, 40, .05)',
+    canvas: '#efede7', surface: '#fffdfa', mutedSurface: '#f5f2ec',
+    ink: '#191816', muted: '#5d584f', subtle: '#6d675f',
+    line: '#d7d2c8', strongLine: '#8a8478', accent: '#0066cc', accentSoft: '#eaf3ff',
+    actionInk: '#ffffff', positive: '#12705f', warning: '#955509', danger: '#b03a3a',
+    chrome: 'rgba(255, 253, 250, .94)', shadow: '0 1px 3px rgba(20, 24, 40, .05)',
     overlayShadow: '0 8px 32px rgba(20, 24, 40, .14)',
   },
   dark: {
-    canvas: '#101114', surface: '#1c1d21', mutedSurface: '#25262b',
-    ink: '#f5f5f7', muted: '#b0b1bb', subtle: '#a2a4af',
-    line: '#393a43', strongLine: '#777a87', accent: '#64a7ff', accentSoft: '#172c48',
-    actionInk: '#071426', positive: '#70d6a1', warning: '#edc16b', danger: '#ff929b',
-    chrome: 'rgba(28, 29, 33, .94)', shadow: '0 1px 3px rgba(0, 0, 0, .18)',
+    canvas: '#0f0e13', surface: '#19171f', mutedSurface: '#141219',
+    ink: '#f7f5fa', muted: '#aaa3b2', subtle: '#8f8899',
+    line: '#302d38', strongLine: '#777081', accent: '#64a7ff', accentSoft: '#172c48',
+    actionInk: '#071426', positive: '#36c69e', warning: '#e1a34e', danger: '#ef7777',
+    chrome: 'rgba(25, 23, 31, .94)', shadow: '0 1px 3px rgba(0, 0, 0, .18)',
     overlayShadow: '0 8px 32px rgba(0, 0, 0, .38)',
   },
 } as const;

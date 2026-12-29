@@ -11,14 +11,15 @@ import {
   Card,
   CardContent,
   Chip,
-  CircularProgress,
+
   Paper,
   Rating,
   Snackbar,
   TextField,
   Typography
 } from '@mui/material';
-import { ArrowBack, CheckCircle, Person, Save, Star, TrendingUp } from '@mui/icons-material';
+import { ArrowBack, CheckCircle, Person, Save, Star, TrendingUp } from '@/components/SeemplifyMuiIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 function normalizeIdentityEmail(value?: string | null) {
   if (!value || typeof value !== 'string') return null;
@@ -123,7 +124,7 @@ export default function CalibrationPage() {
   if (isLoading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <CircularProgress />
+        <BusyMark />
       </Box>
     );
   }
@@ -252,7 +253,7 @@ export default function CalibrationPage() {
         {canEditCalibration && <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 2 }}>
           <Button
             variant="outlined"
-            startIcon={saving ? <CircularProgress size={18} /> : <Save />}
+            startIcon={saving ? <BusyMark size={18} /> : <Save />}
             onClick={() => persistCalibration(false)}
             disabled={saving || submitting}
           >
@@ -261,7 +262,7 @@ export default function CalibrationPage() {
           <Button
             variant="contained"
             color="success"
-            startIcon={submitting ? <CircularProgress size={18} color="inherit" /> : <CheckCircle />}
+            startIcon={submitting ? <BusyMark size={18} /> : <CheckCircle />}
             onClick={() => persistCalibration(true)}
             disabled={saving || submitting}
           >

@@ -78,3 +78,28 @@ test('claims refresh preserves serialized session data and rejects concurrent ov
   })});
   await assert.rejects(sessionStore.refreshUserClaims('staff-1'),/retry the webhook/);
 });
+
+test('an access change marks only that organization\'s sessions for a refresh and keeps them open', async () => {
+  const rows = ['org-1', 'org-2'].map((id, index) => ({
+    _id: index, session: JSON.stringify({ user: { sub: 'person', organizations: [{ id }] }, draft: 'kept' })
+  }));
+  const updated = [];
+  sessionStore.initSessionStore({
+    collection: {
+      find: (filter) => ({
+        toArray: async () => rows.filter((row) => filter.$or.find((entry) => entry.session?.$regex).session.$regex.test(row.session))
+      }),
+      async updateOne(match, change) {
+        updated.push({ id: match._id, session: JSON.parse(change.$set.session) });
+        return { matchedCount: 1, modifiedCount: 1 };
+      }
+    }
+  });
+
+  assert.equal(await sessionStore.refreshOrganizationClaims('org-1'), 1);
+  assert.equal(updated.length, 1);
+  assert.equal(updated[0].id, 0);
+  assert.equal(updated[0].session.claimsNeedRefresh, true);
+  assert.equal(updated[0].session.draft, 'kept');
+  assert.equal(await sessionStore.refreshOrganizationClaims(''), 0);
+});

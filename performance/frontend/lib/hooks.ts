@@ -168,8 +168,8 @@ export function useUserSearch(query: string) {
 /**
  * Get dashboard summary data
  */
-export function useDashboardData(teamId?: string) {
-  const url = teamId && teamId !== 'all' 
+export function useDashboardData(teamId?: string, enabled = true) {
+  const url = !enabled ? null : teamId && teamId !== 'all' 
     ? `/dashboard/summary?teamId=${teamId}` 
     : teamId === 'all'
       ? '/dashboard/summary?allTeams=true'

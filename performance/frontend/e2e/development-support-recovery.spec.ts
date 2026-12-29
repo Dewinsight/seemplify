@@ -10,7 +10,7 @@ async function install(page: Page, role: 'employee' | 'manager' | 'hr' = 'employ
   const meeting = { _id: 'meeting-1', employeeId: 'employee-1', managerId: 'manager-1', employeeInfo: employee, managerInfo: { name: 'Manager QA' }, status: 'scheduled', scheduledDate: '2026-12-01T10:00:00Z', duration: 30, location: 'Virtual', agendaItems: [], actionItems: [], employeeMood: mood === undefined ? {} : { score: mood }, call: { source: 'one_on_one', mode: 'in_app' } };
   let progressFailures = 1, milestoneFailures = 1, outcomeFailures = 1;
   const requests: string[] = [];
-  await page.addInitScript(({ actor, role }) => { localStorage.setItem('accessToken', 'local-qa-only'); localStorage.setItem(`performance-workspace:org-1:${actor}`, role === 'employee' ? 'personal' : role === 'hr' ? 'admin' : 'manager'); }, { actor, role });
+  await page.addInitScript(({ actor, role }) => { localStorage.setItem('accessToken', 'local-qa-only'); }, { actor, role });
   await page.route('**/__mock-api/**', async route => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname.slice('/__mock-api'.length), method = request.method();
     const send = (data: unknown, status = 200) => route.fulfill({ status, json: { success: status < 400, data, ...(status >= 400 ? { error: 'Temporary save failure. Retry with your retained changes.' } : {}) } });

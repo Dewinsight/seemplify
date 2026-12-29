@@ -107,12 +107,10 @@ for (const theme of ['Light', 'Dark'] as const) {
     await page.goto('/dashboard');
     await expect(page.locator('.suite-dashboard-title')).toBeVisible();
     await chooseTheme(page, theme);
-    await page.getByRole('button', { name: 'Personal', exact: true }).click();
-    await page.getByRole('menuitemradio', { name: /^Manager/ }).click();
     const startReview = page.getByRole('button', { name: 'Start review', exact: true });
     await expect(startReview).toBeVisible();
     const suiteAction = await paint(startReview);
-    const suiteSurface = await paint(page.locator('.suite-metrics'));
+    const suiteSurface = await paint(page.locator('.suite-metrics').first());
     expect(contrast(suiteAction.color, suiteAction.background)).toBeGreaterThanOrEqual(4.5);
     await page.goto('/feedback');
     const give = page.getByRole('button', { name: 'Give feedback', exact: true }).first();

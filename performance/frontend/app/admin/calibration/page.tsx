@@ -5,15 +5,22 @@ import { useCalibrationSessions, useReviewCycles, useUserContext } from '@/lib/h
 import api from '@/lib/api';
 import { downloadResultsCsv } from '@/lib/appraisal-results';
 import {
-  Typography, Box, CircularProgress, Button, Card, CardContent, Chip,
+  Typography, Box, Button, Card, CardContent, Chip,
   Grid, Dialog, DialogTitle, DialogContent, DialogActions, TextField,
   Table, TableHead, TableRow, TableCell, TableBody, Alert,
   LinearProgress, Tooltip
 } from '@mui/material';
 import {
-  Add, PlayArrow, CheckCircle, Insights, Assessment,
-  Balance, TrendingUp, TrendingDown
-} from '@mui/icons-material';
+  Add,
+  PlayArrow,
+  CheckCircle,
+  Insights,
+  Assessment,
+  Balance,
+  TrendingUp,
+  TrendingDown,
+} from '@/components/SeemplifyMuiIcons';
+import { BusyMark } from '@/components/BusyMark';
 interface CalibrationReview {
   employeeId: string; employeeName?: string; originalSelfRating?: number; originalManagerRating: number;
   calibratedRating?: number; calibrationNotes?: string; performanceBucket?: string; decision: string;
@@ -59,7 +66,7 @@ export default function CalibrationPage() {
   if (userLoading) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" minHeight="50vh">
-        <CircularProgress aria-label="Loading calibration sessions" />
+        <BusyMark aria-label="Loading calibration sessions" />
       </Box>
     );
   }
@@ -181,7 +188,7 @@ export default function CalibrationPage() {
       </Box>
 
       {error && !dialogOpen && !selectedSession && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
-      {isLoading && !sessionsError && <Box sx={{ py: 3 }}><CircularProgress aria-label="Loading calibration sessions" /></Box>}
+      {isLoading && !sessionsError && <Box sx={{ py: 3 }}><BusyMark aria-label="Loading calibration sessions" /></Box>}
       {sessionsError && <Alert severity="error" aria-busy={retryingSessions} sx={{ mb: 2 }} action={<Button color="inherit" disabled={retryingSessions} onClick={() => void retrySessions()}>{retryingSessions ? 'Retrying…' : 'Retry sessions'}</Button>}>Could not load calibration sessions. Try again to see the latest sessions.</Alert>}
 
       {aiInsightsError && (
@@ -354,7 +361,7 @@ export default function CalibrationPage() {
                           <Button
                             size="small"
                             variant="outlined"
-                            startIcon={aiInsightsLoading === session._id ? <CircularProgress size={16} /> : <Insights />}
+                            startIcon={aiInsightsLoading === session._id ? <BusyMark size={16} /> : <Insights />}
                             onClick={() => void handleGenerateInsights(session._id)}
                             disabled={Boolean(aiInsightsLoading)}
                           >
@@ -452,7 +459,7 @@ export default function CalibrationPage() {
         <DialogContent>
           {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
           {cyclesError && <Alert severity="error" aria-busy={retryingCycles} sx={{ mb: 2 }} action={<Button color="inherit" disabled={retryingCycles} onClick={() => void retryCycles()}>{retryingCycles ? 'Retrying…' : 'Retry cycles'}</Button>}>Could not load review cycles. Your session details are still available. Try again before creating a session.</Alert>}
-          {cyclesLoading && <CircularProgress size={24} aria-label="Loading review cycles" />}
+          {cyclesLoading && <BusyMark size={24} aria-label="Loading review cycles" />}
           {!cyclesError && !cyclesLoading && !cycles.some(cycle => cycle.status !== 'closed') && <Alert severity="info" sx={{ mb: 2 }}>No active review cycles are available for calibration.</Alert>}
           <Box display="flex" flexDirection="column" gap={2} mt={1}>
             <TextField

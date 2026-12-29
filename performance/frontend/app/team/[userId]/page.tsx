@@ -6,7 +6,7 @@ import { useUserContext } from '@/lib/hooks';
 import api from '@/lib/api';
 import {
   Box, Typography, Card, CardContent, Grid, Button, Chip, Alert,
-  Paper, Tabs, Tab, Avatar, LinearProgress, CircularProgress,
+  Paper, Tabs, Tab, Avatar, LinearProgress,
   List, ListItem, ListItemText, ListItemIcon, Divider, Rating
 } from '@mui/material';
 import {
@@ -14,11 +14,28 @@ import {
   TimelineContent, TimelineDot, TimelineOppositeContent
 } from '@mui/lab';
 import {
-  Person, Assessment, Feedback as FeedbackIcon, EventNote, Star,
-  TrendingUp, TrendingDown, ArrowBack, Schedule, CheckCircle,
-  Assignment, Chat, VideoCall, Description, WorkHistory, School,
-  EmojiEvents, Flag, Psychology, Groups
-} from '@mui/icons-material';
+  Person,
+  Assessment,
+  Feedback as FeedbackIcon,
+  EventNote,
+  Star,
+  TrendingUp,
+  TrendingDown,
+  ArrowBack,
+  Schedule,
+  CheckCircle,
+  Assignment,
+  Chat,
+  VideoCall,
+  Description,
+  WorkHistory,
+  School,
+  EmojiEvents,
+  Flag,
+  Psychology,
+  Groups,
+} from '@/components/SeemplifyMuiIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 interface TeamMemberProfile {
   userId: string;
@@ -97,7 +114,7 @@ export default function TeamMemberProfilePage() {
   if (loading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <CircularProgress />
+        <BusyMark />
       </Box>
     );
   }
@@ -151,7 +168,7 @@ export default function TeamMemberProfilePage() {
             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
               {(isManager || isHRAdmin) && <>
                 <Button variant="contained" startIcon={<Assignment />} onClick={() => router.push(`/appraisals/start?employeeId=${encodeURIComponent(userId)}`)}>Start appraisal</Button>
-                <Button variant="outlined" onClick={() => router.push(`/appraisals?section=history&employeeId=${encodeURIComponent(userId)}`)}>Appraisal results</Button>
+                <Button variant="outlined" onClick={() => router.push(`/appraisals?view=${isHRAdmin ? 'organization' : 'team'}&section=history&employeeId=${encodeURIComponent(userId)}`)}>Appraisal results</Button>
               </>}
               <Button variant="contained" startIcon={<VideoCall />} onClick={() => router.push(`/one-on-ones/new?employeeId=${userId}&name=${encodeURIComponent(profile.name)}`)}>
                 Schedule 1:1

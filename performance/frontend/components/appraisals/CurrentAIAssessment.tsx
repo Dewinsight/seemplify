@@ -2,13 +2,14 @@
 import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import Link from 'next/link';
-import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, CircularProgress, Stack, Tab, Tabs, Typography } from '@mui/material';
-import { ExpandMore } from '@mui/icons-material';
+import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, Stack, Tab, Tabs, Typography } from '@mui/material';
+import { ExpandMore } from '@/components/SeemplifyMuiIcons';
 import api from '@/lib/api';
 import { analysisSections, AssessmentAnalytics, AssessmentSource, SourcePreview } from '@/lib/assessment-presentation';
 import AssessmentNarrative from './AssessmentNarrative';
 import { EvidenceChart, GoalChart, RatingChart } from './AssessmentCharts';
 import { SourceLibrary, SourceReader } from './AssessmentSources';
+import { BusyMark } from '@/components/BusyMark';
 
 type Assessment = {
   state: string; enabled: boolean; cancelled: boolean; content?: string; isCurrent?: boolean; generatedAt?: string; model?: string; reasoningEffort?: string;
@@ -38,7 +39,7 @@ export default function CurrentAIAssessment({ appraisalId }: { appraisalId: stri
     initiated.current = key;
     void act();
   }, [appraisalId, data, busy]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (isLoading) return <Stack direction="row" gap={2} role="status"><CircularProgress size={24} /><Typography>Checking assessment evidence…</Typography></Stack>;
+  if (isLoading) return <Stack direction="row" gap={2} role="status"><BusyMark size={24} /><Typography>Checking assessment evidence…</Typography></Stack>;
   if (error || !data) return <Alert severity="warning" action={<Button onClick={() => void mutate()}>Retry</Button>}>The current AI assessment could not be loaded.</Alert>;
   const working = data.state === 'pending' || data.state === 'processing';
   const modelUnavailable = data.errorCode === 'ASSESSMENT_MODEL_UNAVAILABLE' || data.errorCode === 'ASSESSMENT_MODEL_MISMATCH';

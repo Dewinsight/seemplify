@@ -1,9 +1,10 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Avatar, Box, Button, Checkbox, Chip, CircularProgress, Divider, FormControlLabel, Stack, Typography } from '@mui/material';
-import { CallEndOutlined, DownloadOutlined, FiberManualRecord, MicNoneOutlined, MicOffOutlined, ReplayOutlined, ShieldOutlined, StopRounded, VideocamOffOutlined, VideocamOutlined, VolumeUpOutlined } from '@mui/icons-material';
+import { Alert, Avatar, Box, Button, Checkbox, Chip, Divider, FormControlLabel, Stack, Typography } from '@mui/material';
+import { CallEndOutlined, DownloadOutlined, FiberManualRecord, MicNoneOutlined, MicOffOutlined, ReplayOutlined, ShieldOutlined, StopRounded, VideocamOffOutlined, VideocamOutlined, VolumeUpOutlined } from '@/components/SeemplifyMuiIcons';
 import { alpha } from '@mui/material/styles';
 import api from '@/lib/api';
+import { BusyMark } from '@/components/BusyMark';
 
 const message = (error: unknown) => {
   const name = (error as Error)?.name;
@@ -179,7 +180,7 @@ export default function AppraisalNativeCall({ base, record, recorded, onSaved, p
         <Typography variant="body2" color="text.secondary">Your browser will ask for microphone{camera ? ' and camera' : ''} access when you join.{record ? ' Recording starts only when the reviewer selects “Start agreed recording”.' : ' This call will not be recorded.'}</Typography>
         {record && <FormControlLabel sx={{ m: 0, alignItems: 'flex-start', '& .MuiCheckbox-root': { pt: 0 }, '& .MuiFormControlLabel-label': { typography: 'body2' } }} control={<Checkbox checked={consent} onChange={(_, checked) => setConsent(checked)} />} label="I agree to this call being recorded and transcribed, and shared with people who can access this appraisal." />}
         {record && !consent && <Typography variant="body2" color="text.secondary">To join this recorded call, confirm your agreement above. If you prefer an unrecorded call, ask your reviewer to arrange one.</Typography>}
-        <Button variant="contained" startIcon={busy ? <CircularProgress size={18} color="inherit" /> : <VideocamOutlined />} sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44, px: 3 }} disabled={busy || (record && !consent)} onClick={join}>Join in-app call</Button>
+        <Button variant="contained" startIcon={busy ? <BusyMark size={18} /> : <VideocamOutlined />} sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' }, minHeight: 44, px: 3 }} disabled={busy || (record && !consent)} onClick={join}>Join in-app call</Button>
       </Stack>}
       {joined && <>
         <Stack direction="row" flexWrap="wrap" gap={1} sx={{ '& .MuiButton-root': { minHeight: 44, flexGrow: { xs: 1, sm: 0 } } }}>

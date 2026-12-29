@@ -3,8 +3,9 @@
 import useSWR from 'swr';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { Alert, Box, Button, Chip, CircularProgress, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Paper, Stack, Typography } from '@mui/material';
 import api from '@/lib/api';
+import { BusyMark } from '@/components/BusyMark';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,7 +45,7 @@ export default function HistoricalReviewPage() {
     </Stack>
     <Typography component="h1" variant="h4" fontWeight={700} gutterBottom>Historical review</Typography>
     <Alert severity="info" sx={{ mb: 3 }}>This review is retained as a read-only historical record. Start and complete new reviews in Appraisals.</Alert>
-    {isLoading && <CircularProgress aria-label="Loading historical review" />}
+    {isLoading && <BusyMark aria-label="Loading historical review" />}
     {error && <Alert severity="warning" aria-busy={isValidating} action={<Button color="inherit" disabled={isValidating} onClick={() => { void mutate().catch(() => undefined); }}>{isValidating ? 'Retrying…' : 'Retry historical review'}</Button>}>{error.response?.status === 403 ? 'You do not have access to this historical review.' : error.response?.status === 404 ? 'This historical review could not be found.' : 'Could not load this historical review. Try again.'}</Alert>}
     {!isLoading && !error && review && <Stack spacing={2}>
       <Box><Typography variant="h5" gutterBottom>{review.cycleName || 'Historical review cycle'}</Typography><Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap"><Chip size="small" variant="outlined" label={review.status || 'Status not recorded'} /><Typography variant="body2" color="text.secondary">Review due date: {recordedDate(review.dueDate)}</Typography></Stack></Box>

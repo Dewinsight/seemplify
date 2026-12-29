@@ -1,7 +1,7 @@
 'use client';
 
 import { Alert, Box, Button, Chip, FormControlLabel, IconButton, MenuItem, Paper, Stack, Switch, TextField, Tooltip, Typography } from '@mui/material';
-import { ArrowDownward, ArrowUpward, DeleteOutline, Add, CheckCircleOutline } from '@mui/icons-material';
+import { ArrowDownward, ArrowUpward, DeleteOutline, Add, CheckCircleOutline } from '@/components/SeemplifyMuiIcons';
 
 export type FlowType = 'selfAssessment' | 'managerReview' | 'oneOnOne' | 'discussion' | 'calibration' | 'finalReview' | 'acknowledgement';
 export interface FlowStep { id: string; type: FlowType; label: string }

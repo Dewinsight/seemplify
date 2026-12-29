@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
 import useSWR from 'swr';
-import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Checkbox, Chip, CircularProgress, FormControl, FormControlLabel, FormLabel, MenuItem, Paper, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
-import { AddRounded, ArticleOutlined, EventOutlined, ExpandMore, PlayArrowRounded, VideocamOutlined } from '@mui/icons-material';
+import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Checkbox, Chip, FormControl, FormControlLabel, FormLabel, MenuItem, Paper, Radio, RadioGroup, Stack, TextField, Typography } from '@mui/material';
+import { AddRounded, ArticleOutlined, EventOutlined, ExpandMore, PlayArrowRounded, VideocamOutlined } from '@/components/SeemplifyMuiIcons';
 import { alpha } from '@mui/material/styles';
 import api from '@/lib/api';
 import { FlowStep } from './AppraisalFlowEditor';
@@ -12,6 +12,7 @@ import CalendarAccount from './CalendarAccount';
 import CalendarConnectButton from './CalendarConnectButton';
 import MeetingActions from './MeetingActions';
 import ManualMeetingTranscript from './ManualMeetingTranscript';
+import { BusyMark } from '@/components/BusyMark';
 
 interface Meeting { _id: string; stepId: string; title: string; mode?: string; scheduledDate: string; startedAt?: string; duration: number; status: string; conferenceUrl?: string; transcript?: string; notes?: string; summary?: string; integration?: { recordingRequested?: boolean; recordingState?: string; recordingUrl?: string; recordingAvailable?: boolean; transcriptionState?: string; transcriptSource?: string; summaryState?: string; summaryModel?: string } }
 const getData = async (url: string) => (await api.get(url)).data.data;
@@ -49,7 +50,7 @@ export default function AppraisalMeetings({ appraisalId, oneOnOneId, steps, canM
       <Box><Typography component="h2" variant="h6">{oneOnOneId ? 'Call, recording and notes' : 'Appraisal calls and notes'}</Typography><Typography variant="body2" color="text.secondary" mt={.5}>{readOnly ? 'Saved recordings, transcripts and agreed notes remain available. This appraisal is closed.' : 'Meet, review the conversation, and agree on next steps.'}</Typography></Box>
       {!readOnly && !oneOnOneId && canManage && available.length > 0 && !showForm && <Button variant="outlined" startIcon={<AddRounded />} sx={{ flexShrink: 0, alignSelf: { xs: 'flex-start', sm: 'auto' }, minHeight: 44 }} disabled={!!busy} onClick={openForm}>Schedule a call</Button>}
     </Stack>
-    {isLoading && <CircularProgress size={24} aria-label="Loading appraisal meetings" />}
+    {isLoading && <BusyMark size={24} aria-label="Loading appraisal meetings" />}
     {loadError && <Alert severity="error" action={<Button onClick={() => mutate()}>Retry</Button>}>Calls could not be loaded.</Alert>}
     {error && <Alert severity="error" sx={{ mb: 2 }} role="alert">{error}</Alert>}
     {focusCurrentStep ? <Accordion variant="outlined" sx={{ mb: 2 }}><AccordionSummary expandIcon={<ExpandMore />}>Calendar account settings</AccordionSummary><AccordionDetails><CalendarAccount base={base} readOnly={readOnly} /></AccordionDetails></Accordion> : <CalendarAccount base={base} readOnly={readOnly} />}

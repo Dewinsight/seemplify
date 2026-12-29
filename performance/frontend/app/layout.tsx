@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { performanceCssTokens } from "@/lib/performance-design";
 import "./globals.css";
+import "../design-system/suite.css";
 import ThemeRegistry from "./ThemeRegistry";
 import Providers from "./Providers";
 import ConditionalLayout from "@/components/ConditionalLayout";
+import OpenPage from "@/components/OpenPage";
 import { themeInitScript } from "@/lib/theme-sync";
 
 // Force all pages to be dynamic
@@ -27,6 +29,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body>
+        <OpenPage />
         <Providers>
           <ThemeRegistry>
             <ConditionalLayout>{children}</ConditionalLayout>

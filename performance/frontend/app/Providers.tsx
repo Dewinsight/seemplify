@@ -2,7 +2,6 @@
 
 import { ReactNode } from "react";
 import { AuthProvider } from "@/context/AuthContext";
-import { PerformanceWorkspaceProvider } from "@/context/PerformanceWorkspaceContext";
 import AttendancePresenceReporter from "@/components/AttendancePresenceReporter";
 
 interface ProvidersProps {
@@ -15,7 +14,7 @@ export default function Providers({ children }: ProvidersProps) {
   return (
     <AuthProvider>
       <AttendancePresenceReporter />
-      <PerformanceWorkspaceProvider>{children}</PerformanceWorkspaceProvider>
+      {children}
     </AuthProvider>
   );
 }

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import useSWR, { mutate as refresh } from 'swr';
 import { useRouter } from 'next/navigation';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Menu, MenuItem, Stack, TextField } from '@mui/material';
-import { MoreHoriz } from '@mui/icons-material';
+import { MoreHoriz } from '@/components/SeemplifyMuiIcons';
 import api from '@/lib/api';
 
 type Permissions = { canCancel: boolean; canRemove: boolean; canRestore: boolean; canRetry: boolean; cleanupPending: boolean };

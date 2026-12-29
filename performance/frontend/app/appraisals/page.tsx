@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useUserContext, useMyAppraisals, useTeamAppraisals, useAppraisalCycles, useOrganizationAppraisals } from '@/lib/hooks';
-import { usePerformanceWorkspace } from '@/context/PerformanceWorkspaceContext';
+import { useWorkScope } from '@/lib/workScope';
 import api from '@/lib/api';
 import useSWR from 'swr';
 import AppraisalHistory from '@/components/appraisals/AppraisalHistory';
@@ -14,15 +14,32 @@ import {
   LinearProgress, Paper, List, ListItem, ListItemText,
   ListItemAvatar, Avatar, ListItemSecondaryAction, IconButton,
   Dialog, DialogTitle, DialogContent, DialogActions, TextField,
-  Stepper, Step, StepLabel, StepContent, Divider, CircularProgress,
+  Stepper, Step, StepLabel, StepContent, Divider,
   Tooltip, Badge, Select, MenuItem, FormControl, InputLabel, Tabs, Tab,
   alpha, useTheme, useMediaQuery
 } from '@mui/material';
 import {
-  Assignment, Person, CheckCircle, Schedule, PlayArrow, Edit,
-  Visibility, Chat, Star, Warning, ArrowForward, Add, Refresh,
-  Psychology, AssessmentOutlined, Groups, TrendingUp, Rocket, NotificationsActive
-} from '@mui/icons-material';
+  Assignment,
+  Person,
+  CheckCircle,
+  Schedule,
+  PlayArrow,
+  Edit,
+  Visibility,
+  Chat,
+  Star,
+  Warning,
+  ArrowForward,
+  Add,
+  Refresh,
+  Psychology,
+  AssessmentOutlined,
+  Groups,
+  TrendingUp,
+  Rocket,
+  NotificationsActive,
+} from '@/components/SeemplifyMuiIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 interface Appraisal extends AppraisalResultItem {
   _id: string;
@@ -105,11 +122,11 @@ export default function AppraisalsPage() {
   const searchParams = useSearchParams();
   const theme = useTheme();
   const compactProgress = useMediaQuery(theme.breakpoints.down('sm'));
-  const { workspace } = usePerformanceWorkspace();
+  const scope = useWorkScope();
   const { isManager, isHRAdmin, user, role, organization } = useUserContext();
 
   const conducting = searchParams.get('section') === 'conducting';
-  const selectedTab = conducting ? 1 : workspace === 'admin' && isHRAdmin ? 2 : workspace === 'manager' && isManager ? 1 : 0;
+  const selectedTab = conducting ? 1 : scope === 'organization' ? 2 : scope === 'team' ? 1 : 0;
   const historyMode = searchParams.get('section') === 'history';
   const changeSection = (section: string) => {
     const url = new URL(window.location.href);
@@ -142,6 +159,7 @@ export default function AppraisalsPage() {
   const currentAppraisals = newestAppraisalsFirst(employeeVisibleAppraisals.filter((item) => !isFinishedAppraisal(item.status)));
   const myAppraisals = selectedTab === 0 ? currentAppraisals : [];
   const teamAppraisals = selectedTab > 0 ? currentAppraisals : [];
+  const pendingCount = currentAppraisals.filter((item: Appraisal) => item.status.includes('pending')).length;
   const historyAppraisals = employeeVisibleAppraisals.filter((item) => isFinishedAppraisal(item.status));
 
   // Handle employee filter from query params
@@ -712,7 +730,7 @@ export default function AppraisalsPage() {
         </Alert>
       )}
 
-      {!historyMode && workspace === 'manager' && isManager && unreadManagerNotificationCount > 0 && (
+      {!historyMode && scope === 'team' && unreadManagerNotificationCount > 0 && (
         <Paper
           sx={{
             p: 2.5,
@@ -775,7 +793,7 @@ export default function AppraisalsPage() {
 
       <Paper variant="outlined" sx={{ mb: 3 }}><Tabs value={historyMode ? 'history' : 'current'} onChange={(_, value: string) => changeSection(value)} variant="fullWidth"><Tab value="current" label={`Current (${currentAppraisals.length})`} /><Tab value="history" label={`History & results (${historyAppraisals.length})`} /></Tabs></Paper>
       {loadError && <Alert severity="error" action={<Button onClick={() => { mutateMyAppraisals(); mutateTeamAppraisals(); mutateOrganizationAppraisals(); refreshAssigned(); }}>Retry</Button>}>Could not load your appraisals. Please try again.</Alert>}
-      {historyMode && !loadError && ((selectedTab ? teamLoading : myLoading) ? <CircularProgress aria-label="Loading appraisal history" /> : <AppraisalHistory appraisals={historyAppraisals} showEmployee={selectedTab > 0} organizationName={organization?.name} />)}
+      {historyMode && !loadError && ((selectedTab ? teamLoading : myLoading) ? <BusyMark aria-label="Loading appraisal history" /> : <AppraisalHistory appraisals={historyAppraisals} showEmployee={selectedTab > 0} organizationName={organization?.name} />)}
       {!historyMode && !loadError && <>
       {/* Cycle Summary */}
       {selectedCycleId && renderCycleSummary()}
@@ -788,16 +806,10 @@ export default function AppraisalsPage() {
           <Typography variant="caption" color="text.secondary">
             {selectedTab === 2 ? 'Appraisals for your organization, across every cycle.' : selectedTab === 1
               ? 'Reviews you are assigned to conduct appear here.'
-              : 'Only appraisals where you are the employee are shown in this workspace.'}
+              : 'Only appraisals where you are the employee are shown here.'}
           </Typography>
         </Box>
-        <Badge
-          badgeContent={(selectedTab > 0 ? teamAppraisals : myAppraisals).filter((item: Appraisal) => item.status.includes('pending')).length}
-          color="warning"
-          sx={{ '& .MuiBadge-badge': { fontWeight: 600 } }}
-        >
-          <Chip size="small" label={selectedTab === 2 ? 'HR view' : selectedTab === 1 ? 'Manager view' : 'Personal view'} />
-        </Badge>
+        {pendingCount > 0 && <Chip size="small" color="warning" label={`${pendingCount} pending`} />}
       </Paper>
 
       {/* My Appraisals */}
@@ -806,7 +818,7 @@ export default function AppraisalsPage() {
         <Box>
           {myLoading ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
-              <CircularProgress />
+              <BusyMark />
             </Box>
           ) : myAppraisals.length === 0 ? (
             <Alert
@@ -829,12 +841,12 @@ export default function AppraisalsPage() {
         </Box>
       )}
 
-      {/* Team Appraisals (Manager View) */}
+      {/* Other people's appraisals */}
       {selectedTab > 0 && (conducting || isManager || isHRAdmin) && (
         <Box>
           {teamLoading ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
-              <CircularProgress />
+              <BusyMark />
             </Box>
           ) : teamAppraisals.length === 0 ? (
             <Alert

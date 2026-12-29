@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Alert, Box, Button, Chip, CircularProgress, FormControl, InputLabel, MenuItem, Paper, Select, Stack, Typography } from '@mui/material';
-import { ArrowForward, Refresh } from '@mui/icons-material';
+import { Alert, Box, Button, Chip, FormControl, InputLabel, MenuItem, Paper, Select, Stack, Typography } from '@mui/material';
+import { ArrowForward, Refresh } from '@/components/SeemplifyMuiIcons';
 import api from '@/lib/api';
 import { useDirectReports, useUserContext } from '@/lib/hooks';
+import { BusyMark } from '@/components/BusyMark';
 
 interface AttentionItem { type: string; priority: 'high' | 'medium' | 'low'; employeeId: string; employeeName: string; count?: number; message: string; href: string }
 interface CoachingData {
@@ -42,7 +43,7 @@ export default function CoachingPage() {
     {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
     <Alert severity="info" sx={{ mb: 2 }}>These signals help managers remember good practices. They do not score, rank, diagnose, or make decisions about employees.</Alert>
     <Paper variant="outlined" sx={{ p: 2.5, mb: 2 }}>
-      {loading ? <Box sx={{ py: 3, textAlign: 'center' }}><CircularProgress size={28} /></Box> : <Stack spacing={2}>
+      {loading ? <Box sx={{ py: 3, textAlign: 'center' }}><BusyMark size={28} /></Box> : <Stack spacing={2}>
         <Stack direction={{ xs: 'column', lg: 'row' }} justifyContent="space-between" gap={2} alignItems={{ lg: 'center' }}><Box><Typography fontWeight={650}>{data?.scope.employeeCount || 0} people in scope</Typography><Typography variant="body2" color="text.secondary">Updated {data?.generatedAt ? new Date(data.generatedAt).toLocaleString() : 'just now'}</Typography></Box><Stack direction="row" flexWrap="wrap" gap={1}><Chip label={`${data?.summary.checkInCoverage || 0}% check-in coverage`} /><Chip label={`${data?.summary.oneOnOneCoverage || 0}% 1:1 coverage`} /><Chip label={`${data?.summary.feedbackCoverage || 0}% feedback coverage`} /><Chip label={`${data?.summary.recognitionCoverage || 0}% recognition coverage`} /><Chip color={(data?.summary.atRiskGoals || 0) > 0 ? 'warning' : 'default'} label={`${data?.summary.atRiskGoals || 0} at-risk goals`} /></Stack></Stack>
         <Stack direction={{ xs: 'column', sm: 'row' }} gap={2}><FormControl size="small" sx={{ minWidth: 230 }}><InputLabel id="coaching-employee-label">Employee</InputLabel><Select labelId="coaching-employee-label" label="Employee" value={employeeId} onChange={event => setEmployeeId(String(event.target.value))}><MenuItem value="">All direct reports</MenuItem>{people.map(person => <MenuItem key={person.id} value={person.id}>{person.name}</MenuItem>)}</Select></FormControl><FormControl size="small" sx={{ minWidth: 180 }}><InputLabel id="coaching-priority-label">Priority</InputLabel><Select labelId="coaching-priority-label" label="Priority" value={priority} onChange={event => setPriority(String(event.target.value))}><MenuItem value="all">All priorities</MenuItem><MenuItem value="high">High</MenuItem><MenuItem value="medium">Medium</MenuItem><MenuItem value="low">Low</MenuItem></Select></FormControl></Stack>
       </Stack>}

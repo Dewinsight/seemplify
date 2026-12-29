@@ -29,7 +29,6 @@ function muiSelect(scope: Locator, label: string) { return scope.locator('label'
 async function install(page: Page, state: Phase2State) {
   await page.addInitScript((mode: Mode) => {
     localStorage.setItem('accessToken', 'phase2-playwright-token');
-    localStorage.setItem(`performance-workspace:org-1:${mode === 'employee' ? 'employee-1' : 'user-1'}`, mode === 'employee' ? 'personal' : mode === 'manager' ? 'manager' : 'admin');
     const NativeWebSocket = window.WebSocket;
     class MockSocket { static OPEN = 1; readyState = 1; onopen: ((event: Event) => void) | null = null; onmessage: ((event: MessageEvent) => void) | null = null; onerror: ((event: Event) => void) | null = null; onclose: ((event: CloseEvent) => void) | null = null; constructor() { window.setTimeout(() => this.onopen?.(new Event('open')), 0); } send() {} close() {} }
     const RoutedWebSocket = new Proxy(NativeWebSocket, { construct(Target, args) { if (String(args[0]).includes('/__mock-ws')) return new MockSocket(); return Reflect.construct(Target, args); } });
@@ -103,7 +102,7 @@ test('manager creates an AI-assisted draft, reviews it, and sends it to HR', asy
 });
 
 test('HR reviews the exact support plan and approves it for employee response', async ({ page }) => {
-  const seeded = plan('hr_review'); const state = stateFor('admin', [seeded]); await install(page, state); await page.goto('/support-plans');
+  const seeded = plan('hr_review'); const state = stateFor('admin', [seeded]); await install(page, state); await page.goto('/support-plans?view=hr_review');
   await expect(page.getByText('HR review queue')).toBeVisible(); await page.getByRole('button', { name: 'Open plan' }).click(); const dialog = page.getByRole('dialog', { name: /Delivery reliability support/ });
   await dialog.getByLabel('Plan summary').count().catch(() => 0); // Detail content is read-only by design.
   await dialog.getByRole('button', { name: 'Approve for employee review' }).click(); await expect(page.getByText('Plan approved and sent to the employee.')).toBeVisible();

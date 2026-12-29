@@ -6,12 +6,19 @@ import { useAppraisal, useUserContext } from '@/lib/hooks';
 import api from '@/lib/api';
 import {
     Box, Typography, Card, CardContent, Grid, Button, TextField,
-    Alert, Paper, CircularProgress, Chip, Divider, Snackbar
+    Alert, Paper, Chip, Divider, Snackbar
 } from '@mui/material';
 import {
-    ArrowBack, Save, CheckCircle, Event, LocationOn, Link as LinkIcon,
-    Person, Mic
-} from '@mui/icons-material';
+  ArrowBack,
+  Save,
+  CheckCircle,
+  Event,
+  LocationOn,
+  Link as LinkIcon,
+  Person,
+  Mic,
+} from '@/components/SeemplifyMuiIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function DiscussionPage() {
     const params = useParams();
@@ -107,7 +114,7 @@ export default function DiscussionPage() {
         }
     };
 
-    if (isLoading) return <CircularProgress />;
+    if (isLoading) return <BusyMark />;
     if (!appraisal) return <Alert severity="error">Appraisal not found</Alert>;
 
     const readOnly = !canManage || !['manager_review_submitted', 'discussion_scheduled', 'discussion_completed'].includes(appraisal.status);
@@ -129,7 +136,7 @@ export default function DiscussionPage() {
                     <Box sx={{ display: 'flex', gap: 2 }}>
                         <Button
                             variant="outlined"
-                            startIcon={saving ? <CircularProgress size={16} /> : <Save />}
+                            startIcon={saving ? <BusyMark size={16} /> : <Save />}
                             onClick={() => handleSave(false)}
                             disabled={saving}
                         >
@@ -150,7 +157,7 @@ export default function DiscussionPage() {
                     <Button
                         variant="contained"
                         color="success"
-                        startIcon={saving ? <CircularProgress size={16} /> : <CheckCircle />}
+                        startIcon={saving ? <BusyMark size={16} /> : <CheckCircle />}
                         onClick={handleAcknowledge}
                         disabled={saving}
                     >

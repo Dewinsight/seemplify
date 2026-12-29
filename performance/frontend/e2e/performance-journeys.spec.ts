@@ -47,8 +47,7 @@ test('goal details recover from a failed read and remain usable on mobile', asyn
 test('starts a manager appraisal in three steps and displays partial launch results', async ({ page }) => {
   const state = createState(); state.managerMode = true;
   await installMockApi(page, state);
-  await page.goto('/dashboard'); await switchPerformanceWorkspace(page, 'Manager');
-  await page.goto('/appraisals');
+  await page.goto('/appraisals?view=team');
   await page.getByRole('button', { name: 'Start appraisal', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Choose staff' })).toBeVisible();
   await page.getByRole('checkbox', { name: /Jordan Lee/ }).check();
@@ -125,11 +124,10 @@ test('finds past results across cycles, exports filtered history, and opens a pr
   await expect(page.getByRole('tab', { name: /History & results/ })).toHaveAttribute('aria-selected', 'true');
 });
 
-test('shows HR organization results and start action in the Admin workspace', async ({ page }) => {
+test('shows HR organization results and start action for the organization', async ({ page }) => {
   const state = createState(); state.hrAdminMode = true;
   state.appraisals = [{ _id: 'old-staff-review', status: 'employee_acknowledged', employee: { name: 'Jordan Lee', userId: 'member-1' }, manager: { name: 'Alex Morgan' }, cycleId: null, cycleConfigurationSnapshot: { cycleName: 'Archived staff review', periodEnd: '2023-12-31' }, finalRating: { overall: 3 } }];
-  await installMockApi(page, state); await page.goto('/dashboard'); await switchPerformanceWorkspace(page, 'Admin');
-  await page.goto('/appraisals?section=history');
+  await installMockApi(page, state); await page.goto('/appraisals?view=organization&section=history');
   await expect(page.getByRole('button', { name: 'Start appraisal', exact: true })).toBeVisible();
   await expect(page.getByText('Jordan Lee', { exact: true })).toBeVisible();
   await expect(page.getByText('Archived staff review', { exact: true })).toBeVisible();
@@ -149,7 +147,7 @@ test(`employee-filtered appraisal counts match current cards and history using $
     finalRating: status === 'completed' ? { overall: 4 } : undefined });
   state.appraisals = [record('Target past one', 'member-1', 'completed'), record('Target past two', 'member-1', 'completed'),
     record('Other current one', 'member-2', 'self_assessment_pending'), record('Other current two', 'member-2', 'self_assessment_pending')];
-  await installMockApi(page, state); await page.goto('/dashboard'); await switchPerformanceWorkspace(page, 'Admin');
+  await installMockApi(page, state);
   await page.goto(`/appraisals?${employeeQuery}=member-1`);
   await expect(page.getByRole('tab', { name: 'Current (0)', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'History & results (2)', exact: true })).toBeVisible();
@@ -497,25 +495,7 @@ function muiSelect(scope: Locator | Page, label: string) {
   return scope.locator('label').filter({ hasText: label }).first().locator('..').getByRole('combobox');
 }
 
-async function switchPerformanceWorkspace(page: Page, workspace: 'Personal' | 'Manager' | 'Admin') {
-  if ((page.viewportSize()?.width || 0) >= 1900) {
-    const wideButton = page.getByRole('button', { name: workspace, exact: true });
-    await expect(wideButton).toBeVisible();
-    await wideButton.click();
-    return;
-  }
-
-  const wideButton = page.getByRole('button', { name: workspace, exact: true });
-  if (await wideButton.count() > 0 && await wideButton.first().isVisible()) {
-    await wideButton.first().click();
-    return;
-  }
-
-  await page.getByRole('button', { name: /^(Personal|Manager|Admin)$/ }).click();
-  await page.getByRole('menuitemradio', { name: new RegExp(`^${workspace}`) }).click();
-}
-
-async function openDesktopNavigationGroup(page: Page, group: 'Team' | 'Administration' | 'Insights' | 'Growth') {
+async function openDesktopNavigationGroup(page: Page, group: 'My work' | 'Team' | 'Administration' | 'Insights' | 'Growth') {
   const navigation = page.getByTestId('desktop-primary-navigation');
   const trigger = navigation.getByRole('button', { name: group, exact: true });
   await expect(trigger).toBeVisible();
@@ -1355,7 +1335,7 @@ test('lets an authorised manager edit a team goal without losing recorded progre
   await installMockApi(page, state);
 
   await page.goto('/dashboard');
-  await switchPerformanceWorkspace(page, 'Manager');
+ 
   const teamMenu = await openDesktopNavigationGroup(page, 'Team');
   await teamMenu.getByRole('menuitem', { name: 'Team OKRs', exact: true }).click();
   await page.getByRole('tab', { name: 'Upcoming' }).click();
@@ -1399,7 +1379,7 @@ test('draft goals explain owner submission and do not appear as actionable appro
   // Older APIs advertised reviewer authority even before submission.
   draft.permissions = { view: true, edit: true, decide: true, submit: false };
   await installMockApi(page, state);
-  await page.goto('/dashboard'); await switchPerformanceWorkspace(page, 'Manager');
+  await page.goto('/dashboard');
   await page.goto('/okrs?view=team'); await page.getByRole('tab', { name: 'Upcoming', exact: true }).click();
   await expect(page.getByText('Waiting for the goal owner to submit this draft for approval.', { exact: true })).toBeVisible();
   await expect(page.getByText(`Period: ${state.futurePeriod.name}`, { exact: true })).toBeVisible();
@@ -1414,7 +1394,6 @@ test('switches goal tabs from a team deep link even when presence is unavailable
   await installMockApi(page, state);
   await page.route('**/__mock-api/presence/**', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Presence reporting is temporarily unavailable' }) }));
   await page.goto('/dashboard');
-  await switchPerformanceWorkspace(page, 'Manager');
   await page.goto('/okrs?view=team');
   const team = page.getByRole('tab', { name: /Team & Department Goals/ });
   const alignment = page.getByRole('tab', { name: 'Organization Alignment', exact: true });
@@ -1441,7 +1420,7 @@ test('lets HR admins open organization OKRs from Admin and create an organizatio
   state.hrAdminMode = true;
   await installMockApi(page, state);
   await page.goto('/dashboard');
-  await switchPerformanceWorkspace(page, 'Admin');
+ 
   const menu = await openDesktopNavigationGroup(page, 'Administration');
   await menu.getByRole('menuitem', { name: 'Organization OKRs', exact: true }).click();
   await expect(page.getByRole('tab', { name: /Organization Goals/ })).toHaveAttribute('aria-selected', 'true');
@@ -1467,7 +1446,6 @@ test('keeps organization goal creation unavailable to line managers', async ({ p
   state.managerMode = true;
   await installMockApi(page, state);
   await page.goto('/dashboard');
-  await switchPerformanceWorkspace(page, 'Manager');
   await page.goto('/okrs?view=team');
   await expect(page.getByRole('tab', { name: /Organization Goals/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Create goal', exact: true }).first().click();
@@ -1483,7 +1461,7 @@ test('initializes canonical goal periods for a manager when a new organization h
   await installMockApi(page, state);
 
   await page.goto('/dashboard');
-  await switchPerformanceWorkspace(page, 'Manager');
+ 
   const teamMenu = await openDesktopNavigationGroup(page, 'Team');
   await teamMenu.getByRole('menuitem', { name: 'Team OKRs', exact: true }).click();
   await page.getByRole('tab', { name: 'Upcoming' }).click();
@@ -1922,7 +1900,7 @@ test('hides organization features that are explicitly disabled', async ({ page }
   await expect(page.getByRole('button', { name: /unread notifications/ })).toHaveCount(0);
 });
 
-test('keeps an employee in a personal-only performance workspace', async ({ page }) => {
+test('shows an employee only their own work', async ({ page }) => {
   const state = createState();
   await installMockApi(page, state);
 
@@ -1935,54 +1913,53 @@ test('keeps an employee in a personal-only performance workspace', async ({ page
   await expect(page.getByRole('link', { name: 'Team', exact: true })).toHaveCount(0);
 });
 
-test('lets a line manager switch between personal and manager work without exposing admin tools', async ({ page }) => {
+test('gives a line manager one menu with own and team work and no admin tools', async ({ page }) => {
   const state = createState();
   state.managerMode = true;
   await installMockApi(page, state);
 
   await page.goto('/dashboard');
-  await expect(page.getByRole('button', { name: 'Personal', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Admin', exact: true })).toHaveCount(0);
+  const primary = page.getByTestId('desktop-primary-navigation');
+  await expect(page.getByRole('heading', { name: 'Your performance work, in one place.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your team', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Administration', exact: true })).toHaveCount(0);
+  for (const name of ['My work', 'Team', 'Insights', 'Growth']) await expect(primary.getByRole('button', { name, exact: true })).toBeVisible();
+  await expect(primary.getByRole('button', { name: 'Administration', exact: true })).toHaveCount(0);
+  for (const name of ['Personal', 'Manager', 'Admin']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+  expect(await page.getByRole('navigation').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 
-  await switchPerformanceWorkspace(page, 'Manager');
-  await expect(page.getByRole('heading', { name: 'Keep your team’s performance work moving.' })).toBeVisible();
-  await expect(page.getByTestId('desktop-primary-navigation').getByRole('button', { name: 'Team', exact: true })).toBeVisible();
-  await expect(page.getByTestId('desktop-primary-navigation').getByRole('button', { name: 'Insights', exact: true })).toBeVisible();
-  await expect(page.getByTestId('desktop-primary-navigation').getByRole('button', { name: 'Growth', exact: true })).toBeVisible();
   const teamMenu = await openDesktopNavigationGroup(page, 'Team');
   await expect(teamMenu.getByRole('menuitem', { name: 'Team Members', exact: true })).toBeVisible();
   await expect(teamMenu.getByRole('menuitem', { name: 'Team OKRs', exact: true })).toBeVisible();
-  await expect(teamMenu.getByRole('menuitem', { name: 'Team Appraisals', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'My OKRs', exact: true })).toHaveCount(0);
-  expect(await page.getByRole('navigation').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-
-  await page.reload();
-  await expect(page.getByRole('button', { name: 'Manager', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Keep your team’s performance work moving.' })).toBeVisible();
-
-  const reloadedTeamMenu = await openDesktopNavigationGroup(page, 'Team');
-  await reloadedTeamMenu.getByRole('menuitem', { name: 'Team Appraisals', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Reviews I’m conducting', exact: true })).toBeVisible();
+  await teamMenu.getByRole('menuitem', { name: 'Team Appraisals', exact: true }).click();
   await expect(page.getByText('Reviews you are assigned to conduct appear here.')).toBeVisible();
 
-  await switchPerformanceWorkspace(page, 'Personal');
-  await page.getByRole('link', { name: 'My Appraisals', exact: true }).click();
+  const myMenu = await openDesktopNavigationGroup(page, 'My work');
+  await myMenu.getByRole('menuitem', { name: 'My Appraisals', exact: true }).click();
   await expect(page.getByText('Personal appraisals')).toBeVisible();
-  await expect(page.getByText('Only appraisals where you are the employee are shown in this workspace.')).toBeVisible();
+  await expect(page.getByText('Only appraisals where you are the employee are shown here.')).toBeVisible();
+  const reopened = await openDesktopNavigationGroup(page, 'My work');
+  await expect(reopened.getByRole('menuitem', { name: 'My Appraisals', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(reopened.getByRole('menuitem', { name: 'My OKRs', exact: true })).not.toHaveAttribute('aria-current', 'page');
 });
 
-test('shows admin separately and includes manager only when the HR admin also manages people', async ({ page }) => {
+test('an employee who opens a team or organization address only sees their own appraisals', async ({ page }) => {
+  await installMockApi(page, createState());
+  for (const view of ['team', 'organization']) {
+    await page.goto(`/appraisals?view=${view}`);
+    await expect(page.getByText('Personal appraisals')).toBeVisible();
+  }
+});
+
+test('shows HR the administration area and adds team work only when they also lead people', async ({ page }) => {
   const adminState = createState();
   adminState.hrAdminMode = true;
   await installMockApi(page, adminState);
 
   await page.goto('/dashboard');
-  await expect(page.getByRole('button', { name: 'Personal', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Personal', exact: true }).click();
-  await expect(page.getByRole('menuitemradio', { name: /^Admin/ })).toBeVisible();
-  await expect(page.getByRole('menuitemradio', { name: /^Manager/ })).toHaveCount(0);
-  await page.getByRole('menuitemradio', { name: /^Admin/ }).click();
-  await expect(page.getByRole('heading', { name: 'Run a clear and consistent performance process.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Administration', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your team', exact: true })).toHaveCount(0);
+  await expect(page.getByTestId('desktop-primary-navigation').getByRole('button', { name: 'Team', exact: true })).toHaveCount(0);
   const administrationMenu = await openDesktopNavigationGroup(page, 'Administration');
   await expect(administrationMenu.getByRole('menuitem', { name: 'Cycles', exact: true })).toBeVisible();
   await expect(administrationMenu.getByRole('menuitem', { name: 'Calibration', exact: true })).toBeVisible();
@@ -1993,11 +1970,9 @@ test('shows admin separately and includes manager only when the HR admin also ma
   const combinedPage = await page.context().newPage();
   await installMockApi(combinedPage, combinedState);
   await combinedPage.goto('/dashboard');
-  await expect(combinedPage.getByRole('button', { name: 'Admin', exact: true })).toBeVisible();
-  await combinedPage.getByRole('button', { name: 'Admin', exact: true }).click();
-  await expect(combinedPage.getByRole('menuitemradio', { name: /^Personal/ })).toBeVisible();
-  await expect(combinedPage.getByRole('menuitemradio', { name: /^Manager/ })).toBeVisible();
-  await expect(combinedPage.getByRole('menuitemradio', { name: /^Admin/ })).toBeVisible();
+  await expect(combinedPage.getByRole('heading', { name: 'Your team', exact: true })).toBeVisible();
+  await expect(combinedPage.getByRole('heading', { name: 'Administration', exact: true })).toBeVisible();
+  for (const name of ['My work', 'Team', 'Administration']) await expect(combinedPage.getByTestId('desktop-primary-navigation').getByRole('button', { name, exact: true })).toBeVisible();
   await combinedPage.close();
 });
 
@@ -2008,7 +1983,7 @@ test('keeps the HR navigation on one line and renders page help as a compact uti
   await installMockApi(page, state);
 
   await page.goto('/dashboard');
-  await switchPerformanceWorkspace(page, 'Admin');
+ 
 
   const header = page.getByRole('navigation');
   const guide = page.getByTestId('page-guide-banner');
@@ -2041,7 +2016,7 @@ test('keeps the HR navigation on one line and renders page help as a compact uti
   await expect(adminInsightsMenu.getByRole('menuitem', { name: 'Analytics', exact: true })).toBeVisible();
 });
 
-test('keeps manager navigation and workspace controls separated at common desktop widths', async ({ page }) => {
+test('keeps the fullest menu and the header controls separated at common desktop widths', async ({ page }) => {
   const state = createState();
   state.hrAdminMode = true;
   state.managerMode = true;
@@ -2049,7 +2024,7 @@ test('keeps manager navigation and workspace controls separated at common deskto
   await installMockApi(page, state);
 
   await page.goto('/dashboard');
-  await switchPerformanceWorkspace(page, 'Manager');
+ 
 
   const primary = page.getByTestId('desktop-primary-navigation');
   const actions = page.getByTestId('desktop-header-actions');
@@ -2059,15 +2034,19 @@ test('keeps manager navigation and workspace controls separated at common deskto
   await expect(primary.getByRole('button', { name: 'Team', exact: true })).toBeVisible();
   await expect(primary.getByRole('button', { name: 'Insights', exact: true })).toBeVisible();
   await expect(primary.getByRole('button', { name: 'Growth', exact: true })).toBeVisible();
-  await expect(primary.getByRole('link')).toHaveCount(1);
+  for (const name of ['My work', 'Administration']) await expect(primary.getByRole('button', { name, exact: true })).toBeVisible();
   const managerInsightsMenu = await openDesktopNavigationGroup(page, 'Insights');
   await expect(managerInsightsMenu.getByRole('menuitem', { name: 'Coaching', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Manager', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
 
-  const primaryBox = await primary.boundingBox();
-  const actionsBox = await actions.boundingBox();
-  expect(primaryBox!.x + primaryBox!.width).toBeLessThanOrEqual(actionsBox!.x);
-  expect(await page.getByRole('navigation').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  // Down to the narrowest width that still shows the full menu.
+  for (const width of [1694, 1366, 1280, 1024]) {
+    await page.setViewportSize({ width, height: 768 });
+    const primaryBox = await primary.boundingBox();
+    const actionsBox = await actions.boundingBox();
+    expect(primaryBox!.x + primaryBox!.width, `at ${width}px`).toBeLessThanOrEqual(actionsBox!.x);
+    expect(await page.getByRole('navigation').evaluate((element) => element.scrollWidth <= element.clientWidth), `at ${width}px`).toBe(true);
+  }
 });
 
 test('connects an employee ChatGPT account and records explicit consent before routing AI work', async ({ page }) => {

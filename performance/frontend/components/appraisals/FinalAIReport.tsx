@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Stack, Typography } from '@mui/material';
-import { ExpandMore } from '@mui/icons-material';
+import { ExpandMore } from '@/components/SeemplifyMuiIcons';
 import api from '@/lib/api';
 import ManualMeetingTranscript from './ManualMeetingTranscript';
 import { analysisSections } from '@/lib/assessment-presentation';

@@ -9,10 +9,13 @@ import {
   Avatar, Chip, Button, Table, TableBody, TableCell, TableContainer,
   TableHead, TableRow, IconButton, Tooltip, Grid, Skeleton
 } from '@mui/material';
-import { 
-  CheckCircle, Pending,
-  Edit, Visibility, Schedule
-} from '@mui/icons-material';
+import {
+  CheckCircle,
+  Pending,
+  Edit,
+  Visibility,
+  Schedule,
+} from '@/components/SeemplifyMuiIcons';
 
 export default function TeamReviewsPage() {
   const router = useRouter();

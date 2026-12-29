@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { Button, Dialog, DialogContent, DialogTitle, DialogActions } from '@mui/material';
-import { EventOutlined } from '@mui/icons-material';
+import { EventOutlined } from '@/components/SeemplifyMuiIcons';
 import CalendarAccount from './CalendarAccount';
 
 export default function CalendarAccountControl({ connectionPath }: { connectionPath: string }) {

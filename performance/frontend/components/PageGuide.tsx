@@ -24,8 +24,8 @@ import {
   HelpOutline,
   LightbulbOutlined,
   MenuBookOutlined,
-  OpenInNew
-} from '@mui/icons-material';
+  OpenInNew,
+} from '@/components/SeemplifyMuiIcons';
 
 type GuideDefinition = {
   key: string;
@@ -129,6 +129,44 @@ const PAGE_GUIDES: GuideDefinition[] = [
     tips: [
       'Keep objectives outcome-focused, not task-focused.',
       'Use alignment when you need to connect your OKRs to a higher-level goal.'
+    ]
+  },
+  {
+    key: 'periods',
+    matcher: /^\/periods$/,
+    title: 'Performance periods',
+    summary: 'Set when your year starts, and open or close periods.',
+    purpose: 'Goals and scorecards belong to a period. A new year is added by itself, so this year and the next are always ready.',
+    steps: [
+      'Check the month your year starts in, and change it if it is wrong.',
+      'Add a custom period for anything that does not follow the year.',
+      'Close a period when nobody should add to it any more.'
+    ],
+    success: [
+      'The current period is marked and open.',
+      'Next year is listed, so people can plan ahead.'
+    ],
+    tips: [
+      'Years already in use keep their dates when you change the start month.'
+    ]
+  },
+  {
+    key: 'scorecards',
+    matcher: /^\/scorecards(\/.*)?$/,
+    title: 'Balanced scorecard',
+    summary: 'See objectives, targets and results across every part of performance.',
+    purpose: 'A scorecard groups objectives under perspectives such as Financial and Customer. Each has a weight, and results become one score.',
+    steps: [
+      'HR or a manager sets the objectives, targets and weights, then starts the scorecard.',
+      'Results are recorded during the period. Parts without a result are not counted as zero.',
+      'A manager or HR makes the result final at the end of the period.'
+    ],
+    success: [
+      'Weights total 100% at every level.',
+      'Every measure has a result, or a reason for leaving it out.'
+    ],
+    tips: [
+      'Pass objectives down from the organization to teams and people so their work stays linked.'
     ]
   },
   {
@@ -362,10 +400,10 @@ const PAGE_GUIDES: GuideDefinition[] = [
     key: 'team',
     matcher: /^\/team$/,
     title: 'People & teams',
-    summary: 'Admin shows the organization. Manager shows the teams you lead and their subteams.',
-    purpose: 'Browse people within your current workspace, filter by team, and set up appraisals with an explicitly selected reviewer.',
+    summary: 'HR sees everyone in the organization. Managers see the teams they lead and their subteams.',
+    purpose: 'Browse people you are allowed to see, filter by team, and set up appraisals with an explicitly selected reviewer.',
     steps: [
-      'Check the workspace and team filter before using the summary.',
+      'Check the team filter before using the summary.',
       'Open a team member when you need detailed context.',
       'Move into team appraisals, OKRs, feedback, or reviews depending on the task.'
     ],

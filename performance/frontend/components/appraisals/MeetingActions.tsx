@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { Alert, Button, Stack, TextField } from '@mui/material';
-import { ContentCopyOutlined, MailOutline } from '@mui/icons-material';
+import { ContentCopyOutlined, MailOutline } from '@/components/SeemplifyMuiIcons';
 import api from '@/lib/api';
 
 export default function MeetingActions({ base, link, canRemind }: { base: string; link?: string; canRemind: boolean }) {

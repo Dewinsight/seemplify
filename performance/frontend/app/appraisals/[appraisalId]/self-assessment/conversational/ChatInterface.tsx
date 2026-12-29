@@ -2,17 +2,18 @@
 
 import { useState, useRef, useEffect } from 'react';
 import {
-  Box, TextField, IconButton, Paper, Typography, CircularProgress,
+  Box, TextField, IconButton, Paper, Typography,
   Chip, Avatar, Fade, Tooltip, Stack
 } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
-import { Send, AttachFile, SmartToy, Person, Description } from '@mui/icons-material';
+import { Send, AttachFile, SmartToy, Person, Description } from '@/components/SeemplifyMuiIcons';
 import {
   CycleQuestionCard,
   type CycleQuestionDefinition,
   type CycleQuestionProgress,
   type CycleQuestionValue,
 } from './CycleQuestionFlow';
+import { BusyMark } from '@/components/BusyMark';
 
 interface Message {
   messageId?: string;
@@ -236,24 +237,9 @@ const TypingIndicator = () => (
         borderColor: 'divider'
       }}
     >
-      <Box sx={{ display: 'flex', gap: 0.5 }}>
-        {[0, 1, 2].map((i) => (
-          <Box
-            key={i}
-            sx={{
-              width: 8,
-              height: 8,
-              bgcolor: 'primary.main',
-              borderRadius: '50%',
-              animation: 'bounce 1.4s infinite ease-in-out both',
-              animationDelay: `${i * 0.16}s`,
-              '@keyframes bounce': {
-                '0%, 80%, 100%': { transform: 'scale(0)' },
-                '40%': { transform: 'scale(1)' }
-              }
-            }}
-          />
-        ))}
+      <Box role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, color: 'text.secondary', fontSize: 14 }}>
+        <BusyMark size={16} />
+        Writing a reply
       </Box>
     </Paper>
   </Box>
@@ -489,7 +475,7 @@ export default function ChatInterface({
                 '&.Mui-disabled': { bgcolor: 'action.disabledBackground', color: 'action.disabled' }
               }}
             >
-              {isSending ? <CircularProgress size={24} color="inherit" /> : <Send />}
+              {isSending ? <BusyMark size={24} /> : <Send />}
             </IconButton>
           </Box>
 

@@ -9,7 +9,7 @@ import {
   Card,
   CardContent,
   Chip,
-  CircularProgress,
+
   Dialog,
   DialogActions,
   DialogContent,
@@ -28,9 +28,10 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { Add, Check, Edit, Refresh, Send } from '@mui/icons-material';
+import { Add, Check, Edit, Refresh, Send } from '@/components/SeemplifyMuiIcons';
 import api from '@/lib/api';
 import { useDirectReports, useUserContext } from '@/lib/hooks';
+import { BusyMark } from '@/components/BusyMark';
 
 type Cadence = 'weekly' | 'fortnightly' | 'ad_hoc';
 type CadenceFilter = 'all' | Cadence;
@@ -311,7 +312,7 @@ function CheckInsContent() {
   };
 
   if (contextLoading || reportsLoading) {
-    return <Stack alignItems="center" sx={{ py: 10 }}><CircularProgress /></Stack>;
+    return <Stack alignItems="center" sx={{ py: 10 }}><BusyMark /></Stack>;
   }
 
   return (
@@ -505,7 +506,7 @@ function CheckInsContent() {
 
 export default function CheckInsPage() {
   return (
-    <Suspense fallback={<Stack alignItems="center" sx={{ py: 10 }}><CircularProgress /></Stack>}>
+    <Suspense fallback={<Stack alignItems="center" sx={{ py: 10 }}><BusyMark /></Stack>}>
       <CheckInsContent />
     </Suspense>
   );

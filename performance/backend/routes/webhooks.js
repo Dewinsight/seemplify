@@ -115,6 +115,15 @@ async function createLifecycleGoalDraft(event, data) {
   }
 }
 
+// Who an access change in Identity can affect here. An event that does not say
+// is treated as everyone in the organization.
+function planAccessChange(data = {}) {
+  const appIds = Array.isArray(data.appIds) ? data.appIds.map(String) : null;
+  if (appIds && !appIds.some((appId) => appId === 'performance-management' || appId === 'identity')) return { target: 'none' };
+  const subject = String(data.subject || '').trim();
+  return data.scope === 'member' && subject ? { target: 'member', subject } : { target: 'organization' };
+}
+
 async function processEvent(event, data, envelope) {
   const payloadData = data || {};
   const userId = stableSubject(payloadData) || envelope.subjectId;
@@ -149,6 +158,14 @@ async function processEvent(event, data, envelope) {
     case 'organization.member.reactivated':
       await sessionStore.updateUserOrgClaims(userId, data.organization);
       break;
+    case 'organization.access_control.updated': {
+      // The next request reads current permissions from Identity, so nobody
+      // loses what they were writing.
+      const plan = planAccessChange(payloadData);
+      if (plan.target === 'member') await sessionStore.refreshUserClaims(plan.subject);
+      else if (plan.target === 'organization') await sessionStore.refreshOrganizationClaims(payloadData.organizationId);
+      break;
+    }
     case 'user.session.invalidate':
       await sessionStore.invalidateUserSessions(userId);
       websocketService?.notifyUserLogout(userId, data.reason || 'Session invalidated by an administrator');
