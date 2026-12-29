@@ -230,8 +230,8 @@ router.get('/', requirePermission('goal_period:view'), async (req, res) => {
     }
     await periods.keepCurrent(organizationId);
     const query = { organizationId };
-    if (req.query.status) query.status = req.query.status;
-    if (req.query.type) query.type = req.query.type;
+    if (req.query.status) query.status = String(req.query.status);
+    if (req.query.type) query.type = String(req.query.type);
     if (req.query.includePast !== 'true') query.endDate = { $gte: new Date() };
     const found = await GoalPeriod.find(query).sort({ startDate: 1 });
     return res.json({ success: true, data: found, count: found.length });

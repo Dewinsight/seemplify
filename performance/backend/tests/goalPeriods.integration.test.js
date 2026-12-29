@@ -136,3 +136,12 @@ test('opening goals or scorecards is enough, each company has its own, and only 
   expect((await send('post', '/goal-periods/next-year', 'hr')).status).toBe(200);
   expect(await years()).toHaveLength(3);
 });
+
+test('list filters are plain values, not database conditions', async () => {
+  const count = async query => (await request(app).get(`/goal-periods?includePast=true${query}`).set('x-actor', 'staff')).body.count;
+  expect(await count('')).toBe(10);
+  expect(await count('&type=fiscal_year')).toBe(2);
+  expect(await count('&type=fiscal_year&status=upcoming')).toBe(1);
+  expect(await count('&type[$ne]=custom')).not.toBe(10);
+  expect(await count('&status[$ne]=closed')).not.toBe(10);
+});
