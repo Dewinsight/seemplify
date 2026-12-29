@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, CircleAlert, ClipboardList, Inbox, MailCheck, MessageSquareText } from 'lucide-react';
+import { ArrowRight, CircleAlert, ClipboardList, Inbox, MailCheck, MessageSquareText } from '@/components/SeemplifyIcons';
 import { Link } from '@/lib/router';
 import { api } from '@/lib/api';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';

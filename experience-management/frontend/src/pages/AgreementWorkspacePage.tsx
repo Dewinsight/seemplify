@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ArrowLeft, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Download, Eye, FileText, History, LibraryBig, Loader2, Mail, Plus, RefreshCw, Save, Send, ShieldCheck, Trash2 } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Download, Eye, FileText, History, LibraryBig, Mail, Plus, RefreshCw, Save, Send, ShieldCheck, Trash2 } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { api, json } from '@/lib/api';
 import { adminArtifactContentUrl, adminArtifactPreviewUrl, adminDocumentContentUrl, esignStatusLabel, normalizeEnvelopeDetail, signingRoles } from '@/lib/esign';
@@ -19,6 +19,7 @@ import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import type { ESignArtifact, ESignEnvelope, ESignEnvelopeDetail, ESignRecipient, ESignRecipientRole, ESignWorkflowSectionKey, KnowledgeBase } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 type RecipientDraft = Pick<ESignRecipient, 'id' | 'name' | 'email' | 'role' | 'routingOrder' | 'accessCodeSet'> & { accessCode: string };
 type WorkspaceTab = ESignWorkflowSectionKey | 'review' | 'activity';
@@ -101,7 +102,7 @@ function RecipientStep({ detail, onRefresh, onDirtyChange }: { detail: ESignEnve
       </div>
       <div className="border-t bg-muted/10 p-4"><div className="max-w-md"><Label className="field-label" htmlFor={`recipient-code-${recipient.id}`}>Optional access code</Label><Input id={`recipient-code-${recipient.id}`} type="password" autoComplete="new-password" value={recipient.accessCode} onChange={(event) => change(recipient.id, { accessCode: event.target.value })} placeholder={recipient.accessCodeSet ? 'Code is set; enter to replace' : 'Add a PIN for this recipient'} /><p className="mt-1 text-[11px] text-muted-foreground">Share it separately. Access codes are never included in invitation emails.</p></div></div>
     </section>)}</fieldset>
-    <div className="flex flex-wrap justify-between gap-2"><Button type="button" variant="outline" disabled={!editable || saving} onClick={() => replace([...recipients, recipientDraft(undefined, detail.envelope.routingMode === 'parallel' ? 1 : Math.max(0, ...recipients.map((item) => item.routingOrder)) + 1)])}><Plus />Add recipient</Button><Button disabled={!editable || !dirty || !valid || saving}>{saving ? <Loader2 className="animate-spin" /> : <Save />}{saving ? 'Saving' : 'Save recipients'}</Button></div>
+    <div className="flex flex-wrap justify-between gap-2"><Button type="button" variant="outline" disabled={!editable || saving} onClick={() => replace([...recipients, recipientDraft(undefined, detail.envelope.routingMode === 'parallel' ? 1 : Math.max(0, ...recipients.map((item) => item.routingOrder)) + 1)])}><Plus />Add recipient</Button><Button disabled={!editable || !dirty || !valid || saving}>{saving ? <BusyMark className="" /> : <Save />}{saving ? 'Saving' : 'Save recipients'}</Button></div>
     {!editable && <p className="text-sm text-muted-foreground">Recipients and routing are locked after the agreement is sent.</p>}
   </form></CardContent></Card>;
 }
@@ -125,7 +126,7 @@ function MessageStep({ detail, onRefresh, onDirtyChange }: { detail: ESignEnvelo
     <div><Label className="field-label" htmlFor="esign-subject">Email subject <span className="text-destructive">*</span></Label><Input id="esign-subject" value={draft.subject} onChange={(event) => change({ subject: event.target.value })} required maxLength={250} /></div>
     <div><Label className="field-label" htmlFor="esign-message">Email message <span className="text-destructive">*</span></Label><Textarea id="esign-message" rows={7} value={draft.message} onChange={(event) => change({ message: event.target.value })} required maxLength={4000} /></div>
     <div className="grid gap-4 sm:grid-cols-3"><div><Label className="field-label" htmlFor="esign-routing-mode">Routing</Label><select id="esign-routing-mode" className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={draft.routingMode} onChange={(event) => change({ routingMode: event.target.value as typeof draft.routingMode })}><option value="sequential">Use recipient order</option><option value="parallel">Send to everyone together</option></select></div><div><Label className="field-label" htmlFor="esign-expiry">Expires after days</Label><Input id="esign-expiry" type="number" min={1} max={365} value={draft.expiresInDays} onChange={(event) => change({ expiresInDays: Number(event.target.value) })} /></div><div><Label className="field-label" htmlFor="esign-reminder">Reminder every hours</Label><Input id="esign-reminder" type="number" min={1} max={720} value={draft.reminderIntervalHours} onChange={(event) => change({ reminderIntervalHours: Number(event.target.value) })} /></div></div>
-    <Button disabled={!dirty || !valid || saving}>{saving ? <Loader2 className="animate-spin" /> : <Save />}{saving ? 'Saving' : 'Save message'}</Button>
+    <Button disabled={!dirty || !valid || saving}>{saving ? <BusyMark className="" /> : <Save />}{saving ? 'Saving' : 'Save message'}</Button>
   </fieldset>{!editable && <p className="mt-4 text-sm text-muted-foreground">Delivery settings are retained for reference after sending.</p>}</form></CardContent></Card>;
 }
 
@@ -194,10 +195,10 @@ function AgreementArtifactActions({ artifact, envelopeId }: { artifact: ESignArt
     <Dialog open={knowledgeOpen} onOpenChange={setKnowledgeOpen}>
       <DialogContent>
         <DialogHeader><DialogTitle>Add signed agreement to knowledge</DialogTitle><DialogDescription>The final signed PDF will be indexed with its source envelope and integrity hash. Existing identical documents are not duplicated.</DialogDescription></DialogHeader>
-        {loadingBases ? <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground"><Loader2 className="animate-spin" />Loading knowledge bases…</div>
+        {loadingBases ? <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground"><BusyMark className="" />Loading knowledge bases…</div>
           : knowledgeBases.length ? <div><Label htmlFor={`agreement-knowledge-${artifact.id}`}>Knowledge base</Label><select id={`agreement-knowledge-${artifact.id}`} className="mt-2 h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={knowledgeBaseId} onChange={(event) => setKnowledgeBaseId(event.target.value)}>{knowledgeBases.map((base) => <option key={base.id} value={base.id}>{base.name}{base.privacy === 'private' ? ' · Private' : ''}</option>)}</select></div>
             : <div className="border border-dashed px-4 py-6 text-sm text-muted-foreground">Create a knowledge base first, then return here to add the signed agreement.</div>}
-        <DialogFooter><Button variant="outline" onClick={() => setKnowledgeOpen(false)} disabled={adding}>Cancel</Button><Button onClick={() => void addToKnowledge()} disabled={adding || !knowledgeBaseId}>{adding ? <Loader2 className="animate-spin" /> : <LibraryBig />}Add and index</Button></DialogFooter>
+        <DialogFooter><Button variant="outline" onClick={() => setKnowledgeOpen(false)} disabled={adding}>Cancel</Button><Button onClick={() => void addToKnowledge()} disabled={adding || !knowledgeBaseId}>{adding ? <BusyMark className="" /> : <LibraryBig />}Add and index</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   </div>;
@@ -211,7 +212,7 @@ function ActivityStep({ detail, envelopeId, working, onRetryFinalization }: {
   return <div className="space-y-5">
     {finalizationFailed && <div className="flex flex-col gap-4 border border-red-200 bg-red-50 px-5 py-4 text-red-950 sm:flex-row sm:items-start sm:justify-between" role="alert">
       <div className="flex min-w-0 gap-3"><AlertCircle className="mt-0.5 h-5 w-5 shrink-0" /><div><div className="font-medium">Document finalization failed</div><p className="mt-1 break-words text-sm leading-6">{envelope.finalizationError}</p><p className="mt-1 text-xs text-red-800">Attempt {envelope.finalizationAttempt || 0}. Recipient signatures remain recorded while the final document is rebuilt.</p></div></div>
-      <Button variant="outline" className="shrink-0 border-red-300 bg-white" disabled={working} onClick={() => void onRetryFinalization()}>{working ? <Loader2 className="animate-spin" /> : <RefreshCw />}Retry finalization</Button>
+      <Button variant="outline" className="shrink-0 border-red-300 bg-white" disabled={working} onClick={() => void onRetryFinalization()}>{working ? <BusyMark className="" /> : <RefreshCw />}Retry finalization</Button>
     </div>}
 
     <Card><CardHeader><CardTitle>Recipient progress</CardTitle><p className="text-sm text-muted-foreground">Current routing and signing state for every person on this agreement.</p></CardHeader><CardContent className="px-0 pb-0"><div className="overflow-x-auto"><table className="data-table min-w-[760px]"><thead><tr><th>Recipient</th><th>Role</th><th>Order</th><th>Status</th><th>Sent</th><th>Viewed</th><th>Completed</th></tr></thead><tbody>{detail.recipients.map((recipient) => <tr key={recipient.id}>
@@ -418,12 +419,12 @@ export function AgreementWorkspacePage() {
       <TabsContent value="activity"><div id="agreement-activity-heading" tabIndex={-1}><ActivityStep detail={detail} envelopeId={id} working={working} onRetryFinalization={retryFinalization} /></div></TabsContent>
     </Tabs>
 
-    {envelope.status === 'draft' && activeTab !== 'activity' && activeTab !== 'review' && <div className="sticky bottom-24 z-20 flex flex-col gap-3 border bg-background/95 px-4 py-3 shadow-panel backdrop-blur sm:flex-row sm:items-center sm:justify-between" aria-label="Workflow navigation">
+    {envelope.status === 'draft' && activeTab !== 'activity' && activeTab !== 'review' && <div className="sticky bottom-24 z-20 flex flex-col gap-3 border bg-background px-4 py-3 shadow-panel sm:flex-row sm:items-center sm:justify-between" aria-label="Workflow navigation">
       <Button variant="outline" disabled={!previousStep} onClick={() => previousStep && goTo(previousStep)}><ChevronLeft />Back</Button>
       <div className="min-w-0 text-center text-xs text-muted-foreground" id="workflow-next-requirement">{nextStep && !canAdvance ? advanceIssue : nextStep ? `Continue to ${nextStep === 'review' ? 'Review' : workflowLabels[nextStep]}.` : ''}</div>
       {nextStep ? <Button disabled={!canAdvance} aria-describedby={!canAdvance ? 'workflow-next-requirement' : undefined} onClick={() => goTo(nextStep)}>Next: {nextStep === 'review' ? 'Review' : workflowLabels[nextStep]}<ChevronRight /></Button> : <div className="hidden h-9 w-[120px] sm:block" aria-hidden="true" />}
     </div>}
 
-    <Dialog open={voidOpen} onOpenChange={setVoidOpen}><DialogContent><DialogHeader><DialogTitle>Void agreement</DialogTitle><DialogDescription>This is irreversible. Outstanding signing links will stop working.</DialogDescription></DialogHeader><div><Label className="field-label" htmlFor="void-reason">Reason <span className="text-destructive">*</span></Label><Textarea id="void-reason" value={voidReason} onChange={(event) => setVoidReason(event.target.value)} rows={4} /></div><DialogFooter><Button variant="outline" onClick={() => setVoidOpen(false)}>Cancel</Button><Button variant="destructive" disabled={working || voidReason.trim().length < 2} onClick={() => void voidAgreement()}>{working ? <Loader2 className="animate-spin" /> : <Clock3 />}Void agreement</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={voidOpen} onOpenChange={setVoidOpen}><DialogContent><DialogHeader><DialogTitle>Void agreement</DialogTitle><DialogDescription>This is irreversible. Outstanding signing links will stop working.</DialogDescription></DialogHeader><div><Label className="field-label" htmlFor="void-reason">Reason <span className="text-destructive">*</span></Label><Textarea id="void-reason" value={voidReason} onChange={(event) => setVoidReason(event.target.value)} rows={4} /></div><DialogFooter><Button variant="outline" onClick={() => setVoidOpen(false)}>Cancel</Button><Button variant="destructive" disabled={working || voidReason.trim().length < 2} onClick={() => void voidAgreement()}>{working ? <BusyMark className="" /> : <Clock3 />}Void agreement</Button></DialogFooter></DialogContent></Dialog>
   </div>;
 }

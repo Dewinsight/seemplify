@@ -1,4 +1,4 @@
-import { ArrowRight, UserPlus } from 'lucide-react';
+import { ArrowRight, UserPlus } from '@/components/SeemplifyIcons';
 import { AuthLayout } from '@/components/auth/AuthLayout';
 import { Button } from '@/components/ui/button';
 

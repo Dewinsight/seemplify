@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookOpenText, CheckSquare, LockKeyhole, Search, Square, Users, X } from 'lucide-react';
+import { BookOpenText, CheckSquare, LockKeyhole, Search, Square, Users, X } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';

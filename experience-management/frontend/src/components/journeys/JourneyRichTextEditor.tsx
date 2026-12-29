@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Bold, Code2, Italic, Link2, List, ListOrdered, Plus, Quote, Trash2, Type } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bold, Code2, Italic, Link2, List, ListOrdered, Plus, Quote, Trash2, Type } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';

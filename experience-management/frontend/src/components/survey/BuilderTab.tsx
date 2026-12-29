@@ -17,7 +17,7 @@ import {
 } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { ArrowDown, ArrowUp, Check, CheckSquare2, CircleDot, Copy, GripVertical, Hash, ListChecks, MessageSquareText, Minus, Plus, Star, Trash2, Upload, Video } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, CheckSquare2, CircleDot, Copy, GripVertical, Hash, ListChecks, MessageSquareText, Minus, Plus, Star, Trash2, Upload, Video } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';

@@ -1,10 +1,11 @@
 import type { FormEvent } from 'react';
-import { Loader2, Save } from 'lucide-react';
+import { Save } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import type { ProfileGoal, UserProfile } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 export interface ProfileValues extends Pick<UserProfile, 'name' | 'email' | 'jobTitle' | 'organizationName' | 'timezone' | 'primaryGoal'> {
   spaceName?: string;
@@ -29,7 +30,7 @@ export function ProfileForm({ value, onChange, onSubmit, working, onboarding = f
   return <form className="space-y-7" onSubmit={onSubmit}>
     <section aria-labelledby="profile-details-heading">
       <div className="mb-4 flex items-center gap-3">
-        <div className="grid h-11 w-11 shrink-0 place-items-center bg-primary text-sm font-semibold text-primary-foreground" aria-hidden="true">{initials}</div>
+        <div className="user-mark" aria-hidden="true">{initials}</div>
         <div><h2 id="profile-details-heading" className="text-sm font-semibold">About you</h2><p className="mt-0.5 text-xs text-muted-foreground">Enough context to make your workspace feel like yours.</p></div>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -50,6 +51,6 @@ export function ProfileForm({ value, onChange, onSubmit, working, onboarding = f
         </label>)}
       </div>
     </fieldset>
-    <Button className={cn('h-10', onboarding && 'w-full')} disabled={working || value.name.trim().length < 2 || !value.timezone.trim() || !value.primaryGoal}>{working ? <Loader2 className="animate-spin" /> : <Save />}{working ? 'Saving profile' : onboarding ? 'Finish setup' : 'Save profile'}</Button>
+    <Button className={cn('h-10', onboarding && 'w-full')} disabled={working || value.name.trim().length < 2 || !value.timezone.trim() || !value.primaryGoal}>{working ? <BusyMark className="" /> : <Save />}{working ? 'Saving profile' : onboarding ? 'Finish setup' : 'Save profile'}</Button>
   </form>;
 }

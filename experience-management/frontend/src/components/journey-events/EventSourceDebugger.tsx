@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Copy, LoaderCircle, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Check, Copy, RefreshCw, ShieldCheck } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import {
   type JourneyDebugEventIssue,
   type JourneyEventSource
 } from '@/lib/journeyEventControlPlane';
+import { BusyMark } from '@/components/BusyMark';
 
 const outcomeOptions = [
   { value: '', label: 'All outcomes' },
@@ -136,7 +137,7 @@ export function EventSourceDebugger({ source }: { source: JourneyEventSource }) 
       </label>
     </div>
     {error && <div className="border-b bg-red-50 px-4 py-3 text-sm text-destructive" role="alert">{error}</div>}
-    {loading ? <div className="flex items-center gap-2 px-5 py-8 text-sm text-muted-foreground"><LoaderCircle className="h-4 w-4 animate-spin" />Loading redacted receipts…</div>
+    {loading ? <div className="flex items-center gap-2 px-5 py-8 text-sm text-muted-foreground"><BusyMark className="h-4 w-4" />Loading redacted receipts…</div>
       : events.length === 0 ? <p className="px-5 py-8 text-sm text-muted-foreground">No receipts match this source and outcome.</p>
         : <>
           <div className="hidden overflow-x-auto md:block">

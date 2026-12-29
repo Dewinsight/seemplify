@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bell, BookOpenText, CircleAlert, History, LoaderCircle, RefreshCw, Search } from 'lucide-react';
+import { Bell, BookOpenText, CircleAlert, History, RefreshCw, Search } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -47,6 +47,7 @@ import {
 import { getKnowledgeBases } from '@/lib/knowledgeBases';
 import { evidenceSourceLabels, listJourneyMaps, readJourneyMap, type JourneyMapReadModel } from '@/lib/journeyMaps';
 import type { KnowledgeBase } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 type SourceDetail = {
   source: JourneyResearchSourceSummary;
@@ -325,7 +326,7 @@ export function JourneyResearchHubPage() {
         Find authorised evidence, retain reviewable snapshots, track research gaps, and monitor source changes.
       </p></div>
       <Button variant="outline" disabled={loading || Boolean(working)} onClick={() => void loadWorkspace()}>
-        {loading ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}Refresh
+        {loading ? <BusyMark className="" /> : <RefreshCw />}Refresh
       </Button>
     </header>
     {!canManage && <div className="border bg-muted/30 px-4 py-3 text-sm">You have viewer access. Space owners and administrators manage links, intakes, monitors, and assessments.</div>}
@@ -533,6 +534,6 @@ export function JourneyResearchHubPage() {
           <div className="border bg-card"><div className="border-b px-4 py-3"><h2 className="text-sm font-semibold">Content-free audit</h2></div><ul className="divide-y">{audit.map((event) => <li key={event.id} className="px-4 py-3"><p className="text-sm">{readable(event.action)}</p><p className="mt-1 text-xs text-muted-foreground">{event.targetType}:{event.targetId} · {dateTime(event.createdAt)}</p></li>)}{!audit.length && <li className="px-4 py-8 text-center text-sm text-muted-foreground">No Research Hub audit events.</li>}</ul></div></section>
       </TabsContent>
     </Tabs>
-    {loading && <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Loading Research Hub data…</p>}
+    {loading && <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status"><BusyMark className="h-3.5 w-3.5" />Loading Research Hub data…</p>}
   </div>;
 }

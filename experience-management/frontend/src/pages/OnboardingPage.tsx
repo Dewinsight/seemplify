@@ -1,9 +1,9 @@
 import { type FormEvent, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
 import { AuthLayout, AuthSteps } from '@/components/auth/AuthLayout';
 import { ProfileForm, type ProfileValues } from '@/components/account/ProfileForm';
 import { api, json, storeActiveSpaceId } from '@/lib/api';
 import type { AuthSession } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 function browserTimezone() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } }
 
@@ -43,6 +43,6 @@ export function OnboardingPage() {
     <h1 className="text-2xl font-semibold tracking-[-0.03em]">Make the workspace yours</h1>
     <p className="mt-2 max-w-lg text-sm leading-6 text-muted-foreground">A few details help us personalise your starting point. Only your name and research focus are required.</p>
     {error && <div className="mt-5 border border-destructive/35 bg-destructive/5 px-3 py-2.5 text-sm text-destructive" role="alert">{error}</div>}
-    <div className="mt-7">{value ? <ProfileForm value={value} onChange={setValue} onSubmit={submit} working={working} onboarding /> : !error && <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Preparing your profile…</div>}</div>
+    <div className="mt-7">{value ? <ProfileForm value={value} onChange={setValue} onSubmit={submit} working={working} onboarding /> : !error && <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><BusyMark className="h-4 w-4" />Preparing your profile…</div>}</div>
   </div></AuthLayout>;
 }

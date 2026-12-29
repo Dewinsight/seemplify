@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Eye, EyeOff, Loader2, RefreshCw, Send } from 'lucide-react';
+import { Eye, EyeOff, RefreshCw, Send } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { usePlatformAdminAccess } from '@/components/platform-admin/PlatformAdminShell';
 import { platformAdminApi, platformAdminErrorMessage, platformAdminJson } from '@/lib/platformAdminApi';
 import type { PlatformMailDeliveryAppView, PlatformMailDeliveryEnvironmentView, PlatformMailDeliveryOverview, PlatformMailDeliverySyncResult } from './types';
 import { AdminError, AdminLoading, AdminPageHeader, formatAdminDate } from './shared';
+import { BusyMark } from '@/components/BusyMark';
 
 function CredentialValue({ value, masked }: { value: string | null; masked: string | null }) {
   const [revealed, setRevealed] = useState(false);
@@ -109,7 +110,7 @@ export function PlatformAdminEmailDeliveryPage() {
       actions={<div className="flex gap-2">
         <Button variant="outline" size="sm" disabled={refreshing} onClick={() => void load()}><RefreshCw className={refreshing ? 'animate-spin' : ''} />Refresh</Button>
         <Button size="sm" disabled={working || !access.root || syncReason.trim().length < 5} onClick={() => void syncProduction()}>
-          {working ? <Loader2 className="animate-spin" /> : <Send className="h-4 w-4" />}
+          {working ? <BusyMark className="" /> : <Send className="h-4 w-4" />}
           Sync Dokploy env
         </Button>
       </div>}

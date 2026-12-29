@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
-import { Activity, ArrowLeft, BarChart3, Building2, ClipboardCheck, CreditCard, FileClock, LayoutDashboard, ListTodo, LogOut, Mail, Menu, Package, Shield, ShieldCheck, SlidersHorizontal, Users, X, type LucideIcon } from 'lucide-react';
+import { Activity, ArrowLeft, BarChart3, Building2, ClipboardCheck, CreditCard, FileClock, LayoutDashboard, ListTodo, LogOut, Mail, Menu, Package, Shield, ShieldCheck, SlidersHorizontal, Users, X, type SeemplifyIcon } from '@/components/SeemplifyIcons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
@@ -13,7 +13,7 @@ type PlatformSession = AuthSession & {
   permissions?: { platformAdmin?: boolean; rootPlatformAdmin?: boolean; platformRoles?: string[] };
 };
 
-const navigation: Array<{ to: string; label: string; icon: LucideIcon; end: boolean; capability: PlatformAdminCapability | null }> = [
+const navigation: Array<{ to: string; label: string; icon: SeemplifyIcon; end: boolean; capability: PlatformAdminCapability | null }> = [
   { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true, capability: 'analytics.read' },
   { to: '/admin/users', label: 'Users', icon: Users, end: false, capability: 'users.read' },
   { to: '/admin/roles', label: 'Roles & permissions', icon: Shield, end: false, capability: 'roles.read' },

@@ -1,5 +1,5 @@
 import { FormEvent, useState } from 'react';
-import { ArrowLeft, FilePlus2, Loader2 } from 'lucide-react';
+import { ArrowLeft, FilePlus2 } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { api, json } from '@/lib/api';
 import { Link, useNavigate } from '@/lib/router';
@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import type { ESignEnvelopeDetail } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 export function NewAgreementPage() {
   const navigate = useNavigate();
@@ -38,7 +39,7 @@ export function NewAgreementPage() {
       <div><Label className="field-label" htmlFor="agreement-subject">Email subject</Label><Input id="agreement-subject" value={subject} onChange={(event) => setSubject(event.target.value)} maxLength={250} /></div>
       <div><Label className="field-label" htmlFor="agreement-message">Email message</Label><Textarea id="agreement-message" rows={6} value={message} onChange={(event) => setMessage(event.target.value)} maxLength={4000} /></div>
       <div><Label className="field-label" htmlFor="agreement-routing">Signing order</Label><select id="agreement-routing" className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={routingMode} onChange={(event) => setRoutingMode(event.target.value as typeof routingMode)}><option value="sequential">In order</option><option value="parallel">Everyone at the same time</option></select><p className="mt-1 text-xs leading-5 text-muted-foreground">You can fine-tune each recipient's order before sending.</p></div>
-      <div className="flex justify-end border-t pt-4"><Button disabled={working || title.trim().length < 2}>{working ? <Loader2 className="animate-spin" /> : <FilePlus2 />}{working ? 'Creating' : 'Create draft'}</Button></div>
+      <div className="flex justify-end border-t pt-4"><Button disabled={working || title.trim().length < 2}>{working ? <BusyMark className="" /> : <FilePlus2 />}{working ? 'Creating' : 'Create draft'}</Button></div>
     </form></CardContent></Card>
   </div>;
 }

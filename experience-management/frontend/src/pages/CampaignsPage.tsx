@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Loader2, Megaphone, Plus } from 'lucide-react';
+import { ArrowRight, Megaphone, Plus } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { api, json } from '@/lib/api';
 import { Link, useNavigate } from '@/lib/router';
@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { Campaign, CampaignDetail, Survey } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 function campaignVariant(status: Campaign['status']) {
   if (status === 'active') return 'success' as const;
@@ -70,7 +71,7 @@ export function CampaignsPage() {
       <Card className="h-fit xl:sticky xl:top-24"><CardHeader><CardTitle>Create campaign</CardTitle></CardHeader><CardContent><form className="space-y-4" onSubmit={create}>
         <div><Label className="field-label" htmlFor="campaign-name">Name</Label><Input id="campaign-name" value={name} onChange={(event) => setName(event.target.value)} minLength={2} required /></div>
         <div><Label className="field-label" htmlFor="campaign-survey">Survey</Label><select id="campaign-survey" aria-describedby="campaign-survey-help" className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={surveyId} onChange={(event) => setSurveyId(event.target.value)} required><option value="">Select the survey to send</option>{surveys.map((survey) => <option value={survey.id} key={survey.id}>{survey.title} ({survey.status})</option>)}</select><p id="campaign-survey-help" className="mt-1 text-xs leading-5 text-muted-foreground">{selectedSurvey ? `${selectedSurvey.title} is selected for this campaign. You can change it before creating the draft.` : 'Choose the exact survey for this campaign. No survey is selected automatically.'}</p></div>
-        <Button className="w-full" disabled={loading || creating || !selectedSurvey}>{creating ? <Loader2 className="animate-spin" /> : <Plus />}{creating ? 'Creating' : 'Create campaign'}</Button>
+        <Button className="w-full" disabled={loading || creating || !selectedSurvey}>{creating ? <BusyMark className="" /> : <Plus />}{creating ? 'Creating' : 'Create campaign'}</Button>
         {!surveys.length && !loading && <p className="text-xs leading-5 text-muted-foreground">You need a survey before creating a campaign. <Link className="font-medium underline" to="/surveys/new">Create one now.</Link></p>}
       </form></CardContent></Card>
     </div>

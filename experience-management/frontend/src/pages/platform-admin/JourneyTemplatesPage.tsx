@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import { GovernedJourneyTemplateWorkspace } from '@/components/journeys/GovernedJourneyTemplateWorkspace';
 import { usePlatformAdminAccess } from '@/components/platform-admin/PlatformAdminShell';

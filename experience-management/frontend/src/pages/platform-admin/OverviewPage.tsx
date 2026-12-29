@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, RefreshCw } from 'lucide-react';
+import { ArrowRight, RefreshCw } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import { usePlatformAdminAccess } from '@/components/platform-admin/PlatformAdminShell';
 import { Link } from '@/lib/router';

@@ -1,9 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle, ArrowLeft, ArrowRight, CheckSquare, ChevronLeft, ChevronRight, CircleGauge,
-  FileJson, FileSpreadsheet, History, Loader2, Map, MessageSquareText, MousePointer2,
-  Pencil, Plus, RefreshCw, RotateCcw, Search, Sparkles, Target, Trash2, UsersRound
-} from 'lucide-react';
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  CheckSquare,
+  ChevronLeft,
+  ChevronRight,
+  CircleGauge,
+  FileJson,
+  FileSpreadsheet,
+  History,
+  Map,
+  MessageSquareText,
+  MousePointer2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Target,
+  Trash2,
+  UsersRound,
+  Lightbulb,
+} from '@/components/SeemplifyIcons';
 import { Link } from 'wouter';
 import { toast } from 'sonner';
 import { api, ApiError, json, spaceScopedApiUrl, waitForJob } from '@/lib/api';
@@ -21,6 +40,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { KnowledgeBasePicker } from '@/components/knowledge/KnowledgeBasePicker';
 import type { AiJob, Journey, JourneyStage, JourneyVersion } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 type WorkingAction = 'generate' | 'optimize' | 'save' | 'restore' | 'delete' | null;
 
@@ -477,7 +497,7 @@ export function JourneysPage() {
   }
 
   if (loading) return <div className="flex min-h-[420px] items-center justify-center" role="status">
-    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+    <BusyMark className="h-5 w-5 text-muted-foreground" />
     <span className="ml-3 text-sm text-muted-foreground">Loading journey maps…</span>
   </div>;
 
@@ -521,7 +541,7 @@ export function JourneysPage() {
 
     {currentJob && <div className="border bg-card px-4 py-3" role="status" aria-live="polite">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2 text-sm font-medium"><Loader2 className="h-4 w-4 animate-spin" />{currentJob.kind === 'journey.generate' ? 'Terra is generating a journey map' : 'Terra is auditing a journey map'}</div>
+        <div className="flex items-center gap-2 text-sm font-medium"><BusyMark className="h-4 w-4" />{currentJob.kind === 'journey.generate' ? 'Terra is generating a journey map' : 'Terra is auditing a journey map'}</div>
         <span className="text-xs text-muted-foreground">{currentJob.state === 'queued' ? 'Waiting in the durable AI queue' : `${Math.max(0, Math.min(100, currentJob.progress || 0))}% · ${currentJob.stage || 'Processing'}`}</span>
       </div>
       <div className="mt-2 h-1.5 overflow-hidden bg-muted" aria-hidden="true"><div className="h-full bg-primary transition-[width]" style={{ width: `${Math.max(3, Math.min(100, currentJob.progress || 3))}%` }} /></div>
@@ -657,7 +677,7 @@ export function JourneysPage() {
                   <p className="mt-1 text-xs text-muted-foreground">{versionReason(version.reason)} · map updated {formatDateTime(version.snapshotUpdatedAt)}</p>
                 </div>
                 <Button variant="outline" size="sm" onClick={() => void restoreVersion(version)} disabled={workingAction !== null} aria-label={`Restore ${version.name} from ${formatDateTime(version.snapshotUpdatedAt)}`}>
-                  {restoringVersionId === version.id ? <Loader2 className="animate-spin" /> : <RotateCcw />}Restore
+                  {restoringVersionId === version.id ? <BusyMark className="" /> : <RotateCcw />}Restore
                 </Button>
               </div>)}
             </div> : <p className="px-4 py-5 text-sm text-muted-foreground">No previous versions yet. The first edit will preserve the current map here.</p>}
@@ -672,7 +692,7 @@ export function JourneysPage() {
               <Label htmlFor="journey-focus">Audit focus</Label>
               <Textarea id="journey-focus" rows={3} value={focus} onChange={(event) => setFocus(event.target.value)} />
               <p className="text-xs leading-5 text-muted-foreground">To ground suggestions, attach authorised sources to the Map 2.0 journey evidence workspace and select those evidence links when starting a review.</p>
-              <Button onClick={optimizeJourney} disabled={workingAction !== null}>{workingAction === 'optimize' ? <Loader2 className="animate-spin" /> : <Sparkles />}Create reviewable suggestions</Button>
+              <Button onClick={optimizeJourney} disabled={workingAction !== null}>{workingAction === 'optimize' ? <BusyMark className="" /> : <Lightbulb />}Create reviewable suggestions</Button>
             </CardContent>
           </Card>
 
@@ -708,7 +728,7 @@ export function JourneysPage() {
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
-          <Button onClick={generateJourney} disabled={workingAction !== null}>{workingAction === 'generate' ? <Loader2 className="animate-spin" /> : <Sparkles />}Generate with Terra</Button>
+          <Button onClick={generateJourney} disabled={workingAction !== null}>{workingAction === 'generate' ? <BusyMark className="" /> : <Lightbulb />}Generate with Terra</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -725,7 +745,7 @@ export function JourneysPage() {
           <div className="space-y-1.5"><Label htmlFor="journey-objective-edit">Business objective</Label><Textarea id="journey-objective-edit" rows={3} value={metadataDraft.objective} onChange={(event) => setMetadataDraft((current) => ({ ...current, objective: event.target.value }))} /></div>
           <div className="space-y-1.5"><Label htmlFor="journey-summary-edit">Map summary</Label><Textarea id="journey-summary-edit" rows={4} value={metadataDraft.summary} onChange={(event) => setMetadataDraft((current) => ({ ...current, summary: event.target.value }))} /></div>
         </div>
-        <DialogFooter><Button variant="outline" onClick={() => setMetadataOpen(false)}>Cancel</Button><Button onClick={saveMetadata} disabled={workingAction === 'save'}>{workingAction === 'save' ? <Loader2 className="animate-spin" /> : <CheckSquare />}Save details</Button></DialogFooter>
+        <DialogFooter><Button variant="outline" onClick={() => setMetadataOpen(false)}>Cancel</Button><Button onClick={saveMetadata} disabled={workingAction === 'save'}>{workingAction === 'save' ? <BusyMark className="" /> : <CheckSquare />}Save details</Button></DialogFooter>
       </DialogContent>
     </Dialog>
 
@@ -765,7 +785,7 @@ export function JourneysPage() {
         </div>}
         <DialogFooter className="items-center sm:justify-between">
           <div>{stageEditor && stageEditor.index !== null && <Button variant="ghost" className="text-destructive hover:bg-red-50 hover:text-destructive" onClick={removeStage} disabled={workingAction === 'save'}><Trash2 />Delete stage</Button>}</div>
-          <div className="flex flex-col-reverse gap-2 sm:flex-row"><Button variant="outline" onClick={() => setStageEditor(null)}>Cancel</Button><Button onClick={saveStage} disabled={workingAction === 'save'}>{workingAction === 'save' ? <Loader2 className="animate-spin" /> : <CheckSquare />}{stageEditor?.index === null ? 'Add stage' : 'Save stage'}</Button></div>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row"><Button variant="outline" onClick={() => setStageEditor(null)}>Cancel</Button><Button onClick={saveStage} disabled={workingAction === 'save'}>{workingAction === 'save' ? <BusyMark className="" /> : <CheckSquare />}{stageEditor?.index === null ? 'Add stage' : 'Save stage'}</Button></div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

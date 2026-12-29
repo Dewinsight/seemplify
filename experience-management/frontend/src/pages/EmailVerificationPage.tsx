@@ -1,5 +1,5 @@
 import { type FormEvent, useLayoutEffect, useMemo, useState } from 'react';
-import { ArrowRight, Check, Loader2, MailCheck, RefreshCw } from 'lucide-react';
+import { ArrowRight, Check, MailCheck, RefreshCw } from '@/components/SeemplifyIcons';
 import { AuthLayout, AuthSteps } from '@/components/auth/AuthLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Link } from '@/lib/router';
 import { api, json, storeActiveSpaceId } from '@/lib/api';
 import type { AuthSession } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 type VerificationState = 'waiting' | 'ready' | 'verifying' | 'verified' | 'error';
 type PasswordSetupClaim = {
@@ -86,7 +87,7 @@ export function EmailVerificationPage() {
 
   return <AuthLayout image="listening"><div>
     <AuthSteps current={2} />
-    {state === 'verifying' ? <div className="py-8 text-center" aria-live="polite"><Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" /><h1 className="mt-5 text-xl font-semibold">Verifying your email</h1><p className="mt-2 text-sm text-muted-foreground">This should only take a moment.</p></div>
+    {state === 'verifying' ? <div className="py-8 text-center" aria-live="polite"><BusyMark className="mx-auto h-6 w-6 text-primary" /><h1 className="mt-5 text-xl font-semibold">Verifying your email</h1><p className="mt-2 text-sm text-muted-foreground">This should only take a moment.</p></div>
       : state === 'ready' ? <div><div className="flex h-10 w-10 items-center justify-center border bg-card text-primary"><MailCheck className="h-5 w-5" /></div><h1 className="mt-5 text-2xl font-semibold tracking-[-0.03em]">Confirm your email</h1><p className="mt-2 text-sm leading-6 text-muted-foreground">Continue only if you requested this Experience Management account. This deliberate confirmation protects your address from automated link scanners.</p><Button className="mt-7 h-10 w-full" onClick={() => void verify()}><Check />Confirm email address</Button><div className="mt-6 border-t pt-5 text-center text-sm text-muted-foreground">Did not request this? <Link className="font-medium text-foreground hover:underline" to="/login">Return to sign in</Link></div></div>
       : state === 'verified' ? <div><div className="flex h-10 w-10 items-center justify-center border border-emerald-300 bg-emerald-50 text-emerald-800"><Check className="h-5 w-5" /></div><h1 className="mt-5 text-2xl font-semibold tracking-[-0.03em]">Email verified</h1><p className="mt-2 text-sm leading-6 text-muted-foreground">Your account is secure. {pendingInviteToken ? 'Review the workspace invitation before deciding whether to join.' : destination === '/my-documents' ? 'Your completed agreements are ready in My documents.' : 'Add a few details so Experience Management can set up your profile.'}</p><Button className="mt-7 h-10 w-full" asChild><Link to={destination}>{pendingInviteToken ? 'Review invitation' : destination === '/my-documents' ? 'Open My documents' : 'Continue to your profile'}<ArrowRight /></Link></Button></div>
       : <div>
@@ -102,7 +103,7 @@ export function EmailVerificationPage() {
         {error && <div className="mt-5 border border-destructive/35 bg-destructive/5 px-3 py-2.5 text-sm text-destructive" role="alert">{error}</div>}
         <form className="mt-7 space-y-4" onSubmit={resend}>
           <div><Label className="field-label" htmlFor="verification-email">Email</Label><Input id="verification-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
-          <Button className="h-10 w-full" variant="outline" disabled={working}>{working ? <Loader2 className="animate-spin" /> : <RefreshCw />}{working ? 'Sending' : 'Resend verification email'}</Button>
+          <Button className="h-10 w-full" variant="outline" disabled={working}>{working ? <BusyMark className="" /> : <RefreshCw />}{working ? 'Sending' : 'Resend verification email'}</Button>
         </form>
         <div className="mt-6 border-t pt-5 text-center text-sm text-muted-foreground">Already verified? <Link className="font-medium text-foreground hover:underline" to="/login">Sign in</Link></div>
       </div>}

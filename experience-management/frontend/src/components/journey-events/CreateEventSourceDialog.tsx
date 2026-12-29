@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react';
-import { LoaderCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -19,6 +18,7 @@ import {
   type JourneyEventValidationMode
 } from '@/lib/journeyEventControlPlane';
 import { controlSelectClass } from '@/components/journey-events/shared';
+import { BusyMark } from '@/components/BusyMark';
 
 function lines(value: string) {
   return [...new Set(value.split(/\r?\n|,/u).map((item) => item.trim()).filter(Boolean))];
@@ -118,7 +118,7 @@ export function CreateEventSourceDialog({ open, onClose, onCreated }: {
         <DialogFooter>
           <Button type="button" variant="outline" disabled={working} onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={working || !name.trim()}>
-            {working && <LoaderCircle className="animate-spin" />}Create source
+            {working && <BusyMark className="" />}Create source
           </Button>
         </DialogFooter>
       </form>

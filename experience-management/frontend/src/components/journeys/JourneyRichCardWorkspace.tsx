@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Archive, FileText, Image, Link2, Loader2, Paperclip, Pencil, Plus, RefreshCw, RotateCcw, Save, Trash2
-} from 'lucide-react';
+  Archive,
+  FileText,
+  Image,
+  Link2,
+  Paperclip,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Trash2,
+} from '@/components/SeemplifyIcons';
 import { ApiError, spaceScopedApiUrl } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -19,6 +29,7 @@ import {
   type JourneyCardAsset, type JourneyCardRichDetail, type JourneyChannelCategory, type JourneyChannelSnapshot,
   type JourneyEmotionPoint, type JourneyRichMapSnapshot, type JourneyRichTextDocument, type JourneyTouchpointSnapshot
 } from '@/lib/journeyRichCards';
+import { BusyMark } from '@/components/BusyMark';
 
 const categoryLabels: Record<JourneyChannelCategory, string> = {
   web: 'Web', mobile_app: 'Mobile app', email: 'Email', social: 'Social', phone: 'Phone',
@@ -367,7 +378,7 @@ export function JourneyRichCardWorkspace({ map, snapshot, editable, onChanged }:
                 {emotion && <Button type="button" size="sm" variant="ghost" className="mt-2" onClick={() => setEmotion(null)}>Remove point</Button>}
               </fieldset>}
               <div className="flex justify-end"><Button type="button" disabled={Boolean(busy)} onClick={saveDetail} data-testid="save-journey-rich-detail">
-                {busy === 'save' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}Save rich details
+                {busy === 'save' ? <BusyMark className="mr-2 h-4 w-4" /> : <Save className="mr-2 h-4 w-4" />}Save rich details
               </Button></div>
             </> : <JourneyRichTextDocumentView document={detail.richText} empty={selectedCard.content || 'No details recorded.'} />}
           </div>
@@ -439,7 +450,7 @@ export function JourneyRichCardWorkspace({ map, snapshot, editable, onChanged }:
                 <Input id="journey-asset-caption" value={assetCaption} maxLength={snapshot.limits.captionCharacters}
                   onChange={(event) => setAssetCaption(event.target.value)} />
                 <Button type="submit" size="sm" disabled={Boolean(busy) || !selectedAssetFile || (selectedAssetFileIsImage && !assetAlt.trim())}>
-                  {busy === 'upload' ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Plus className="mr-2 h-3.5 w-3.5" />}Attach file
+                  {busy === 'upload' ? <BusyMark className="mr-2 h-3.5 w-3.5" /> : <Plus className="mr-2 h-3.5 w-3.5" />}Attach file
                 </Button>
               </form>
               <form className="space-y-2" onSubmit={(event) => {
@@ -457,7 +468,7 @@ export function JourneyRichCardWorkspace({ map, snapshot, editable, onChanged }:
                 <Input id="journey-external-name" value={externalName} maxLength={snapshot.limits.assetNameCharacters}
                   onChange={(event) => setExternalName(event.target.value)} placeholder="Research brief" />
                 <Button type="submit" size="sm" variant="outline" disabled={Boolean(busy) || !externalUrl.trim()}>
-                  {busy === 'external' ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Link2 className="mr-2 h-3.5 w-3.5" />}Attach link
+                  {busy === 'external' ? <BusyMark className="mr-2 h-3.5 w-3.5" /> : <Link2 className="mr-2 h-3.5 w-3.5" />}Attach link
                 </Button>
               </form>
             </div>}

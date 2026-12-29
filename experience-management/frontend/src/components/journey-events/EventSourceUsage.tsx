@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, BarChart3, LoaderCircle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, BarChart3, RefreshCw } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import { formatControlPlaneDate, SectionFrame } from '@/components/journey-events/shared';
 import {
@@ -8,6 +8,7 @@ import {
   type JourneyIngestionUsage,
   type JourneyMonthlyTrackedEventUsage
 } from '@/lib/journeyEventControlPlane';
+import { BusyMark } from '@/components/BusyMark';
 
 function count(value: number | undefined) {
   return Number.isFinite(value) && Number(value) >= 0 ? new Intl.NumberFormat().format(Number(value)) : 'Unavailable';
@@ -52,7 +53,7 @@ export function EventSourceUsage({ source }: { source: JourneyEventSource }) {
     action={<Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void load()}><RefreshCw className={loading ? 'animate-spin' : ''} />Refresh</Button>}
   >
     {error && <div className="border-b bg-red-50 px-4 py-3 text-sm text-destructive" role="alert">{error}</div>}
-    {loading ? <div className="flex items-center gap-2 px-5 py-8 text-sm text-muted-foreground"><LoaderCircle className="h-4 w-4 animate-spin" />Loading ingestion usage…</div>
+    {loading ? <div className="flex items-center gap-2 px-5 py-8 text-sm text-muted-foreground"><BusyMark className="h-4 w-4" />Loading ingestion usage…</div>
       : !tracked ? <div className="flex items-start gap-3 px-5 py-8 text-sm text-muted-foreground"><BarChart3 className="mt-0.5 h-5 w-5" /><p>Monthly tracked-event usage is not available for this space.</p></div>
         : <div className="space-y-5 px-4 py-5 sm:px-5">
           {warning && <div className="flex items-start gap-2 border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-900" role="status"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><p>{warning}</p></div>}

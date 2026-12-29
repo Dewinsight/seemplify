@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { FileCheck2, Loader2, LogOut } from 'lucide-react';
+import { FileCheck2, LogOut } from '@/components/SeemplifyIcons';
 import { ExperienceBrand } from '@/components/brand/ExperienceBrand';
 import { RecipientDocumentLibrary } from '@/components/esign/RecipientDocumentLibrary';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import { Link } from '@/lib/router';
 import type { AuthSession } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 export function MyDocumentsPage() {
   const [session, setSession] = useState<AuthSession | null>(null);
@@ -56,7 +57,7 @@ export function MyDocumentsPage() {
 
       <div className="mt-6">
         {error ? <div className="border border-destructive/35 bg-destructive/5 px-4 py-3 text-sm text-destructive" role="alert">{error}</div>
-          : !session ? <div className="flex min-h-64 items-center justify-center" role="status"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /><span className="ml-2 text-sm text-muted-foreground">Loading your account…</span></div>
+          : !session ? <div className="flex min-h-64 items-center justify-center" role="status"><BusyMark className="h-5 w-5 text-muted-foreground" /><span className="ml-2 text-sm text-muted-foreground">Loading your account…</span></div>
             : <RecipientDocumentLibrary accountEmail={session.user?.email} />}
       </div>
     </main>

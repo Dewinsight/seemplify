@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { Check, Copy, Cpu, ExternalLink, Loader2, LogOut, RotateCcw, X } from 'lucide-react';
+import { Check, Copy, Cpu, ExternalLink, LogOut, RotateCcw, X } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { api, json } from '@/lib/api';
 import { notifyAiProviderChanged } from '@/lib/aiProvider';
 import { OpenAiAttribution } from '@/components/brand/OpenAiAttribution';
+import { BusyMark } from '@/components/BusyMark';
 
 type CodexModel = {
   id: string;
@@ -552,7 +553,7 @@ export function AiProviderSettings() {
       <Cpu className="mt-0.5 h-4 w-4 text-muted-foreground" />
       <div><h2 id="ai-runtime-heading" className="text-sm font-semibold">Connected ChatGPT</h2><p className="mt-1 text-xs text-muted-foreground">Manage the ChatGPT account and Codex model used by AI tasks in this space.</p></div>
     </div>
-    {!state && !error ? <div className="flex items-center gap-2 p-5 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Checking available runtimes…</div> : <div className="space-y-5 p-5">
+    {!state && !error ? <div className="flex items-center gap-2 p-5 text-sm text-muted-foreground"><BusyMark className="h-4 w-4" />Checking available runtimes…</div> : <div className="space-y-5 p-5">
       <div role="group" aria-label="AI runtime">
         <button type="button" aria-pressed={codexSelected} onClick={() => void chooseProvider('codex')} disabled={!chatgptEnabled || !codexConnected || !acknowledged || !selectedModel || Boolean(working)} className={`min-h-24 border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60 ${codexSelected ? 'border-foreground/40 bg-muted/35' : 'hover:border-foreground/25 hover:bg-muted/20'}`}>
           <span className="flex items-center justify-between gap-3"><span className="text-sm font-semibold">ChatGPT / Codex</span>{codexSelected && <Check className="h-4 w-4" />}</span>
@@ -570,7 +571,7 @@ export function AiProviderSettings() {
 
       {chatgptEnabled && !codexConnected && !loginPending && <div className="flex flex-col gap-3 border-t pt-5 sm:flex-row sm:items-center sm:justify-between">
         <div><p className="text-sm font-medium">Connect your ChatGPT account</p><p className="mt-1 text-xs leading-5 text-muted-foreground">Experience Management receives the connection status and runs Codex through its backend. By continuing, prompts and authorised knowledge excerpts for this space may be sent to OpenAI using your connected account. A successful sign-in selects ChatGPT for this space.</p></div>
-        <Button type="button" variant="outline" disabled={!state?.codex.available || Boolean(working)} onClick={() => void startLogin()}>{working === 'login' ? <Loader2 className="animate-spin" /> : null}Connect ChatGPT</Button>
+        <Button type="button" variant="outline" disabled={!state?.codex.available || Boolean(working)} onClick={() => void startLogin()}>{working === 'login' ? <BusyMark className="" /> : null}Connect ChatGPT</Button>
       </div>}
 
       {loginPending && <div className="space-y-4 border bg-muted/20 p-4" aria-live="polite" data-testid="codex-device-login">
@@ -578,11 +579,11 @@ export function AiProviderSettings() {
           <div><p className="text-sm font-medium">Finish signing in with OpenAI</p><p className="mt-1 text-xs leading-5 text-muted-foreground">Open the secure page, enter this one-time code, then return here. Connection status updates automatically.</p></div>
           <div><Label className="field-label" htmlFor="codex-device-code">ChatGPT sign-in code</Label><div className="flex flex-col gap-2 sm:flex-row"><Input id="codex-device-code" readOnly value={deviceLogin.userCode} onFocus={(event) => event.currentTarget.select()} className="font-mono tracking-wider" /><Button type="button" variant="outline" onClick={() => void copyCode()}><Copy />Copy</Button><Button asChild><a href={deviceLogin.verificationUrl} target="_blank" rel="noreferrer noopener">Open OpenAI<ExternalLink /></a></Button></div></div>
         </> : <div><p className="text-sm font-medium">ChatGPT sign-in is pending</p><p className="mt-1 text-xs leading-5 text-muted-foreground">Cancel and restart the sign-in if you no longer have the one-time code.</p></div>}
-        <div className="flex items-center justify-between gap-3"><p className="text-xs text-muted-foreground"><Loader2 className="mr-1.5 inline h-3.5 w-3.5 animate-spin" />Waiting for OpenAI…</p><Button type="button" size="sm" variant="ghost" disabled={Boolean(working)} onClick={() => void cancelLogin()}>{working === 'cancel-login' ? <Loader2 className="animate-spin" /> : <X />}Cancel</Button></div>
+        <div className="flex items-center justify-between gap-3"><p className="text-xs text-muted-foreground"><BusyMark className="mr-1.5 inline h-3.5 w-3.5" />Waiting for OpenAI…</p><Button type="button" size="sm" variant="ghost" disabled={Boolean(working)} onClick={() => void cancelLogin()}>{working === 'cancel-login' ? <BusyMark className="" /> : <X />}Cancel</Button></div>
       </div>}
 
       {codexConnected && <div className="space-y-4 border-t pt-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm font-medium">Connected as {accountLabel(state!)}</p><p className="mt-1 text-xs text-muted-foreground">The connection belongs to your user account and is available in your spaces.</p><OpenAiAttribution compact showModel model={state?.codex.selectedModel || undefined} className="mt-2" /></div><Button type="button" size="sm" variant="outline" disabled={Boolean(working)} onClick={() => void disconnect()}>{working === 'disconnect' ? <Loader2 className="animate-spin" /> : <LogOut />}Disconnect</Button></div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm font-medium">Connected as {accountLabel(state!)}</p><p className="mt-1 text-xs text-muted-foreground">The connection belongs to your user account and is available in your spaces.</p><OpenAiAttribution compact showModel model={state?.codex.selectedModel || undefined} className="mt-2" /></div><Button type="button" size="sm" variant="outline" disabled={Boolean(working)} onClick={() => void disconnect()}>{working === 'disconnect' ? <BusyMark className="" /> : <LogOut />}Disconnect</Button></div>
         <label className="flex cursor-pointer items-start gap-3 border bg-muted/15 p-3 text-sm leading-5"><input type="checkbox" className="mt-1 h-4 w-4 accent-foreground" checked={acknowledged} disabled={Boolean(working)} onChange={(event) => void changeAcknowledgement(event.target.checked)} /><span><span className="font-medium">Allow OpenAI processing for this space</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">Task prompts and authorised knowledge excerpts may be sent to OpenAI using your connected account. Turning this off pauses AI work until consent is restored.</span></span></label>
         {!codexSelected && <p className="text-xs text-muted-foreground">Check the acknowledgement, then choose ChatGPT / Codex above to enable it for this space.</p>}
         <div className="space-y-4 border-t pt-4" aria-labelledby="codex-task-settings-heading">
@@ -592,7 +593,7 @@ export function AiProviderSettings() {
           </div>
           <div className="flex flex-col justify-between gap-3 border bg-muted/15 p-4 sm:flex-row sm:items-center" data-testid="codex-default-provenance">
             <div><p className="text-sm font-medium">Effective default: {effectiveModelName} / {effectiveEffortName}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">Model: {sourceLabel(defaultModelSource)}. Effort: {sourceLabel(defaultEffortSource)}.{state?.codex.adminDefaults?.updatedAt ? ` Platform defaults were updated ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(state.codex.adminDefaults.updatedAt))}.` : ''}</p></div>
-            <Button type="button" size="sm" variant="outline" disabled={Boolean(working) || !hasUserCodexDefaults} onClick={() => void resetCodexDefaults()}>{working === 'reset-defaults' ? <Loader2 className="animate-spin" /> : <RotateCcw />}{hasUserCodexDefaults ? 'Use platform defaults' : 'Using platform defaults'}</Button>
+            <Button type="button" size="sm" variant="outline" disabled={Boolean(working) || !hasUserCodexDefaults} onClick={() => void resetCodexDefaults()}>{working === 'reset-defaults' ? <BusyMark className="" /> : <RotateCcw />}{hasUserCodexDefaults ? 'Use platform defaults' : 'Using platform defaults'}</Button>
           </div>
           {defaultModelUnavailable && <p className="border border-amber-500/35 bg-amber-50/40 p-3 text-xs leading-5 text-amber-900" role="status">The saved default model is no longer available to this account. The current ChatGPT default is shown; saving any Codex setting will repair the saved selection.</p>}
           {defaultEffortUnavailable && <p className="border border-amber-500/35 bg-amber-50/40 p-3 text-xs leading-5 text-amber-900" role="status">The saved default effort is no longer available for this model. Saving any Codex setting will replace it with the model default.</p>}
@@ -622,7 +623,7 @@ export function AiProviderSettings() {
               {staleActionOverrideCount > 0 && <p className="border-b border-amber-500/35 bg-amber-50/40 px-4 py-3 text-xs leading-5 text-amber-900" role="status">Some saved model or effort choices are no longer in this account&apos;s catalog. Choose replacements below, or save another Codex setting to repair them with compatible defaults.</p>}
               {actionOverrideCount > 0 && <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
                 <p className="text-xs text-muted-foreground">Only changed actions are stored as overrides.</p>
-                <Button type="button" size="sm" variant="outline" disabled={Boolean(working)} onClick={() => void resetActionOverrides()}>{working === 'reset-actions' ? <Loader2 className="animate-spin" /> : null}Reset overrides</Button>
+                <Button type="button" size="sm" variant="outline" disabled={Boolean(working)} onClick={() => void resetActionOverrides()}>{working === 'reset-actions' ? <BusyMark className="" /> : null}Reset overrides</Button>
               </div>}
               <div className="hidden grid-cols-[minmax(190px,1.2fr)_minmax(150px,1fr)_minmax(150px,1fr)] gap-4 border-b bg-muted/20 px-4 py-2 text-xs font-medium text-muted-foreground xl:grid">
                 <div>Action</div><div>Model</div><div>Reasoning effort</div>

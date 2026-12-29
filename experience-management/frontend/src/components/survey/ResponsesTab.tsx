@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Eye, MessageSquareText, RefreshCw } from 'lucide-react';
+import { Eye, MessageSquareText, RefreshCw } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { api, json } from '@/lib/api';
 import { Button } from '@/components/ui/button';

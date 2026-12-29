@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff } from '@/components/SeemplifyIcons';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 

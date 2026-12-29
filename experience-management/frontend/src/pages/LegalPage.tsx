@@ -1,4 +1,4 @@
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft } from '@/components/SeemplifyIcons';
 import type { ReactNode } from 'react';
 import { Link } from '@/lib/router';
 

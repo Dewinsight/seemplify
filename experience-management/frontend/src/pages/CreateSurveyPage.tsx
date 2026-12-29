@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Check, FilePlus2, Loader2, Sparkles } from 'lucide-react';
+import { ArrowLeft, Check, FilePlus2, Lightbulb } from '@/components/SeemplifyIcons';
 import { Link, useNavigate } from '@/lib/router';
 import { toast } from 'sonner';
 import { api, json, waitForJob } from '@/lib/api';
@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { KnowledgeBasePicker } from '@/components/knowledge/KnowledgeBasePicker';
 import type { AiJob, Survey, Template } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 export function CreateSurveyPage() {
   const navigate = useNavigate();
@@ -54,14 +55,14 @@ export function CreateSurveyPage() {
             <div className="grid gap-4 sm:grid-cols-2"><div><Label className="field-label">Programme</Label><select className="h-9 w-full rounded-md border-input bg-background text-sm focus:border-ring focus:ring-ring" value={purpose} onChange={(event) => setPurpose(event.target.value)}><option value="customer_experience">Customer experience</option><option value="employee_experience">Employee experience</option><option value="market_research">Market research</option></select></div><div><Label className="field-label">Language</Label><Input value={language} onChange={(event) => setLanguage(event.target.value)} /></div></div>
             <div><Label className="field-label">Audience</Label><Input placeholder="e.g. customers in their first 30 days" value={audience} onChange={(event) => setAudience(event.target.value)} /></div>
             <KnowledgeBasePicker value={knowledgeBaseIds} onChange={setKnowledgeBaseIds} disabled={Boolean(working)} description="Optional. Select up to five sources to ground survey terminology and context." />
-            <Button onClick={generate} disabled={brief.trim().length < 10 || Boolean(working)}>{working === 'ai' ? <Loader2 className="animate-spin" /> : <Sparkles />}Generate survey</Button>
+            <Button onClick={generate} disabled={brief.trim().length < 10 || Boolean(working)}>{working === 'ai' ? <BusyMark className="" /> : <Lightbulb />}Generate survey</Button>
             {job && <div className="border bg-muted/30 p-4 text-sm"><div className="flex justify-between"><span className="font-medium">{job.stage.replaceAll('_', ' ')}</span><span>{job.progress}%</span></div><div className="mt-2 h-1.5 overflow-hidden rounded-sm bg-secondary"><div className="h-full bg-primary transition-all" style={{ width: `${job.progress}%` }} /></div><p className="mt-2 text-xs text-muted-foreground">This job is durable. You can leave the page while Terra works.</p></div>}
           </CardContent></Card>
           <div className="border bg-card p-5"><div className="font-semibold">What Terra checks</div><ul className="mt-4 space-y-3 text-sm text-muted-foreground">{['Metric fit and decision relevance', 'Neutral and inclusive wording', 'Respondent effort and survey length', 'Closed and open evidence balance', 'Actionable follow-up questions'].map((item) => <li className="flex gap-2" key={item}><Check className="mt-0.5 h-4 w-4 text-primary" />{item}</li>)}</ul></div>
         </div>
       </TabsContent>
-      <TabsContent value="templates"><div className="grid gap-4 md:grid-cols-2">{templates.map((template) => <Card key={template.id} className="flex flex-col"><CardHeader><CardTitle>{template.name}</CardTitle><CardDescription>{template.description}</CardDescription></CardHeader><CardContent className="mt-auto"><div className="mb-4 flex gap-4 text-xs text-muted-foreground"><span>{template.questions.length} questions</span><span className="uppercase">{template.primaryMetric}</span></div><Button variant="outline" onClick={() => createFromTemplate(template)} disabled={Boolean(working)}>{working === template.id ? <Loader2 className="animate-spin" /> : <FilePlus2 />}Use template</Button></CardContent></Card>)}</div></TabsContent>
-      <TabsContent value="blank"><Card><CardHeader><CardTitle>Blank survey</CardTitle><CardDescription>Create the structure yourself and use Terra later for quality review or translation.</CardDescription></CardHeader><CardContent><Button onClick={createBlank} disabled={Boolean(working)}>{working === 'blank' ? <Loader2 className="animate-spin" /> : <FilePlus2 />}Create blank survey</Button></CardContent></Card></TabsContent>
+      <TabsContent value="templates"><div className="grid gap-4 md:grid-cols-2">{templates.map((template) => <Card key={template.id} className="flex flex-col"><CardHeader><CardTitle>{template.name}</CardTitle><CardDescription>{template.description}</CardDescription></CardHeader><CardContent className="mt-auto"><div className="mb-4 flex gap-4 text-xs text-muted-foreground"><span>{template.questions.length} questions</span><span className="uppercase">{template.primaryMetric}</span></div><Button variant="outline" onClick={() => createFromTemplate(template)} disabled={Boolean(working)}>{working === template.id ? <BusyMark className="" /> : <FilePlus2 />}Use template</Button></CardContent></Card>)}</div></TabsContent>
+      <TabsContent value="blank"><Card><CardHeader><CardTitle>Blank survey</CardTitle><CardDescription>Create the structure yourself and use Terra later for quality review or translation.</CardDescription></CardHeader><CardContent><Button onClick={createBlank} disabled={Boolean(working)}>{working === 'blank' ? <BusyMark className="" /> : <FilePlus2 />}Create blank survey</Button></CardContent></Card></TabsContent>
     </Tabs>
   </div>;
 }

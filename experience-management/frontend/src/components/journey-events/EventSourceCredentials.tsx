@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { KeyRound, LoaderCircle, RefreshCw, RotateCw, ShieldX } from 'lucide-react';
+import { KeyRound, RefreshCw, RotateCw, ShieldX } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -28,6 +28,7 @@ import {
   SectionFrame,
   StatusLabel
 } from '@/components/journey-events/shared';
+import { BusyMark } from '@/components/BusyMark';
 
 function credentialKind(kind: JourneyEventCredentialKind) {
   return kind === 'public_write' ? 'Public write key' : 'Server secret';
@@ -123,7 +124,7 @@ export function EventSourceCredentials({ source, canManage, onIssued }: {
       action={createAction}
     >
       {error && <div className="border-b bg-red-50 px-4 py-3 text-sm text-destructive" role="alert">{error}</div>}
-      {loading ? <div className="flex items-center gap-2 px-5 py-8 text-sm text-muted-foreground"><LoaderCircle className="h-4 w-4 animate-spin" />Loading credentials…</div>
+      {loading ? <div className="flex items-center gap-2 px-5 py-8 text-sm text-muted-foreground"><BusyMark className="h-4 w-4" />Loading credentials…</div>
         : credentials.length === 0 ? <div className="px-5 py-8">
           <p className="text-sm font-medium">No credentials yet</p>
           <p className="mt-1 max-w-xl text-xs leading-5 text-muted-foreground">Create a public write key for browser or mobile SDKs, or a server secret for trusted backend ingestion.</p>

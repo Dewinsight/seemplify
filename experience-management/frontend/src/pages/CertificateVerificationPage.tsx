@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, FileCheck2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FileCheck2 } from '@/components/SeemplifyIcons';
 import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/utils';
 import { useParams } from '@/lib/router';

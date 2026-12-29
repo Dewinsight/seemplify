@@ -1,8 +1,18 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle, CheckCircle2, ChevronRight, Clock3, Download, FileSignature, Library,
-  Loader2, LockKeyhole, PenLine, Pencil, ShieldCheck, Trash2
-} from 'lucide-react';
+  AlertCircle,
+  CheckCircle2,
+  ChevronRight,
+  Clock3,
+  Download,
+  FileSignature,
+  Library,
+  LockKeyhole,
+  PenLine,
+  Pencil,
+  ShieldCheck,
+  Trash2,
+} from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { api, json } from '@/lib/api';
 import { Link, useParams } from '@/lib/router';
@@ -17,6 +27,7 @@ import type {
   AuthSession, ESignField, ESignPublicDetail, ESignPublicSession, ESignSavedSignature,
   ESignSignatureLibrary, ESignSignatureMode, ESignSignatureValue
 } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 function isComplete(field: ESignField) {
   if (!field.required || field.hasValue === true) return true;
@@ -429,7 +440,7 @@ export function PublicSigningPage() {
       <p className="mt-2 text-sm leading-6 text-muted-foreground">{session.envelope.title} is protected. Ask the sender for the code they shared separately from this email.</p>
       <form className="mt-6 space-y-4" onSubmit={authenticate}>
         <div><Label className="field-label" htmlFor="signing-access-code">Access code</Label><Input id="signing-access-code" type="password" autoComplete="one-time-code" value={accessCode} onChange={(event) => setAccessCode(event.target.value)} required autoFocus /></div>
-        <Button className="w-full" disabled={working || !accessCode}>{working ? <Loader2 className="animate-spin" /> : <LockKeyhole />}{working ? 'Checking' : 'Continue'}</Button>
+        <Button className="w-full" disabled={working || !accessCode}>{working ? <BusyMark className="" /> : <LockKeyhole />}{working ? 'Checking' : 'Continue'}</Button>
       </form>
     </div>
   </main></PublicFrame>;
@@ -441,7 +452,7 @@ export function PublicSigningPage() {
       <p className="mt-2 text-sm leading-6 text-muted-foreground">Before opening “{session.envelope.title}”, review the electronic-record disclosure below.</p>
       <div className="mt-6 border bg-muted/20 p-4 text-sm leading-6"><p>{session.disclosure.text}</p><p className="mt-3 text-xs text-muted-foreground">Disclosure version {session.disclosure.version}</p></div>
       <label className="mt-5 flex items-start gap-3 text-sm"><input type="checkbox" className="mt-1 rounded border-input text-primary focus:ring-primary" checked={consentChecked} onChange={(event) => setConsentChecked(event.target.checked)} /><span><span className="font-medium">I agree to use electronic records and signatures for this agreement.</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">Do not continue if you are not the named recipient.</span></span></label>
-      <Button className="mt-6" disabled={!consentChecked || working} onClick={() => void consent()}>{working ? <Loader2 className="animate-spin" /> : <ChevronRight />}{working ? 'Opening' : 'Agree and review'}</Button>
+      <Button className="mt-6" disabled={!consentChecked || working} onClick={() => void consent()}>{working ? <BusyMark className="" /> : <ChevronRight />}{working ? 'Opening' : 'Agree and review'}</Button>
     </div>
   </main></PublicFrame>;
 
@@ -504,9 +515,9 @@ export function PublicSigningPage() {
   const fieldLabel = signatureField?.type === 'initials' ? 'initials' : 'signature';
 
   return <PublicFrame>
-    <div className="sticky top-0 z-30 flex min-h-14 flex-wrap items-center justify-between gap-3 border-b bg-background/95 px-4 py-2 backdrop-blur">
+    <div className="sticky top-0 z-30 flex min-h-14 flex-wrap items-center justify-between gap-3 border-b bg-background px-4 py-2">
       <div className="min-w-0"><div className="truncate text-sm font-semibold">{detail.envelope.title}</div><div className="text-xs text-muted-foreground">Signing as {detail.recipient.name}</div></div>
-      <div className="flex items-center gap-2"><span className="text-xs text-muted-foreground" aria-live="polite">{pendingSaves ? 'Saving fields…' : `${missing.length} required remaining`}</span>{missing.length > 0 && <Button variant="outline" size="sm" onClick={nextRequired}>Next required <ChevronRight /></Button>}<Button size="sm" disabled={working || pendingSaves > 0 || missing.length > 0} onClick={() => void finish()}>{working ? <Loader2 className="animate-spin" /> : <FileSignature />}{working ? 'Finishing' : 'Finish'}</Button></div>
+      <div className="flex items-center gap-2"><span className="text-xs text-muted-foreground" aria-live="polite">{pendingSaves ? 'Saving fields…' : `${missing.length} required remaining`}</span>{missing.length > 0 && <Button variant="outline" size="sm" onClick={nextRequired}>Next required <ChevronRight /></Button>}<Button size="sm" disabled={working || pendingSaves > 0 || missing.length > 0} onClick={() => void finish()}>{working ? <BusyMark className="" /> : <FileSignature />}{working ? 'Finishing' : 'Finish'}</Button></div>
     </div>
     <main className="bg-muted/35 px-3 py-6 sm:px-6">
       <div className="mx-auto max-w-[900px] space-y-10">
@@ -522,7 +533,7 @@ export function PublicSigningPage() {
         <section className="border bg-muted/15 p-3" aria-labelledby="saved-signatures-heading">
           <div className="flex items-start justify-between gap-4"><div><h3 id="saved-signatures-heading" className="text-sm font-semibold">Saved signatures</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">{signatureLibrary?.identity.accountLinked ? `Linked to your verified account for ${signatureLibrary.identity.maskedEmail}. These can be reused on future agreements.` : signatureLibrary ? `Protected for recipient ${signatureLibrary.identity.maskedEmail}. They are available only after that recipient passes the signing-link checks.` : 'Loading the signatures available to this recipient…'}</p></div>{signatureLibrary && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{signatureCount}/{signatureLibrary.maxSignatures}</span>}</div>
           {libraryError && <div className="mt-3 border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive" role="alert">{libraryError} You can still apply a signature to this agreement without saving it for reuse.</div>}
-          {libraryLoading ? <div className="mt-4 flex items-center text-xs text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" />Loading saved signatures…</div>
+          {libraryLoading ? <div className="mt-4 flex items-center text-xs text-muted-foreground"><BusyMark className="mr-2 h-4 w-4" />Loading saved signatures…</div>
             : signatureLibrary?.signatures.length ? <div className="mt-4 grid gap-3 sm:grid-cols-2">{signatureLibrary.signatures.map((signature) => <article className="border bg-card p-3" key={signature.id}>
               <SavedSignaturePreview signature={signature} />
               <div className="mt-2 flex items-start justify-between gap-2"><div className="min-w-0"><div className="truncate text-sm font-medium">{signature.label}</div><div className="mt-0.5 text-[11px] capitalize text-muted-foreground">{signature.mode} · {signature.scope === 'account' ? 'Account' : 'Recipient'} scope</div></div></div>
@@ -550,8 +561,8 @@ export function PublicSigningPage() {
 
         <DialogFooter className="gap-2 sm:gap-0">
           <Button variant="outline" disabled={signatureWorking} onClick={() => setSignatureField(null)}>Cancel</Button>
-          {!editingSignatureId && <Button variant="outline" disabled={signatureWorking || !signatureReady()} onClick={() => void applySignatureOnce()}>{signatureWorking ? <Loader2 className="animate-spin" /> : <PenLine />}Apply once</Button>}
-          <Button disabled={signatureWorking || libraryLoading || Boolean(libraryError) || !signatureReady() || atSignatureLimit} onClick={() => void saveAndApplySignature()}>{signatureWorking ? <Loader2 className="animate-spin" /> : <Library />}{signatureWorking ? 'Saving' : editingSignatureId ? 'Save changes and apply' : 'Save and apply'}</Button>
+          {!editingSignatureId && <Button variant="outline" disabled={signatureWorking || !signatureReady()} onClick={() => void applySignatureOnce()}>{signatureWorking ? <BusyMark className="" /> : <PenLine />}Apply once</Button>}
+          <Button disabled={signatureWorking || libraryLoading || Boolean(libraryError) || !signatureReady() || atSignatureLimit} onClick={() => void saveAndApplySignature()}>{signatureWorking ? <BusyMark className="" /> : <Library />}{signatureWorking ? 'Saving' : editingSignatureId ? 'Save changes and apply' : 'Save and apply'}</Button>
         </DialogFooter>
         {atSignatureLimit && <p className="text-right text-xs text-destructive">Remove a saved signature before adding another. You can still Apply once.</p>}
       </DialogContent>

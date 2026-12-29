@@ -1,4 +1,4 @@
-import { ArrowRight, House, LockKeyhole } from 'lucide-react';
+import { ArrowRight, House, LockKeyhole } from '@/components/SeemplifyIcons';
 import { AuthLayout } from '@/components/auth/AuthLayout';
 import { Button } from '@/components/ui/button';
 

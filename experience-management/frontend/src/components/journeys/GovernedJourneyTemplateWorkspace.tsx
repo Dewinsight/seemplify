@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Archive, Check, FilePlus2, History, Loader2, RefreshCw, RotateCcw, Save, ShieldCheck } from 'lucide-react';
+import { Archive, Check, FilePlus2, History, RefreshCw, RotateCcw, Save, ShieldCheck } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,6 +20,7 @@ import {
   type JourneyTemplate, type JourneyTemplateAuditAction, type JourneyTemplateAuditEvent,
   type JourneyTemplateContent, type JourneyTemplateScope, type JourneyTemplateVersion
 } from '@/lib/journeyTemplates';
+import { BusyMark } from '@/components/BusyMark';
 
 type Work = '' | 'create' | 'save' | 'version' | 'review' | 'reject' | 'publish' | 'retire' | 'refresh';
 
@@ -236,7 +237,7 @@ export function GovernedJourneyTemplateWorkspace({ scope, templates, canManage, 
         </ul>}
         <Button type="button" size="sm" disabled={Boolean(work) || createIssues.length > 0
           || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(newKey)} onClick={() => void createTemplate()}>
-          {work === 'create' ? <Loader2 className="animate-spin" /> : <FilePlus2 />}Create draft
+          {work === 'create' ? <BusyMark className="" /> : <FilePlus2 />}Create draft
         </Button>
       </div>
     </details>}
@@ -277,10 +278,10 @@ export function GovernedJourneyTemplateWorkspace({ scope, templates, canManage, 
           <div className="flex flex-wrap gap-2">
             {canManage && selectedVersion.state !== 'draft' && <Button type="button" size="sm" variant="outline"
               disabled={Boolean(work)} onClick={() => void createVersion()}>
-              {work === 'version' ? <Loader2 className="animate-spin" /> : <FilePlus2 />}New draft version
+              {work === 'version' ? <BusyMark className="" /> : <FilePlus2 />}New draft version
             </Button>}
             {editable && <Button type="button" size="sm" disabled={Boolean(work) || !draftDirty || draftIssues.length > 0}
-              onClick={() => void saveDraft()}>{work === 'save' ? <Loader2 className="animate-spin" /> : <Save />}Save draft</Button>}
+              onClick={() => void saveDraft()}>{work === 'save' ? <BusyMark className="" /> : <Save />}Save draft</Button>}
           </div>
         </div>
         <div className="space-y-5 p-5">
@@ -312,27 +313,27 @@ export function GovernedJourneyTemplateWorkspace({ scope, templates, canManage, 
               {scope === 'system' && selectedVersion.state === 'draft' && <Button type="button" size="sm"
                 disabled={Boolean(work) || draftDirty || draftIssues.length > 0 || !reasonReady}
                 onClick={() => void transition('review')}>
-                {work === 'review' ? <Loader2 className="animate-spin" /> : <ShieldCheck />}Submit for review
+                {work === 'review' ? <BusyMark className="" /> : <ShieldCheck />}Submit for review
               </Button>}
               {scope === 'system' && selectedVersion.state === 'in_review' && <Button type="button" size="sm"
                 data-testid="publish-reviewed-template" disabled={Boolean(work) || !reasonReady || isReviewAuthor}
                 title={isReviewAuthor ? 'A different administrator must publish this reviewed version.' : undefined}
                 onClick={() => void transition('publish')}>
-                {work === 'publish' ? <Loader2 className="animate-spin" /> : <Check />}Publish reviewed version
+                {work === 'publish' ? <BusyMark className="" /> : <Check />}Publish reviewed version
               </Button>}
               {scope === 'system' && selectedVersion.state === 'in_review' && <Button type="button" size="sm"
                 variant="outline" data-testid="reject-reviewed-template" disabled={Boolean(work) || !reasonReady}
                 onClick={() => void transition('reject')}>
-                {work === 'reject' ? <Loader2 className="animate-spin" /> : <RotateCcw />}Reject to draft
+                {work === 'reject' ? <BusyMark className="" /> : <RotateCcw />}Reject to draft
               </Button>}
               {scope === 'space' && selectedVersion.state === 'draft' && <Button type="button" size="sm"
                 disabled={Boolean(work) || draftDirty || draftIssues.length > 0 || !reasonReady}
                 onClick={() => void transition('publish')}>
-                {work === 'publish' ? <Loader2 className="animate-spin" /> : <Check />}Publish version
+                {work === 'publish' ? <BusyMark className="" /> : <Check />}Publish version
               </Button>}
               {selectedVersion.state !== 'retired' && <Button type="button" size="sm"
                 variant="destructive" disabled={Boolean(work) || draftDirty || !reasonReady} onClick={() => void transition('retire')}>
-                {work === 'retire' ? <Loader2 className="animate-spin" /> : <Archive />}Retire version
+                {work === 'retire' ? <BusyMark className="" /> : <Archive />}Retire version
               </Button>}
             </div>
             {scope === 'system' && selectedVersion.state === 'draft' && <p className="text-xs leading-5 text-muted-foreground">

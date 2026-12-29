@@ -1,8 +1,30 @@
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, ClipboardPaste, Copy, Download, Eye, EyeOff,
-  Layers, ListChecks, Loader2, Pencil, Plus, Printer, Redo2, RefreshCw, Send, Table2, Trash2, Undo2, UsersRound, X
-} from 'lucide-react';
+  AlertTriangle,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ChevronDown,
+  ClipboardPaste,
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  Layers,
+  ListChecks,
+  Pencil,
+  Plus,
+  Printer,
+  Redo2,
+  RefreshCw,
+  Send,
+  Table2,
+  Trash2,
+  Undo2,
+  UsersRound,
+  X,
+} from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { ApiError } from '@/lib/api';
 import { useAuthSession, useSessionFeature } from '@/lib/authSessionContext';
@@ -57,6 +79,7 @@ import {
 import type {
   JourneySavedView, JourneySavedViewConfiguration, JourneySavedViewResolved
 } from '@/lib/journeySavedViews';
+import { BusyMark } from '@/components/BusyMark';
 
 const JourneyRichCardWorkspace = lazy(async () => ({
   default: (await import('@/components/journeys/JourneyRichCardWorkspace')).JourneyRichCardWorkspace
@@ -483,7 +506,7 @@ function EvidenceDrawer({ card, onClose, onChanged }: {
                     {link.refreshStatus === 'changed' && <Button variant="outline" size="sm"
                       data-testid={`refresh-evidence-${link.id}`}
                       disabled={busy || Boolean(refreshingLinkId)} onClick={() => refresh(link)}>
-                      {refreshingLinkId === link.id && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                      {refreshingLinkId === link.id && <BusyMark className="mr-2 h-4 w-4" />}
                       Refresh snapshot
                     </Button>}
                     {source?.path && <Button variant="outline" size="sm" asChild>
@@ -516,7 +539,7 @@ function EvidenceDrawer({ card, onClose, onChanged }: {
               placeholder="Search by title or record ID" onChange={(event) => setQuery(event.target.value)} />
           </div>
           <Button type="submit" variant="outline" data-testid="search-evidence-sources" disabled={searching}>
-            {searching && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Search
+            {searching && <BusyMark className="mr-2 h-4 w-4" />}Search
           </Button>
         </form>
         {sources === null || searching
@@ -556,7 +579,7 @@ function EvidenceDrawer({ card, onClose, onChanged }: {
       <DialogFooter>
         <Button variant="outline" data-testid="close-evidence" onClick={onClose}>Close</Button>
         <Button data-testid="attach-evidence" disabled={busy || !selectedSourceRef} onClick={attach}>
-          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Attach evidence
+          {busy && <BusyMark className="mr-2 h-4 w-4" />}Attach evidence
         </Button>
       </DialogFooter>
     </DialogContent>
@@ -679,7 +702,7 @@ function PersonaEditor({ persona, busy, onClose, onSave }: {
       <DialogFooter>
         <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
         <Button data-testid="save-persona" disabled={busy || !draft.name.trim()} onClick={submit}>
-          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save persona
+          {busy && <BusyMark className="mr-2 h-4 w-4" />}Save persona
         </Button>
       </DialogFooter>
     </DialogContent>
@@ -855,7 +878,7 @@ function CardEditor({ card, personas, personasEnabled, busy, onClose, onSave }: 
         <Button variant="outline" disabled={busy || saveInFlight.current} onClick={requestClose}>Close</Button>
         <Button data-testid="save-card-edit" disabled={busy || localSaveState === 'conflict' || !draft.title.trim()}
           onClick={() => void saveNow(true)}>
-          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save card
+          {busy && <BusyMark className="mr-2 h-4 w-4" />}Save card
         </Button>
       </DialogFooter>
     </DialogContent>
@@ -1979,7 +2002,7 @@ export function JourneyMapsPage() {
 
   if (loading) {
     return <div className="flex items-center gap-2 p-8 text-sm text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin" />Loading journey maps…
+      <BusyMark className="h-4 w-4" />Loading journey maps…
     </div>;
   }
 
@@ -2052,7 +2075,7 @@ export function JourneyMapsPage() {
               {Object.entries(mapTypeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
             <Button className="w-full" data-testid="create-map" disabled={busy === 'create' || !newMapName.trim()} onClick={onCreateMap}>
-              {busy === 'create' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
+              {busy === 'create' ? <BusyMark className="mr-2 h-4 w-4" /> : <Plus className="mr-2 h-4 w-4" />}
               Create map
             </Button>
           </CardContent>
@@ -2109,7 +2132,7 @@ export function JourneyMapsPage() {
                   <summary className={`flex h-9 cursor-pointer list-none items-center rounded-md border border-input bg-background px-3 text-sm font-medium shadow-sm hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${
                     exporting ? 'pointer-events-none opacity-60' : ''}`}
                     aria-disabled={Boolean(exporting)}>
-                    {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+                    {exporting ? <BusyMark className="mr-2 h-4 w-4" /> : <Download className="mr-2 h-4 w-4" />}
                     Export <ChevronDown className="ml-2 h-3.5 w-3.5" />
                   </summary>
                   <div className="absolute right-0 z-30 mt-1 w-56 border bg-popover p-1 shadow-panel">
@@ -2123,7 +2146,7 @@ export function JourneyMapsPage() {
                   </div>
                 </details>}
                 <Button size="sm" data-testid="publish-map" disabled={!editable || Boolean(busy)} onClick={onPublish}>
-                  {busy === 'publish' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
+                  {busy === 'publish' ? <BusyMark className="mr-2 h-4 w-4" /> : <Send className="mr-2 h-4 w-4" />}
                   Publish version
                 </Button>
               </div>
@@ -2384,7 +2407,7 @@ export function JourneyMapsPage() {
                         onChange={(event) => setNewLaneDescription(event.target.value)} /></div>
                     <Button type="submit" data-testid="add-lane"
                       disabled={busy === 'lane' || !newLaneTitle.trim() || map.lanes.length >= (index?.limits.lanes ?? 24)}>
-                      {busy === 'lane' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
+                      {busy === 'lane' ? <BusyMark className="mr-2 h-4 w-4" /> : <Plus className="mr-2 h-4 w-4" />}
                       Add lane
                     </Button>
                   </form>
@@ -2398,7 +2421,7 @@ export function JourneyMapsPage() {
                     placeholder="Discover" onChange={(event) => setNewStageName(event.target.value)} />
                 </div>
                 <Button data-testid="add-stage" disabled={busy === 'stage' || !newStageName.trim()} onClick={onAddStage}>
-                  {busy === 'stage' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
+                  {busy === 'stage' ? <BusyMark className="mr-2 h-4 w-4" /> : <Plus className="mr-2 h-4 w-4" />}
                   Add stage
                 </Button>
               </div>}
@@ -2421,7 +2444,7 @@ export function JourneyMapsPage() {
             {richCardsEnabled && <TabsContent value="rich-cards">
               {richMapLoading && !richMap
                 ? <div className="flex items-center gap-2 border px-4 py-8 text-sm text-muted-foreground" role="status">
-                  <Loader2 className="h-4 w-4 animate-spin" />Loading rich cards…
+                  <BusyMark className="h-4 w-4" />Loading rich cards…
                 </div>
                 : richMapError
                   ? <div className="border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">
@@ -2430,7 +2453,7 @@ export function JourneyMapsPage() {
                       onClick={() => void loadRichMap(map.definition.id, map.version.id)}>Retry</Button>
                   </div>
                   : richMap && <Suspense fallback={<div className="flex items-center gap-2 border px-4 py-8 text-sm text-muted-foreground" role="status">
-                    <Loader2 className="h-4 w-4 animate-spin" />Opening rich-card editor…
+                    <BusyMark className="h-4 w-4" />Opening rich-card editor…
                   </div>}><JourneyRichCardWorkspace map={map} snapshot={richMap}
                       editable={Boolean(editable && session?.activeSpace?.role !== 'member')}
                       onChanged={async () => {
@@ -2606,7 +2629,7 @@ export function JourneyMapsPage() {
           <Button type="button" variant="outline" onClick={() => setEditingLane(null)}>Cancel</Button>
           <Button type="button" data-testid="save-lane" disabled={busy === 'lane' || !laneEditTitle.trim()}
             onClick={() => void onSaveLane()}>
-            {busy === 'lane' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save lane
+            {busy === 'lane' && <BusyMark className="mr-2 h-4 w-4" />}Save lane
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -2646,7 +2669,7 @@ export function JourneyMapsPage() {
         <DialogFooter>
           <Button variant="outline" onClick={() => setCardDraft(null)}>Cancel</Button>
           <Button data-testid="save-card" disabled={busy === 'card' || !cardTitle.trim()} onClick={onAddCard}>
-            {busy === 'card' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Add card
+            {busy === 'card' && <BusyMark className="mr-2 h-4 w-4" />}Add card
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -2727,7 +2750,7 @@ export function JourneyMapsPage() {
             </span>
           </div>
           {suggestionBusy === 'load'
-            ? <p className="px-3 py-5 text-sm text-muted-foreground" role="status"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />Loading evidence...</p>
+            ? <p className="px-3 py-5 text-sm text-muted-foreground" role="status"><BusyMark className="mr-2 inline h-4 w-4" />Loading evidence...</p>
             : suggestionEvidence.length
               ? <div className="max-h-64 divide-y overflow-y-auto" data-testid="journey-suggestion-evidence-list">
                 {suggestionEvidence.map((item) => {
@@ -2759,7 +2782,7 @@ export function JourneyMapsPage() {
             <p className="mt-0.5 text-xs text-muted-foreground">Runs remain reviewable and auditable after the map changes.</p>
           </div>
           {suggestionBusy === 'load'
-            ? <p className="px-3 py-5 text-sm text-muted-foreground" role="status"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />Loading history...</p>
+            ? <p className="px-3 py-5 text-sm text-muted-foreground" role="status"><BusyMark className="mr-2 inline h-4 w-4" />Loading history...</p>
             : suggestionRuns.length
               ? <ul className="divide-y" data-testid="journey-suggestion-history">
                 {suggestionRuns.map((run) => <li key={run.id}>
@@ -2784,7 +2807,7 @@ export function JourneyMapsPage() {
           <Button type="button" variant="outline" disabled={suggestionBusy === 'create'} onClick={() => setSuggestionOpen(false)}>Close</Button>
           <Button type="button" data-testid="generate-journey-suggestions"
             disabled={!canManageSuggestions || !editable || suggestionBusy !== ''} onClick={() => void generateJourneySuggestions()}>
-            {suggestionBusy === 'create' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {suggestionBusy === 'create' && <BusyMark className="mr-2 h-4 w-4" />}
             Generate reviewable suggestions
           </Button>
         </DialogFooter>

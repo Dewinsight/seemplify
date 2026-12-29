@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
