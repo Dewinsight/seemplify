@@ -813,7 +813,7 @@ ${form.additionalContext ? `**Notes:** ${form.additionalContext}` : ''}
                                         <div style={{
                                             height: '100%',
                                             width: `${Number(analysisProgress?.progressPercent || 0)}%`,
-                                            background: 'linear-gradient(90deg, #2196f3 0%, #00e676 100%)',
+                                            background: '#2196f3',
                                             transition: 'width 0.35s ease'
                                         }} />
                                     </div>

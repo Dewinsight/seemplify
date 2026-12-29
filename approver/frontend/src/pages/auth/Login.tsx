@@ -1,3 +1,4 @@
+import { ProductMark } from '../../components/ProductMark';
 import React, { useEffect, useState } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import api from '../../api';
@@ -56,19 +57,8 @@ const Login: React.FC = () => {
     return (
         <div style={{ maxWidth: '400px', margin: '4rem auto', textAlign: 'center' }}>
             <div style={{ marginBottom: '2rem' }}>
-                <svg width="48" height="48" viewBox="0 0 32 32" fill="none" style={{ display: 'inline-block', marginBottom: '1rem' }}>
-                    <rect x="4" y="4" width="10" height="10" rx="2" fill="url(#mosaicGrad)" />
-                    <rect x="18" y="4" width="10" height="10" rx="2" fill="url(#mosaicGrad)" opacity="0.8" />
-                    <rect x="4" y="18" width="10" height="10" rx="2" fill="url(#mosaicGrad)" opacity="0.8" />
-                    <rect x="18" y="18" width="10" height="10" rx="2" fill="url(#mosaicGrad)" opacity="0.6" />
-                    <defs>
-                        <linearGradient id="mosaicGrad" x1="0" y1="0" x2="1" y2="1">
-                            <stop offset="0%" stopColor="#9B51E0" />
-                            <stop offset="100%" stopColor="#7B3FC0" />
-                        </linearGradient>
-                    </defs>
-                </svg>
-                <h1 style={{ fontFamily: "'Outfit', sans-serif", fontWeight: 800, fontSize: '2rem', color: 'var(--text-primary)', margin: 0, lineHeight: 1 }}>MOSAIC</h1>
+                <span style={{ display: 'inline-block', marginBottom: '1rem' }}><ProductMark size={48} /></span>
+                <h1 style={{ fontFamily: 'var(--suite-font)', fontWeight: 800, fontSize: '2rem', color: 'var(--text-primary)', margin: 0, lineHeight: 1 }}>MOSAIC</h1>
             </div>
             <h2 style={{ marginBottom: '2rem', color: 'var(--text-primary)' }}>Welcome Back</h2>
             <div className="glass-panel">
@@ -121,11 +111,7 @@ const Login: React.FC = () => {
                         textDecoration: 'none',
                     }}
                 >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <circle cx="12" cy="12" r="10" />
-                        <path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3" />
-                        <path d="M12 17h.01" />
-                    </svg>
+                    <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="15" height="15"><path fillRule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM12 5.75Q8.15 5.75 8.15 9.4A1.05 1.05 0 0 0 9.2 10.45A1.05 1.05 0 0 0 10.25 9.4Q10.25 7.85 12 7.85Q13.75 7.85 13.75 9.3Q13.75 9.83 12.75 10.56Q10.95 11.88 10.95 13.4A1.05 1.05 0 0 0 11.26 14.14A1.05 1.05 0 0 0 12 14.45A1.05 1.05 0 0 0 13.05 13.4Q13.05 12.94 13.99 12.25Q15.85 10.9 15.85 9.3Q15.85 5.75 12 5.75ZM13.05 17L13.05 16.9A1.05 1.05 0 0 0 12 15.85A1.05 1.05 0 0 0 10.95 16.9L10.95 17A1.05 1.05 0 0 0 12 18.05A1.05 1.05 0 0 0 13.05 17Z" /></svg>
                     Help &amp; Documentation
                 </Link>
             </p>

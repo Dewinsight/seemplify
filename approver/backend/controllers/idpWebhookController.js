@@ -1,6 +1,6 @@
 'use strict';
 
-const { invalidateIdentitySession } = require('../services/idpProvisioningService');
+const { applyAccessChange, invalidateIdentitySession } = require('../services/idpProvisioningService');
 const { verifyIdpWebhook } = require('../services/idpWebhookSecurity');
 
 const REMOVAL_EVENTS = new Set([
@@ -29,7 +29,9 @@ exports.receive = async (req, res) => {
 
     const { event, eventId, data = {} } = req.body;
     try {
-        if (INVALIDATION_EVENTS.has(event)) {
+        if (event === 'organization.access_control.updated') {
+            await applyAccessChange(data);
+        } else if (INVALIDATION_EVENTS.has(event)) {
             await invalidateIdentitySession({
                 subject: data.subject || data.userId,
                 organizationId: data.organizationId,

@@ -198,8 +198,26 @@ async function invalidateIdentitySession({ subject, organizationId, removeMember
     return true;
 }
 
+// Ends the sessions a change of access in Identity can affect. Signing in again
+// brings the current permissions. An event that does not say who changed is
+// treated as everyone in the organization.
+async function applyAccessChange(data = {}) {
+    const appIds = Array.isArray(data.appIds) ? data.appIds.map(String) : null;
+    if (appIds && !appIds.some((appId) => appId === APPROVER_APP_ID || appId === 'identity')) return 0;
+    if (data.scope === 'member' && text(data.subject)) {
+        return Number(await invalidateIdentitySession({ subject: data.subject }));
+    }
+    if (!text(data.organizationId)) return 0;
+    const organization = await Organization.findOne({ idpOrganizationId: text(data.organizationId) }).select('_id');
+    if (!organization) return 0;
+    const users = await UserOrganization.distinct('user', { organization: organization._id, managedByIdp: true });
+    const result = await User.updateMany({ _id: { $in: users } }, { $inc: { sessionVersion: 1 } });
+    return Number(result.modifiedCount || 0);
+}
+
 module.exports = {
     APPROVER_APP_ID,
+    applyAccessChange,
     canAccessApprover,
     entitledOrganizations,
     invalidateIdentitySession,

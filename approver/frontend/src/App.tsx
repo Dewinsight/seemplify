@@ -1,3 +1,4 @@
+import { ProductMark } from './components/ProductMark';
 import { BrowserRouter as Router, Routes, Route, Link, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { Dashboard, Rules, Analyze, ScoringPolicy, AdminUsers, Login, Register, VerifyOtp, ForgotPassword, ResetPassword, ProjectDetail, Profile, OnboardingPage, InvitesPage, Help, PublicHelp, PublicHelpFull } from './pages';
@@ -10,88 +11,42 @@ import { hasAnyCapability } from './utils/access';
 
 // Icons as simple SVG components
 const DashboardIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-    <rect x="3" y="3" width="7" height="9" rx="1" />
-    <rect x="14" y="3" width="7" height="5" rx="1" />
-    <rect x="14" y="12" width="7" height="9" rx="1" />
-    <rect x="3" y="16" width="7" height="5" rx="1" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="20" height="20"><path fillRule="evenodd" d="M6.1 2.6L7.7 2.6C10.15 2.6 11.2 3.65 11.2 6.1L11.2 9.5C11.2 11.95 10.15 13 7.7 13L6.1 13C3.65 13 2.6 11.95 2.6 9.5L2.6 6.1C2.6 3.65 3.65 2.6 6.1 2.6ZM15.9 2.6L18.3 2.6C20.47 2.6 21.4 3.53 21.4 5.7C21.4 7.87 20.47 8.8 18.3 8.8L15.9 8.8C13.73 8.8 12.8 7.87 12.8 5.7C12.8 3.53 13.73 2.6 15.9 2.6ZM16.3 10.4L17.9 10.4C20.35 10.4 21.4 11.45 21.4 13.9L21.4 17.9C21.4 20.35 20.35 21.4 17.9 21.4L16.3 21.4C13.85 21.4 12.8 20.35 12.8 17.9L12.8 13.9C12.8 11.45 13.85 10.4 16.3 10.4ZM7.95 14.6L5.85 14.6C3.58 14.6 2.6 15.57 2.6 17.85L2.6 18.15C2.6 20.42 3.58 21.4 5.85 21.4L7.95 21.4C10.22 21.4 11.2 20.42 11.2 18.15L11.2 17.85C11.2 15.57 10.22 14.6 7.95 14.6Z" /></svg>
 );
 
 const InitiativesIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-    <path d="M12 2L2 7l10 5 10-5-10-5z" />
-    <path d="M2 17l10 5 10-5" />
-    <path d="M2 12l10 5 10-5" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="20" height="20"><path fillRule="evenodd" d="M3.33 9.63A1.4 1.4 0 0 1 2.77 9.07A1.4 1.4 0 0 1 2.66 8.01A1.4 1.4 0 0 1 3.33 7.17L11.33 2.77A1.4 1.4 0 0 1 12.67 2.77L20.67 7.17A1.4 1.4 0 0 1 21.23 7.73A1.4 1.4 0 0 1 21.34 8.79A1.4 1.4 0 0 1 20.67 9.63L12.67 14.03A1.4 1.4 0 0 1 11.33 14.03L3.33 9.63ZM6.36 13.01L3.44 14.54A1.2 1.2 0 0 0 2.85 15.24A1.2 1.2 0 0 0 2.94 16.16A1.2 1.2 0 0 0 3.44 16.66L11.44 20.86A1.2 1.2 0 0 0 12.56 20.86L20.56 16.66A1.2 1.2 0 0 0 21.06 15.04A1.2 1.2 0 0 0 20.56 14.54L17.64 13.01L13.4 15.34A2.9 2.9 0 0 1 10.6 15.34L6.36 13.01Z" /></svg>
 );
 
 const RulesIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-    <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
-    <path d="M14 2v6h6" />
-    <path d="M16 13H8" />
-    <path d="M16 17H8" />
-    <path d="M10 9H8" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="20" height="20"><path fillRule="evenodd" d="M8.5 2L15.5 2C18.65 2 20 3.35 20 6.5L20 17.5C20 20.65 18.65 22 15.5 22L8.5 22C5.35 22 4 20.65 4 17.5L4 6.5C4 3.35 5.35 2 8.5 2ZM15.6 6.45L8.4 6.45A.95 .95 0 0 0 7.45 7.4A.95 .95 0 0 0 8.4 8.35L15.6 8.35A.95 .95 0 0 0 16.55 7.4A.95 .95 0 0 0 15.6 6.45ZM15.6 11.05L8.4 11.05A.95 .95 0 0 0 7.45 12A.95 .95 0 0 0 8.4 12.95L15.6 12.95A.95 .95 0 0 0 16.55 12A.95 .95 0 0 0 15.6 11.05ZM12.2 15.65L8.4 15.65A.95 .95 0 0 0 7.45 16.6A.95 .95 0 0 0 8.4 17.55L12.2 17.55A.95 .95 0 0 0 13.15 16.6A.95 .95 0 0 0 12.2 15.65Z" /></svg>
 );
 
 const ScoringIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-    <path d="M3 3v18h18" />
-    <path d="M7 16l3-3 3 2 4-6" />
-    <path d="M18 9h2v2" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="20" height="20"><path fillRule="evenodd" d="M4.75 17L4.75 3.6A1.15 1.15 0 0 0 3.6 2.45A1.15 1.15 0 0 0 2.45 3.6L2.45 17Q2.45 21.55 7 21.55L20.4 21.55A1.15 1.15 0 0 0 21.55 20.4A1.15 1.15 0 0 0 20.4 19.25L7 19.25Q5.78 19.25 5.26 18.74Q4.75 18.22 4.75 17ZM10.73 9.45L6.93 13.85A1.15 1.15 0 0 0 7.05 15.47A1.15 1.15 0 0 0 7.88 15.75A1.15 1.15 0 0 0 8.67 15.35L11.75 11.79L13.88 13.5A1.15 1.15 0 0 0 15.5 13.32L20.5 7.12A1.15 1.15 0 0 0 20.74 6.28A1.15 1.15 0 0 0 20.32 5.5A1.15 1.15 0 0 0 19.48 5.26A1.15 1.15 0 0 0 18.7 5.68L14.42 10.99L12.32 9.3A1.15 1.15 0 0 0 10.73 9.45Z" /></svg>
 );
 
 const OrgIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-    <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" />
-    <circle cx="9" cy="7" r="4" />
-    <path d="M23 21v-2a4 4 0 00-3-3.87" />
-    <path d="M16 3.13a4 4 0 010 7.75" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="20" height="20"><path fillRule="evenodd" d="M13.82 8.93A3.44 3.44 0 0 0 16.2 9.88A3.44 3.44 0 0 0 18.63 8.87A3.44 3.44 0 0 0 19.64 6.44A3.44 3.44 0 0 0 18.63 4.01A3.44 3.44 0 0 0 16.2 3A3.44 3.44 0 0 0 13.77 4.01A3.44 3.44 0 0 0 13.38 4.47Q14.09 5.68 14.09 7.19Q14.09 8.11 13.82 8.93ZM8.6 11.18A3.99 3.99 0 0 1 4.61 7.19A3.99 3.99 0 0 1 8.6 3.2A3.99 3.99 0 0 1 12.59 7.19A3.99 3.99 0 0 1 8.6 11.18ZM18.41 18.74L16.97 18.74Q17.13 17.94 17.13 16.98Q17.13 14.01 15.63 12.51Q14.57 11.45 12.77 11.14C13.13 11.07 13.54 11.04 13.99 11.04L18.41 11.04C21.11 11.04 22.27 12.19 22.27 14.89C22.27 17.59 21.11 18.74 18.41 18.74ZM6.03 12.51L11.16 12.51C14.29 12.51 15.63 13.85 15.63 16.98C15.63 20.1 14.29 21.44 11.16 21.44L6.03 21.44C2.91 21.44 1.57 20.1 1.57 16.98C1.57 13.85 2.91 12.51 6.03 12.51Z" /></svg>
 );
 
 const InvitesIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-    <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
-    <polyline points="22,6 12,13 2,6" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="20" height="20"><path fillRule="evenodd" d="M7 4.4L17 4.4C20.5 4.4 22 5.9 22 9.4L22 14.6C22 18.1 20.5 19.6 17 19.6L7 19.6C3.5 19.6 2 18.1 2 14.6L2 9.4C2 5.9 3.5 4.4 7 4.4ZM11.16 11.83L6.37 8.24A.95 .95 0 0 0 5.04 8.43A.95 .95 0 0 0 4.86 9.13A.95 .95 0 0 0 5.23 9.76L10.03 13.36A.95 .95 0 0 0 10.05 13.37Q12 14.77 13.95 13.37A.95 .95 0 0 0 13.97 13.36L18.77 9.76A.95 .95 0 0 0 18.96 8.43A.95 .95 0 0 0 17.63 8.24L12.84 11.83Q12 12.43 11.16 11.83Z" /></svg>
 );
 
 const HelpIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-    <circle cx="12" cy="12" r="10" />
-    <path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3" />
-    <path d="M12 17h.01" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="20" height="20"><path fillRule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM12 5.75Q8.15 5.75 8.15 9.4A1.05 1.05 0 0 0 9.2 10.45A1.05 1.05 0 0 0 10.25 9.4Q10.25 7.85 12 7.85Q13.75 7.85 13.75 9.3Q13.75 9.83 12.75 10.56Q10.95 11.88 10.95 13.4A1.05 1.05 0 0 0 11.26 14.14A1.05 1.05 0 0 0 12 14.45A1.05 1.05 0 0 0 13.05 13.4Q13.05 12.94 13.99 12.25Q15.85 10.9 15.85 9.3Q15.85 5.75 12 5.75ZM13.05 17L13.05 16.9A1.05 1.05 0 0 0 12 15.85A1.05 1.05 0 0 0 10.95 16.9L10.95 17A1.05 1.05 0 0 0 12 18.05A1.05 1.05 0 0 0 13.05 17Z" /></svg>
 );
 
 const MenuIcon = () => (
-  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-    <line x1="3" y1="12" x2="21" y2="12" />
-    <line x1="3" y1="6" x2="21" y2="6" />
-    <line x1="3" y1="18" x2="21" y2="18" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="24" height="24"><path fillRule="evenodd" d="M20 5.25L4 5.25A1.15 1.15 0 0 0 2.85 6.4A1.15 1.15 0 0 0 4 7.55L20 7.55A1.15 1.15 0 0 0 21.15 6.4A1.15 1.15 0 0 0 20 5.25ZM20 10.85L4 10.85A1.15 1.15 0 0 0 2.85 12A1.15 1.15 0 0 0 4 13.15L20 13.15A1.15 1.15 0 0 0 21.15 12A1.15 1.15 0 0 0 20 10.85ZM20 16.45L4 16.45A1.15 1.15 0 0 0 2.85 17.6A1.15 1.15 0 0 0 4 18.75L20 18.75A1.15 1.15 0 0 0 21.15 17.6A1.15 1.15 0 0 0 20 16.45Z" /></svg>
 );
 
 const Logo = () => (
   <Link to="/" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', textDecoration: 'none' }}>
-    <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-      <rect x="4" y="4" width="10" height="10" rx="2" fill="url(#mosaicGrad)" />
-      <rect x="18" y="4" width="10" height="10" rx="2" fill="url(#mosaicGrad)" opacity="0.8" />
-      <rect x="4" y="18" width="10" height="10" rx="2" fill="url(#mosaicGrad)" opacity="0.8" />
-      <rect x="18" y="18" width="10" height="10" rx="2" fill="url(#mosaicGrad)" opacity="0.6" />
-      <defs>
-        <linearGradient id="mosaicGrad" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#9B51E0" />
-          <stop offset="100%" stopColor="#7B3FC0" />
-        </linearGradient>
-      </defs>
-    </svg>
+    <ProductMark size={32} />
     <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1 }}>
-      <span style={{ fontFamily: "'Outfit', sans-serif", fontWeight: 800, fontSize: '1.5rem', color: 'var(--text-primary)', letterSpacing: '-0.5px' }}>MOSAIC</span>
+      <span style={{ fontFamily: 'var(--suite-font)', fontWeight: 800, fontSize: '1.5rem', color: 'var(--text-primary)', letterSpacing: '-0.5px' }}>MOSAIC</span>
     </div>
   </Link>
 );
@@ -273,7 +228,7 @@ const Sidebar = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) 
           })()}
           {/* User Info */}
           <Link to="/profile" onClick={handleNavClick} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', textDecoration: 'none', color: 'inherit', marginBottom: '1rem' }}>
-            <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: 'var(--brand-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontWeight: 'bold', fontSize: '0.9rem' }}>
+            <div className="user-mark" aria-hidden="true">
               {initials}
             </div>
             <div style={{ flex: 1, lineHeight: 1.2 }}>
