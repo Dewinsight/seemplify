@@ -3,7 +3,7 @@
 /* Admin Login Page */
 .admin-login-page {
   min-height: 100vh;
-  background: linear-gradient(135deg, #020205 0%, #0b0b11 50%, #020205 100%);
+  background: #020205;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -35,7 +35,7 @@
   color: #ffffff;
   margin: 0 0 8px;
   letter-spacing: -0.02em;
-  font-family: "Space Grotesk", system-ui, sans-serif;
+  font-family: var(--suite-font);
 }
 
 .login-header p {
@@ -312,7 +312,7 @@
   font-weight: 600;
   padding: 2px 6px;
   border-radius: 4px;
-  background: linear-gradient(135deg, #b980ff, #8b5cf6, #4c1d95);
+  background: #4c1d95;
   color: white;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -341,14 +341,14 @@
 }
 
 .admin-nav-links::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, rgba(129, 140, 248, 0.65), rgba(99, 102, 241, 0.32));
+  background: rgba(129, 140, 248, 0.65);
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: padding-box;
 }
 
 .admin-nav-links::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, rgba(129, 140, 248, 0.82), rgba(79, 70, 229, 0.5));
+  background: rgba(129, 140, 248, 0.82);
   border: 2px solid transparent;
   background-clip: padding-box;
 }
@@ -412,7 +412,7 @@
   width: 36px;
   height: 36px;
   border-radius: 8px;
-  background: linear-gradient(135deg, #b980ff, #8b5cf6, #4c1d95);
+  background: #4c1d95;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -918,7 +918,7 @@
   position: absolute;
   inset: 0 auto 0 0;
   width: 4px;
-  background: linear-gradient(180deg, #b980ff, #8b5cf6, #4c1d95);
+  background: #b980ff;
 }
 
 .workforce-app-grid {

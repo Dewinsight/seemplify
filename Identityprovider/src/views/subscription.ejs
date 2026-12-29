@@ -335,27 +335,19 @@
 
     <% if (typeof requested !== 'undefined' && requested) { %>
       <div class="alert alert-success">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M20 6L9 17l-5-5" />
-        </svg>
+        <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
         <span>Your subscription request has been submitted successfully! We'll review it and get back to you soon.</span>
       </div>
     <% } %>
 
     <% if (subscription && subscription.status !== 'active') { %>
       <div class="alert alert-warning">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="10" />
-          <path d="M12 8v4M12 16h.01" />
-        </svg>
+        <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM13.15 12.4L13.15 6.8A1.15 1.15 0 0 0 12 5.65A1.15 1.15 0 0 0 10.85 6.8L10.85 12.4A1.15 1.15 0 0 0 12 13.55A1.15 1.15 0 0 0 13.15 12.4ZM13.15 16.7L13.15 16.6A1.15 1.15 0 0 0 12 15.45A1.15 1.15 0 0 0 10.85 16.6L10.85 16.7A1.15 1.15 0 0 0 12 17.85A1.15 1.15 0 0 0 13.15 16.7Z"/></svg>
         <span>Your current plan is no longer active. Access in the IDP is locked until another requestable plan is approved.</span>
       </div>
     <% } else if (!subscription && organization) { %>
       <div class="alert alert-warning">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="10" />
-          <path d="M12 8v4M12 16h.01" />
-        </svg>
+        <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM13.15 12.4L13.15 6.8A1.15 1.15 0 0 0 12 5.65A1.15 1.15 0 0 0 10.85 6.8L10.85 12.4A1.15 1.15 0 0 0 12 13.55A1.15 1.15 0 0 0 13.15 12.4ZM13.15 16.7L13.15 16.6A1.15 1.15 0 0 0 12 15.45A1.15 1.15 0 0 0 10.85 16.6L10.85 16.7A1.15 1.15 0 0 0 12 17.85A1.15 1.15 0 0 0 13.15 16.7Z"/></svg>
         <span>This organization does not have an active plan. Request a plan to restore access.</span>
       </div>
     <% } %>
@@ -363,9 +355,7 @@
     <% if (!organization) { %>
       <div class="card">
         <div class="no-subscription">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M3 21h18M5 21V7l8-4 8 4v14M8 21v-4h8v4" />
-          </svg>
+          <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M8.25 2L15.75 2C18.73 2 20 3.27 20 6.25L20 17.75C20 20.73 18.73 22 15.75 22L13.7 22L13.7 18A1.7 1.7 0 0 0 12 16.3A1.7 1.7 0 0 0 10.3 18L10.3 22L8.25 22C5.28 22 4 20.73 4 17.75L4 6.25C4 3.27 5.28 2 8.25 2ZM14.08 7.72A1.3 1.3 0 0 1 13.7 6.8A1.3 1.3 0 0 1 14.08 5.88A1.3 1.3 0 0 1 15 5.5A1.3 1.3 0 0 1 15.92 5.88A1.3 1.3 0 0 1 16.3 6.8A1.3 1.3 0 0 1 15.92 7.72A1.3 1.3 0 0 1 15 8.1A1.3 1.3 0 0 1 14.08 7.72ZM7.7 6.8A1.3 1.3 0 0 0 8.08 7.72A1.3 1.3 0 0 0 9 8.1A1.3 1.3 0 0 0 9.92 7.72A1.3 1.3 0 0 0 10.3 6.8A1.3 1.3 0 0 0 9.92 5.88A1.3 1.3 0 0 0 9 5.5A1.3 1.3 0 0 0 8.08 5.88A1.3 1.3 0 0 0 7.7 6.8ZM14.08 12.32A1.3 1.3 0 0 1 13.7 11.4A1.3 1.3 0 0 1 14.08 10.48A1.3 1.3 0 0 1 15 10.1A1.3 1.3 0 0 1 15.92 10.48A1.3 1.3 0 0 1 16.3 11.4A1.3 1.3 0 0 1 15.92 12.32A1.3 1.3 0 0 1 15 12.7A1.3 1.3 0 0 1 14.08 12.32ZM7.7 11.4A1.3 1.3 0 0 0 8.08 12.32A1.3 1.3 0 0 0 9 12.7A1.3 1.3 0 0 0 9.92 12.32A1.3 1.3 0 0 0 10.3 11.4A1.3 1.3 0 0 0 9.92 10.48A1.3 1.3 0 0 0 9 10.1A1.3 1.3 0 0 0 8.08 10.48A1.3 1.3 0 0 0 7.7 11.4Z"/></svg>
           <h3>No Organization Selected</h3>
           <p>Please select an organization to view subscription details.</p>
           <a href="/organizations" class="btn btn-primary">Go to Organizations</a>
@@ -431,27 +421,20 @@
 
             <% if (subscription.daysUntilExpiry <= 30 && subscription.daysUntilExpiry > 0) { %>
               <div class="expiry-warning">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M12 8v4M12 16h.01" />
-                </svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM13.15 12.4L13.15 6.8A1.15 1.15 0 0 0 12 5.65A1.15 1.15 0 0 0 10.85 6.8L10.85 12.4A1.15 1.15 0 0 0 12 13.55A1.15 1.15 0 0 0 13.15 12.4ZM13.15 16.7L13.15 16.6A1.15 1.15 0 0 0 12 15.45A1.15 1.15 0 0 0 10.85 16.6L10.85 16.7A1.15 1.15 0 0 0 12 17.85A1.15 1.15 0 0 0 13.15 16.7Z"/></svg>
                 <span>Your subscription expires in <%= subscription.daysUntilExpiry %> days. Request another plan now to avoid access being locked.</span>
               </div>
             <% } %>
 
             <div style="margin-top: 20px;">
               <a href="/plans" class="btn btn-secondary">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-                </svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="16" height="16"><path fill-rule="evenodd" d="M20.3 6.07L12.7 2.07A1.5 1.5 0 0 0 11.3 2.07L3.7 6.07A1.5 1.5 0 0 0 2.9 7.4L2.9 16.6A1.5 1.5 0 0 0 3.7 17.93L11.3 21.93A1.5 1.5 0 0 0 12.7 21.93L20.3 17.93A1.5 1.5 0 0 0 21.1 16.6L21.1 7.4A1.5 1.5 0 0 0 20.3 6.07ZM12 10.98L5.03 7.21A.9 .9 0 0 0 3.81 7.57A.9 .9 0 0 0 3.74 8.26A.9 .9 0 0 0 4.17 8.79L11.1 12.54L11.1 21A.9 .9 0 0 0 12 21.9A.9 .9 0 0 0 12.9 21L12.9 12.54L19.83 8.79A.9 .9 0 0 0 20.26 8.26A.9 .9 0 0 0 20.19 7.57A.9 .9 0 0 0 18.97 7.21L12 10.98Z"/></svg>
                 View All Plans
               </a>
             </div>
           <% } else { %>
             <div class="no-subscription">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-              </svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M20.3 6.07L12.7 2.07A1.5 1.5 0 0 0 11.3 2.07L3.7 6.07A1.5 1.5 0 0 0 2.9 7.4L2.9 16.6A1.5 1.5 0 0 0 3.7 17.93L11.3 21.93A1.5 1.5 0 0 0 12.7 21.93L20.3 17.93A1.5 1.5 0 0 0 21.1 16.6L21.1 7.4A1.5 1.5 0 0 0 20.3 6.07ZM12 10.98L5.03 7.21A.9 .9 0 0 0 3.81 7.57A.9 .9 0 0 0 3.74 8.26A.9 .9 0 0 0 4.17 8.79L11.1 12.54L11.1 21A.9 .9 0 0 0 12 21.9A.9 .9 0 0 0 12.9 21L12.9 12.54L19.83 8.79A.9 .9 0 0 0 20.26 8.26A.9 .9 0 0 0 20.19 7.57A.9 .9 0 0 0 18.97 7.21L12 10.98Z"/></svg>
               <h3>No Active Subscription</h3>
               <p>Request a plan to restore access to the IDP apps for this organization.</p>
               <a href="/plans" class="btn btn-primary">Request a Plan</a>
@@ -468,71 +451,71 @@
           <% if (features) { %>
             <ul class="features-list">
               <li>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: <%= features.recruiter ? '#22c55e' : 'var(--muted)' %>">
+                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor" style="color: <%= features.recruiter ? '#22c55e' : 'var(--muted)' %>">
                   <% if (features.recruiter) { %>
-                    <path d="M20 6L9 17l-5-5" />
+                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
                   <% } else { %>
-                    <path d="M18 6L6 18M6 6l12 12" />
+                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
                   <% } %>
                 </svg>
                 <span style="color: <%= features.recruiter ? 'var(--text)' : 'var(--muted)' %>">Recruiter (SmartHR)</span>
               </li>
               <li>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: <%= features.leaveManagement ? '#22c55e' : 'var(--muted)' %>">
+                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor" style="color: <%= features.leaveManagement ? '#22c55e' : 'var(--muted)' %>">
                   <% if (features.leaveManagement) { %>
-                    <path d="M20 6L9 17l-5-5" />
+                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
                   <% } else { %>
-                    <path d="M18 6L6 18M6 6l12 12" />
+                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
                   <% } %>
                 </svg>
                 <span style="color: <%= features.leaveManagement ? 'var(--text)' : 'var(--muted)' %>">Leave Management</span>
               </li>
               <li>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: <%= features.payrollManagement ? '#22c55e' : 'var(--muted)' %>">
+                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor" style="color: <%= features.payrollManagement ? '#22c55e' : 'var(--muted)' %>">
                   <% if (features.payrollManagement) { %>
-                    <path d="M20 6L9 17l-5-5" />
+                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
                   <% } else { %>
-                    <path d="M18 6L6 18M6 6l12 12" />
+                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
                   <% } %>
                 </svg>
                 <span style="color: <%= features.payrollManagement ? 'var(--text)' : 'var(--muted)' %>">Payroll Management</span>
               </li>
               <li>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: <%= features.performanceManagement ? '#22c55e' : 'var(--muted)' %>">
+                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor" style="color: <%= features.performanceManagement ? '#22c55e' : 'var(--muted)' %>">
                   <% if (features.performanceManagement) { %>
-                    <path d="M20 6L9 17l-5-5" />
+                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
                   <% } else { %>
-                    <path d="M18 6L6 18M6 6l12 12" />
+                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
                   <% } %>
                 </svg>
                 <span style="color: <%= features.performanceManagement ? 'var(--text)' : 'var(--muted)' %>">Performance Management</span>
               </li>
               <li>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: <%= features.outlineDocs ? '#22c55e' : 'var(--muted)' %>">
+                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor" style="color: <%= features.outlineDocs ? '#22c55e' : 'var(--muted)' %>">
                   <% if (features.outlineDocs) { %>
-                    <path d="M20 6L9 17l-5-5" />
+                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
                   <% } else { %>
-                    <path d="M18 6L6 18M6 6l12 12" />
+                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
                   <% } %>
                 </svg>
                 <span style="color: <%= features.outlineDocs ? 'var(--text)' : 'var(--muted)' %>">Outline Docs</span>
               </li>
               <li>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: <%= features.aiChat ? '#22c55e' : 'var(--muted)' %>">
+                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor" style="color: <%= features.aiChat ? '#22c55e' : 'var(--muted)' %>">
                   <% if (features.aiChat) { %>
-                    <path d="M20 6L9 17l-5-5" />
+                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
                   <% } else { %>
-                    <path d="M18 6L6 18M6 6l12 12" />
+                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
                   <% } %>
                 </svg>
                 <span style="color: <%= features.aiChat ? 'var(--text)' : 'var(--muted)' %>">AI Chat Assistant</span>
               </li>
               <li>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: <%= features.lms ? '#22c55e' : 'var(--muted)' %>">
+                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor" style="color: <%= features.lms ? '#22c55e' : 'var(--muted)' %>">
                   <% if (features.lms) { %>
-                    <path d="M20 6L9 17l-5-5" />
+                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
                   <% } else { %>
-                    <path d="M18 6L6 18M6 6l12 12" />
+                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
                   <% } %>
                 </svg>
                 <span style="color: <%= features.lms ? 'var(--text)' : 'var(--muted)' %>">Learning Management</span>

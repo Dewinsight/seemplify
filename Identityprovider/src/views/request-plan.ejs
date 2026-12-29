@@ -320,9 +320,7 @@
 
   <div class="request-container">
     <a href="/plans" class="back-link">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M19 12H5M12 19l-7-7 7-7" />
-      </svg>
+      <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="16" height="16"><path fill-rule="evenodd" d="M6.98 10.85L11.41 6.41A1.15 1.15 0 0 0 11.41 4.79A1.15 1.15 0 0 0 9.79 4.79L3.39 11.19A1.15 1.15 0 0 0 3.39 12.81L9.79 19.21A1.15 1.15 0 0 0 10.6 19.55A1.15 1.15 0 0 0 11.41 19.21A1.15 1.15 0 0 0 11.41 17.59L6.98 13.15L20 13.15A1.15 1.15 0 0 0 21.15 12A1.15 1.15 0 0 0 20 10.85L6.98 10.85Z"/></svg>
       Back to Plans
     </a>
 
@@ -333,20 +331,14 @@
 
     <% if (typeof error !== 'undefined' && error) { %>
       <div class="alert alert-error">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="10" />
-          <path d="M15 9l-6 6M9 9l6 6" />
-        </svg>
+        <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM12 10.52L9.54 8.06A1.05 1.05 0 0 0 8.06 8.06A1.05 1.05 0 0 0 8.06 9.54L10.52 12L8.06 14.46A1.05 1.05 0 0 0 8.06 15.94A1.05 1.05 0 0 0 9.54 15.94L12 13.48L14.46 15.94A1.05 1.05 0 0 0 15.94 15.94A1.05 1.05 0 0 0 15.94 14.46L13.48 12L15.94 9.54A1.05 1.05 0 0 0 15.94 8.06A1.05 1.05 0 0 0 14.46 8.06L12 10.52Z"/></svg>
         <span><%= error %></span>
       </div>
     <% } %>
 
     <% if (hasPendingRequest) { %>
       <div class="alert alert-warning">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="10" />
-          <path d="M12 8v4M12 16h.01" />
-        </svg>
+        <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM13.15 12.4L13.15 6.8A1.15 1.15 0 0 0 12 5.65A1.15 1.15 0 0 0 10.85 6.8L10.85 12.4A1.15 1.15 0 0 0 12 13.55A1.15 1.15 0 0 0 13.15 12.4ZM13.15 16.7L13.15 16.6A1.15 1.15 0 0 0 12 15.45A1.15 1.15 0 0 0 10.85 16.6L10.85 16.7A1.15 1.15 0 0 0 12 17.85A1.15 1.15 0 0 0 13.15 16.7Z"/></svg>
         <span>You already have a pending subscription request. Please wait for it to be processed or cancel it before requesting a new plan.</span>
       </div>
     <% } %>
@@ -421,57 +413,43 @@
         <ul class="plan-summary-features">
           <% if (plan.features.recruiter) { %>
             <li>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M20 6L9 17l-5-5" />
-              </svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
               Recruiter (SmartHR)
             </li>
           <% } %>
           <% if (plan.features.leaveManagement) { %>
             <li>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M20 6L9 17l-5-5" />
-              </svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
               Leave Management
             </li>
           <% } %>
           <% if (plan.features.payrollManagement) { %>
             <li>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M20 6L9 17l-5-5" />
-              </svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
               Payroll Management
             </li>
           <% } %>
           <% if (plan.features.performanceManagement) { %>
             <li>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M20 6L9 17l-5-5" />
-              </svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
               Performance Management
             </li>
           <% } %>
           <% if (plan.features.outlineDocs) { %>
             <li>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M20 6L9 17l-5-5" />
-              </svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
               Outline Docs
             </li>
           <% } %>
           <% if (plan.features.aiChat) { %>
             <li>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M20 6L9 17l-5-5" />
-              </svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
               AI Chat Assistant
             </li>
           <% } %>
           <% if (plan.features.lms) { %>
             <li>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M20 6L9 17l-5-5" />
-              </svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
               Learning Management
             </li>
           <% } %>

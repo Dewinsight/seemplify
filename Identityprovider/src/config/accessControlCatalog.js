@@ -6,7 +6,7 @@
  * responsible for resource-level checks such as "is this a direct report?".
  */
 
-export const ACCESS_CONTROL_SCHEMA_VERSION = 7
+export const ACCESS_CONTROL_SCHEMA_VERSION = 10
 
 const permission = (id, label, scope, description = '', options = {}) => ({
   id,
@@ -17,11 +17,23 @@ const permission = (id, label, scope, description = '', options = {}) => ({
   delegable: options.delegable === true || (options.delegable !== false && scope !== 'platform')
 })
 
+// Whether someone can open an app at all is itself a permission, held by a
+// role or given to one person. Without it, everything else held in that app is
+// switched off (see resolveOrganizationAuthorization).
+export const OPEN_APP_PERMISSION = 'app.open'
+// People Transitions lives inside Recruiter but is opened separately, so staff
+// can sign documents and finish tasks without seeing jobs or candidates.
+export const OPEN_PEOPLE_TRANSITIONS_PERMISSION = 'people_transitions.open'
+
 const product = (appId, name, permissions, options = {}) => ({
   appId,
   name,
   category: options.category || 'product',
-  permissions
+  permissions: appId === 'identity' ? permissions : [
+    permission(OPEN_APP_PERMISSION, `Open ${name}`, 'self', options.openDescription ||
+      `Shows ${name} and lets people sign in to it. When this is off, every other ${name} permission is off too.`),
+    ...permissions
+  ]
 })
 
 export const PRODUCT_PERMISSION_CATALOG = Object.freeze([
@@ -55,6 +67,8 @@ export const PRODUCT_PERMISSION_CATALOG = Object.freeze([
   ], { category: 'platform' }),
 
   product('smarthr', 'Recruiter', [
+    permission(OPEN_PEOPLE_TRANSITIONS_PERMISSION, 'Open People Transitions', 'self',
+      'Shows People Transitions, where people sign documents and finish onboarding or exit tasks.'),
     permission('view_jobs', 'View jobs', 'organization'),
     permission('manage_jobs', 'Create and manage jobs', 'organization'),
     permission('view_candidates', 'View candidates', 'organization'),
@@ -62,11 +76,20 @@ export const PRODUCT_PERMISSION_CATALOG = Object.freeze([
     permission('manage_interviews', 'Schedule and manage interviews', 'organization'),
     permission('submit_interview_feedback', 'Submit interview feedback', 'self'),
     permission('view_analytics', 'View recruitment analytics', 'organization'),
+    permission('request_hire', 'Submit hiring requests', 'team'),
+    permission('view_hiring_requests', 'View all hiring requests', 'organization'),
+    permission('review_hiring_requests', 'Approve or reject hiring requests', 'organization'),
+    permission('manage_hiring_form', 'Configure the hiring request form and approval steps', 'organization'),
+    permission('request_employee_changes', 'Propose promotions and transfers for direct reports', 'reports'),
+    permission('manage_people_transitions', 'Manage onboarding, promotions, transfers, exits and retirements', 'organization', '', { sensitive: true }),
     permission('manage_users', 'Manage recruiter users', 'organization'),
     permission('manage_settings', 'Manage recruiter settings', 'organization'),
     permission('manage_billing', 'Manage recruiter billing', 'organization', '', { sensitive: true }),
     permission('manage_licenses', 'Manage recruiter licences and credits', 'organization', '', { sensitive: true })
-  ], { category: 'hr' }),
+  ], {
+    category: 'hr',
+    openDescription: 'Shows Recruiter: jobs, candidates and interviews. People Transitions and hiring requests have their own permissions.'
+  }),
 
   product('leave-management', 'Leave Management', [
     permission('view_own_leaves', 'View own leave', 'self'),
@@ -168,7 +191,13 @@ export const PRODUCT_PERMISSION_CATALOG = Object.freeze([
     permission('competency.report.cohort', 'View competency cohort reports in assigned scope', 'reports'),
     permission('competency.audit.view', 'Inspect competency assessment audit history', 'organization'),
     permission('competency.ai.use', 'Use personal AI for permitted assessment evidence', 'reports'),
-    permission('competency.retention.manage', 'Manage assessment evidence retention', 'organization')
+    permission('competency.retention.manage', 'Manage assessment evidence retention', 'organization'),
+    permission('scorecard:view:own', 'View own balanced scorecard', 'self'),
+    permission('scorecard:update:own', 'Record progress on own balanced scorecard', 'self'),
+    permission('scorecard:view:team', 'View balanced scorecards of managed people and teams', 'reports'),
+    permission('scorecard:manage:team', 'Create and score balanced scorecards of managed people and teams', 'reports'),
+    permission('scorecard:view:all', 'View every balanced scorecard and consolidated reports', 'organization'),
+    permission('scorecard:manage:all', 'Manage every balanced scorecard, template and period', 'organization')
   ], { category: 'hr' }),
 
   product('payroll-management', 'Payroll', [
@@ -456,6 +485,26 @@ export const PRODUCT_PERMISSION_CATALOG = Object.freeze([
   ], { category: 'governance' })
 ])
 
+// The parts of an app that open separately, and what each one switches on.
+// Hiring requests belong to neither part of Recruiter, so a manager can ask to
+// fill a role without seeing candidates.
+const RECRUITER_TRANSITION_PERMISSIONS = Object.freeze(['request_employee_changes', 'manage_people_transitions'])
+const RECRUITER_HIRING_REQUEST_PERMISSIONS = Object.freeze([
+  'request_hire', 'view_hiring_requests', 'review_hiring_requests', 'manage_hiring_form'
+])
+export function getAppAreas(appId) {
+  if (appId === 'identity') return []
+  const others = (PRODUCT_PERMISSION_CATALOG.find((entry) => entry.appId === appId)?.permissions || [])
+    .map((entry) => entry.id)
+    .filter((id) => id !== OPEN_APP_PERMISSION && id !== OPEN_PEOPLE_TRANSITIONS_PERMISSION)
+  if (appId !== 'smarthr') return [{ open: OPEN_APP_PERMISSION, controls: others }]
+  const elsewhere = new Set([...RECRUITER_TRANSITION_PERMISSIONS, ...RECRUITER_HIRING_REQUEST_PERMISSIONS])
+  return [
+    { open: OPEN_APP_PERMISSION, controls: others.filter((id) => !elsewhere.has(id)) },
+    { open: OPEN_PEOPLE_TRANSITIONS_PERMISSION, controls: [...RECRUITER_TRANSITION_PERMISSIONS] }
+  ]
+}
+
 // Built-in organization roles receive every organization-delegable permission,
 // never platform-only controls. A global IdP super administrator can still
 // create a deliberate global role containing platform permissions.
@@ -477,6 +526,7 @@ const allExcept = (appId, excludedPermissions = []) => {
 // available. Manager/team/department capabilities are added by their own roles.
 // New Performance catalogue entries must be reviewed before reaching staff.
 const performanceMemberPermissions = new Set([
+  OPEN_APP_PERMISSION,
   'okr:view:own', 'okr:create:own', 'okr:edit:own', 'okr:submit:own',
   'okr:acknowledge:own', 'okr:request_change:own', 'okr:checkin:own', 'okr:align',
   'okr:view:organization', 'goal:create:self', 'goal_period:view',
@@ -484,7 +534,8 @@ const performanceMemberPermissions = new Set([
   'feedback:view:received', 'feedback:view:sent', 'feedback:send', 'feedback:request',
   'support_plan:view:own', 'recognition:create', 'analytics:view:own', 'team:view:own',
   'competency.assessment.view', 'competency.evidence.view',
-  'competency.evidence.create', 'competency.report.view'
+  'competency.evidence.create', 'competency.report.view',
+  'scorecard:view:own', 'scorecard:update:own'
 ])
 
 // Schema v7: ordinary members held every Leave permission, so any staff member
@@ -496,6 +547,57 @@ export const LEAVE_MEMBER_RESTRICTED_PERMISSIONS = Object.freeze([
   'manage_leaves', 'manage_policies', 'view_analytics'
 ])
 
+// Schema v8: Time & Attendance management is not part of ordinary membership:
+// team attendance, timesheet approval, corrections, reports and rules belong to
+// the people responsible for them. Managers regain the review
+// permissions through managerGrants (see upgradeTimeMemberRestrictions).
+export const TIME_MEMBER_RESTRICTED_PERMISSIONS = Object.freeze([
+  'management.view', 'team.view', 'timesheets.approve', 'corrections.review',
+  'reports.view', 'policy.view', 'policy.manage', 'access.manage'
+])
+export const TIME_MANAGER_PERMISSIONS = Object.freeze([
+  'management.view', 'team.view', 'timesheets.approve', 'corrections.review'
+])
+
+// Schema v10: what ordinary members no longer hold. Managers regain the ids in
+// V10_MANAGER_PERMISSIONS.
+export const V10_MEMBER_RESTRICTED_PERMISSIONS = Object.freeze({
+  'payroll-management': [
+    'payslip:view:team_summary', 'payslip:view:team_full', 'compensation:view:team_summary',
+    'compensation:view:team_full', 'compensation:manage:own', 'compensation:manage:team',
+    'bonus:request:team', 'bonus:approve:team', 'salary:propose:team', 'overtime:request:team',
+    'report:view:team'
+  ],
+  approver: ['projects.review.coe', 'projects.review.governance', 'projects.review.executive', 'dashboard.review'],
+  'seemplify-learning': ['courses.create', 'courses.manage', 'learners.manage', 'partners.view', 'partners.manage'],
+  lms: all('lms').permissions.filter((id) => ![
+    OPEN_APP_PERMISSION, 'view_courses', 'enroll_courses', 'view_lessons', 'submit_assignments', 'take_quizzes',
+    'view_certificates', 'view_own_progress', 'participate_discussions', 'view_batches', 'view_live_classes',
+    'manage_lms_settings', 'manage_user_roles'
+  ].includes(id)),
+  openwebui: ['knowledge.manage', 'models.manage'],
+  outline: ['collections.manage', 'sharing.manage']
+})
+// A manager asks for pay changes; someone else approves and makes them.
+export const V10_MANAGER_PERMISSIONS = Object.freeze({
+  'payroll-management': [
+    'payslip:view:team_summary', 'payslip:view:team_full', 'compensation:view:team_summary',
+    'compensation:view:team_full', 'bonus:request:team', 'salary:propose:team', 'overtime:request:team',
+    'report:view:team'
+  ],
+  approver: ['projects.review.coe', 'dashboard.review']
+})
+// Recruiting work. Employees keep it on file so that opening Recruiter for one
+// of them is enough; it does nothing while Recruiter is closed.
+export const RECRUITING_PERMISSIONS = Object.freeze([
+  'view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews',
+  'submit_interview_feedback', 'view_analytics'
+])
+
+export const INTERVIEWER_RESTRICTED_PERMISSIONS = Object.freeze(
+  RECRUITING_PERMISSIONS.filter((id) => id !== 'submit_interview_feedback')
+)
+
 // Other products retain their existing non-administrative member policy.
 // Exclusions remove default grants; they are never absolute denies, so an
 // actual manager role or a deliberate custom policy can add permissions.
@@ -506,7 +608,11 @@ export const MEMBER_RESTRICTED_PERMISSION_EXCLUSIONS = Object.freeze({
     'locations.manage', 'invitations.manage', 'notifications.send', 'onboarding.manage',
     'onboarding.assign', 'subscriptions.request', 'audit.read'
   ],
-  smarthr: ['manage_users', 'manage_settings', 'manage_billing', 'manage_licenses'],
+  smarthr: [
+    OPEN_APP_PERMISSION, 'manage_users', 'manage_settings', 'manage_billing', 'manage_licenses',
+    'request_hire', 'view_hiring_requests', 'review_hiring_requests', 'manage_hiring_form',
+    'request_employee_changes', 'manage_people_transitions'
+  ],
   // Leave administration and organization-wide visibility belong to HR,
   // admins and owners. Managers regain the scoped approve_leaves through
   // managerGrants; approve_all_leaves stays HR/admin/owner only.
@@ -518,13 +624,14 @@ export const MEMBER_RESTRICTED_PERMISSION_EXCLUSIONS = Object.freeze({
     'salary:view:all', 'overtime:approve:team', 'payrollrun:view', 'payrollrun:manage',
     'payrollrun:execute', 'payrollrun:approve', 'tax:configure', 'tax:view:all',
     'salarygrade:view', 'salarygrade:manage', 'salarygrade:delete', 'report:view:all',
-    'report:export', 'admin:settings', 'admin:reports'
+    'report:export', 'admin:settings', 'admin:reports',
+    ...V10_MEMBER_RESTRICTED_PERMISSIONS['payroll-management']
   ],
-  'time-attendance': ['policy.manage', 'access.manage'],
-  lms: ['manage_lms_settings', 'manage_user_roles'],
-  'seemplify-learning': ['sales.manage'],
-  openwebui: ['users.manage', 'settings.manage'],
-  outline: ['users.manage', 'settings.manage'],
+  'time-attendance': [...TIME_MEMBER_RESTRICTED_PERMISSIONS],
+  lms: ['manage_lms_settings', 'manage_user_roles', ...V10_MEMBER_RESTRICTED_PERMISSIONS.lms],
+  'seemplify-learning': ['sales.manage', ...V10_MEMBER_RESTRICTED_PERMISSIONS['seemplify-learning']],
+  openwebui: ['users.manage', 'settings.manage', ...V10_MEMBER_RESTRICTED_PERMISSIONS.openwebui],
+  outline: ['users.manage', 'settings.manage', ...V10_MEMBER_RESTRICTED_PERMISSIONS.outline],
   messaging: [
     'messages.manage', 'channels.manage', 'calls.manage', 'files.manage', 'boards.manage',
     'notifications.manage', 'members.manage', 'external_collaboration.manage',
@@ -535,8 +642,11 @@ export const MEMBER_RESTRICTED_PERMISSION_EXCLUSIONS = Object.freeze({
     'posts.moderate', 'channels.manage', 'forums.moderate', 'events.manage',
     'reports.read', 'spaces.manage', 'members.manage', 'settings.manage'
   ],
-  'experience-management': ['audit.read', 'journeys.manage_roles'],
-  approver: ['projects.override', 'scoring.manage', 'rules.manage', 'roles.manage', 'workflow.manage']
+  'experience-management': [OPEN_APP_PERMISSION, 'audit.read', 'journeys.manage_roles'],
+  approver: [
+    'projects.override', 'scoring.manage', 'rules.manage', 'roles.manage', 'workflow.manage',
+    ...V10_MEMBER_RESTRICTED_PERMISSIONS.approver
+  ]
 })
 
 const memberGrants = PRODUCT_PERMISSION_CATALOG.map((entry) => allExcept(
@@ -544,8 +654,16 @@ const memberGrants = PRODUCT_PERMISSION_CATALOG.map((entry) => allExcept(
   MEMBER_RESTRICTED_PERMISSION_EXCLUSIONS[entry.appId] || []
 ))
 
+const recruiterPermissionsWithout = (permissions, removed) => permissions.filter((id) => !removed.includes(id))
+// Team roles add to a person's organization role, so they carry no recruiting
+// work of their own: otherwise an interviewer who leads a team would gain it.
+const managerBaseGrants = memberGrants.map((row) => row.appId === 'smarthr'
+  ? grant('smarthr', recruiterPermissionsWithout(row.permissions, RECRUITING_PERMISSIONS))
+  : row)
+
 const managerGrants = [
   grant('identity', ['teams.manage.assigned', 'notifications.send.assigned']),
+  grant('smarthr', ['request_hire', 'request_employee_changes']),
   grant('leave-management', ['view_team_leaves', 'view_direct_reports_leaves', 'approve_leaves']),
   grant('performance-management', [
     'okr:view:team', 'okr:create:team', 'okr:view:direct_reports', 'okr:review:direct_reports',
@@ -555,16 +673,14 @@ const managerGrants = [
     'manager_practice:view:team', 'talent_review:view:team', 'talent_review:manage:team',
     'analytics:view:team', 'analytics:view:direct_reports', 'team:view:members', 'user:view:direct_reports',
     'competency.cycle.manage', 'competency.assessment.launch', 'competency.assessment.edit', 'competency.assessment.finalise',
-    'competency.evidence.delete', 'competency.report.export', 'competency.report.cohort', 'competency.ai.use'
+    'competency.evidence.delete', 'competency.report.export', 'competency.report.cohort', 'competency.ai.use',
+    'scorecard:view:team', 'scorecard:manage:team'
   ]),
   grant('payroll-management', [
-    'payslip:view:team_summary', 'payslip:view:team_full', 'compensation:view:team_summary',
-    'compensation:view:team_full', 'compensation:manage:own', 'compensation:manage:team',
-    'bonus:request:team', 'bonus:approve:team', 'salary:propose:team', 'overtime:request:team',
-    'payrollrun:view', 'salarygrade:view', 'report:view:team'
+    ...V10_MANAGER_PERMISSIONS['payroll-management'], 'payrollrun:view', 'salarygrade:view'
   ]),
-  grant('time-attendance', ['management.view', 'team.view', 'timesheets.approve', 'corrections.review']),
-  grant('approver', ['projects.review.coe', 'dashboard.review'])
+  grant('time-attendance', [...TIME_MANAGER_PERMISSIONS]),
+  grant('approver', [...V10_MANAGER_PERMISSIONS.approver])
 ]
 
 // HR managers are organization-wide operational administrators. They receive
@@ -585,8 +701,43 @@ const hrManagerGrants = PRODUCT_PERMISSION_CATALOG.map((entry) => allExcept(
   HR_MANAGER_TOP_LEVEL_EXCLUSIONS[entry.appId] || []
 ))
 
+// Schema v9: administering the system is not the same as handling pay. An
+// organization admin keeps their own payslip and the payroll settings (tax
+// setup, employer entities, currencies, approval rules) but no longer reads
+// salaries, payslips, runs or reports, and cannot run payroll, by default.
+// The owner gives that access with the payroll administrator role, or with an
+// organization override of the admin role.
+export const ADMIN_PAYROLL_PERMISSIONS = Object.freeze([
+  OPEN_APP_PERMISSION,
+  'payslip:view:own', 'payslip:download:own', 'compensation:view:own',
+  'tax:configure', 'admin:settings'
+])
+export const PAYROLL_CONFIDENTIAL_PERMISSIONS = Object.freeze(
+  all('payroll-management').permissions.filter((id) => !ADMIN_PAYROLL_PERMISSIONS.includes(id))
+)
+// Prepares and pays; someone else approves. HR managers, the owner and the
+// payroll finance approver hold the approval permission.
+export const PAYROLL_ADMINISTRATOR_ROLE_KEY = 'payroll_administrator'
+export const PAYROLL_ADMINISTRATOR_PERMISSIONS = Object.freeze(
+  all('payroll-management').permissions.filter((id) => id !== 'payrollrun:approve')
+)
+
+// Permissions that first exist in schema v9. A stored policy receives them
+// only for the built-in roles whose defaults contain them.
+export const V9_ADDED_PERMISSIONS = Object.freeze({
+  smarthr: [
+    'request_hire', 'view_hiring_requests', 'review_hiring_requests', 'manage_hiring_form',
+    'request_employee_changes', 'manage_people_transitions'
+  ],
+  'performance-management': [
+    'scorecard:view:own', 'scorecard:update:own', 'scorecard:view:team', 'scorecard:manage:team',
+    'scorecard:view:all', 'scorecard:manage:all'
+  ]
+})
+
 export const PAYROLL_FINANCE_ROLE_KEY = 'payroll_finance'
 export const PAYROLL_FINANCE_PERMISSIONS = Object.freeze([
+  OPEN_APP_PERMISSION,
   'payrollrun:view', 'payrollrun:approve', 'payslip:view:all', 'report:view:all', 'report:export'
 ])
 
@@ -607,10 +758,12 @@ export const DEFAULT_ACCESS_ROLES = Object.freeze([
   {
     key: 'organization_admin',
     name: 'Organization Admin',
-    description: 'Full product administration without ownership transfer or organization deletion.',
+    description: 'Full product administration without ownership transfer, organization deletion or access to salaries and payroll runs.',
     sourceOrganizationRoles: ['admin'],
     sourceTeamRoles: [],
-    grants: PRODUCT_PERMISSION_CATALOG.map((entry) => all(entry.appId)),
+    grants: PRODUCT_PERMISSION_CATALOG.map((entry) => entry.appId === 'payroll-management'
+      ? grant(entry.appId, [...ADMIN_PAYROLL_PERMISSIONS])
+      : all(entry.appId)),
     denies: [grant('identity', ['organization.delete', 'owner.transfer'])],
     locked: true
   },
@@ -627,27 +780,36 @@ export const DEFAULT_ACCESS_ROLES = Object.freeze([
   {
     key: 'recruiter',
     name: 'Recruiter',
-    description: 'Personal Performance work and shared goal references; other products retain non-administrative access.',
+    description: 'All of Recruiter, and their own records in everyday apps.',
     sourceOrganizationRoles: ['recruiter'],
     sourceTeamRoles: [],
-    grants: memberGrants,
+    // Recruiters fill approved requests, so they read them.
+    grants: memberGrants.map((row) => row.appId === 'smarthr'
+      ? grant('smarthr', [OPEN_APP_PERMISSION, ...row.permissions, 'view_hiring_requests'])
+      : row),
     denies: [],
     locked: true
   },
   {
     key: 'interviewer',
     name: 'Interviewer',
-    description: 'Personal Performance work and shared goal references; other products retain non-administrative access.',
+    description: 'The interviews assigned to them in Recruiter, and their own records in everyday apps.',
     sourceOrganizationRoles: ['interviewer'],
     sourceTeamRoles: [],
-    grants: memberGrants,
+    // Interviewers open Recruiter for the interviews they take part in.
+    grants: memberGrants.map((row) => row.appId === 'smarthr'
+      ? grant('smarthr', [
+        OPEN_APP_PERMISSION,
+        ...recruiterPermissionsWithout(row.permissions, INTERVIEWER_RESTRICTED_PERMISSIONS)
+      ])
+      : row),
     denies: [],
     locked: true
   },
   {
     key: 'employee',
     name: 'Employee',
-    description: 'Personal Performance work and shared goal references; other products retain non-administrative access.',
+    description: 'Their own records in everyday apps. Recruiter stays closed unless it is opened for them.',
     sourceOrganizationRoles: ['staff'],
     sourceTeamRoles: [],
     grants: memberGrants,
@@ -660,7 +822,7 @@ export const DEFAULT_ACCESS_ROLES = Object.freeze([
     description: 'Direct-report and team management permissions in addition to employee access.',
     sourceOrganizationRoles: [],
     sourceTeamRoles: ['line_manager'],
-    grants: [...memberGrants, ...managerGrants],
+    grants: [...managerBaseGrants, ...managerGrants],
     denies: [],
     locked: true
   },
@@ -670,7 +832,7 @@ export const DEFAULT_ACCESS_ROLES = Object.freeze([
     description: 'Team-scoped review and coordination permissions in addition to employee access.',
     sourceOrganizationRoles: [],
     sourceTeamRoles: ['team_lead'],
-    grants: [...memberGrants, ...managerGrants],
+    grants: [...managerBaseGrants, ...managerGrants],
     denies: [],
     locked: true
   },
@@ -681,7 +843,7 @@ export const DEFAULT_ACCESS_ROLES = Object.freeze([
     sourceOrganizationRoles: [],
     sourceTeamRoles: ['department_head'],
     grants: [
-      ...memberGrants,
+      ...managerBaseGrants,
       ...managerGrants,
       grant('performance-management', ['okr:view:department', 'goal:assign:department']),
       grant('approver', ['projects.review.coe', 'dashboard.review', 'scoring.manage'])
@@ -700,6 +862,16 @@ export const DEFAULT_ACCESS_ROLES = Object.freeze([
     sourceOrganizationRoles: [],
     sourceTeamRoles: [],
     grants: [grant('payroll-management', PAYROLL_FINANCE_PERMISSIONS)],
+    denies: [],
+    locked: true
+  },
+  {
+    key: PAYROLL_ADMINISTRATOR_ROLE_KEY,
+    name: 'Payroll administrator',
+    description: 'Prepares and pays payroll and manages salaries. Someone else approves each run.',
+    sourceOrganizationRoles: [],
+    sourceTeamRoles: [],
+    grants: [grant('payroll-management', [...PAYROLL_ADMINISTRATOR_PERMISSIONS])],
     denies: [],
     locked: true
   }

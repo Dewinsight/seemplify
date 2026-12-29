@@ -1,3 +1,4 @@
+import { signInPolicy } from '../src/services/signInPolicy.js'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -75,9 +76,10 @@ async function fixture(t, { authorizationFlow = false } = {}) {
       .map(client => ({ ...client, ...(client.client_secret ? { client_secret: 'test-client-secret' } : {}) }))
     productionConfiguration = vm.runInThisContext(`(({ workspaceOidcSessionPolicy,
       workspaceOidcAccountSessionAllowed, MongoAdapter, configuredOidcClients,
-      isProduction, process, console }) => (${source.slice(configStart, configEnd).trim()}))`)({
+      isProduction, process, console, signInPolicy }) => (${source.slice(configStart, configEnd).trim()}))`)({
       workspaceOidcSessionPolicy,
       workspaceOidcAccountSessionAllowed,
+      signInPolicy,
       MongoAdapter: TestAdapter,
       configuredOidcClients: clients,
       isProduction: false,

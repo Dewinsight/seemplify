@@ -6,6 +6,7 @@ import {
   ACCESS_CONTROL_SCHEMA_VERSION,
   DEFAULT_ACCESS_ROLES,
   HR_MANAGER_TOP_LEVEL_EXCLUSIONS,
+  INTERVIEWER_RESTRICTED_PERMISSIONS,
   MEMBER_RESTRICTED_PERMISSION_EXCLUSIONS,
   PAYROLL_FINANCE_PERMISSIONS,
   PAYROLL_FINANCE_ROLE_KEY,
@@ -68,7 +69,13 @@ test('every ordinary organization role receives every non-administrative permiss
       const expected = product.permissions
         .filter((permission) => permission.delegable !== false)
         .map((permission) => permission.id)
-        .filter((permissionId) => !(MEMBER_RESTRICTED_PERMISSION_EXCLUSIONS[product.appId] || []).includes(permissionId))
+        .filter((permissionId) => !(MEMBER_RESTRICTED_PERMISSION_EXCLUSIONS[product.appId] || []).includes(permissionId) ||
+          // Recruiters and interviewers open Recruiter; recruiters also read
+          // hiring requests, because they fill them.
+          (product.appId === 'smarthr' && sourceRole !== 'staff' && permissionId === 'app.open') ||
+          (sourceRole === 'recruiter' && permissionId === 'view_hiring_requests'))
+        .filter((permissionId) => sourceRole !== 'interviewer' || product.appId !== 'smarthr' ||
+          !INTERVIEWER_RESTRICTED_PERMISSIONS.includes(permissionId))
         .sort()
       assert.deepEqual(
         getDefaultRolePermissions(sourceRole, product.appId),
@@ -100,7 +107,8 @@ test('legacy permission helpers use the same all-product role policy', () => {
 
 test('HR manager matches admin across products except explicit top-level controls', () => {
   for (const product of PRODUCT_PERMISSION_CATALOG) {
-    const adminPermissions = getDefaultRolePermissions('admin', product.appId)
+    // Payroll is the deliberate exception (schema v9): admins hold settings, HR holds pay.
+    const adminPermissions = getDefaultRolePermissions(product.appId === 'payroll-management' ? 'owner' : 'admin', product.appId)
     const expectedHrPermissions = adminPermissions.filter((permissionId) => (
       !(HR_MANAGER_TOP_LEVEL_EXCLUSIONS[product.appId] || []).includes(permissionId)
     ))
@@ -135,7 +143,7 @@ test('HR manager matches admin across products except explicit top-level control
 })
 
 test('schema version seven preserves locked role baselines without replacing custom roles', () => {
-  assert.equal(ACCESS_CONTROL_SCHEMA_VERSION, 7)
+  assert.equal(ACCESS_CONTROL_SCHEMA_VERSION, 10)
   const customRole = {
     key: 'project_coordinator', name: 'Project Coordinator', locked: false,
     sourceOrganizationRoles: [], sourceTeamRoles: [],
@@ -175,7 +183,8 @@ test('Performance staff defaults match the product employee policy without team 
   const expected = rows.filter(([, , roles]) => roles.includes("'employee'")).map(([, id]) => id).sort()
   assert.ok(expected.length > 20)
   for (const role of ['staff', 'recruiter', 'interviewer']) {
-    assert.deepEqual(getDefaultRolePermissions(role, 'performance-management'), expected, role)
+    // Opening the app is Identity's own permission; Performance does not list it.
+    assert.deepEqual(getDefaultRolePermissions(role, 'performance-management').filter((id) => id !== 'app.open'), expected, role)
   }
   for (const id of ['goal:assign:organization', 'goal:assign:all', 'okr:edit:all', 'okr:decide:all',
     'review:view:all', 'feedback:view:all', 'review:calibrate', 'succession:manage',
@@ -193,7 +202,7 @@ test('Performance manager defaults add scoped management without HR-only actions
   const rolesByPermission = new Map([...definitions.matchAll(/^\s*'([^']+)'\s*:\s*\[([^\]]+)\]/gm)].map(([, id, roles]) => [id, roles]))
   for (const role of ['line_manager', 'team_lead']) {
     const permissions = getDefaultRolePermissions(role, 'performance-management')
-    for (const id of permissions) {
+    for (const id of permissions.filter((id) => id !== 'app.open')) {
       assert.match(rolesByPermission.get(id) || '', /'employee'|'line_manager'|'team_lead'/, `${role} received HR-only ${id}`)
     }
     for (const id of ['review:conduct:direct_reports', 'okr:assign:direct_reports', 'team:view:members',
@@ -408,12 +417,12 @@ test('effective authorization applies roles, direct exceptions, app assignment, 
     policy
   })
 
-  assert.deepEqual(Object.keys(authorization.permissionsByApp).sort(), ['identity', 'smarthr'])
+  assert.deepEqual(Object.keys(authorization.permissionsByApp).filter((appId) => authorization.permissionsByApp[appId].length).sort(), ['community', 'identity', 'smarthr'])
   assert.ok(authorization.roleKeys.includes('employee'))
   assert.ok(authorization.roleKeys.includes('recruiter'))
   assert.ok(!authorization.permissionsByApp.smarthr.includes('view_jobs'))
   assert.ok(!authorization.permissionsByApp.smarthr.includes('manage_settings'))
-  assert.ok(!Object.prototype.hasOwnProperty.call(authorization.permissionsByApp, 'lms'))
+  assert.deepEqual(authorization.permissionsByApp.lms, [])
 })
 
 test('assigned products retain an authoritative permission list after explicit denies', async () => {
@@ -435,9 +444,11 @@ test('assigned products retain an authoritative permission list after explicit d
     policy
   })
   assert.deepEqual(authorization.permissionsByApp.smarthr, [
+    'app.open',
     'manage_candidates',
     'manage_interviews',
     'manage_jobs',
+    'people_transitions.open',
     'submit_interview_feedback',
     'view_analytics',
     'view_candidates'
@@ -525,7 +536,7 @@ test('the Payroll finance approver preset grants exactly the run review and repo
   assert.deepEqual(role.denies, [])
   assert.deepEqual(role.grants, [{
     appId: 'payroll-management',
-    permissions: ['payrollrun:view', 'payrollrun:approve', 'payslip:view:all', 'report:view:all', 'report:export']
+    permissions: ['app.open', 'payrollrun:view', 'payrollrun:approve', 'payslip:view:all', 'report:view:all', 'report:export']
   }])
   assert.deepEqual([...PAYROLL_FINANCE_PERMISSIONS].sort(), [...role.grants[0].permissions].sort())
   for (const permissionId of role.grants[0].permissions) {
@@ -599,7 +610,7 @@ test('a staff member with the finance preset: role claim payroll_finance, approv
 
 test('the finance preset follows payroll product access and member denies', async () => {
   const noPayroll = await financeAuthorization({ appAccess: { mode: 'selected', appIds: ['smarthr'] } })
-  assert.ok(!Object.prototype.hasOwnProperty.call(noPayroll.permissionsByApp, 'payroll-management'))
+  assert.deepEqual(noPayroll.permissionsByApp['payroll-management'], [])
   const denied = await financeAuthorization({ denies: [{ appId: 'payroll-management', permissions: ['payrollrun:approve'] }] })
   assert.ok(denied.roleKeys.includes(PAYROLL_FINANCE_ROLE_KEY)) // the key stays; payroll also requires payrollrun:approve
   assert.ok(!denied.permissionsByApp['payroll-management'].includes('payrollrun:approve'))

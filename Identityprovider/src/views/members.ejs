@@ -1127,7 +1127,7 @@
               <span id="member-teams-<%= member.id %>"><%= member.teamNames?.length ? member.teamNames.join(', ') : 'No team' %></span>
             </div>
             <div class="member-record__summary-value member-record__location" id="member-branch-<%= member.id %>"><%= member.branchName || 'Unassigned' %></div>
-            <span class="member-record__manage">Manage <svg class="member-record__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+            <span class="member-record__manage">Manage <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph member-record__chevron" aria-hidden="true"><path fill-rule="evenodd" d="M16.21 11.19L10.01 4.99A1.15 1.15 0 0 0 9.2 4.65A1.15 1.15 0 0 0 8.39 4.99A1.15 1.15 0 0 0 8.39 6.61L13.77 12L8.39 17.39A1.15 1.15 0 0 0 8.39 19.01A1.15 1.15 0 0 0 9.2 19.35A1.15 1.15 0 0 0 10.01 19.01L16.21 12.81A1.15 1.15 0 0 0 16.21 11.19Z"/></svg></span>
           </summary>
 
           <div class="member-record__body">
@@ -1188,11 +1188,11 @@
             <div style="margin-bottom: 8px;">
               <% if (canManageAppAccess) { %>
                 <select class="role-select" onchange="toggleMemberAppMode('<%= member.id %>', this.value)">
-                  <option value="all" <%= member.appAccess?.mode !== 'selected' ? 'selected' : '' %>>All apps</option>
+                  <option value="all" <%= member.appAccess?.mode !== 'selected' ? 'selected' : '' %>>Apps for their role</option>
                   <option value="selected" <%= member.appAccess?.mode === 'selected' ? 'selected' : '' %>>Selected apps only</option>
                 </select>
               <% } else { %>
-                <strong><%= member.appAccessLabel || 'All apps' %></strong>
+                <strong><%= member.appAccessLabel || 'Apps for their role' %></strong>
               <% } %>
             </div>
             <% if (canManageAppAccess) { %>
@@ -1215,6 +1215,7 @@
             <% } else if (member.appAccessAppNames?.length) { %>
               <div><%= member.appAccessAppNames.join(', ') %></div>
             <% } %>
+            <div style="margin-top: 8px; font-size: 13px; color: var(--muted);">Open to them now: <%= member.openAppNames?.length ? member.openAppNames.join(', ') : 'none' %></div>
           </div>
 
           <% if (canRemoveMembers && member.id.toString() !== user._id.toString()) { %>
@@ -1747,10 +1748,7 @@
 
           <div class="team-members-toolbar">
             <label class="team-member-search">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <circle cx="11" cy="11" r="7"></circle>
-                <path d="m20 20-3.5-3.5"></path>
-              </svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M2.75 10.6Q2.75 7.35 5.05 5.05Q7.35 2.75 10.6 2.75Q13.85 2.75 16.15 5.05Q18.45 7.35 18.45 10.6Q18.45 13.13 17.06 15.08L21.19 19.21A1.4 1.4 0 0 1 21.19 21.19A1.4 1.4 0 0 1 19.21 21.19L15.08 17.06Q13.13 18.45 10.6 18.45Q7.35 18.45 5.05 16.15Q2.75 13.85 2.75 10.6ZM5.25 10.6Q5.25 12.82 6.82 14.38Q8.38 15.95 10.6 15.95Q12.82 15.95 14.38 14.38Q15.95 12.82 15.95 10.6Q15.95 8.38 14.38 6.82Q12.82 5.25 10.6 5.25Q8.38 5.25 6.82 6.82Q5.25 8.38 5.25 10.6Z"/></svg>
               <input type="search" placeholder="Search by name, email, or employee ID" aria-label="Search team members" oninput="filterTeamMemberRows(this.value)">
             </label>
             <button id="teamMemberAddToggle" class="btn btn-primary team-member-add-toggle" type="button" aria-expanded="false" onclick="toggleTeamMemberAddPanel()" style="${canManageTeamsClient ? '' : 'display:none'}">+ Add member</button>

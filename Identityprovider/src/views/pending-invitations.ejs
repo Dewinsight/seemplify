@@ -59,7 +59,7 @@
                               <span>Employee ID: <%= invite.employeeId %></span>
                             <% } %>
                             <span class="role-badge role-admin" style="background: rgba(56, 189, 248, 0.16); color: #38bdf8;">
-                              <%= invite.appAccessLabel || 'All apps' %>
+                              <%= invite.appAccessLabel || 'Apps for their role' %>
                             </span>
                             <span class="status-pending">Pending</span>
                             <span>Invited by <%= invite.invitedBy?.name || invite.invitedBy?.email || 'Unknown' %>

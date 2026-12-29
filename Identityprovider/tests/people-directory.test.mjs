@@ -8,6 +8,8 @@ import {
 import { peopleFixture } from './fixtures/people-fixture.mjs'
 
 const ids = result => result.people.map(person => person.accountId).sort()
+const fullIds = result => result.people.filter(person => person.access === 'full').map(person => person.accountId).sort()
+const EVERYONE = ['dhead', 'emp', 'hr', 'infra', 'lead', 'loner', 'owner', 'seller', 'smgr']
 
 test('HR sees every active member (excluding inactive) across all teams', () => {
   const result = buildPeopleDirectory({ ...peopleFixture(), actorId: 'hr', isHr: true })
@@ -15,32 +17,63 @@ test('HR sees every active member (excluding inactive) across all teams', () => 
   assert.deepEqual(ids(result), ['dhead', 'emp', 'hr', 'infra', 'lead', 'loner', 'owner', 'seller', 'smgr'])
 })
 
-test('a line manager sees self, their team and descendant teams only', () => {
+test('everyone finds every active colleague, and never someone inactive', () => {
+  for (const actorId of ['emp', 'lead', 'dhead', 'loner']) {
+    assert.deepEqual(ids(buildPeopleDirectory({ ...peopleFixture(), actorId })), EVERYONE)
+  }
+})
+
+test('a line manager sees full detail for self, their team and descendant teams only', () => {
   const result = buildPeopleDirectory({ ...peopleFixture(), actorId: 'lead' })
   assert.equal(result.scope, 'managed_teams')
-  assert.deepEqual(ids(result), ['emp', 'infra', 'lead'])
+  assert.deepEqual(fullIds(result), ['emp', 'infra', 'lead'])
 })
 
 test('a team_lead team role carries the same manager scope', () => {
   const fixture = peopleFixture()
   fixture.teams[2].members[0].role = 'team_lead'
-  assert.deepEqual(ids(buildPeopleDirectory({ ...fixture, actorId: 'smgr' })), ['seller', 'smgr'])
+  assert.deepEqual(fullIds(buildPeopleDirectory({ ...fixture, actorId: 'smgr' })), ['seller', 'smgr'])
 })
 
-test('a department head sees every team in their department', () => {
+test('a department head sees full detail for every team in their department', () => {
   const result = buildPeopleDirectory({ ...peopleFixture(), actorId: 'dhead' })
   assert.equal(result.scope, 'managed_teams')
-  assert.deepEqual(ids(result), ['dhead', 'emp', 'infra', 'lead'])
+  assert.deepEqual(fullIds(result), ['dhead', 'emp', 'infra', 'lead'])
 })
 
-test('an employee sees only themselves, even when they lead a team in another organization', () => {
+test('an employee sees full detail only for themselves, even when they lead a team in another organization', () => {
   const result = buildPeopleDirectory({ ...peopleFixture(), actorId: 'emp' })
   assert.equal(result.scope, 'self')
-  assert.deepEqual(ids(result), ['emp'])
+  assert.deepEqual(fullIds(result), ['emp'])
 })
 
-test('an employee cannot widen scope through a query', () => {
-  assert.deepEqual(ids(buildPeopleDirectory({ ...peopleFixture(), actorId: 'emp', q: 'Sam' })), [])
+test('restricted fields are absent for a colleague, and cannot be confirmed by searching', () => {
+  const find = q => buildPeopleDirectory({ ...peopleFixture(), actorId: 'seller', q }).people
+  const [infra] = find('infra@example.test')
+  assert.equal(infra.access, 'basic')
+  for (const field of ['employeeId', 'joinedAt']) assert.ok(!(field in infra), `${field} must be left out`)
+  assert.deepEqual(find('emp-077'), [])
+  const profile = buildPersonProfile({ ...peopleFixture(), actorId: 'seller', memberId: 'emp', recordLinks: () => [{ appId: 'payroll-management' }] })
+  assert.equal(profile.contact.workPhone, '+1 555 0100')
+  assert.ok(!('mobilePhone' in profile.contact))
+  assert.deepEqual(profile.records, [])
+})
+
+test('filters by department and job title, with the choices to offer', () => {
+  const view = options => buildPeopleDirectory({ ...peopleFixture(), actorId: 'emp', ...options })
+  assert.deepEqual(ids(view({ department: 'sales' })), ['seller', 'smgr'])
+  assert.deepEqual(ids(view({ designation: 'Software Engineer' })), ['emp'])
+  assert.deepEqual(ids(view({ department: 'Sales', designation: 'Software Engineer' })), [])
+  assert.ok(view({}).filterOptions.departments.includes('Engineering'))
+  assert.ok(view({}).filterOptions.designations.includes('Software Engineer'))
+})
+
+test('long lists come in pages, and a page past the end shows the last one', () => {
+  const page = number => buildPeopleDirectory({ ...peopleFixture(), actorId: 'emp', page: number, pageSize: 4 })
+  assert.deepEqual([page(1).people.length, page(2).people.length, page(3).people.length, page(1).pages], [4, 4, 1, 3])
+  assert.equal(page(99).page, 3)
+  assert.equal(page('nonsense').page, 1)
+  assert.deepEqual([1, 2, 3].flatMap(number => ids(page(number))).sort(), EVERYONE)
 })
 
 test('non-members and inactive members cannot obtain a directory', () => {
@@ -92,22 +125,23 @@ test('missing fields produce empty values the view replaces with clear empty sta
   assert.ok(!JSON.stringify(profile).includes('undefined'))
 })
 
-test('profile visibility matrix: HR all, manager own team, employee self only', () => {
+test('profile detail matrix: HR all, manager own team, employee self only', () => {
   const view = (actorId, memberId, isHr = false) => {
     try {
-      return buildPersonProfile({ ...peopleFixture(), actorId, isHr, memberId }).accountId
+      return buildPersonProfile({ ...peopleFixture(), actorId, isHr, memberId }).access
     } catch (error) {
       return error.status
     }
   }
-  assert.equal(view('hr', 'seller', true), 'seller')
-  assert.equal(view('lead', 'emp'), 'emp')
-  assert.equal(view('lead', 'infra'), 'infra')
-  assert.equal(view('lead', 'seller'), 403)
-  assert.equal(view('emp', 'emp'), 'emp')
-  assert.equal(view('emp', 'lead'), 403)
-  assert.equal(view('emp', 'seller'), 403)
-  assert.equal(view('seller', 'emp'), 403)
+  assert.equal(view('hr', 'seller', true), 'full')
+  assert.equal(view('lead', 'emp'), 'full')
+  assert.equal(view('lead', 'infra'), 'full')
+  assert.equal(view('lead', 'seller'), 'basic')
+  assert.equal(view('emp', 'emp'), 'full')
+  assert.equal(view('emp', 'lead'), 'basic')
+  assert.equal(view('emp', 'seller'), 'basic')
+  assert.equal(view('seller', 'emp'), 'basic')
+  assert.equal(view('stranger', 'emp'), 403)
   assert.equal(view('hr', 'gone', true), 404)
   assert.equal(view('hr', 'nobody', true), 404)
 })

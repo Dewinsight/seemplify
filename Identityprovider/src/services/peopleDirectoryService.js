@@ -30,6 +30,7 @@ export async function loadPeopleDirectoryContext(orgId, user) {
   return {
     organization,
     teams,
-    isHr: authorizationHasPermission(authorization, 'identity', 'members.manage')
+    isHr: authorizationHasPermission(authorization, 'identity', 'members.manage'),
+    permissionsByApp: authorization?.permissionsByApp || {}
   }
 }

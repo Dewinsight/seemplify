@@ -76,27 +76,27 @@
     }
 
     .role-icon.course_creator {
-      background: linear-gradient(135deg, #10b981 0%, #2dd4bf 50%, #6366f1 100%);
+      background: #10b981;
     }
 
     .role-icon.student {
-      background: linear-gradient(135deg, #06b6d4 0%, #0ea5e9 100%);
+      background: #06b6d4;
     }
 
     .role-icon.moderator {
-      background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+      background: #f59e0b;
     }
 
     .role-icon.batch_evaluator {
-      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+      background: #10b981;
     }
 
     .role-icon.course_evaluator {
-      background: linear-gradient(135deg, #ec4899 0%, #db2777 100%);
+      background: #ec4899;
     }
 
     .role-icon.administrator {
-      background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+      background: #dc2626;
     }
 
     .role-card h3 {
@@ -213,7 +213,7 @@
     .success-icon {
       width: 80px;
       height: 80px;
-      background: linear-gradient(135deg, #10b981 0%, #2dd4bf 50%, #6366f1 100%);
+      background: #10b981;
       border-radius: 50%;
       display: flex;
       align-items: center;
@@ -235,7 +235,7 @@
     .pending-icon {
       width: 80px;
       height: 80px;
-      background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+      background: #f59e0b;
       border-radius: 50%;
       display: flex;
       align-items: center;
@@ -288,10 +288,7 @@
       <!-- Pending Request Message -->
       <div class="card pending-message">
         <div class="pending-icon">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10"/>
-            <polyline points="12 6 12 12 16 14"/>
-          </svg>
+          <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM13.05 11.81L13.05 6.8A1.05 1.05 0 0 0 12 5.75A1.05 1.05 0 0 0 10.95 6.8L10.95 12.4A1.05 1.05 0 0 0 11.45 13.3L15.05 15.5A1.05 1.05 0 0 0 16.5 15.15A1.05 1.05 0 0 0 16.62 14.35A1.05 1.05 0 0 0 16.15 13.7L13.05 11.81Z"/></svg>
         </div>
         <h2>Request Pending</h2>
         <p>Your access request is awaiting admin approval.</p>
@@ -423,9 +420,7 @@
       <div id="successMessage" style="display: none;">
         <div class="card success-message">
           <div class="success-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="20 6 9 17 4 12"/>
-            </svg>
+            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
           </div>
           <h2 id="successTitle">Success!</h2>
           <p id="successText">Your role has been assigned.</p>

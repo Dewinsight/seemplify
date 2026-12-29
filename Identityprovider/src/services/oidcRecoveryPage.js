@@ -7,7 +7,14 @@ function escapeHtml(value) {
     .replaceAll("'", '&#039;')
 }
 
-function normalizeReason(error, description) {
+function normalizeReason(error, description, appName) {
+  if (error === 'app_not_assigned') {
+    return {
+      title: `${appName || 'This app'} is not open to you`,
+      message: `Your role does not include ${appName || 'this app'}. If you need it, ask an administrator or HR in your organization to open it for you.`,
+      notAssigned: true
+    }
+  }
   const detail = `${error || ''} ${description || ''}`.toLowerCase()
   if (detail.includes('expired') || detail.includes('sessionnotfound')) {
     return {
@@ -35,10 +42,10 @@ export function renderOidcRecoveryPage({
   requestId,
   statusCode = 400
 } = {}) {
-  const reason = normalizeReason(error, description)
-  const safeAppId = /^[a-z0-9-]+$/i.test(String(appId || '')) ? String(appId) : ''
+  const reason = normalizeReason(error, description, appName)
+  const safeAppId = !reason.notAssigned && /^[a-z0-9-]+$/i.test(String(appId || '')) ? String(appId) : ''
   const retryUrl = safeAppId ? `/launch/${encodeURIComponent(safeAppId)}` : '/'
-  const actionLabel = safeAppId ? `Try ${appName || 'the app'} again` : 'Return to workspace'
+  const actionLabel = safeAppId ? `Try ${appName || 'the app'} again` : (reason.notAssigned ? 'Go to your apps' : 'Return to workspace')
 
   return {
     statusCode,
@@ -76,13 +83,13 @@ export function renderOidcRecoveryPage({
     <div class="recovery__body">
       <img class="recovery__brand" src="/images/seemplifylogo.png" alt="Seemplify">
       <h1>${escapeHtml(reason.title)}</h1>
-      <p>${escapeHtml(reason.message)} No account or attendance data was changed.</p>
+      <p>${escapeHtml(reason.message)}${reason.notAssigned ? '' : ' No account or attendance data was changed.'}</p>
       <div class="recovery__actions">
         <a class="button button--primary" href="${escapeHtml(retryUrl)}">${escapeHtml(actionLabel)}</a>
-        ${safeAppId ? '<a class="button" href="/">Return to workspace</a>' : '<a class="button" href="/login">Sign in</a>'}
+        ${safeAppId ? '<a class="button" href="/">Return to workspace</a>' : (reason.notAssigned ? '' : '<a class="button" href="/login">Sign in</a>')}
       </div>
     </div>
-    <div class="recovery__foot">If this keeps happening, share reference <code>${escapeHtml(requestId || 'not-available')}</code> with support.</div>
+    ${reason.notAssigned ? '' : `<div class="recovery__foot">If this keeps happening, share reference <code>${escapeHtml(requestId || 'not-available')}</code> with support.</div>`}
   </main>
 </body>
 </html>`

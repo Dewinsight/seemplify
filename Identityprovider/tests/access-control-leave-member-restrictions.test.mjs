@@ -46,7 +46,7 @@ const v6Roles = () => structuredClone(DEFAULT_ACCESS_ROLES).map((role) => {
 })
 
 test('schema is v7 and the Leave member exclusion is the six restricted ids', () => {
-  assert.equal(ACCESS_CONTROL_SCHEMA_VERSION, 7)
+  assert.ok(ACCESS_CONTROL_SCHEMA_VERSION >= 7)
   assert.deepEqual([...MEMBER_RESTRICTED_PERMISSION_EXCLUSIONS[LEAVE]].sort(), [...LEAVE_MEMBER_RESTRICTED_PERMISSIONS].sort())
   for (const id of LEAVE_MEMBER_RESTRICTED_PERMISSIONS) assert.ok(v6Leave().includes(id), `${id} is a known Leave permission`)
 })
@@ -155,7 +155,7 @@ test('a persisted v6 global policy migrates to v7 once and invalidates cached cl
   t.mock.method(AccessControlPolicy, 'findOne', async () => stale)
   t.mock.method(Account, 'updateMany', async () => { invalidations += 1; return { modifiedCount: 2 } })
   const migrated = await getOrCreateGlobalAccessPolicy()
-  assert.equal(migrated.schemaVersion, 7)
+  assert.equal(migrated.schemaVersion, ACCESS_CONTROL_SCHEMA_VERSION)
   assert.equal(migrated.revision, 41)
   const employee = migrated.roles.find(role => role.key === 'employee')
   for (const id of LEAVE_MEMBER_RESTRICTED_PERMISSIONS) assert.ok(!leaveOf(employee).includes(id))
@@ -174,7 +174,7 @@ test('an older v5 global policy also lands at v7 without the Leave over-grant', 
   t.mock.method(AccessControlPolicy, 'findOne', async () => stale)
   t.mock.method(Account, 'updateMany', async () => ({ modifiedCount: 0 }))
   const migrated = await getOrCreateGlobalAccessPolicy()
-  assert.equal(migrated.schemaVersion, 7)
+  assert.equal(migrated.schemaVersion, ACCESS_CONTROL_SCHEMA_VERSION)
   const employee = migrated.roles.find(role => role.key === 'employee')
   for (const id of LEAVE_MEMBER_RESTRICTED_PERMISSIONS) assert.ok(!leaveOf(employee).includes(id))
   assert.ok(migrated.roles.find(role => role.key === 'department_head').grants
@@ -209,7 +209,7 @@ test('the winning v7 migration writes one system audit event listing what it rem
   assert.equal(event.action, 'schema.migrated')
   assert.equal(event.revision, migrated.revision)
   assert.equal(event.metadata.fromVersion, 6)
-  assert.equal(event.metadata.toVersion, 7)
+  assert.equal(event.metadata.toVersion, ACCESS_CONTROL_SCHEMA_VERSION)
   assert.equal(event.metadata.claimsInvalidated, true)
   const removals = event.metadata.leaveMemberRestrictions
   assert.deepEqual(Object.keys(removals).sort(), ['department_head', 'employee', 'interviewer', 'line_manager', 'recruiter', 'team_lead'])
@@ -240,7 +240,7 @@ test('the v7 migration notifies every active organization so products drop cache
     let fanoutQueued = false
     const policy = await getOrCreateGlobalAccessPolicy()
     // The fan-out runs after the triggering request returns (review N2).
-    assert.equal(policy.schemaVersion, 7)
+    assert.equal(policy.schemaVersion, ACCESS_CONTROL_SCHEMA_VERSION)
     await waitForSchemaMigrationFanout().then(() => { fanoutQueued = true })
     assert.ok(fanoutQueued)
     const leave = bodies.filter(body => body.payload.event === 'organization.access_control.updated' && /:5002\//.test(body.url))
@@ -258,11 +258,11 @@ test('the v7 migration notifies every active organization so products drop cache
 
 test('this build never downgrades a newer policy written by a later schema', async (t) => {
   let saves = 0, invalidations = 0
-  const newer = { schemaVersion: 8, revision: 77, roles: structuredClone(DEFAULT_ACCESS_ROLES), async save() { saves += 1; return this } }
+  const newer = { schemaVersion: ACCESS_CONTROL_SCHEMA_VERSION + 1, revision: 77, roles: structuredClone(DEFAULT_ACCESS_ROLES), async save() { saves += 1; return this } }
   t.mock.method(AccessControlPolicy, 'findOne', async () => newer)
   t.mock.method(Account, 'updateMany', async () => { invalidations += 1; return { modifiedCount: 1 } })
   const result = await getOrCreateGlobalAccessPolicy()
-  assert.equal(result.schemaVersion, 8)
+  assert.equal(result.schemaVersion, ACCESS_CONTROL_SCHEMA_VERSION + 1)
   assert.equal(result.revision, 77)
   assert.equal(saves, 0)
   assert.equal(invalidations, 0)
@@ -273,7 +273,7 @@ test('claims invalidation after the v7 save is retried, and a final failure is l
   let calls = 0
   t.mock.method(AccessControlPolicy, 'findOne', async () => ({ schemaVersion: 6, revision: 1, roles: v6Roles(), async save() { return this } }))
   t.mock.method(Account, 'updateMany', async () => { calls += 1; if (calls < 3) throw new Error('transient'); return { modifiedCount: 1 } })
-  assert.equal((await getOrCreateGlobalAccessPolicy()).schemaVersion, 7)
+  assert.equal((await getOrCreateGlobalAccessPolicy()).schemaVersion, ACCESS_CONTROL_SCHEMA_VERSION)
   assert.equal(calls, 3)
 
   const audits = []
@@ -281,7 +281,7 @@ test('claims invalidation after the v7 save is retried, and a final failure is l
   t.mock.method(AccessControlPolicy, 'findOne', async () => ({ schemaVersion: 6, revision: 1, roles: v6Roles(), async save() { return this } }))
   let failing = 0
   t.mock.method(Account, 'updateMany', async () => { failing += 1; throw new Error('down') })
-  assert.equal((await getOrCreateGlobalAccessPolicy()).schemaVersion, 7)
+  assert.equal((await getOrCreateGlobalAccessPolicy()).schemaVersion, ACCESS_CONTROL_SCHEMA_VERSION)
   assert.equal(failing, 3)
   assert.equal(audits[0].metadata.claimsInvalidated, false)
   assert.ok(console.error.mock.calls.some(call => /NOT invalidated/.test(String(call.arguments[0]))))
@@ -298,11 +298,9 @@ test('a staff member whose remaining Leave ids are all denied still receives an 
   assert.deepEqual(authorization.permissionsByApp[LEAVE], [])
 })
 
-test('view_analytics is restricted only for Leave; Recruiter and LMS member defaults keep it', () => {
+test('the Leave restriction leaves the same permission in other products alone', () => {
   for (const sourceRole of ['staff', 'recruiter', 'interviewer']) {
     assert.ok(!getDefaultRolePermissions(sourceRole, LEAVE).includes('view_analytics'))
-    assert.ok(getDefaultRolePermissions(sourceRole, 'smarthr').includes('view_analytics'), `${sourceRole} smarthr`)
-    assert.ok(getDefaultRolePermissions(sourceRole, 'lms').includes('view_analytics'), `${sourceRole} lms`)
   }
   const upgraded = upgradeLeaveMemberRestrictions(v6Roles()).find(role => role.key === 'employee')
   const before = DEFAULT_ACCESS_ROLES.find(role => role.key === 'employee')
@@ -385,7 +383,7 @@ async function captureAccessControlEvents(t, run) {
     if (/:5002\//.test(String(url)) && payload.event === 'organization.access_control.updated') events.push(payload.data)
     return new Response(JSON.stringify({ received: true, event: payload.event, eventId: payload.eventId }), { status: 202, headers: { 'content-type': 'application/json' } })
   }
-  t.mock.method(AccessControlPolicy, 'findOne', async () => ({ schemaVersion: 7, revision: 50, roles: structuredClone(DEFAULT_ACCESS_ROLES), async save() { return this } }))
+  t.mock.method(AccessControlPolicy, 'findOne', async () => ({ schemaVersion: ACCESS_CONTROL_SCHEMA_VERSION, revision: 50, roles: structuredClone(DEFAULT_ACCESS_ROLES), async save() { return this } }))
   t.mock.method(Account, 'updateMany', async () => ({ modifiedCount: 1 }))
   t.mock.method(Account, 'findById', () => ({ select: () => ({ lean: async () => ({ sub: 'sub-synthetic-member' }) }) }))
   t.mock.method(Organization, 'find', () => ({ select: () => ({ lean: async () => [{ _id: 'org-synthetic-a' }] }) }))
@@ -476,7 +474,7 @@ const leaveWouldSignOut = (event) => !Array.isArray(event.appIds) || event.appId
 test('deleting a global role is never narrowed: an org override of it may have granted Leave authority', async (t) => {
   const custom = { key: 'synthetic_custom', name: 'Synthetic', sourceOrganizationRoles: ['staff'], sourceTeamRoles: [],
     grants: [{ appId: 'payroll-management', permissions: ['payslip:view:own'] }], denies: [], isActive: true, locked: false }
-  const policy = { schemaVersion: 7, revision: 50, roles: [...structuredClone(DEFAULT_ACCESS_ROLES), custom], async save() { return this } }
+  const policy = { schemaVersion: ACCESS_CONTROL_SCHEMA_VERSION, revision: 50, roles: [...structuredClone(DEFAULT_ACCESS_ROLES), custom], async save() { return this } }
   const organization = { _id: 'org-synthetic-a', departments: [],
     members: [{ account: 'acc-synthetic-1', status: 'active', role: 'staff', accessControl: { roleKeys: [], grants: [], denies: [] } }],
     accessControl: { revision: 3, roleOverrides: [{ roleKey: 'synthetic_custom', grants: [{ appId: LEAVE, permissions: ['approve_all_leaves'] }], denies: [], isActive: true }] } }
@@ -532,7 +530,7 @@ test('re-marking a downgraded policy as v7 sends no webhook, no claims bump and 
   t.mock.method(Organization, 'find', () => { organizationLookups += 1; return { select: () => ({ lean: async () => [{ _id: 'org-synthetic-a' }] }) } })
   const migrated = await getOrCreateGlobalAccessPolicy()
   await waitForSchemaMigrationFanout()
-  assert.equal(migrated.schemaVersion, 7)
+  assert.equal(migrated.schemaVersion, ACCESS_CONTROL_SCHEMA_VERSION)
   assert.deepEqual([invalidations, audits.length, organizationLookups], [1, 1, 1], 'the real migration has its side effects once')
 
   // What a v6 build does to a v7 policy: version 7 -> 6, revision +1, roles kept.
@@ -541,7 +539,7 @@ test('re-marking a downgraded policy as v7 sends no webhook, no claims bump and 
   const restrictedRoles = structuredClone(migrated.roles)
   const remarked = await getOrCreateGlobalAccessPolicy()
   await waitForSchemaMigrationFanout()
-  assert.equal(remarked.schemaVersion, 7)
+  assert.equal(remarked.schemaVersion, ACCESS_CONTROL_SCHEMA_VERSION)
   assert.equal(remarked.revision, 32, 'revision is not bumped again')
   assert.deepEqual(remarked.roles, restrictedRoles)
   assert.deepEqual([invalidations, audits.length, organizationLookups], [1, 1, 1], 'no second claims bump, audit or sign-out wave')

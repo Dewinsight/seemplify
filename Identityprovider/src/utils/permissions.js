@@ -8,6 +8,7 @@
 import { Organization } from '../models/Organization.js'
 import { normalizeAppAccess } from './appAccess.js'
 import {
+  effectiveAppAccess,
   getOrCreateGlobalAccessPolicy,
   resolveOrganizationAuthorization
 } from '../services/accessControlService.js'
@@ -327,7 +328,8 @@ export async function buildOrganizationClaims(account) {
       branchCode: memberBranch?.code || null,
       // Downstream apps use this signed claim to distinguish organization
       // membership from authorization to enter a particular product.
-      appAccess: organizationClaimAppAccess(org, memberEntry),
+      // It lists the apps open to this person after roles and exceptions.
+      appAccess: authorization ? effectiveAppAccess(authorization) : organizationClaimAppAccess(org, memberEntry),
       departmentHeadPermissions: headedDepartments,
       permissions: authorization?.permissionsByApp?.identity || getPermissionsForRole(memberEntry.role || org.role),
       appPermissions: authorization?.permissionsByApp || Object.fromEntries(

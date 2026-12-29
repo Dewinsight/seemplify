@@ -106,7 +106,7 @@ function parseInvitationAppAccess(reqBody = {}, validAppIds = null) {
 function formatAppAccessHtml(appAccess, appNameById = new Map()) {
   const normalized = normalizeAppAccess(appAccess)
   if (normalized.mode !== APP_ACCESS_MODE_SELECTED) {
-    return '<p><strong>App Access:</strong> All apps available to your organization plan</p>'
+    return '<p><strong>App Access:</strong> The apps that come with your role</p>'
   }
 
   const appNames = normalized.appIds.map(appId => appNameById.get(appId) || appId)

@@ -11,6 +11,7 @@ import { buildPeopleRecordLinks } from '../utils/peopleRecordLinks.js'
 //   GET /api/organizations/:orgId/people?q=         -> directory JSON
 //   GET /api/organizations/:orgId/people/:memberId  -> profile JSON
 //
+// Everyone finds every colleague; restricted fields are left out of the answer.
 // Visibility is enforced here, server-side, for every route (see
 // utils/peopleDirectory.js). Dependencies are injected so the HTTP contract
 // is testable without MongoDB; index.js wires the production implementations.
@@ -65,7 +66,7 @@ function sendRateLimited(req, res, _next, limiterOptions) {
   res.status(limiterOptions.statusCode).json({ error: 'Too many requests', retryAfter })
 }
 
-export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, appUrl, rateLimitOptions = {}, preAuthRateLimitOptions = {} }) {
+export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, loadHistory, appUrl, rateLimitOptions = {}, preAuthRateLimitOptions = {} }) {
   const router = express.Router()
   // express-rate-limit's default export, called directly here, so static
   // analysis (CodeQL js/missing-rate-limiting) sees the guards on every route.
@@ -96,7 +97,14 @@ export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, appUrl, 
     const context = await loadContext(req.params.orgId, req.user)
     return {
       context,
-      directory: buildPeopleDirectory({ ...context, actorId: req.user._id, q: req.query.q })
+      directory: buildPeopleDirectory({
+        ...context,
+        actorId: req.user._id,
+        q: req.query.q,
+        department: req.query.department,
+        designation: req.query.designation,
+        page: req.query.page
+      })
     }
   }
   const profileFor = async (req) => {
@@ -105,8 +113,15 @@ export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, appUrl, 
       ...context,
       actorId: req.user._id,
       memberId: req.params.memberId,
-      recordLinks: (person, { scope }) => buildPeopleRecordLinks({ person, scope, appUrl })
+      recordLinks: (person, { scope }) => buildPeopleRecordLinks({ person, scope, appUrl, permissionsByApp: context.permissionsByApp })
     })
+    if (profile.access === 'full') {
+      const history = loadHistory ? await loadHistory(req.params.orgId, profile.accountId) : []
+      // A planned move or departure is HR's to announce.
+      profile.employmentHistory = profile.scope === 'organization'
+        ? history
+        : history.filter(event => event.status !== 'scheduled' && new Date(event.effectiveAt) <= new Date())
+    }
     return { context, profile }
   }
 

@@ -41,6 +41,7 @@ import crypto from 'crypto'
 import { SignJWT, jwtVerify } from 'jose'
 import { emailService } from './services/emailService.js'
 import { issueAttendanceHubToken } from './services/attendanceHubService.js'
+import { markAppNotOpen, signInPolicy } from './services/signInPolicy.js'
 import { renderOidcRecoveryPage } from './services/oidcRecoveryPage.js'
 import { buildInternalLoginRedirect, normalizeInternalReturnTo, renderInternalReturnToInput, serializeForInlineScript } from './utils/authRedirects.js'
 import {
@@ -52,7 +53,7 @@ import {
   normalizeInteractionUid
 } from './utils/oidcInteractionResume.js'
 import { isLegacyIdpOnboardingUiPath } from './utils/legacyUiRedirects.js'
-import { notifyOrgMemberAdded, startWebhookDeliveryWorker } from './services/webhookService.js'
+import { notifyOrgMemberAdded, notifyTeamMemberAdded, notifyTeamMemberRemoved, sendWebhook, startWebhookDeliveryWorker } from './services/webhookService.js'
 import { otpService } from './services/otpService.js'
 import MarketingVisit from './models/MarketingVisit.js'
 import { buildOrganizationClaims } from './utils/permissions.js'
@@ -72,10 +73,10 @@ import {
 import {
   APP_ACCESS_MODE_SELECTED,
   buildValidAppIdSet,
-  memberCanAccessApp,
   normalizeAppAccess
 } from './utils/appAccess.js'
-import { externalProductAccessDecision } from './utils/externalProductAccess.js'
+import { OPEN_APP_PERMISSION } from './config/accessControlCatalog.js'
+import { externalProductAccessDecision, firstPartyAppAccessDecision } from './utils/externalProductAccess.js'
 import { matchesRegisteredUrl } from './utils/registeredUrlMatcher.js'
 import {
   EXTERNAL_HUB_PINNED_APP_IDS,
@@ -108,6 +109,9 @@ import cloudinary, { isCloudinaryConfigured } from './services/cloudinaryService
 import { hydrateMediaConfigurationEnvironment, seedMediaConfigurationFromEnvironment } from './services/mediaPlatformConfigurationService.js'
 import {
   authorizationHasPermission,
+  authorizationOpensApp,
+  effectiveAppAccess,
+  getOrCreateGlobalAccessPolicy,
   resolveOrganizationAuthorization
 } from './services/accessControlService.js'
 import { claimsCacheEnabled } from './utils/claimsCachePolicy.js'
@@ -521,6 +525,28 @@ const initializeSamlIdP = () => {
 
 initializeSamlIdP()
 
+// Tells every product about a promotion or transfer, so their copies of the
+// job title, department and reporting line follow.
+async function announceEmploymentChange({ record, account, employee }) {
+  invalidateClaimsCache(account.sub)
+  const organizationId = String(record.organization)
+  const moved = record.before?.teamId !== record.after?.teamId
+  await sendWebhook('organization.member.updated', {
+    userId: String(account._id), subjectId: String(account._id), idpSubject: account.sub,
+    email: account.email, name: account.profile?.name, organizationId, organization: { id: organizationId },
+    role: employee.role, employeeId: employee.employeeId, designation: employee.designation,
+    departmentId: employee.departmentId, managerId: employee.managerId,
+    effectiveAt: record.effectiveAt, transitionId: record.source?.transitionId, idempotencyKey: record.idempotencyKey
+  })
+  if (!moved) return
+  if (record.after?.teamId) {
+    await notifyTeamMemberAdded(account.sub, record.after.teamId, { id: record.after.teamId, name: record.after.teamName, role: 'member' }, organizationId)
+  }
+  if (record.before?.teamId && !employee.teams.some(team => team.id === record.before.teamId)) {
+    await notifyTeamMemberRemoved(account.sub, record.before.teamId, organizationId)
+  }
+}
+
 /**
  * Invalidate claims cache for a specific account
  * Call this when account data changes (org membership, team membership, etc.)
@@ -539,6 +565,9 @@ import invitationsRouter from './routes/invitations.js'
 import membersRouter from './routes/members.js'
 import { createPeopleRouter } from './routes/people.js'
 import { loadPeopleDirectoryContext } from './services/peopleDirectoryService.js'
+import { createInternalEmployeesRouter } from './routes/internalEmployees.js'
+import { employmentHistory, processDueEmploymentChanges } from './services/employeeRecordService.js'
+import { serviceAuth as internalServiceAuth } from './services/internalServiceRequestAuth.js'
 import memberImportsRouter from './routes/memberImports.js'
 import teamsRouter from './routes/teams.js'
 import notificationsRouter from './routes/notifications.js'
@@ -568,12 +597,14 @@ import internalMembershipsRouter from './routes/internalMemberships.js'
 import productAccessControlRouter from './routes/productAccessControl.js'
 import platformIntegrationsRouter from './routes/platformIntegrations.js'
 import { startScheduledMembershipWorker } from './routes/internalMemberships.js'
+import { getProductMark } from './config/productMarks.js'
+import { getActionIcon } from './config/actionIcons.js'
 
 dotenv.config()
 
 // Shared UI theme for IdP pages (marketing-site aesthetic)
 const themeCss = readFileSync(join(__dirname, 'public/css/idp-theme.css'), 'utf-8')
-const seemplifyLogoUrl = 'https://seemplifyai.com/images/seemplifylogo.png'
+const seemplifyLogoUrl = '/images/seemplifylogo.png'
 const seemplifyMarkSvg = `
   <img
     src="${seemplifyLogoUrl}"
@@ -588,14 +619,14 @@ const seemplifyMarkSvg = `
 `
 const seemplifyNavLogoImg = `
   <img
-    src="${seemplifyLogoUrl}"
+    src="/images/seemplify-wordmark.svg"
     alt="Seemplify"
-    width="148"
-    height="62"
+    width="124"
+    height="26"
     loading="eager"
     decoding="async"
     class="seemplify-wordmark seemplify-wordmark--nav"
-    style="display:block;width:auto;max-width:100%;height:51px;"
+    style="display:block;width:auto;max-width:100%;height:26px;"
   />
 `
 
@@ -693,19 +724,19 @@ function getIdpBrand(req) {
           {
             title: 'Centralized Identity',
             desc: 'One secure digital identity for HR, learning, and public service administration.',
-            icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+            icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.42 1.88L19.42 4.48A1.2 1.2 0 0 1 20.2 5.6L20.2 11.4Q20.2 18.43 12.49 21.89A1.2 1.2 0 0 1 11.51 21.89Q3.8 18.43 3.8 11.4L3.8 5.6A1.2 1.2 0 0 1 4.58 4.48L11.58 1.88A1.2 1.2 0 0 1 12.42 1.88Z"/></svg>',
             color: 'green'
           },
           {
             title: 'Transparent Access',
             desc: 'Secure role-based access for all state ministries, departments, and agencies.',
-            icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>',
+            icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.12 2.75A1.1 1.1 0 0 1 13.03 2.3A1.1 1.1 0 0 1 13.8 2.64A1.1 1.1 0 0 1 14.1 3.43L13.93 9.3L18.4 9.3A1.1 1.1 0 0 1 19.08 9.53A1.1 1.1 0 0 1 19.49 10.27A1.1 1.1 0 0 1 19.27 11.08L11.27 21.28A1.1 1.1 0 0 1 10.31 21.7A1.1 1.1 0 0 1 9.3 20.51L9.8 14.5L5.6 14.5A1.1 1.1 0 0 1 4.95 14.28A1.1 1.1 0 0 1 4.51 13.56A1.1 1.1 0 0 1 4.72 12.75L12.12 2.75Z"/></svg>',
             color: 'amber'
           },
           {
             title: 'Accountability',
             desc: 'Audit-ready security and transparency at every step of public service management.',
-            icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg>',
+            icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM10.65 13.89L8.38 11.62A1.1 1.1 0 0 0 7.6 11.3A1.1 1.1 0 0 0 6.82 11.62A1.1 1.1 0 0 0 6.82 13.18L9.92 16.28A1.1 1.1 0 0 0 10.7 16.6A1.1 1.1 0 0 0 11.48 16.28A1.1 1.1 0 0 0 11.53 16.23L17.23 9.73A1.1 1.1 0 0 0 17.5 8.93A1.1 1.1 0 0 0 17.13 8.17A1.1 1.1 0 0 0 15.57 8.27L10.65 13.89Z"/></svg>',
             color: 'teal'
           }
         ]
@@ -726,19 +757,19 @@ function getIdpBrand(req) {
         {
           title: 'Single Sign-On',
           desc: 'One identity for SmartHR, LMS, Chat, AI Assistant, and all connected apps.',
-          icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+          icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.42 1.88L19.42 4.48A1.2 1.2 0 0 1 20.2 5.6L20.2 11.4Q20.2 18.43 12.49 21.89A1.2 1.2 0 0 1 11.51 21.89Q3.8 18.43 3.8 11.4L3.8 5.6A1.2 1.2 0 0 1 4.58 4.48L11.58 1.88A1.2 1.2 0 0 1 12.42 1.88Z"/></svg>',
           color: 'blue'
         },
         {
           title: 'Instant Access',
           desc: 'Adaptive MFA and session continuity for seamless, secure access across your tools.',
-          icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>',
+          icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.12 2.75A1.1 1.1 0 0 1 13.03 2.3A1.1 1.1 0 0 1 13.8 2.64A1.1 1.1 0 0 1 14.1 3.43L13.93 9.3L18.4 9.3A1.1 1.1 0 0 1 19.08 9.53A1.1 1.1 0 0 1 19.49 10.27A1.1 1.1 0 0 1 19.27 11.08L11.27 21.28A1.1 1.1 0 0 1 10.31 21.7A1.1 1.1 0 0 1 9.3 20.51L9.8 14.5L5.6 14.5A1.1 1.1 0 0 1 4.95 14.28A1.1 1.1 0 0 1 4.51 13.56A1.1 1.1 0 0 1 4.72 12.75L12.12 2.75Z"/></svg>',
           color: 'purple'
         },
         {
           title: 'Enterprise Security',
           desc: 'SOC 2 ready with end-to-end encryption, SAML/OIDC, and organization-level controls.',
-          icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg>',
+          icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM10.65 13.89L8.38 11.62A1.1 1.1 0 0 0 7.6 11.3A1.1 1.1 0 0 0 6.82 11.62A1.1 1.1 0 0 0 6.82 13.18L9.92 16.28A1.1 1.1 0 0 0 10.7 16.6A1.1 1.1 0 0 0 11.48 16.28A1.1 1.1 0 0 0 11.53 16.23L17.23 9.73A1.1 1.1 0 0 0 17.5 8.93A1.1 1.1 0 0 0 17.13 8.17A1.1 1.1 0 0 0 15.57 8.27L10.65 13.89Z"/></svg>',
           color: 'accent'
         }
       ]
@@ -971,6 +1002,7 @@ const config = {
     }
   },
   interactions: {
+    policy: signInPolicy,
     url(ctx, interaction) {
       return `/interaction/${interaction.uid}`;
     }
@@ -1056,6 +1088,12 @@ const config = {
         appId: externalProductAccess.appId,
         code: externalProductAccess.code
       })
+      return undefined
+    }
+    const appAccess = firstPartyAppAccessDecision({ clientId: ctx.oidc?.client?.clientId, claims, apps: getHubApps() })
+    if (!appAccess.allowed) {
+      console.warn('OIDC app access denied:', { accountId: acc.sub, appId: appAccess.appId, code: appAccess.code })
+      markAppNotOpen(ctx)
       return undefined
     }
     return {
@@ -1317,6 +1355,22 @@ app.post('/api/internal/webhook-readiness', verifyWebhookReadinessRequest, async
 
 
 // Interaction routes MUST come BEFORE provider.callback()
+async function sendAppNotOpenPage(res, accountSub, clientId) {
+  const account = await Account.findOne({ sub: accountSub })
+    .populate('organizations.organization', 'name departments')
+    .populate('currentOrganization', 'name')
+    .lean()
+  if (!account) return false
+  const decision = firstPartyAppAccessDecision({ clientId, claims: await getCachedClaims(account), apps: getHubApps() })
+  if (decision.allowed) return false
+  const page = renderOidcRecoveryPage({
+    error: 'app_not_assigned', appId: decision.appId, appName: decision.appName, statusCode: 403
+  })
+  res.set('Cache-Control', 'no-store')
+  res.status(page.statusCode).type('html').send(page.html)
+  return true
+}
+
 app.get('/interaction/:uid', async (req, res) => {
   const interactionStartTime = Date.now()
   try {
@@ -1346,6 +1400,10 @@ app.get('/interaction/:uid', async (req, res) => {
       await provider.interactionFinished(req, res, result, { mergeWithLastSubmission: true })
       return
     }
+
+    // Someone already signed in to Seemplify but without this app sees why,
+    // rather than a sign-in form that can never succeed.
+    if (prompt.name === 'login' && session?.accountId && await sendAppNotOpenPage(res, session.accountId, params?.client_id)) return
 
     // CRITICAL: Check for hub SSO token for IdP-initiated SSO
     // This enables seamless login from hub to SmartHR without showing login form
@@ -1454,31 +1512,15 @@ app.get('/interaction/:uid', async (req, res) => {
 
         <!-- Theme Toggle -->
         <button class="theme-toggle-btn" onclick="toggleTheme()" title="Toggle theme" aria-label="Toggle theme">
-          <svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="5"/>
-            <line x1="12" y1="1" x2="12" y2="3"/>
-            <line x1="12" y1="21" x2="12" y2="23"/>
-            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
-            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-            <line x1="1" y1="12" x2="3" y2="12"/>
-            <line x1="21" y1="12" x2="23" y2="12"/>
-            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
-            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-          </svg>
-          <svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-          </svg>
+          <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph theme-icon-sun"><path fill-rule="evenodd" d="M13.15 4L13.15 2.6A1.15 1.15 0 0 0 12 1.45A1.15 1.15 0 0 0 10.85 2.6L10.85 4A1.15 1.15 0 0 0 12 5.15A1.15 1.15 0 0 0 13.15 4ZM7.11 5.49L6.21 4.59A1.15 1.15 0 0 0 4.59 4.59A1.15 1.15 0 0 0 4.59 6.21L5.49 7.11A1.15 1.15 0 0 0 7.11 7.11A1.15 1.15 0 0 0 7.11 5.49ZM18.51 7.11L19.41 6.21A1.15 1.15 0 0 0 19.75 5.4A1.15 1.15 0 0 0 19.41 4.59A1.15 1.15 0 0 0 17.79 4.59L16.89 5.49A1.15 1.15 0 0 0 16.55 6.3A1.15 1.15 0 0 0 16.89 7.11A1.15 1.15 0 0 0 18.51 7.11ZM8.75 15.25A4.6 4.6 0 0 1 7.4 12A4.6 4.6 0 0 1 8.75 8.75A4.6 4.6 0 0 1 12 7.4A4.6 4.6 0 0 1 15.25 8.75A4.6 4.6 0 0 1 16.6 12A4.6 4.6 0 0 1 15.25 15.25A4.6 4.6 0 0 1 12 16.6A4.6 4.6 0 0 1 8.75 15.25ZM4 10.85L2.6 10.85A1.15 1.15 0 0 0 1.45 12A1.15 1.15 0 0 0 2.6 13.15L4 13.15A1.15 1.15 0 0 0 5.15 12A1.15 1.15 0 0 0 4 10.85ZM21.4 10.85L20 10.85A1.15 1.15 0 0 0 18.85 12A1.15 1.15 0 0 0 20 13.15L21.4 13.15A1.15 1.15 0 0 0 22.55 12A1.15 1.15 0 0 0 21.4 10.85ZM6.21 19.41L7.11 18.51A1.15 1.15 0 0 0 7.11 16.89A1.15 1.15 0 0 0 6.3 16.55A1.15 1.15 0 0 0 5.49 16.89L4.59 17.79A1.15 1.15 0 0 0 4.59 19.41A1.15 1.15 0 0 0 5.4 19.75A1.15 1.15 0 0 0 6.21 19.41ZM19.41 17.79L18.51 16.89A1.15 1.15 0 0 0 16.89 16.89A1.15 1.15 0 0 0 16.89 18.51L17.79 19.41A1.15 1.15 0 0 0 19.41 19.41A1.15 1.15 0 0 0 19.41 17.79ZM13.15 21.4L13.15 20A1.15 1.15 0 0 0 12 18.85A1.15 1.15 0 0 0 10.85 20L10.85 21.4A1.15 1.15 0 0 0 12 22.55A1.15 1.15 0 0 0 13.15 21.4Z"/></svg>
+          <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph theme-icon-moon" style="display:none;"><path fill-rule="evenodd" d="M11.28 3.78Q10.47 7.85 13.1 10.63Q15.77 13.45 20.09 12.91A.9 .9 0 0 1 20.75 13.09A.9 .9 0 0 1 21.09 13.69A.9 .9 0 0 1 21.05 14.1Q18.6 21.1 11.6 21.1Q7.69 21.1 5.15 18.48Q2.7 15.94 2.7 12.2Q2.7 4.6 10.18 2.73A.9 .9 0 0 1 10.86 2.83A.9 .9 0 0 1 11.27 3.38A.9 .9 0 0 1 11.28 3.78Z"/></svg>
         </button>
 
         <div class="login-split">
           <!-- LEFT: Form Panel -->
           <div class="login-form-panel">
             <a href="/" class="login-back-link">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-                <polyline points="15 3 21 3 21 9"/>
-                <line x1="10" y1="14" x2="21" y2="3"/>
-              </svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M6.98 10.85L11.41 6.41A1.15 1.15 0 0 0 11.41 4.79A1.15 1.15 0 0 0 9.79 4.79L3.39 11.19A1.15 1.15 0 0 0 3.39 12.81L9.79 19.21A1.15 1.15 0 0 0 10.6 19.55A1.15 1.15 0 0 0 11.41 19.21A1.15 1.15 0 0 0 11.41 17.59L6.98 13.15L20 13.15A1.15 1.15 0 0 0 21.15 12A1.15 1.15 0 0 0 20 10.85L6.98 10.85Z"/></svg>
               Back to home
             </a>
 
@@ -1507,7 +1549,7 @@ app.get('/interaction/:uid', async (req, res) => {
                   </div>
                   <button type="button" id="continueBtn">
                     Continue as ${lastLoggedInEmail.split('@')[0]}
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                    <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="16" height="16"><path fill-rule="evenodd" d="M20.61 11.19L14.21 4.79A1.15 1.15 0 0 0 12.59 4.79A1.15 1.15 0 0 0 12.59 6.41L17.02 10.85L4 10.85A1.15 1.15 0 0 0 2.85 12A1.15 1.15 0 0 0 4 13.15L17.02 13.15L12.59 17.59A1.15 1.15 0 0 0 12.59 19.21A1.15 1.15 0 0 0 13.4 19.55A1.15 1.15 0 0 0 14.21 19.21L20.61 12.81A1.15 1.15 0 0 0 20.95 12A1.15 1.15 0 0 0 20.61 11.19Z"/></svg>
                   </button>
                 </div>
                 <button type="button" id="useDifferentAccount" class="secondary">
@@ -1541,7 +1583,7 @@ app.get('/interaction/:uid', async (req, res) => {
 
                 <button type="submit" id="submitBtn">
                   <span id="btnText">Sign in</span>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                  <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="16" height="16"><path fill-rule="evenodd" d="M20.61 11.19L14.21 4.79A1.15 1.15 0 0 0 12.59 4.79A1.15 1.15 0 0 0 12.59 6.41L17.02 10.85L4 10.85A1.15 1.15 0 0 0 2.85 12A1.15 1.15 0 0 0 4 13.15L17.02 13.15L12.59 17.59A1.15 1.15 0 0 0 12.59 19.21A1.15 1.15 0 0 0 13.4 19.55A1.15 1.15 0 0 0 14.21 19.21L20.61 12.81A1.15 1.15 0 0 0 20.95 12A1.15 1.15 0 0 0 20.61 11.19Z"/></svg>
                 </button>
 
                 ${lastLoggedInEmail ? `
@@ -1577,9 +1619,9 @@ app.get('/interaction/:uid', async (req, res) => {
 
               <div class="feature-cards">
                 ${(brand.marketing ? brand.marketing.features : [
-                  { title: 'Single Sign-On', desc: 'One identity for SmartHR, LMS, Chat, AI Assistant, and all connected apps.', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>', color: 'blue' },
-                  { title: 'Instant Access', desc: 'Adaptive MFA and session continuity for seamless, secure access across your tools.', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>', color: 'purple' },
-                  { title: 'Enterprise Security', desc: 'SOC 2 ready with end-to-end encryption, SAML/OIDC, and organization-level controls.', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg>', color: 'accent' }
+                  { title: 'Single Sign-On', desc: 'One identity for SmartHR, LMS, Chat, AI Assistant, and all connected apps.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.42 1.88L19.42 4.48A1.2 1.2 0 0 1 20.2 5.6L20.2 11.4Q20.2 18.43 12.49 21.89A1.2 1.2 0 0 1 11.51 21.89Q3.8 18.43 3.8 11.4L3.8 5.6A1.2 1.2 0 0 1 4.58 4.48L11.58 1.88A1.2 1.2 0 0 1 12.42 1.88Z"/></svg>', color: 'blue' },
+                  { title: 'Instant Access', desc: 'Adaptive MFA and session continuity for seamless, secure access across your tools.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.12 2.75A1.1 1.1 0 0 1 13.03 2.3A1.1 1.1 0 0 1 13.8 2.64A1.1 1.1 0 0 1 14.1 3.43L13.93 9.3L18.4 9.3A1.1 1.1 0 0 1 19.08 9.53A1.1 1.1 0 0 1 19.49 10.27A1.1 1.1 0 0 1 19.27 11.08L11.27 21.28A1.1 1.1 0 0 1 10.31 21.7A1.1 1.1 0 0 1 9.3 20.51L9.8 14.5L5.6 14.5A1.1 1.1 0 0 1 4.95 14.28A1.1 1.1 0 0 1 4.51 13.56A1.1 1.1 0 0 1 4.72 12.75L12.12 2.75Z"/></svg>', color: 'purple' },
+                  { title: 'Enterprise Security', desc: 'SOC 2 ready with end-to-end encryption, SAML/OIDC, and organization-level controls.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM10.65 13.89L8.38 11.62A1.1 1.1 0 0 0 7.6 11.3A1.1 1.1 0 0 0 6.82 11.62A1.1 1.1 0 0 0 6.82 13.18L9.92 16.28A1.1 1.1 0 0 0 10.7 16.6A1.1 1.1 0 0 0 11.48 16.28A1.1 1.1 0 0 0 11.53 16.23L17.23 9.73A1.1 1.1 0 0 0 17.5 8.93A1.1 1.1 0 0 0 17.13 8.17A1.1 1.1 0 0 0 15.57 8.27L10.65 13.89Z"/></svg>', color: 'accent' }
                 ]).map(f => `
                 <div class="feature-card">
                   <div class="feature-icon feature-icon--${f.color}">
@@ -1798,31 +1840,15 @@ app.get('/signup/:uid', async (req, res) => {
 
       <!-- Theme Toggle -->
       <button class="theme-toggle-btn" onclick="toggleTheme()" title="Toggle theme" aria-label="Toggle theme">
-        <svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="5"/>
-          <line x1="12" y1="1" x2="12" y2="3"/>
-          <line x1="12" y1="21" x2="12" y2="23"/>
-          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
-          <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-          <line x1="1" y1="12" x2="3" y2="12"/>
-          <line x1="21" y1="12" x2="23" y2="12"/>
-          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
-          <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-        </svg>
-        <svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
-          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-        </svg>
+        <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph theme-icon-sun"><path fill-rule="evenodd" d="M13.15 4L13.15 2.6A1.15 1.15 0 0 0 12 1.45A1.15 1.15 0 0 0 10.85 2.6L10.85 4A1.15 1.15 0 0 0 12 5.15A1.15 1.15 0 0 0 13.15 4ZM7.11 5.49L6.21 4.59A1.15 1.15 0 0 0 4.59 4.59A1.15 1.15 0 0 0 4.59 6.21L5.49 7.11A1.15 1.15 0 0 0 7.11 7.11A1.15 1.15 0 0 0 7.11 5.49ZM18.51 7.11L19.41 6.21A1.15 1.15 0 0 0 19.75 5.4A1.15 1.15 0 0 0 19.41 4.59A1.15 1.15 0 0 0 17.79 4.59L16.89 5.49A1.15 1.15 0 0 0 16.55 6.3A1.15 1.15 0 0 0 16.89 7.11A1.15 1.15 0 0 0 18.51 7.11ZM8.75 15.25A4.6 4.6 0 0 1 7.4 12A4.6 4.6 0 0 1 8.75 8.75A4.6 4.6 0 0 1 12 7.4A4.6 4.6 0 0 1 15.25 8.75A4.6 4.6 0 0 1 16.6 12A4.6 4.6 0 0 1 15.25 15.25A4.6 4.6 0 0 1 12 16.6A4.6 4.6 0 0 1 8.75 15.25ZM4 10.85L2.6 10.85A1.15 1.15 0 0 0 1.45 12A1.15 1.15 0 0 0 2.6 13.15L4 13.15A1.15 1.15 0 0 0 5.15 12A1.15 1.15 0 0 0 4 10.85ZM21.4 10.85L20 10.85A1.15 1.15 0 0 0 18.85 12A1.15 1.15 0 0 0 20 13.15L21.4 13.15A1.15 1.15 0 0 0 22.55 12A1.15 1.15 0 0 0 21.4 10.85ZM6.21 19.41L7.11 18.51A1.15 1.15 0 0 0 7.11 16.89A1.15 1.15 0 0 0 6.3 16.55A1.15 1.15 0 0 0 5.49 16.89L4.59 17.79A1.15 1.15 0 0 0 4.59 19.41A1.15 1.15 0 0 0 5.4 19.75A1.15 1.15 0 0 0 6.21 19.41ZM19.41 17.79L18.51 16.89A1.15 1.15 0 0 0 16.89 16.89A1.15 1.15 0 0 0 16.89 18.51L17.79 19.41A1.15 1.15 0 0 0 19.41 19.41A1.15 1.15 0 0 0 19.41 17.79ZM13.15 21.4L13.15 20A1.15 1.15 0 0 0 12 18.85A1.15 1.15 0 0 0 10.85 20L10.85 21.4A1.15 1.15 0 0 0 12 22.55A1.15 1.15 0 0 0 13.15 21.4Z"/></svg>
+        <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph theme-icon-moon" style="display:none;"><path fill-rule="evenodd" d="M11.28 3.78Q10.47 7.85 13.1 10.63Q15.77 13.45 20.09 12.91A.9 .9 0 0 1 20.75 13.09A.9 .9 0 0 1 21.09 13.69A.9 .9 0 0 1 21.05 14.1Q18.6 21.1 11.6 21.1Q7.69 21.1 5.15 18.48Q2.7 15.94 2.7 12.2Q2.7 4.6 10.18 2.73A.9 .9 0 0 1 10.86 2.83A.9 .9 0 0 1 11.27 3.38A.9 .9 0 0 1 11.28 3.78Z"/></svg>
       </button>
 
       <div class="login-split">
         <!-- LEFT: Form Panel -->
         <div class="login-form-panel">
           <a href="/interaction/${uid}" class="login-back-link">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-              <polyline points="15 3 21 3 21 9"/>
-              <line x1="10" y1="14" x2="21" y2="3"/>
-            </svg>
+            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M6.98 10.85L11.41 6.41A1.15 1.15 0 0 0 11.41 4.79A1.15 1.15 0 0 0 9.79 4.79L3.39 11.19A1.15 1.15 0 0 0 3.39 12.81L9.79 19.21A1.15 1.15 0 0 0 10.6 19.55A1.15 1.15 0 0 0 11.41 19.21A1.15 1.15 0 0 0 11.41 17.59L6.98 13.15L20 13.15A1.15 1.15 0 0 0 21.15 12A1.15 1.15 0 0 0 20 10.85L6.98 10.85Z"/></svg>
             Back to sign in
           </a>
 
@@ -1865,7 +1891,7 @@ app.get('/signup/:uid', async (req, res) => {
 
               <button type="submit" id="submitBtn">
                 <span id="btnText">Create account</span>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="16" height="16"><path fill-rule="evenodd" d="M20.61 11.19L14.21 4.79A1.15 1.15 0 0 0 12.59 4.79A1.15 1.15 0 0 0 12.59 6.41L17.02 10.85L4 10.85A1.15 1.15 0 0 0 2.85 12A1.15 1.15 0 0 0 4 13.15L17.02 13.15L12.59 17.59A1.15 1.15 0 0 0 12.59 19.21A1.15 1.15 0 0 0 13.4 19.55A1.15 1.15 0 0 0 14.21 19.21L20.61 12.81A1.15 1.15 0 0 0 20.95 12A1.15 1.15 0 0 0 20.61 11.19Z"/></svg>
               </button>
             </form>
 
@@ -1895,9 +1921,9 @@ app.get('/signup/:uid', async (req, res) => {
 
             <div class="feature-cards">
               ${(brand.marketing ? brand.marketing.features : [
-                { title: 'SSO-Ready', desc: 'One account for the hub and all connected apps.', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>', color: 'blue' },
-                { title: 'Fast Onboarding', desc: 'Create teams, invite members, and control access from one place.', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>', color: 'purple' },
-                { title: 'Secure by Design', desc: 'Email verification + modern session handling across apps.', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg>', color: 'accent' }
+                { title: 'SSO-Ready', desc: 'One account for the hub and all connected apps.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.42 1.88L19.42 4.48A1.2 1.2 0 0 1 20.2 5.6L20.2 11.4Q20.2 18.43 12.49 21.89A1.2 1.2 0 0 1 11.51 21.89Q3.8 18.43 3.8 11.4L3.8 5.6A1.2 1.2 0 0 1 4.58 4.48L11.58 1.88A1.2 1.2 0 0 1 12.42 1.88Z"/></svg>', color: 'blue' },
+                { title: 'Fast Onboarding', desc: 'Create teams, invite members, and control access from one place.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.12 2.75A1.1 1.1 0 0 1 13.03 2.3A1.1 1.1 0 0 1 13.8 2.64A1.1 1.1 0 0 1 14.1 3.43L13.93 9.3L18.4 9.3A1.1 1.1 0 0 1 19.08 9.53A1.1 1.1 0 0 1 19.49 10.27A1.1 1.1 0 0 1 19.27 11.08L11.27 21.28A1.1 1.1 0 0 1 10.31 21.7A1.1 1.1 0 0 1 9.3 20.51L9.8 14.5L5.6 14.5A1.1 1.1 0 0 1 4.95 14.28A1.1 1.1 0 0 1 4.51 13.56A1.1 1.1 0 0 1 4.72 12.75L12.12 2.75Z"/></svg>', color: 'purple' },
+                { title: 'Secure by Design', desc: 'Email verification + modern session handling across apps.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM10.65 13.89L8.38 11.62A1.1 1.1 0 0 0 7.6 11.3A1.1 1.1 0 0 0 6.82 11.62A1.1 1.1 0 0 0 6.82 13.18L9.92 16.28A1.1 1.1 0 0 0 10.7 16.6A1.1 1.1 0 0 0 11.48 16.28A1.1 1.1 0 0 0 11.53 16.23L17.23 9.73A1.1 1.1 0 0 0 17.5 8.93A1.1 1.1 0 0 0 17.13 8.17A1.1 1.1 0 0 0 15.57 8.27L10.65 13.89Z"/></svg>', color: 'accent' }
               ]).map(f => `
               <div class="feature-card">
                 <div class="feature-icon feature-icon--${f.color}">
@@ -3631,7 +3657,7 @@ function getPinEligibleHubApps(req, candidateContext) {
           name: 'People Transitions',
           description: 'Onboarding, exits, retirement, documents, signatures, and employee handoffs',
           icon: 'users',
-          color: '#0f766e',
+          color: '#b84a14',
           order: Number(app.order || 1) + 0.1
         }
       ]
@@ -3642,6 +3668,18 @@ function getKnownHubPinAppIdSet(req, candidateContext) {
   return buildKnownHubPinAppIdSet(getPinEligibleHubApps(req, candidateContext))
 }
 
+// The Recruiter card needs Recruiter itself; someone who only signs documents
+// reaches those from the People Transitions card.
+const LAUNCH_ORGANIZATION_FIELDS = 'name departments accessControl members.account members.status members.role members.appAccess members.accessControl'
+
+function showsOnHome(app, authorization) {
+  if (!appRequiresOrganization(app)) {
+    return !authorization?.permissionsByApp?.[app.appId] || authorizationOpensApp(authorization, app.appId)
+  }
+  if (app.appId === 'smarthr') return authorizationHasPermission(authorization, 'smarthr', OPEN_APP_PERMISSION)
+  return authorizationOpensApp(authorization, app.appId)
+}
+
 async function getVisibleHubPinAppIdSet(req, account, organization) {
   const currentOrgId = account?.currentOrganization?._id?.toString()
     || account?.currentOrganization?.toString()
@@ -3649,20 +3687,13 @@ async function getVisibleHubPinAppIdSet(req, account, organization) {
   if (!currentOrgId || !organization) return new Set()
 
   const pinEligibleApps = getPinEligibleHubApps(req, getN8nCandidateContext(account, organization))
-  const validAppIds = buildValidAppIdSet(pinEligibleApps)
   const member = organization.members?.find(item =>
     item?.status === 'active' && item?.account?.toString() === account._id.toString()
   )
   if (!member) return new Set()
 
-  const memberAppAccess = normalizeAppAccess(member.appAccess, validAppIds)
-  let visibleApps = pinEligibleApps
-  if (memberAppAccess.mode === APP_ACCESS_MODE_SELECTED) {
-    const allowedAppIds = new Set(memberAppAccess.appIds)
-    visibleApps = visibleApps.filter(app =>
-      !appRequiresOrganization(app) || allowedAppIds.has(app.accessAppId || app.appId)
-    )
-  }
+  const authorization = await resolveOrganizationAuthorization({ account, organization, member })
+  let visibleApps = pinEligibleApps.filter(app => showsOnHome(app, authorization))
 
   const subscriptionAccess = await getCurrentOrganizationSubscriptionAccessState(account)
   if (!subscriptionAccess || subscriptionAccess.isLocked) {
@@ -3688,25 +3719,12 @@ async function getVisibleHubPinAppIdSet(req, account, organization) {
   ])
 }
 
-function getMemberAppAccessForOrganization(organizations, currentOrgId, accountId, validAppIds) {
-  if (!currentOrgId || !Array.isArray(organizations)) {
-    return normalizeAppAccess(null, validAppIds)
-  }
-
-  const org = organizations.find(item => item?._id?.toString() === currentOrgId.toString())
-  const member = org?.members?.find(
-    m => m?.status === 'active' && m?.account?.toString() === accountId.toString()
-  )
-
-  return normalizeAppAccess(member?.appAccess, validAppIds)
-}
-
 function getInvitationAccessSummary(invite, appNameById = new Map(), validAppIds = null) {
   const appAccess = normalizeAppAccess(invite?.appAccess, validAppIds)
   if (appAccess.mode !== APP_ACCESS_MODE_SELECTED) {
     return {
       appAccess,
-      appAccessLabel: 'All apps',
+      appAccessLabel: 'Apps for their role',
       appAccessAppNames: []
     }
   }
@@ -4047,7 +4065,10 @@ app.get('/api/hub/attendance-token', async (req, res) => {
       item.isActive !== false && (item.organization?._id || item.organization)?.toString() === currentId
     )
     if (!membership) return res.status(403).json({ error: 'Organization membership is not active' })
-    if (membership.appAccess?.mode === APP_ACCESS_MODE_SELECTED && !membership.appAccess.appIds?.includes('time-attendance')) {
+    const attendanceOrganization = await Organization.findById(currentId).select(LAUNCH_ORGANIZATION_FIELDS).lean()
+    const attendanceAuthorization = attendanceOrganization &&
+      await resolveOrganizationAuthorization({ account, organization: attendanceOrganization })
+    if (!authorizationOpensApp(attendanceAuthorization, 'time-attendance')) {
       return res.status(403).json({ error: 'Time & Attendance is not assigned to this account' })
     }
 
@@ -4113,35 +4134,35 @@ app.get('/', async (req, res) => {
     const currentSubscriptionAccess = await getCurrentOrganizationSubscriptionAccessState(account, {
       includePendingRequest: true
     })
-    const memberAppAccess = getMemberAppAccessForOrganization(
-      userOrganizations,
-      currentOrgId,
-      account._id,
-      appIdSet
-    )
+    const currentUserOrganization = userOrganizations.find(org => org._id.toString() === currentOrgId)
+    const currentAuthorization = currentUserOrganization
+      ? await resolveOrganizationAuthorization({
+        account,
+        organization: currentUserOrganization,
+        member: currentUserOrganization.members.find(member =>
+          member.status === 'active' && member.account?.toString() === account._id.toString())
+      })
+      : null
 
     let apps = getPinEligibleHubApps(req, candidateContext)
       .map(app => ({
         ...app,
-        iconSvg: getAppIcon(app.icon)
+        iconSvg: getProductMark(app.appId) || getActionIcon(app.icon) || getAppIcon(app.icon)
       }))
 
-    // Filter hub cards by per-member access scope
-    if (memberAppAccess.mode === APP_ACCESS_MODE_SELECTED) {
-      const allowedAppIds = new Set(memberAppAccess.appIds)
-      apps = apps.filter(app =>
-        !appRequiresOrganization(app) || allowedAppIds.has(app.accessAppId || app.appId)
-      )
-    }
+    // Show the apps this person's roles and assignments open for them.
+    if (currentUserOrganization) apps = apps.filter(app => showsOnHome(app, currentAuthorization))
 
     // Filter hub cards by plan's hideHubCards (dynamically hide cards per plan)
     // Get coming soon cards for this plan (toggleable per plan, default off)
     let comingSoonCards = []
+    let hiddenHubCards = new Set()
     if (currentOrgId) {
       const subscription = await subscriptionService.getSubscriptionForOrg(currentOrgId)
       const hideHubCards = subscription?.plan?.hideHubCards
       if (hideHubCards && Array.isArray(hideHubCards) && hideHubCards.length > 0) {
         const hideSet = new Set(hideHubCards.map(id => String(id).trim()).filter(Boolean))
+        hiddenHubCards = hideSet
         apps = apps.filter(app =>
           !appRequiresOrganization(app)
           || (!hideSet.has(app.appId) && !hideSet.has(app.accessAppId || ''))
@@ -4245,7 +4266,7 @@ app.get('/', async (req, res) => {
       pendingInvitations,
       pendingInvitationsCount: pendingInvitations.length,
       accessError: req.query?.error === 'app_not_assigned'
-        ? `${req.query?.app || 'This app'} is not assigned to your account for the current organization.`
+        ? `${req.query?.app || 'This app'} is not open to you. If you need it, ask an administrator or HR.`
         : null,
       pendingOnboardingCount: recruiterTransitionSummary?.pendingTaskCount ?? notificationSummary.counts?.documents ?? unreadPendingOnboardingAssignments.length,
       pendingOnboardingAssignments: unreadPendingOnboardingAssignments,
@@ -4563,7 +4584,10 @@ app.get('/simple-lms', async (req, res) => {
     const targetUrl = params.toString()
       ? `${SIMPLE_LMS_EXTERNAL_WORKSPACE_URL}?${params.toString()}`
       : SIMPLE_LMS_EXTERNAL_WORKSPACE_URL
-    return res.redirect(targetUrl)
+    if (!account) return res.redirect(targetUrl)
+    // Already signed in here, so go through Learning's Seemplify sign-in instead of its login page.
+    const { origin, pathname, search } = new URL(targetUrl)
+    return res.redirect(`${origin}/auth/seemplify?${new URLSearchParams({ return_to: `${pathname}${search}` })}`)
   } catch (error) {
     console.error('Simple LMS redirect failed:', error)
     return res.redirect('/')
@@ -4632,7 +4656,7 @@ app.get('/launch/:appId', async (req, res) => {
     // It never skips the member-assignment or subscription checks below.
     const candidateOrganization = appId === 'automation-hub' && currentOrgId
       ? await Organization.findById(currentOrgId)
-        .select('name members.account members.status members.appAccess')
+        .select(LAUNCH_ORGANIZATION_FIELDS)
         .lean()
       : null
     const candidateContext = getN8nCandidateContext(account, candidateOrganization)
@@ -4666,10 +4690,10 @@ app.get('/launch/:appId', async (req, res) => {
       ? await Promise.all([
         getCurrentOrganizationSubscriptionAccessState(account, { includeFeatures: true }),
         candidateOrganization || Organization.findById(currentOrgId)
-          .select('name members.account members.status members.appAccess')
+          .select(LAUNCH_ORGANIZATION_FIELDS)
           .lean()
       ])
-      : [null, null]
+      : [null, currentOrgId ? await Organization.findById(currentOrgId).select(LAUNCH_ORGANIZATION_FIELDS).lean() : null]
     if (organizationRequired && (!currentSubscriptionAccess || currentSubscriptionAccess.isLocked)) {
       await logAppLaunchActivity({
         req,
@@ -4683,8 +4707,6 @@ app.get('/launch/:appId', async (req, res) => {
       })
       return res.redirect('/?subscription=locked')
     }
-
-    const { appIdSet } = getHubAppMetadata({ candidateContext })
 
     const currentMember = currentOrganization?.members?.find(
       m => m?.status === 'active' && m?.account?.toString() === account._id.toString()
@@ -4703,9 +4725,12 @@ app.get('/launch/:appId', async (req, res) => {
       return res.redirect('/')
     }
 
-    const currentMemberAppAccess = normalizeAppAccess(currentMember?.appAccess, appIdSet)
+    const launchAuthorization = currentMember
+      ? await resolveOrganizationAuthorization({ account, organization: currentOrganization, member: currentMember })
+      : null
+    const wantsPeopleTransitions = appId === 'smarthr' && req.query.workspace === 'people-transitions'
 
-    if (organizationRequired && !memberCanAccessApp(currentMemberAppAccess, appId)) {
+    if (launchAuthorization?.permissionsByApp?.[appId] && !authorizationOpensApp(launchAuthorization, wantsPeopleTransitions ? 'people-transitions' : appId)) {
       await logAppLaunchActivity({
         req,
         account,
@@ -4713,12 +4738,11 @@ app.get('/launch/:appId', async (req, res) => {
         status: 'blocked_member_scope',
         details: {
           organizationId: currentOrgId,
-          appAccessMode: currentMemberAppAccess.mode,
-          assignedApps: currentMemberAppAccess.appIds
+          assignedApps: effectiveAppAccess(launchAuthorization).appIds
         }
       })
 
-      const redirectMessage = encodeURIComponent(app.name || appId)
+      const redirectMessage = encodeURIComponent(wantsPeopleTransitions ? 'People Transitions' : (app.name || appId))
       return res.redirect(`/?error=app_not_assigned&app=${redirectMessage}`)
     }
 
@@ -5105,7 +5129,7 @@ app.put('/api/hub/pins', getSessionUser, async (req, res) => {
           status: 'active'
         }
       }
-    }).select('members')
+    }).select('members departments accessControl')
     if (!organization) {
       return res.status(403).json({ error: 'Organization membership is not active' })
     }
@@ -6267,6 +6291,7 @@ app.use('/api', (req, res, next) => {
   })
 }, onboardingRouter)
 app.use('/api/internal/v1/memberships', internalMembershipsRouter)
+app.use('/api/internal/v1/employees', createInternalEmployeesRouter({ auth: internalServiceAuth, notify: announceEmploymentChange }))
 app.use('/api/internal/v1/product-access', productAccessControlRouter)
 app.use('/api/internal/v1/platform-integrations', platformIntegrationsRouter)
 
@@ -6798,6 +6823,7 @@ app.use(createPeopleRouter({
   sessionAuth: getSessionUser,
   apiAuth: requireAuthOrAPIToken,
   loadContext: loadPeopleDirectoryContext,
+  loadHistory: employmentHistory,
   appUrl: appId => getAppById(appId)?.url || ''
 }))
 
@@ -6874,6 +6900,17 @@ app.get('/organizations/:orgId/members', getSessionUser, async (req, res) => {
         .map((m) => [((m.account?._id || m.account).toString()), m])
     )
 
+    const memberTeams = await Account.find({ _id: { $in: [...memberEntryById.keys()] } }).select('teams').lean()
+    const accessPolicy = await getOrCreateGlobalAccessPolicy()
+    const openAppNamesByMember = new Map(await Promise.all(memberTeams.map(async memberAccount => {
+      const authorization = await resolveOrganizationAuthorization({
+        account: memberAccount, organization, member: memberEntryById.get(memberAccount._id.toString()), policy: accessPolicy
+      })
+      return [memberAccount._id.toString(), availableApps
+        .filter(app => authorization?.permissionsByApp?.[app.appId]?.includes(OPEN_APP_PERMISSION))
+        .map(app => app.name)]
+    })))
+
     const mappedMembers = organization.members
       .filter(m => m.status === 'active')
       .map((m) => {
@@ -6895,6 +6932,7 @@ app.get('/organizations/:orgId/members', getSessionUser, async (req, res) => {
           branchName: branch?.name || '',
           role: m.role,
           ...getInvitationAccessSummary(m, appNameById, appIdSet),
+          openAppNames: openAppNamesByMember.get(accountId) || [],
           teamIds: structure.teamIds || [],
           teamNames: teamNamesByMemberId.get(accountId) || [],
           joinedAt: m.joinedAt,
@@ -8991,7 +9029,7 @@ app.get('/invitations/accept/confirm', getSessionUser, async (req, res) => {
     const inviteAccess = getInvitationAccessSummary(matchedInvite, appNameById, appIdSet)
     const inviteAccessDetail = inviteAccess.appAccess.mode === APP_ACCESS_MODE_SELECTED
       ? (inviteAccess.appAccessAppNames.join(', ') || 'Selected apps only')
-      : 'All apps available to your organization plan'
+      : 'The apps that come with your role'
 
     res.send(`
       <!DOCTYPE html>
@@ -9384,7 +9422,7 @@ function renderHubPage(account, apps, organizations = []) {
   const currentOrg = organizations.find(o => o.isCurrent)
   const appCards = apps.map(app => `
     <a href="/launch/${app.appId}" class="card app-card ${app.appId === 'smarthr' ? 'app-card--primary' : ''}" style="--app-color: ${app.color || '#2563eb'}">
-      <div class="app-card__icon">${getAppIcon(app.icon)}</div>
+      <div class="app-card__icon">${getProductMark(app.appId) || getActionIcon(app.icon) || getAppIcon(app.icon)}</div>
       <div class="app-card__body">
         <div class="app-card__title">
           ${app.name}
@@ -9396,9 +9434,7 @@ function renderHubPage(account, apps, organizations = []) {
         </div>
       </div>
       <div class="app-card__arrow">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M5 12h14M12 5l7 7-7 7"/>
-        </svg>
+        <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="20" height="20"><path fill-rule="evenodd" d="M20.61 11.19L14.21 4.79A1.15 1.15 0 0 0 12.59 4.79A1.15 1.15 0 0 0 12.59 6.41L17.02 10.85L4 10.85A1.15 1.15 0 0 0 2.85 12A1.15 1.15 0 0 0 4 13.15L17.02 13.15L12.59 17.59A1.15 1.15 0 0 0 12.59 19.21A1.15 1.15 0 0 0 13.4 19.55A1.15 1.15 0 0 0 14.21 19.21L20.61 12.81A1.15 1.15 0 0 0 20.95 12A1.15 1.15 0 0 0 20.61 11.19Z"/></svg>
       </div>
     </a>
   `).join('')
@@ -9485,6 +9521,8 @@ function renderHubPage(account, apps, organizations = []) {
           border: 1px solid rgba(255,255,255,0.18);
         }
         .app-card__icon svg { width: 24px; height: 24px; }
+        .app-card__icon:has(.product-mark) { border: 0; background: none; box-shadow: none; }
+        .app-card__icon .product-mark { width: 40px; height: 40px; }
         .app-card__body { display: grid; gap: 6px; }
         .app-card__title { font-weight: 700; font-size: 16px; letter-spacing: -0.01em; color: var(--text); display: flex; align-items: center; gap: 8px; }
         .app-card__badge { 
@@ -9545,20 +9583,20 @@ function renderHubPage(account, apps, organizations = []) {
         <div class="top-nav-user">
           <div class="theme-dropdown">
             <button onclick="window.ThemeManager.toggleDropdown(event)" class="theme-toggle" aria-label="Toggle theme">
-              <svg class="theme-toggle-icon-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
-              <svg class="theme-toggle-icon-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none;"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph theme-toggle-icon-light"><path fill-rule="evenodd" d="M13.15 4L13.15 2.6A1.15 1.15 0 0 0 12 1.45A1.15 1.15 0 0 0 10.85 2.6L10.85 4A1.15 1.15 0 0 0 12 5.15A1.15 1.15 0 0 0 13.15 4ZM7.11 5.49L6.21 4.59A1.15 1.15 0 0 0 4.59 4.59A1.15 1.15 0 0 0 4.59 6.21L5.49 7.11A1.15 1.15 0 0 0 7.11 7.11A1.15 1.15 0 0 0 7.11 5.49ZM18.51 7.11L19.41 6.21A1.15 1.15 0 0 0 19.75 5.4A1.15 1.15 0 0 0 19.41 4.59A1.15 1.15 0 0 0 17.79 4.59L16.89 5.49A1.15 1.15 0 0 0 16.55 6.3A1.15 1.15 0 0 0 16.89 7.11A1.15 1.15 0 0 0 18.51 7.11ZM8.75 15.25A4.6 4.6 0 0 1 7.4 12A4.6 4.6 0 0 1 8.75 8.75A4.6 4.6 0 0 1 12 7.4A4.6 4.6 0 0 1 15.25 8.75A4.6 4.6 0 0 1 16.6 12A4.6 4.6 0 0 1 15.25 15.25A4.6 4.6 0 0 1 12 16.6A4.6 4.6 0 0 1 8.75 15.25ZM4 10.85L2.6 10.85A1.15 1.15 0 0 0 1.45 12A1.15 1.15 0 0 0 2.6 13.15L4 13.15A1.15 1.15 0 0 0 5.15 12A1.15 1.15 0 0 0 4 10.85ZM21.4 10.85L20 10.85A1.15 1.15 0 0 0 18.85 12A1.15 1.15 0 0 0 20 13.15L21.4 13.15A1.15 1.15 0 0 0 22.55 12A1.15 1.15 0 0 0 21.4 10.85ZM6.21 19.41L7.11 18.51A1.15 1.15 0 0 0 7.11 16.89A1.15 1.15 0 0 0 6.3 16.55A1.15 1.15 0 0 0 5.49 16.89L4.59 17.79A1.15 1.15 0 0 0 4.59 19.41A1.15 1.15 0 0 0 5.4 19.75A1.15 1.15 0 0 0 6.21 19.41ZM19.41 17.79L18.51 16.89A1.15 1.15 0 0 0 16.89 16.89A1.15 1.15 0 0 0 16.89 18.51L17.79 19.41A1.15 1.15 0 0 0 19.41 19.41A1.15 1.15 0 0 0 19.41 17.79ZM13.15 21.4L13.15 20A1.15 1.15 0 0 0 12 18.85A1.15 1.15 0 0 0 10.85 20L10.85 21.4A1.15 1.15 0 0 0 12 22.55A1.15 1.15 0 0 0 13.15 21.4Z"/></svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph theme-toggle-icon-dark" style="display:none;"><path fill-rule="evenodd" d="M11.28 3.78Q10.47 7.85 13.1 10.63Q15.77 13.45 20.09 12.91A.9 .9 0 0 1 20.75 13.09A.9 .9 0 0 1 21.09 13.69A.9 .9 0 0 1 21.05 14.1Q18.6 21.1 11.6 21.1Q7.69 21.1 5.15 18.48Q2.7 15.94 2.7 12.2Q2.7 4.6 10.18 2.73A.9 .9 0 0 1 10.86 2.83A.9 .9 0 0 1 11.27 3.38A.9 .9 0 0 1 11.28 3.78Z"/></svg>
             </button>
             <div class="theme-menu" id="theme-menu">
               <button class="theme-option" data-value="light" onclick="window.ThemeManager.setTheme('light')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M13.15 4L13.15 2.6A1.15 1.15 0 0 0 12 1.45A1.15 1.15 0 0 0 10.85 2.6L10.85 4A1.15 1.15 0 0 0 12 5.15A1.15 1.15 0 0 0 13.15 4ZM7.11 5.49L6.21 4.59A1.15 1.15 0 0 0 4.59 4.59A1.15 1.15 0 0 0 4.59 6.21L5.49 7.11A1.15 1.15 0 0 0 7.11 7.11A1.15 1.15 0 0 0 7.11 5.49ZM18.51 7.11L19.41 6.21A1.15 1.15 0 0 0 19.75 5.4A1.15 1.15 0 0 0 19.41 4.59A1.15 1.15 0 0 0 17.79 4.59L16.89 5.49A1.15 1.15 0 0 0 16.55 6.3A1.15 1.15 0 0 0 16.89 7.11A1.15 1.15 0 0 0 18.51 7.11ZM8.75 15.25A4.6 4.6 0 0 1 7.4 12A4.6 4.6 0 0 1 8.75 8.75A4.6 4.6 0 0 1 12 7.4A4.6 4.6 0 0 1 15.25 8.75A4.6 4.6 0 0 1 16.6 12A4.6 4.6 0 0 1 15.25 15.25A4.6 4.6 0 0 1 12 16.6A4.6 4.6 0 0 1 8.75 15.25ZM4 10.85L2.6 10.85A1.15 1.15 0 0 0 1.45 12A1.15 1.15 0 0 0 2.6 13.15L4 13.15A1.15 1.15 0 0 0 5.15 12A1.15 1.15 0 0 0 4 10.85ZM21.4 10.85L20 10.85A1.15 1.15 0 0 0 18.85 12A1.15 1.15 0 0 0 20 13.15L21.4 13.15A1.15 1.15 0 0 0 22.55 12A1.15 1.15 0 0 0 21.4 10.85ZM6.21 19.41L7.11 18.51A1.15 1.15 0 0 0 7.11 16.89A1.15 1.15 0 0 0 6.3 16.55A1.15 1.15 0 0 0 5.49 16.89L4.59 17.79A1.15 1.15 0 0 0 4.59 19.41A1.15 1.15 0 0 0 5.4 19.75A1.15 1.15 0 0 0 6.21 19.41ZM19.41 17.79L18.51 16.89A1.15 1.15 0 0 0 16.89 16.89A1.15 1.15 0 0 0 16.89 18.51L17.79 19.41A1.15 1.15 0 0 0 19.41 19.41A1.15 1.15 0 0 0 19.41 17.79ZM13.15 21.4L13.15 20A1.15 1.15 0 0 0 12 18.85A1.15 1.15 0 0 0 10.85 20L10.85 21.4A1.15 1.15 0 0 0 12 22.55A1.15 1.15 0 0 0 13.15 21.4Z"/></svg>
                 Light
               </button>
               <button class="theme-option" data-value="dark" onclick="window.ThemeManager.setTheme('dark')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M11.28 3.78Q10.47 7.85 13.1 10.63Q15.77 13.45 20.09 12.91A.9 .9 0 0 1 20.75 13.09A.9 .9 0 0 1 21.09 13.69A.9 .9 0 0 1 21.05 14.1Q18.6 21.1 11.6 21.1Q7.69 21.1 5.15 18.48Q2.7 15.94 2.7 12.2Q2.7 4.6 10.18 2.73A.9 .9 0 0 1 10.86 2.83A.9 .9 0 0 1 11.27 3.38A.9 .9 0 0 1 11.28 3.78Z"/></svg>
                 Dark
               </button>
               <button class="theme-option" data-value="system" onclick="window.ThemeManager.setTheme('system')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M6.05 3.4L17.95 3.4C20.93 3.4 22.2 4.67 22.2 7.65L22.2 12.75C22.2 15.72 20.93 17 17.95 17L13.1 17L13.1 19.5L15.6 19.5A1.1 1.1 0 0 1 16.7 20.6A1.1 1.1 0 0 1 15.6 21.7L8.4 21.7A1.1 1.1 0 0 1 7.3 20.6A1.1 1.1 0 0 1 8.4 19.5L10.9 19.5L10.9 17L6.05 17C3.08 17 1.8 15.72 1.8 12.75L1.8 7.65C1.8 4.67 3.08 3.4 6.05 3.4Z"/></svg>
                 System
               </button>
             </div>
@@ -9586,9 +9624,7 @@ function renderHubPage(account, apps, organizations = []) {
             <div style="padding: 24px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); background: var(--hover-bg);">
               <div style="display: flex; align-items: center; gap: 16px;">
                 <div style="width: 48px; height: 48px; border-radius: 12px; background: linear-gradient(135deg, #3b82f6, #8b5cf6); display: grid; place-items: center;">
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
-                    <path d="M3 21h18M5 21V7l8-4 8 4v14M8 21v-4h8v4" />
-                  </svg>
+                  <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="24" height="24"><path fill-rule="evenodd" d="M8.25 2L15.75 2C18.73 2 20 3.27 20 6.25L20 17.75C20 20.73 18.73 22 15.75 22L13.7 22L13.7 18A1.7 1.7 0 0 0 12 16.3A1.7 1.7 0 0 0 10.3 18L10.3 22L8.25 22C5.28 22 4 20.73 4 17.75L4 6.25C4 3.27 5.28 2 8.25 2ZM14.08 7.72A1.3 1.3 0 0 1 13.7 6.8A1.3 1.3 0 0 1 14.08 5.88A1.3 1.3 0 0 1 15 5.5A1.3 1.3 0 0 1 15.92 5.88A1.3 1.3 0 0 1 16.3 6.8A1.3 1.3 0 0 1 15.92 7.72A1.3 1.3 0 0 1 15 8.1A1.3 1.3 0 0 1 14.08 7.72ZM7.7 6.8A1.3 1.3 0 0 0 8.08 7.72A1.3 1.3 0 0 0 9 8.1A1.3 1.3 0 0 0 9.92 7.72A1.3 1.3 0 0 0 10.3 6.8A1.3 1.3 0 0 0 9.92 5.88A1.3 1.3 0 0 0 9 5.5A1.3 1.3 0 0 0 8.08 5.88A1.3 1.3 0 0 0 7.7 6.8ZM14.08 12.32A1.3 1.3 0 0 1 13.7 11.4A1.3 1.3 0 0 1 14.08 10.48A1.3 1.3 0 0 1 15 10.1A1.3 1.3 0 0 1 15.92 10.48A1.3 1.3 0 0 1 16.3 11.4A1.3 1.3 0 0 1 15.92 12.32A1.3 1.3 0 0 1 15 12.7A1.3 1.3 0 0 1 14.08 12.32ZM7.7 11.4A1.3 1.3 0 0 0 8.08 12.32A1.3 1.3 0 0 0 9 12.7A1.3 1.3 0 0 0 9.92 12.32A1.3 1.3 0 0 0 10.3 11.4A1.3 1.3 0 0 0 9.92 10.48A1.3 1.3 0 0 0 9 10.1A1.3 1.3 0 0 0 8.08 10.48A1.3 1.3 0 0 0 7.7 11.4Z"/></svg>
                 </div>
                 <div>
                   <div style="font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 4px;">Current Organization</div>
@@ -9612,15 +9648,10 @@ function renderHubPage(account, apps, organizations = []) {
                   transition: all 0.2s;
                 " class="org-switch-btn">
                   <span>Switch organization...</span>
-                  <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                  <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="16" height="16"><path fill-rule="evenodd" d="M12 13.77L6.61 8.39A1.15 1.15 0 0 0 4.99 8.39A1.15 1.15 0 0 0 4.65 9.2A1.15 1.15 0 0 0 4.99 10.01L11.19 16.21A1.15 1.15 0 0 0 12.81 16.21L19.01 10.01A1.15 1.15 0 0 0 19.35 9.2A1.15 1.15 0 0 0 19.01 8.39A1.15 1.15 0 0 0 17.39 8.39L12 13.77Z"/></svg>
                 </button>
                 <div style="padding: 10px 14px; background: var(--panel-strong); border-radius: 8px; border: 1px solid var(--border); display: flex; align-items: center; gap: 8px;">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2">
-                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-                    <circle cx="9" cy="7" r="4"></circle>
-                    <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
-                    <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
-                  </svg>
+                  <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="16" height="16"><path fill-rule="evenodd" d="M13.82 8.93A3.44 3.44 0 0 0 16.2 9.88A3.44 3.44 0 0 0 18.63 8.87A3.44 3.44 0 0 0 19.64 6.44A3.44 3.44 0 0 0 18.63 4.01A3.44 3.44 0 0 0 16.2 3A3.44 3.44 0 0 0 13.77 4.01A3.44 3.44 0 0 0 13.38 4.47Q14.09 5.68 14.09 7.19Q14.09 8.11 13.82 8.93ZM8.6 11.18A3.99 3.99 0 0 1 4.61 7.19A3.99 3.99 0 0 1 8.6 3.2A3.99 3.99 0 0 1 12.59 7.19A3.99 3.99 0 0 1 8.6 11.18ZM18.41 18.74L16.97 18.74Q17.13 17.94 17.13 16.98Q17.13 14.01 15.63 12.51Q14.57 11.45 12.77 11.14C13.13 11.07 13.54 11.04 13.99 11.04L18.41 11.04C21.11 11.04 22.27 12.19 22.27 14.89C22.27 17.59 21.11 18.74 18.41 18.74ZM6.03 12.51L11.16 12.51C14.29 12.51 15.63 13.85 15.63 16.98C15.63 20.1 14.29 21.44 11.16 21.44L6.03 21.44C2.91 21.44 1.57 20.1 1.57 16.98C1.57 13.85 2.91 12.51 6.03 12.51Z"/></svg>
                   <span style="font-size: 13px; font-weight: 600; color: var(--text);">${organizations.length} Org${organizations.length === 1 ? '' : 's'}</span>
                 </div>
               </div>
@@ -9630,12 +9661,7 @@ function renderHubPage(account, apps, organizations = []) {
             <div style="padding: 20px 24px; display: flex; align-items: center; justify-content: space-between; background: var(--panel);">
               <div style="display: flex; align-items: center; gap: 14px;">
                 <div style="width: 40px; height: 40px; border-radius: 10px; background: rgba(96, 165, 250, 0.1); display: grid; place-items: center;">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2.5">
-                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-                    <circle cx="9" cy="7" r="4"></circle>
-                    <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
-                    <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
-                  </svg>
+                  <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="20" height="20"><path fill-rule="evenodd" d="M13.82 8.93A3.44 3.44 0 0 0 16.2 9.88A3.44 3.44 0 0 0 18.63 8.87A3.44 3.44 0 0 0 19.64 6.44A3.44 3.44 0 0 0 18.63 4.01A3.44 3.44 0 0 0 16.2 3A3.44 3.44 0 0 0 13.77 4.01A3.44 3.44 0 0 0 13.38 4.47Q14.09 5.68 14.09 7.19Q14.09 8.11 13.82 8.93ZM8.6 11.18A3.99 3.99 0 0 1 4.61 7.19A3.99 3.99 0 0 1 8.6 3.2A3.99 3.99 0 0 1 12.59 7.19A3.99 3.99 0 0 1 8.6 11.18ZM18.41 18.74L16.97 18.74Q17.13 17.94 17.13 16.98Q17.13 14.01 15.63 12.51Q14.57 11.45 12.77 11.14C13.13 11.07 13.54 11.04 13.99 11.04L18.41 11.04C21.11 11.04 22.27 12.19 22.27 14.89C22.27 17.59 21.11 18.74 18.41 18.74ZM6.03 12.51L11.16 12.51C14.29 12.51 15.63 13.85 15.63 16.98C15.63 20.1 14.29 21.44 11.16 21.44L6.03 21.44C2.91 21.44 1.57 20.1 1.57 16.98C1.57 13.85 2.91 12.51 6.03 12.51Z"/></svg>
                 </div>
                 <div>
                   <div style="font-weight: 600; color: var(--text); font-size: 15px;">Organization Settings</div>
@@ -9794,7 +9820,7 @@ function renderHubPage(account, apps, organizations = []) {
           <div class="custom-modal-header">
             <div class="custom-modal-title">Switch Organization</div>
             <button class="custom-modal-close" onclick="closeCustomOrgModal()">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="20" height="20"><path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/></svg>
             </button>
           </div>
           <div class="custom-modal-body">
@@ -9807,7 +9833,7 @@ function renderHubPage(account, apps, organizations = []) {
                 </div>
                 ${org.isCurrent ? `
                   <div style="color: #60a5fa;">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
+                    <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="20" height="20"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
                   </div>
                 ` : ''}
               </button>
@@ -9856,9 +9882,7 @@ function renderHubLoginPage(req, errorMsg, returnTo = '', pendingInviteInfo = nu
   const inviteBanner = pendingInviteInfo ? `
     <div class="auth-invite-notice" role="status">
       <div class="auth-invite-icon" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
-        </svg>
+        <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="20" height="20"><path fill-rule="evenodd" d="M7 4.4L17 4.4C20.5 4.4 22 5.9 22 9.4L22 14.6C22 18.1 20.5 19.6 17 19.6L7 19.6C3.5 19.6 2 18.1 2 14.6L2 9.4C2 5.9 3.5 4.4 7 4.4ZM11.16 11.83L6.37 8.24A.95 .95 0 0 0 5.04 8.43A.95 .95 0 0 0 4.86 9.13A.95 .95 0 0 0 5.23 9.76L10.03 13.36A.95 .95 0 0 0 10.05 13.37Q12 14.77 13.95 13.37A.95 .95 0 0 0 13.97 13.36L18.77 9.76A.95 .95 0 0 0 18.96 8.43A.95 .95 0 0 0 17.63 8.24L12.84 11.83Q12 12.43 11.16 11.83Z"/></svg>
       </div>
       <div>
         <div class="auth-invite-title">
@@ -9891,31 +9915,15 @@ function renderHubLoginPage(req, errorMsg, returnTo = '', pendingInviteInfo = nu
 
       <!-- Theme Toggle -->
       <button class="theme-toggle-btn" onclick="toggleTheme()" title="Toggle theme" aria-label="Toggle theme">
-        <svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="5"/>
-          <line x1="12" y1="1" x2="12" y2="3"/>
-          <line x1="12" y1="21" x2="12" y2="23"/>
-          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
-          <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-          <line x1="1" y1="12" x2="3" y2="12"/>
-          <line x1="21" y1="12" x2="23" y2="12"/>
-          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
-          <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-        </svg>
-        <svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
-          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-        </svg>
+        <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph theme-icon-sun"><path fill-rule="evenodd" d="M13.15 4L13.15 2.6A1.15 1.15 0 0 0 12 1.45A1.15 1.15 0 0 0 10.85 2.6L10.85 4A1.15 1.15 0 0 0 12 5.15A1.15 1.15 0 0 0 13.15 4ZM7.11 5.49L6.21 4.59A1.15 1.15 0 0 0 4.59 4.59A1.15 1.15 0 0 0 4.59 6.21L5.49 7.11A1.15 1.15 0 0 0 7.11 7.11A1.15 1.15 0 0 0 7.11 5.49ZM18.51 7.11L19.41 6.21A1.15 1.15 0 0 0 19.75 5.4A1.15 1.15 0 0 0 19.41 4.59A1.15 1.15 0 0 0 17.79 4.59L16.89 5.49A1.15 1.15 0 0 0 16.55 6.3A1.15 1.15 0 0 0 16.89 7.11A1.15 1.15 0 0 0 18.51 7.11ZM8.75 15.25A4.6 4.6 0 0 1 7.4 12A4.6 4.6 0 0 1 8.75 8.75A4.6 4.6 0 0 1 12 7.4A4.6 4.6 0 0 1 15.25 8.75A4.6 4.6 0 0 1 16.6 12A4.6 4.6 0 0 1 15.25 15.25A4.6 4.6 0 0 1 12 16.6A4.6 4.6 0 0 1 8.75 15.25ZM4 10.85L2.6 10.85A1.15 1.15 0 0 0 1.45 12A1.15 1.15 0 0 0 2.6 13.15L4 13.15A1.15 1.15 0 0 0 5.15 12A1.15 1.15 0 0 0 4 10.85ZM21.4 10.85L20 10.85A1.15 1.15 0 0 0 18.85 12A1.15 1.15 0 0 0 20 13.15L21.4 13.15A1.15 1.15 0 0 0 22.55 12A1.15 1.15 0 0 0 21.4 10.85ZM6.21 19.41L7.11 18.51A1.15 1.15 0 0 0 7.11 16.89A1.15 1.15 0 0 0 6.3 16.55A1.15 1.15 0 0 0 5.49 16.89L4.59 17.79A1.15 1.15 0 0 0 4.59 19.41A1.15 1.15 0 0 0 5.4 19.75A1.15 1.15 0 0 0 6.21 19.41ZM19.41 17.79L18.51 16.89A1.15 1.15 0 0 0 16.89 16.89A1.15 1.15 0 0 0 16.89 18.51L17.79 19.41A1.15 1.15 0 0 0 19.41 19.41A1.15 1.15 0 0 0 19.41 17.79ZM13.15 21.4L13.15 20A1.15 1.15 0 0 0 12 18.85A1.15 1.15 0 0 0 10.85 20L10.85 21.4A1.15 1.15 0 0 0 12 22.55A1.15 1.15 0 0 0 13.15 21.4Z"/></svg>
+        <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph theme-icon-moon" style="display:none;"><path fill-rule="evenodd" d="M11.28 3.78Q10.47 7.85 13.1 10.63Q15.77 13.45 20.09 12.91A.9 .9 0 0 1 20.75 13.09A.9 .9 0 0 1 21.09 13.69A.9 .9 0 0 1 21.05 14.1Q18.6 21.1 11.6 21.1Q7.69 21.1 5.15 18.48Q2.7 15.94 2.7 12.2Q2.7 4.6 10.18 2.73A.9 .9 0 0 1 10.86 2.83A.9 .9 0 0 1 11.27 3.38A.9 .9 0 0 1 11.28 3.78Z"/></svg>
       </button>
 
       <div class="login-split">
         <!-- LEFT: Form Panel -->
         <div class="login-form-panel">
           <a href="/" class="login-back-link">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-              <polyline points="15 3 21 3 21 9"/>
-              <line x1="10" y1="14" x2="21" y2="3"/>
-            </svg>
+            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M6.98 10.85L11.41 6.41A1.15 1.15 0 0 0 11.41 4.79A1.15 1.15 0 0 0 9.79 4.79L3.39 11.19A1.15 1.15 0 0 0 3.39 12.81L9.79 19.21A1.15 1.15 0 0 0 10.6 19.55A1.15 1.15 0 0 0 11.41 19.21A1.15 1.15 0 0 0 11.41 17.59L6.98 13.15L20 13.15A1.15 1.15 0 0 0 21.15 12A1.15 1.15 0 0 0 20 10.85L6.98 10.85Z"/></svg>
             Back to home
           </a>
 
@@ -9947,13 +9955,8 @@ function renderHubLoginPage(req, errorMsg, returnTo = '', pendingInviteInfo = nu
                 <div class="password-field">
                   <input type="password" id="password" name="password" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;" autocomplete="current-password" required />
                   <button type="button" id="passwordToggle" class="password-toggle" aria-label="Show password" aria-controls="password" aria-pressed="false">
-                    <svg class="password-toggle-icon password-toggle-icon--show" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/>
-                      <circle cx="12" cy="12" r="3"/>
-                    </svg>
-                    <svg class="password-toggle-icon password-toggle-icon--hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M17.94 17.94A10.94 10.94 0 0 1 12 20C5 20 1 12 1 12a21.7 21.7 0 0 1 5.06-6.94M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 8 11 8a21.72 21.72 0 0 1-3.1 4.44M1 1l22 22"/>
-                    </svg>
+                    <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph password-toggle-icon password-toggle-icon--show"><path fill-rule="evenodd" d="M12 5Q5.34 5 1.7 11.61A.8 .8 0 0 0 1.7 12.39Q5.34 19 12 19Q18.66 19 22.3 12.39A.8 .8 0 0 0 22.3 11.61Q18.66 5 12 5ZM8.3 12Q8.3 13.53 9.38 14.62Q10.47 15.7 12 15.7Q13.53 15.7 14.62 14.62Q15.7 13.53 15.7 12Q15.7 10.47 14.62 9.38Q13.53 8.3 12 8.3Q10.47 8.3 9.38 9.38Q8.3 10.47 8.3 12ZM10.8 13.2Q10.3 12.7 10.3 12Q10.3 11.3 10.8 10.8Q11.3 10.3 12 10.3Q12.7 10.3 13.2 10.8Q13.7 11.3 13.7 12Q13.7 12.7 13.2 13.2Q12.7 13.7 12 13.7Q11.3 13.7 10.8 13.2Z"/></svg>
+                    <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph password-toggle-icon password-toggle-icon--hide"><path fill-rule="evenodd" d="M20.78 19.22L4.78 3.22A1.1 1.1 0 0 0 3.22 3.22A1.1 1.1 0 0 0 3.22 4.78L19.22 20.78A1.1 1.1 0 0 0 20.78 20.78A1.1 1.1 0 0 0 20.78 19.22ZM15.7 12.02L15.7 12Q15.7 10.47 14.62 9.38Q13.53 8.3 12 8.3L11.98 8.3L9.04 5.36Q10.44 5 12 5Q18.66 5 22.3 11.61A.8 .8 0 0 1 22.3 12.39Q21.13 14.52 19.64 15.96L15.7 12.02ZM4.36 8.04Q2.87 9.48 1.7 11.61A.8 .8 0 0 0 1.7 12.39Q5.34 19 12 19Q13.56 19 14.96 18.64L12.02 15.7L12 15.7Q10.47 15.7 9.38 14.62Q8.3 13.53 8.3 12L8.3 11.98L4.36 8.04Z"/></svg>
                   </button>
                 </div>
                 <div id="capsLockHint" class="caps-lock-hint" aria-live="polite"></div>
@@ -9968,9 +9971,7 @@ function renderHubLoginPage(req, errorMsg, returnTo = '', pendingInviteInfo = nu
 
               <button type="submit" id="submitBtn">
                 <span id="btnText">${pendingInviteInfo ? 'Sign in to accept invitation' : 'Sign in'}</span>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                  <path d="M5 12h14M12 5l7 7-7 7"/>
-                </svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="16" height="16"><path fill-rule="evenodd" d="M20.61 11.19L14.21 4.79A1.15 1.15 0 0 0 12.59 4.79A1.15 1.15 0 0 0 12.59 6.41L17.02 10.85L4 10.85A1.15 1.15 0 0 0 2.85 12A1.15 1.15 0 0 0 4 13.15L17.02 13.15L12.59 17.59A1.15 1.15 0 0 0 12.59 19.21A1.15 1.15 0 0 0 13.4 19.55A1.15 1.15 0 0 0 14.21 19.21L20.61 12.81A1.15 1.15 0 0 0 20.95 12A1.15 1.15 0 0 0 20.61 11.19Z"/></svg>
               </button>
             </form>
 
@@ -10004,9 +10005,9 @@ function renderHubLoginPage(req, errorMsg, returnTo = '', pendingInviteInfo = nu
 
             <div class="feature-cards">
               ${(brand.marketing ? brand.marketing.features : [
-                { title: 'Single Sign-On', desc: 'One identity for SmartHR, LMS, Chat, AI Assistant, and all connected apps.', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>', color: 'blue' },
-                { title: 'Instant Access', desc: 'Adaptive MFA and session continuity for seamless, secure access across your tools.', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>', color: 'purple' },
-                { title: 'Enterprise Security', desc: 'SOC 2 ready with end-to-end encryption, SAML/OIDC, and organization-level controls.', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg>', color: 'accent' }
+                { title: 'Single Sign-On', desc: 'One identity for SmartHR, LMS, Chat, AI Assistant, and all connected apps.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.42 1.88L19.42 4.48A1.2 1.2 0 0 1 20.2 5.6L20.2 11.4Q20.2 18.43 12.49 21.89A1.2 1.2 0 0 1 11.51 21.89Q3.8 18.43 3.8 11.4L3.8 5.6A1.2 1.2 0 0 1 4.58 4.48L11.58 1.88A1.2 1.2 0 0 1 12.42 1.88Z"/></svg>', color: 'blue' },
+                { title: 'Instant Access', desc: 'Adaptive MFA and session continuity for seamless, secure access across your tools.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.12 2.75A1.1 1.1 0 0 1 13.03 2.3A1.1 1.1 0 0 1 13.8 2.64A1.1 1.1 0 0 1 14.1 3.43L13.93 9.3L18.4 9.3A1.1 1.1 0 0 1 19.08 9.53A1.1 1.1 0 0 1 19.49 10.27A1.1 1.1 0 0 1 19.27 11.08L11.27 21.28A1.1 1.1 0 0 1 10.31 21.7A1.1 1.1 0 0 1 9.3 20.51L9.8 14.5L5.6 14.5A1.1 1.1 0 0 1 4.95 14.28A1.1 1.1 0 0 1 4.51 13.56A1.1 1.1 0 0 1 4.72 12.75L12.12 2.75Z"/></svg>', color: 'purple' },
+                { title: 'Enterprise Security', desc: 'SOC 2 ready with end-to-end encryption, SAML/OIDC, and organization-level controls.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM10.65 13.89L8.38 11.62A1.1 1.1 0 0 0 7.6 11.3A1.1 1.1 0 0 0 6.82 11.62A1.1 1.1 0 0 0 6.82 13.18L9.92 16.28A1.1 1.1 0 0 0 10.7 16.6A1.1 1.1 0 0 0 11.48 16.28A1.1 1.1 0 0 0 11.53 16.23L17.23 9.73A1.1 1.1 0 0 0 17.5 8.93A1.1 1.1 0 0 0 17.13 8.17A1.1 1.1 0 0 0 15.57 8.27L10.65 13.89Z"/></svg>', color: 'accent' }
               ]).map(f => `
               <div class="feature-card">
                 <div class="feature-icon feature-icon--${f.color}">
@@ -10116,9 +10117,9 @@ function renderHubSignupPage(req, errorMsg, attributionValues = {}) {
   const brand = getIdpBrand(req)
   const hiddenAttributionInputs = buildHiddenAttributionInputs(attributionValues)
   const marketingFeatures = brand.marketing ? brand.marketing.features : [
-    { title: 'Single Sign-On', desc: `One identity for ${brand.name}, SmartHR, LMS, AI Assistant, and all connected apps.`, icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>', color: 'blue' },
-    { title: 'Adaptive Security', desc: 'MFA, session continuity, and SOC 2-ready controls baked in from day one.', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg>', color: 'purple' },
-    { title: 'Instant Setup', desc: 'Free trial, no credit card required. Invite your team and start in minutes.', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>', color: 'accent' }
+    { title: 'Single Sign-On', desc: `One identity for ${brand.name}, SmartHR, LMS, AI Assistant, and all connected apps.`, icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.42 1.88L19.42 4.48A1.2 1.2 0 0 1 20.2 5.6L20.2 11.4Q20.2 18.43 12.49 21.89A1.2 1.2 0 0 1 11.51 21.89Q3.8 18.43 3.8 11.4L3.8 5.6A1.2 1.2 0 0 1 4.58 4.48L11.58 1.88A1.2 1.2 0 0 1 12.42 1.88Z"/></svg>', color: 'blue' },
+    { title: 'Adaptive Security', desc: 'MFA, session continuity, and SOC 2-ready controls baked in from day one.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM10.65 13.89L8.38 11.62A1.1 1.1 0 0 0 7.6 11.3A1.1 1.1 0 0 0 6.82 11.62A1.1 1.1 0 0 0 6.82 13.18L9.92 16.28A1.1 1.1 0 0 0 10.7 16.6A1.1 1.1 0 0 0 11.48 16.28A1.1 1.1 0 0 0 11.53 16.23L17.23 9.73A1.1 1.1 0 0 0 17.5 8.93A1.1 1.1 0 0 0 17.13 8.17A1.1 1.1 0 0 0 15.57 8.27L10.65 13.89Z"/></svg>', color: 'purple' },
+    { title: 'Instant Setup', desc: 'Free trial, no credit card required. Invite your team and start in minutes.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.12 2.75A1.1 1.1 0 0 1 13.03 2.3A1.1 1.1 0 0 1 13.8 2.64A1.1 1.1 0 0 1 14.1 3.43L13.93 9.3L18.4 9.3A1.1 1.1 0 0 1 19.08 9.53A1.1 1.1 0 0 1 19.49 10.27A1.1 1.1 0 0 1 19.27 11.08L11.27 21.28A1.1 1.1 0 0 1 10.31 21.7A1.1 1.1 0 0 1 9.3 20.51L9.8 14.5L5.6 14.5A1.1 1.1 0 0 1 4.95 14.28A1.1 1.1 0 0 1 4.51 13.56A1.1 1.1 0 0 1 4.72 12.75L12.12 2.75Z"/></svg>', color: 'accent' }
   ]
   const marketingPill = brand.marketing ? brand.marketing.pill : 'Start free &bull; No credit card required'
   const marketingHeading = brand.marketing ? brand.marketing.heading : 'Join the workspace,<br/><span class="highlight">unified.</span>'
@@ -10143,31 +10144,15 @@ function renderHubSignupPage(req, errorMsg, attributionValues = {}) {
 
       <!-- Theme Toggle -->
       <button class="theme-toggle-btn" onclick="toggleTheme()" title="Toggle theme" aria-label="Toggle theme">
-        <svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="5"/>
-          <line x1="12" y1="1" x2="12" y2="3"/>
-          <line x1="12" y1="21" x2="12" y2="23"/>
-          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
-          <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-          <line x1="1" y1="12" x2="3" y2="12"/>
-          <line x1="21" y1="12" x2="23" y2="12"/>
-          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
-          <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-        </svg>
-        <svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
-          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-        </svg>
+        <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph theme-icon-sun"><path fill-rule="evenodd" d="M13.15 4L13.15 2.6A1.15 1.15 0 0 0 12 1.45A1.15 1.15 0 0 0 10.85 2.6L10.85 4A1.15 1.15 0 0 0 12 5.15A1.15 1.15 0 0 0 13.15 4ZM7.11 5.49L6.21 4.59A1.15 1.15 0 0 0 4.59 4.59A1.15 1.15 0 0 0 4.59 6.21L5.49 7.11A1.15 1.15 0 0 0 7.11 7.11A1.15 1.15 0 0 0 7.11 5.49ZM18.51 7.11L19.41 6.21A1.15 1.15 0 0 0 19.75 5.4A1.15 1.15 0 0 0 19.41 4.59A1.15 1.15 0 0 0 17.79 4.59L16.89 5.49A1.15 1.15 0 0 0 16.55 6.3A1.15 1.15 0 0 0 16.89 7.11A1.15 1.15 0 0 0 18.51 7.11ZM8.75 15.25A4.6 4.6 0 0 1 7.4 12A4.6 4.6 0 0 1 8.75 8.75A4.6 4.6 0 0 1 12 7.4A4.6 4.6 0 0 1 15.25 8.75A4.6 4.6 0 0 1 16.6 12A4.6 4.6 0 0 1 15.25 15.25A4.6 4.6 0 0 1 12 16.6A4.6 4.6 0 0 1 8.75 15.25ZM4 10.85L2.6 10.85A1.15 1.15 0 0 0 1.45 12A1.15 1.15 0 0 0 2.6 13.15L4 13.15A1.15 1.15 0 0 0 5.15 12A1.15 1.15 0 0 0 4 10.85ZM21.4 10.85L20 10.85A1.15 1.15 0 0 0 18.85 12A1.15 1.15 0 0 0 20 13.15L21.4 13.15A1.15 1.15 0 0 0 22.55 12A1.15 1.15 0 0 0 21.4 10.85ZM6.21 19.41L7.11 18.51A1.15 1.15 0 0 0 7.11 16.89A1.15 1.15 0 0 0 6.3 16.55A1.15 1.15 0 0 0 5.49 16.89L4.59 17.79A1.15 1.15 0 0 0 4.59 19.41A1.15 1.15 0 0 0 5.4 19.75A1.15 1.15 0 0 0 6.21 19.41ZM19.41 17.79L18.51 16.89A1.15 1.15 0 0 0 16.89 16.89A1.15 1.15 0 0 0 16.89 18.51L17.79 19.41A1.15 1.15 0 0 0 19.41 19.41A1.15 1.15 0 0 0 19.41 17.79ZM13.15 21.4L13.15 20A1.15 1.15 0 0 0 12 18.85A1.15 1.15 0 0 0 10.85 20L10.85 21.4A1.15 1.15 0 0 0 12 22.55A1.15 1.15 0 0 0 13.15 21.4Z"/></svg>
+        <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph theme-icon-moon" style="display:none;"><path fill-rule="evenodd" d="M11.28 3.78Q10.47 7.85 13.1 10.63Q15.77 13.45 20.09 12.91A.9 .9 0 0 1 20.75 13.09A.9 .9 0 0 1 21.09 13.69A.9 .9 0 0 1 21.05 14.1Q18.6 21.1 11.6 21.1Q7.69 21.1 5.15 18.48Q2.7 15.94 2.7 12.2Q2.7 4.6 10.18 2.73A.9 .9 0 0 1 10.86 2.83A.9 .9 0 0 1 11.27 3.38A.9 .9 0 0 1 11.28 3.78Z"/></svg>
       </button>
 
       <div class="login-split">
         <!-- LEFT: Form Panel -->
         <div class="login-form-panel">
           <a href="/" class="login-back-link">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-              <polyline points="15 3 21 3 21 9"/>
-              <line x1="10" y1="14" x2="21" y2="3"/>
-            </svg>
+            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M6.98 10.85L11.41 6.41A1.15 1.15 0 0 0 11.41 4.79A1.15 1.15 0 0 0 9.79 4.79L3.39 11.19A1.15 1.15 0 0 0 3.39 12.81L9.79 19.21A1.15 1.15 0 0 0 10.6 19.55A1.15 1.15 0 0 0 11.41 19.21A1.15 1.15 0 0 0 11.41 17.59L6.98 13.15L20 13.15A1.15 1.15 0 0 0 21.15 12A1.15 1.15 0 0 0 20 10.85L6.98 10.85Z"/></svg>
             Back to home
           </a>
 
@@ -10200,13 +10185,8 @@ function renderHubSignupPage(req, errorMsg, attributionValues = {}) {
                 <div class="password-field">
                   <input type="password" id="password" name="password" placeholder="Create a strong password" autocomplete="new-password" required minlength="8" />
                   <button type="button" id="passwordToggle" class="password-toggle" aria-label="Show password" aria-controls="password" aria-pressed="false">
-                    <svg class="password-toggle-icon password-toggle-icon--show" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/>
-                      <circle cx="12" cy="12" r="3"/>
-                    </svg>
-                    <svg class="password-toggle-icon password-toggle-icon--hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M17.94 17.94A10.94 10.94 0 0 1 12 20C5 20 1 12 1 12a21.7 21.7 0 0 1 5.06-6.94M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 8 11 8a21.72 21.72 0 0 1-3.1 4.44M1 1l22 22"/>
-                    </svg>
+                    <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph password-toggle-icon password-toggle-icon--show"><path fill-rule="evenodd" d="M12 5Q5.34 5 1.7 11.61A.8 .8 0 0 0 1.7 12.39Q5.34 19 12 19Q18.66 19 22.3 12.39A.8 .8 0 0 0 22.3 11.61Q18.66 5 12 5ZM8.3 12Q8.3 13.53 9.38 14.62Q10.47 15.7 12 15.7Q13.53 15.7 14.62 14.62Q15.7 13.53 15.7 12Q15.7 10.47 14.62 9.38Q13.53 8.3 12 8.3Q10.47 8.3 9.38 9.38Q8.3 10.47 8.3 12ZM10.8 13.2Q10.3 12.7 10.3 12Q10.3 11.3 10.8 10.8Q11.3 10.3 12 10.3Q12.7 10.3 13.2 10.8Q13.7 11.3 13.7 12Q13.7 12.7 13.2 13.2Q12.7 13.7 12 13.7Q11.3 13.7 10.8 13.2Z"/></svg>
+                    <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph password-toggle-icon password-toggle-icon--hide"><path fill-rule="evenodd" d="M20.78 19.22L4.78 3.22A1.1 1.1 0 0 0 3.22 3.22A1.1 1.1 0 0 0 3.22 4.78L19.22 20.78A1.1 1.1 0 0 0 20.78 20.78A1.1 1.1 0 0 0 20.78 19.22ZM15.7 12.02L15.7 12Q15.7 10.47 14.62 9.38Q13.53 8.3 12 8.3L11.98 8.3L9.04 5.36Q10.44 5 12 5Q18.66 5 22.3 11.61A.8 .8 0 0 1 22.3 12.39Q21.13 14.52 19.64 15.96L15.7 12.02ZM4.36 8.04Q2.87 9.48 1.7 11.61A.8 .8 0 0 0 1.7 12.39Q5.34 19 12 19Q13.56 19 14.96 18.64L12.02 15.7L12 15.7Q10.47 15.7 9.38 14.62Q8.3 13.53 8.3 12L8.3 11.98L4.36 8.04Z"/></svg>
                   </button>
                 </div>
                 <div class="password-strength">
@@ -10222,9 +10202,7 @@ function renderHubSignupPage(req, errorMsg, attributionValues = {}) {
 
               <button type="submit" id="submitBtn">
                 <span id="btnText">Create account</span>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                  <path d="M5 12h14M12 5l7 7-7 7"/>
-                </svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="16" height="16"><path fill-rule="evenodd" d="M20.61 11.19L14.21 4.79A1.15 1.15 0 0 0 12.59 4.79A1.15 1.15 0 0 0 12.59 6.41L17.02 10.85L4 10.85A1.15 1.15 0 0 0 2.85 12A1.15 1.15 0 0 0 4 13.15L17.02 13.15L12.59 17.59A1.15 1.15 0 0 0 12.59 19.21A1.15 1.15 0 0 0 13.4 19.55A1.15 1.15 0 0 0 14.21 19.21L20.61 12.81A1.15 1.15 0 0 0 20.95 12A1.15 1.15 0 0 0 20.61 11.19Z"/></svg>
               </button>
             </form>
 
@@ -10381,20 +10359,20 @@ function renderHubSignupPage(req, errorMsg, attributionValues = {}) {
 // App Icon Helper
 function getAppIcon(iconName) {
   const icons = {
-    briefcase: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path></svg>',
-    users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>',
-    chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>',
-    'chart-bar': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>',
-    mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>',
-    calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>',
-    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>',
-    chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>',
-    'document-text': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>',
-    'currency-dollar': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>',
-    'academic-cap': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10l-10-5L2 10l10 5 10-5z"></path><path d="M6 12v5c3 3 9 3 12 0v-5"></path><line x1="22" y1="10" x2="22" y2="16"></line></svg>',
-    'chat-bubble-left-right': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg>',
-    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>',
-    default: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect></svg>'
+    briefcase: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M13.25 2.3L10.75 2.3Q8.85 2.3 7.87 3.27Q6.9 4.25 6.9 6.15L6.9 6.6L6.75 6.6C3.42 6.6 2 8.03 2 11.35L2 11.7L9 11.7A.9 .9 0 0 1 9.9 12.6A.9 .9 0 0 1 9 13.5L2 13.5L2 15.85C2 19.18 3.42 20.6 6.75 20.6L17.25 20.6C20.57 20.6 22 19.18 22 15.85L22 13.5L15 13.5A.9 .9 0 0 1 14.1 12.6A.9 .9 0 0 1 15 11.7L22 11.7L22 11.35C22 8.03 20.57 6.6 17.25 6.6L17.1 6.6L17.1 6.15Q17.1 2.3 13.25 2.3ZM9.1 6.6L14.9 6.6L14.9 6.15Q14.9 4.5 13.25 4.5L10.75 4.5Q9.1 4.5 9.1 6.15L9.1 6.6ZM13.1 11.8L13.1 13.6A1.1 1.1 0 0 1 12 14.7A1.1 1.1 0 0 1 10.9 13.6L10.9 11.8A1.1 1.1 0 0 1 12 10.7A1.1 1.1 0 0 1 13.1 11.8Z"/></svg>',
+    users: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M13.82 8.93A3.44 3.44 0 0 0 16.2 9.88A3.44 3.44 0 0 0 18.63 8.87A3.44 3.44 0 0 0 19.64 6.44A3.44 3.44 0 0 0 18.63 4.01A3.44 3.44 0 0 0 16.2 3A3.44 3.44 0 0 0 13.77 4.01A3.44 3.44 0 0 0 13.38 4.47Q14.09 5.68 14.09 7.19Q14.09 8.11 13.82 8.93ZM8.6 11.18A3.99 3.99 0 0 1 4.61 7.19A3.99 3.99 0 0 1 8.6 3.2A3.99 3.99 0 0 1 12.59 7.19A3.99 3.99 0 0 1 8.6 11.18ZM18.41 18.74L16.97 18.74Q17.13 17.94 17.13 16.98Q17.13 14.01 15.63 12.51Q14.57 11.45 12.77 11.14C13.13 11.07 13.54 11.04 13.99 11.04L18.41 11.04C21.11 11.04 22.27 12.19 22.27 14.89C22.27 17.59 21.11 18.74 18.41 18.74ZM6.03 12.51L11.16 12.51C14.29 12.51 15.63 13.85 15.63 16.98C15.63 20.1 14.29 21.44 11.16 21.44L6.03 21.44C2.91 21.44 1.57 20.1 1.57 16.98C1.57 13.85 2.91 12.51 6.03 12.51Z"/></svg>',
+    chart: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M14.3 5.3C14.3 3.69 13.61 3 12 3C10.39 3 9.7 3.69 9.7 5.3L9.7 18.7C9.7 20.31 10.39 21 12 21C13.61 21 14.3 20.31 14.3 18.7L14.3 5.3ZM18.7 8C20.31 8 21 8.69 21 10.3L21 18.7C21 20.31 20.31 21 18.7 21C17.09 21 16.4 20.31 16.4 18.7L16.4 10.3C16.4 8.69 17.09 8 18.7 8ZM7.6 14.3C7.6 12.69 6.91 12 5.3 12C3.69 12 3 12.69 3 14.3L3 18.7C3 20.31 3.69 21 5.3 21C6.91 21 7.6 20.31 7.6 18.7L7.6 14.3Z"/></svg>',
+    'chart-bar': '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M14.3 5.3C14.3 3.69 13.61 3 12 3C10.39 3 9.7 3.69 9.7 5.3L9.7 18.7C9.7 20.31 10.39 21 12 21C13.61 21 14.3 20.31 14.3 18.7L14.3 5.3ZM18.7 8C20.31 8 21 8.69 21 10.3L21 18.7C21 20.31 20.31 21 18.7 21C17.09 21 16.4 20.31 16.4 18.7L16.4 10.3C16.4 8.69 17.09 8 18.7 8ZM7.6 14.3C7.6 12.69 6.91 12 5.3 12C3.69 12 3 12.69 3 14.3L3 18.7C3 20.31 3.69 21 5.3 21C6.91 21 7.6 20.31 7.6 18.7L7.6 14.3Z"/></svg>',
+    mail: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M7 4.4L17 4.4C20.5 4.4 22 5.9 22 9.4L22 14.6C22 18.1 20.5 19.6 17 19.6L7 19.6C3.5 19.6 2 18.1 2 14.6L2 9.4C2 5.9 3.5 4.4 7 4.4ZM11.16 11.83L6.37 8.24A.95 .95 0 0 0 5.04 8.43A.95 .95 0 0 0 4.86 9.13A.95 .95 0 0 0 5.23 9.76L10.03 13.36A.95 .95 0 0 0 10.05 13.37Q12 14.77 13.95 13.37A.95 .95 0 0 0 13.97 13.36L18.77 9.76A.95 .95 0 0 0 18.96 8.43A.95 .95 0 0 0 17.63 8.24L12.84 11.83Q12 12.43 11.16 11.83Z"/></svg>',
+    calendar: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M6.8 4.05C4.01 4.32 2.8 5.85 2.8 9L2.8 16.6C2.8 20.1 4.3 21.6 7.8 21.6L16.2 21.6C19.7 21.6 21.2 20.1 21.2 16.6L21.2 9C21.2 5.85 19.99 4.32 17.2 4.05L17.2 2.9A1.2 1.2 0 0 0 16 1.7A1.2 1.2 0 0 0 14.8 2.9L14.8 4L9.2 4L9.2 2.9A1.2 1.2 0 0 0 8 1.7A1.2 1.2 0 0 0 6.8 2.9L6.8 4.05ZM6.6 8.7L17.4 8.7A.9 .9 0 0 1 18.3 9.6A.9 .9 0 0 1 17.4 10.5L6.6 10.5A.9 .9 0 0 1 5.7 9.6A.9 .9 0 0 1 6.6 8.7Z"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M10.2 5.03L10.2 3.6A1.8 1.8 0 0 1 12 1.8A1.8 1.8 0 0 1 13.8 3.6L13.8 5.03A7.2 7.2 0 0 1 15.66 5.8L16.67 4.79A1.8 1.8 0 0 1 19.21 4.79A1.8 1.8 0 0 1 19.74 6.06A1.8 1.8 0 0 1 19.21 7.33L18.2 8.34A7.2 7.2 0 0 1 18.97 10.2L20.4 10.2A1.8 1.8 0 0 1 22.2 12A1.8 1.8 0 0 1 20.4 13.8L18.97 13.8A7.2 7.2 0 0 1 18.2 15.66L19.21 16.67A1.8 1.8 0 0 1 19.21 19.21A1.8 1.8 0 0 1 16.67 19.21L15.66 18.2A7.2 7.2 0 0 1 13.8 18.97L13.8 20.4A1.8 1.8 0 0 1 12 22.2A1.8 1.8 0 0 1 10.2 20.4L10.2 18.97A7.2 7.2 0 0 1 8.34 18.2L7.33 19.21A1.8 1.8 0 0 1 6.06 19.74A1.8 1.8 0 0 1 4.79 19.21A1.8 1.8 0 0 1 4.79 16.67L5.8 15.66A7.2 7.2 0 0 1 5.03 13.8L3.6 13.8A1.8 1.8 0 0 1 1.8 12A1.8 1.8 0 0 1 3.6 10.2L5.03 10.2A7.2 7.2 0 0 1 5.8 8.34L4.79 7.33A1.8 1.8 0 0 1 4.79 4.79A1.8 1.8 0 0 1 7.33 4.79L8.34 5.8A7.2 7.2 0 0 1 10.2 5.03ZM8.9 12A3.1 3.1 0 0 0 12 15.1A3.1 3.1 0 0 0 15.1 12A3.1 3.1 0 0 0 12 8.9A3.1 3.1 0 0 0 8.9 12Z"/></svg>',
+    chat: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12 2.7Q2.7 2.7 2.7 9.6L2.7 11.4Q2.7 14.93 5.34 16.91L5.5 19.87A1.3 1.3 0 0 0 5.75 20.57A1.3 1.3 0 0 0 6.61 21.09A1.3 1.3 0 0 0 7.57 20.85L11.03 18.3L12 18.3Q21.3 18.3 21.3 11.4L21.3 9.6Q21.3 6.24 18.61 4.38Q16.18 2.7 12 2.7ZM10.25 12.2L10.25 8.6A1.05 1.05 0 0 0 9.2 7.55A1.05 1.05 0 0 0 8.15 8.6L8.15 12.2A1.05 1.05 0 0 0 9.2 13.25A1.05 1.05 0 0 0 10.25 12.2ZM15.85 12.2L15.85 8.6A1.05 1.05 0 0 0 14.8 7.55A1.05 1.05 0 0 0 13.75 8.6L13.75 12.2A1.05 1.05 0 0 0 14.8 13.25A1.05 1.05 0 0 0 15.85 12.2Z"/></svg>',
+    'document-text': '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M8.5 2L15.5 2C18.65 2 20 3.35 20 6.5L20 17.5C20 20.65 18.65 22 15.5 22L8.5 22C5.35 22 4 20.65 4 17.5L4 6.5C4 3.35 5.35 2 8.5 2ZM15.6 6.45L8.4 6.45A.95 .95 0 0 0 7.45 7.4A.95 .95 0 0 0 8.4 8.35L15.6 8.35A.95 .95 0 0 0 16.55 7.4A.95 .95 0 0 0 15.6 6.45ZM15.6 11.05L8.4 11.05A.95 .95 0 0 0 7.45 12A.95 .95 0 0 0 8.4 12.95L15.6 12.95A.95 .95 0 0 0 16.55 12A.95 .95 0 0 0 15.6 11.05ZM12.2 15.65L8.4 15.65A.95 .95 0 0 0 7.45 16.6A.95 .95 0 0 0 8.4 17.55L12.2 17.55A.95 .95 0 0 0 13.15 16.6A.95 .95 0 0 0 12.2 15.65Z"/></svg>',
+    'currency-dollar': '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M13.1 3.95L13.1 2.6A1.1 1.1 0 0 0 12 1.5A1.1 1.1 0 0 0 10.9 2.6L10.9 3.94Q6.1 4.34 6.1 8.4Q6.1 11.31 10.9 12.76L10.9 17.83Q8.71 17.53 8.01 15.95A1.1 1.1 0 0 0 7.39 15.37A1.1 1.1 0 0 0 6.55 15.39A1.1 1.1 0 0 0 5.99 16.85Q7.26 19.69 10.9 20.05L10.9 21.4A1.1 1.1 0 0 0 12 22.5A1.1 1.1 0 0 0 13.1 21.4L13.1 20.06Q17.9 19.66 17.9 15.6Q17.9 12.59 13.1 11.1L13.1 6.17Q15.1 6.46 15.82 7.89A1.1 1.1 0 0 0 16.45 8.44A1.1 1.1 0 0 0 17.29 8.38A1.1 1.1 0 0 0 17.78 6.91Q16.48 4.3 13.1 3.95ZM10.9 6.16Q8.3 6.47 8.3 8.4Q8.3 9.56 10.9 10.45L10.9 6.16ZM13.1 13.41L13.1 17.83Q14.15 17.68 14.83 17.21Q15.7 16.63 15.7 15.6Q15.7 14.34 13.1 13.41Z"/></svg>',
+    'academic-cap': '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2.49 7.91L11.49 3.71A1.2 1.2 0 0 1 12.51 3.71L21.51 7.91A1.2 1.2 0 0 1 22.13 8.59A1.2 1.2 0 0 1 22.09 9.51A1.2 1.2 0 0 1 21.51 10.09L12.51 14.29A1.2 1.2 0 0 1 11.49 14.29L2.49 10.09A1.2 1.2 0 0 1 1.87 9.41A1.2 1.2 0 0 1 1.91 8.49A1.2 1.2 0 0 1 2.49 7.91ZM19.8 12.54L19.8 15.4A1 1 0 0 0 20.8 16.4A1 1 0 0 0 21.8 15.4L21.8 11.61L19.8 12.54ZM5.3 13.05L5.3 16A1.1 1.1 0 0 0 5.48 16.61Q7.01 18.9 12 18.9Q16.99 18.9 18.52 16.61A1.1 1.1 0 0 0 18.7 16L18.7 13.05L13.14 15.65A2.7 2.7 0 0 1 10.86 15.65L5.3 13.05Z"/></svg>',
+    'chat-bubble-left-right': '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M11 2.3L18 2.3Q21.9 2.3 21.9 6.2L21.9 9.4Q21.9 12.43 19.5 13.12L19.5 14.4A1.1 1.1 0 0 1 18.4 15.5A1.1 1.1 0 0 1 17.96 15.41Q18 15.02 18 14.6L18 11.6Q18 9.12 16.54 7.66Q15.08 6.2 12.6 6.2L7.1 6.2Q7.1 4.34 8.12 3.32Q9.14 2.3 11 2.3ZM6 7.7L12.6 7.7Q16.5 7.7 16.5 11.6L16.5 14.6Q16.5 18.5 12.6 18.5L9.41 18.5L6.72 20.83A1.1 1.1 0 0 1 5.17 20.72A1.1 1.1 0 0 1 4.9 20L4.9 18.35Q2.1 17.7 2.1 14.6L2.1 11.6Q2.1 9.74 3.12 8.72Q4.14 7.7 6 7.7Z"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM13.05 11.81L13.05 6.8A1.05 1.05 0 0 0 12 5.75A1.05 1.05 0 0 0 10.95 6.8L10.95 12.4A1.05 1.05 0 0 0 11.45 13.3L15.05 15.5A1.05 1.05 0 0 0 16.5 15.15A1.05 1.05 0 0 0 16.62 14.35A1.05 1.05 0 0 0 16.15 13.7L13.05 11.81Z"/></svg>',
+    default: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M6.1 2.6L7.7 2.6C10.15 2.6 11.2 3.65 11.2 6.1L11.2 7.7C11.2 10.15 10.15 11.2 7.7 11.2L6.1 11.2C3.65 11.2 2.6 10.15 2.6 7.7L2.6 6.1C2.6 3.65 3.65 2.6 6.1 2.6ZM17.9 2.6L16.3 2.6C13.85 2.6 12.8 3.65 12.8 6.1L12.8 7.7C12.8 10.15 13.85 11.2 16.3 11.2L17.9 11.2C20.35 11.2 21.4 10.15 21.4 7.7L21.4 6.1C21.4 3.65 20.35 2.6 17.9 2.6ZM6.1 12.8L7.7 12.8C10.15 12.8 11.2 13.85 11.2 16.3L11.2 17.9C11.2 20.35 10.15 21.4 7.7 21.4L6.1 21.4C3.65 21.4 2.6 20.35 2.6 17.9L2.6 16.3C2.6 13.85 3.65 12.8 6.1 12.8ZM16.3 12.8L17.9 12.8C20.35 12.8 21.4 13.85 21.4 16.3L21.4 17.9C21.4 20.35 20.35 21.4 17.9 21.4L16.3 21.4C13.85 21.4 12.8 20.35 12.8 17.9L12.8 16.3C12.8 13.85 13.85 12.8 16.3 12.8Z"/></svg>'
   }
 
   return icons[iconName] || icons.default
@@ -10539,6 +10517,10 @@ app.use((err, req, res, next) => {
 app.listen(PORT, async () => {
   startWebhookDeliveryWorker()
   startScheduledMembershipWorker()
+  const applyDueEmploymentChanges = () => processDueEmploymentChanges({ notify: announceEmploymentChange })
+    .catch(error => console.error('Employment change worker failed:', error))
+  setInterval(applyDueEmploymentChanges, 60 * 1000).unref()
+  applyDueEmploymentChanges()
   const baseUrl = isProduction ? process.env.ISSUER_URL : `http://localhost:${PORT}`
   console.log(`🚀 AIIN Identity Provider running on ${baseUrl}`)
   console.log(`🔐 OIDC discovery: ${baseUrl}/.well-known/openid-configuration`)
