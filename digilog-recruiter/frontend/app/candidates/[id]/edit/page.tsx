@@ -6,7 +6,7 @@ import { useRouter, useParams } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
-import { ArrowLeft, Check, Loader2, User, Briefcase } from "lucide-react"
+import { ArrowLeft, Check, User, Briefcase } from "@/components/SeemplifyIcons"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
@@ -17,6 +17,7 @@ import { toast } from "@/components/ui/use-toast"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { getCandidateById, updateCandidate, type CandidateData } from "@/services/candidateService"
 import Link from "next/link"
+import { BusyMark } from "@/components/BusyMark"
 
 const candidateFormSchema = z.object({
   firstName: z.string().min(2, {
@@ -140,7 +141,7 @@ export default function EditCandidatePage() {
       <div className="container mx-auto py-6">
         <div className="flex items-center justify-center h-64">
           <div className="flex items-center gap-2">
-            <Loader2 className="h-6 w-6 animate-spin" />
+            <BusyMark className="h-6 w-6" />
             <span className="text-lg text-muted-foreground">Loading candidate data...</span>
           </div>
         </div>
@@ -417,7 +418,7 @@ export default function EditCandidatePage() {
                     <Button type="submit" disabled={isSubmitting}>
                       {isSubmitting ? (
                         <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          <BusyMark className="mr-2 h-4 w-4" />
                           Updating...
                         </>
                       ) : (

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { Mail, MessageCircle, ChevronLeft, ChevronRight, AlertCircle, Clock, Plus, Sparkles, Loader2, Shield } from 'lucide-react';
+import { Mail, MessageCircle, ChevronLeft, ChevronRight, AlertCircle, Clock, Plus, Shield, Lightbulb } from '@/components/SeemplifyIcons';
 import { Button } from '../button';
 import { Input } from '../input';
 import { Label } from '../label';
@@ -21,6 +21,7 @@ import { Slider } from '../slider';
 import { toast } from 'sonner';
 import { useUser } from '@/context/UserContext';
 import { getDefaultEmailTemplate } from '@/lib/emailTemplatePresets';
+import { BusyMark } from '@/components/BusyMark';
 
 interface CommunicationStepProps {
   data: InterviewSchedulerData;
@@ -560,7 +561,7 @@ export function CommunicationStep({
                 Create Question
               </TabsTrigger>
               <TabsTrigger value="generate" className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4" />
+                <Lightbulb className="h-4 w-4" />
                 Generate with AI
               </TabsTrigger>
             </TabsList>
@@ -677,7 +678,7 @@ export function CommunicationStep({
                 >
                   {isCreating ? (
                     <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      <BusyMark className="mr-2 h-4 w-4" />
                       Creating...
                     </>
                   ) : (
@@ -694,7 +695,7 @@ export function CommunicationStep({
             <TabsContent value="generate" className="flex-1 overflow-auto mt-4">
               <div className="space-y-4">
                 <Alert>
-                  <Sparkles className="h-4 w-4" />
+                  <Lightbulb className="h-4 w-4" />
                   <AlertDescription>
                     AI will generate interview questions based on the job description and your preferences.
                   </AlertDescription>
@@ -806,16 +807,16 @@ export function CommunicationStep({
                 <Button
                   onClick={handleGenerateQuestions}
                   disabled={isGenerating}
-                  className="w-full bg-gradient-to-r from-purple-600 to-[#6935CF] hover:from-purple-700 hover:to-[#5A2CB5]"
+                  className="w-full bg-purple-600 hover:bg-purple-700"
                 >
                   {isGenerating ? (
                     <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      <BusyMark className="mr-2 h-4 w-4" />
                       Generating Questions...
                     </>
                   ) : (
                     <>
-                      <Sparkles className="mr-2 h-4 w-4" />
+                      <Lightbulb className="mr-2 h-4 w-4" />
                       Generate {generateOptions.questionCount} Questions
                     </>
                   )}

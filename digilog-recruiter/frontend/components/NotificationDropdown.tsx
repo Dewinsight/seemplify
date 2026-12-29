@@ -13,18 +13,18 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { toast } from 'sonner';
-import { 
-  Bell, 
+import {
+  Bell,
   BellRing,
-  Mail, 
-  Building2, 
+  Mail,
+  Building2,
   Calendar,
   User,
   Briefcase,
   Check,
   ChevronRight,
-  Sparkles,
-} from 'lucide-react';
+  Lightbulb,
+} from '@/components/SeemplifyIcons';
 import notificationService, { Notification } from '@/services/notificationService';
 import { useOrganization } from '@/context/OrganizationContext';
 
@@ -269,7 +269,7 @@ const NotificationDropdown = () => {
             <div className="flex items-center gap-3">
               <div className="relative">
                 <div className="absolute inset-0 bg-blue-500 rounded-lg blur-md opacity-20"></div>
-                <div className="relative bg-gradient-to-br from-[#754BE5] to-[#6935CF] p-2 rounded-lg">
+                <div className="relative bg-[#754BE5] p-2 rounded-lg">
                   <Bell className="h-4 w-4 text-white" />
                 </div>
               </div>
@@ -330,8 +330,7 @@ const NotificationDropdown = () => {
           ) : notifications.length === 0 ? (
             <div className="py-16 px-8 text-center">
               <div className="relative inline-block mb-4">
-                <div className="absolute inset-0 bg-blue-100 rounded-full blur-xl opacity-50"></div>
-                <div className="relative bg-gradient-to-br from-gray-50 to-gray-100 rounded-full w-16 h-16 flex items-center justify-center">
+                <div className="relative bg-gray-50 rounded-full w-16 h-16 flex items-center justify-center">
                   <Bell className="w-8 h-8 text-gray-400" />
                 </div>
               </div>
@@ -351,7 +350,7 @@ const NotificationDropdown = () => {
                 >
                   {/* Priority Indicator */}
                   {notification.priority === 'high' && (
-                    <div className="absolute top-0 left-0 w-1 h-full bg-gradient-to-b from-red-500 to-orange-500 rounded-l-xl" />
+                    <div className="absolute top-0 left-0 w-1 h-full bg-red-500 rounded-l-xl" />
                   )}
                   
                   <div className="flex items-start gap-3">
@@ -359,7 +358,7 @@ const NotificationDropdown = () => {
                     <div className="flex-shrink-0 relative">
                       <div className={`p-2.5 rounded-xl transition-all ${
                         !notification.read 
-                          ? 'bg-gradient-to-br from-[#F1ECFF] to-[#E9E2FB] group-hover:from-[#E9E2FB] group-hover:to-[#E9E2FB]' 
+                          ? 'bg-[#F1ECFF] group-hover:bg-[#E9E2FB]' 
                           : 'bg-gray-50 group-hover:bg-gray-100'
                       }`}>
                         {getNotificationIcon(notification.type)}
@@ -400,7 +399,7 @@ const NotificationDropdown = () => {
                         
                         {!notification.read && (
                           <Badge className="text-[10px] h-5 px-1.5 bg-blue-600 hover:bg-blue-600 text-white border-0 font-medium">
-                            <Sparkles className="h-2.5 w-2.5 mr-0.5" />
+                            <Lightbulb className="h-2.5 w-2.5 mr-0.5" />
                             New
                           </Badge>
                         )}

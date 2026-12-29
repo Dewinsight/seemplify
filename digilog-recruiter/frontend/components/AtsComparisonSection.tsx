@@ -1,7 +1,7 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Check, X, Share2 } from 'lucide-react';
+import { Check, X, Share2 } from '@/components/SeemplifyIcons';
 import { useBrandConfig } from '@/context/BrandContext';
 
 export default function AtsComparisonSection() {
@@ -50,7 +50,7 @@ export default function AtsComparisonSection() {
           <Share2 className="w-4 h-4 mr-2" />
           Competitive Edge
         </span>
-        <h2 className={`text-3xl md:text-5xl font-bold mb-6 bg-clip-text text-transparent ${isJetstone ? 'bg-gradient-to-r from-green-900 to-amber-800' : 'bg-gradient-to-r from-white to-blue-200'}`}>
+        <h2 className={`text-3xl md:text-5xl font-bold mb-6 ${isJetstone ? 'text-green-900' : 'text-white'}`}>
           Beyond Traditional ATS Systems
         </h2>
         <p className={`text-lg max-w-3xl mx-auto ${isJetstone ? 'text-slate-700' : 'text-slate-300'}`}>
@@ -63,7 +63,7 @@ export default function AtsComparisonSection() {
       {/* Main comparison visualization */}
       <div className="relative mb-8 sm:mb-12 lg:mb-16">
         <motion.div 
-          className="absolute inset-0 bg-gradient-to-r from-blue-500/5 to-purple-500/5 rounded-xl sm:rounded-2xl lg:rounded-3xl"
+          className="absolute inset-0 bg-blue-500/5 rounded-xl sm:rounded-2xl lg:rounded-3xl"
           initial={{ opacity: 0 }}
           whileInView={{ opacity: 1 }}
           viewport={{ once: true }}
@@ -74,7 +74,7 @@ export default function AtsComparisonSection() {
           <div className="flex flex-col lg:flex-row">
             {/* SmartHR side */}
             <motion.div 
-              className={`flex-1 backdrop-blur-sm p-8 relative ${isJetstone ? 'bg-gradient-to-br from-green-50 to-emerald-50' : 'bg-gradient-to-br from-blue-900/40 to-purple-900/40'}`}
+              className={`flex-1 p-8 relative ${isJetstone ? 'bg-green-50' : 'bg-blue-900/40'}`}
               initial={{ opacity: 0, x: -50 }}
               whileInView={{ opacity: 1, x: 0 }}
               viewport={{ once: true }}
@@ -113,7 +113,7 @@ export default function AtsComparisonSection() {
               </div>
               
               <div className="flex items-center mb-6 relative z-10">
-                <div className={`w-10 h-10 rounded-lg flex items-center justify-center shadow-lg mr-3 relative overflow-hidden ${isJetstone ? 'bg-gradient-to-br from-green-500 to-emerald-600' : 'bg-gradient-to-br from-blue-400 to-purple-500'}`}>
+                <div className={`w-10 h-10 rounded-lg flex items-center justify-center shadow-lg mr-3 relative overflow-hidden ${isJetstone ? 'bg-green-500' : 'bg-blue-400'}`}>
                   <span className="font-extrabold text-white text-sm relative z-10">HR</span>
                   {/* Abstract data flow animation */}
                   <motion.div 
@@ -133,14 +133,14 @@ export default function AtsComparisonSection() {
                   />
                 </div>
                 <h3 className={`text-xl font-bold ${isJetstone ? 'text-green-900' : 'text-white'}`}>{brand.name}</h3>
-                <div className={`ml-auto px-3 py-1 rounded-full text-sm font-medium border shadow-sm ${isJetstone ? 'bg-green-100 text-green-700 border-green-200 shadow-green-100' : 'bg-green-400/20 text-green-400 border-green-400/30 shadow-green-400/10'}`}>
+                <div className={`ml-auto px-3 py-1 rounded-full text-sm font-medium border shadow-sm ${isJetstone ? 'bg-green-100 text-green-700 border-green-200 ' : 'bg-green-400/20 text-green-400 border-green-400/30 '}`}>
                   Next-Gen Solution
                 </div>
               </div>
 
-              <div className={`relative h-52 mb-6 rounded-lg overflow-hidden border shadow-md ${isJetstone ? 'border-green-200/50 shadow-green-100' : 'border-indigo-500/30 shadow-indigo-500/10'}`}>
+              <div className={`relative h-52 mb-6 rounded-lg overflow-hidden border shadow-md ${isJetstone ? 'border-green-200/50 ' : 'border-indigo-500/30 '}`}>
                 {/* Custom AI dashboard visualization */}
-                <div className={`absolute inset-0 flex items-center justify-center ${isJetstone ? 'bg-gradient-to-br from-green-800 to-emerald-900' : 'bg-gradient-to-br from-blue-900/60 to-purple-900/60'}`}>
+                <div className={`absolute inset-0 flex items-center justify-center ${isJetstone ? 'bg-green-800' : 'bg-blue-900/60'}`}>
                   <svg className="w-full h-full absolute opacity-20 z-10" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
                     <circle cx="20" cy="50" r="3" fill="#A5B4FC" />
                     <circle cx="80" cy="30" r="3" fill="#A5B4FC" />
@@ -162,14 +162,14 @@ export default function AtsComparisonSection() {
                   
                   <div className="relative z-15 w-3/4 h-3/4 flex flex-col">
                     {/* Top panel - Candidate visualization */}
-                    <div className={`flex-1 border backdrop-blur-sm rounded-md p-2 mb-2 ${isJetstone ? 'border-green-500/30 bg-green-900/60' : 'border-indigo-500/30 bg-blue-900/60'}`}>
+                    <div className={`flex-1 border rounded-md p-2 mb-2 ${isJetstone ? 'border-green-500/30 bg-green-900/60' : 'border-indigo-500/30 bg-blue-900/60'}`}>
                       <div className={`text-xs mb-1 font-semibold ${isJetstone ? 'text-green-200' : 'text-blue-200'}`}>Candidate Vector Analysis</div>
                       <div className="flex h-12">
                         {/* Animated skill match bars */}
                         {[85, 92, 78, 64, 89, 72].map((value, idx) => (
                           <motion.div 
                             key={idx}
-                            className={`w-3 h-full mx-0.5 rounded-sm opacity-80 ${isJetstone ? 'bg-gradient-to-t from-green-500 to-amber-400' : 'bg-gradient-to-t from-blue-600 to-indigo-400'}`}
+                            className={`w-3 h-full mx-0.5 rounded-sm opacity-80 ${isJetstone ? 'bg-green-500' : 'bg-blue-600'}`}
                             initial={{ height: 0 }}
                             animate={{ height: `${value}%` }}
                             transition={{ 
@@ -187,7 +187,7 @@ export default function AtsComparisonSection() {
                       {[...Array(3)].map((_, idx) => (
                         <motion.div 
                           key={idx}
-                          className={`flex-1 border backdrop-blur-sm rounded-md p-1 flex items-center ${isJetstone ? 'border-green-500/30 bg-green-900/60' : 'border-indigo-500/30 bg-blue-900/60'}`}
+                          className={`flex-1 border rounded-md p-1 flex items-center ${isJetstone ? 'border-green-500/30 bg-green-900/60' : 'border-indigo-500/30 bg-blue-900/60'}`}
                           initial={{ y: 20, opacity: 0 }}
                           animate={{ y: 0, opacity: 1 }}
                           transition={{ 
@@ -367,7 +367,7 @@ export default function AtsComparisonSection() {
                   </div>
                 </div>
                 
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-900/90 to-slate-900/30 flex flex-col justify-end p-4">
+                <div className="absolute inset-0 bg-slate-900/90 flex flex-col justify-end p-4">
                   <div className="text-sm font-medium text-slate-300">Basic Search Interface</div>
                   <div className="text-xs text-slate-400">Keyword-based filtering</div>
                 </div>

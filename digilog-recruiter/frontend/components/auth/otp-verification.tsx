@@ -5,8 +5,9 @@ import { Button } from '@/components/ui/button'
 import { OTPInput } from '@/components/ui/otp-input'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Loader2, Mail, Smartphone, Shield } from 'lucide-react'
+import { Mail, Smartphone, Shield } from '@/components/SeemplifyIcons'
 import { apiRequest } from '@/services/apiConfig'
+import { BusyMark } from '@/components/BusyMark'
 
 interface OTPVerificationProps {
   email: string
@@ -208,7 +209,7 @@ export function OTPVerification({ email, browserInfo, onSuccess, onCancel, initi
             className="w-full" 
             disabled={loading || otp.length !== 6}
           >
-            {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {loading && <BusyMark className="mr-2 h-4 w-4" />}
             Verify Device
           </Button>
         </form>

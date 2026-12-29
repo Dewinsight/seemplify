@@ -15,12 +15,12 @@ export const GlassmorphicCard: React.FC<GlassmorphicCardProps> = ({
   className,
   hover = true,
 }) => {
-  const baseClasses = 'rounded-2xl backdrop-blur-xl border transition-all duration-300';
+  const baseClasses = 'rounded-2xl border transition-all duration-300';
   
   const variants = {
     default: 'bg-white/5 border-white/10 shadow-lg',
     elevated: 'bg-white/10 border-white/20 shadow-2xl shadow-black/20',
-    interactive: 'bg-white/5 border-white/10 shadow-lg hover:bg-white/10 hover:border-white/30 hover:shadow-2xl hover:shadow-purple-500/20',
+    interactive: 'bg-white/5 border-white/10 shadow-lg hover:bg-white/10 hover:border-white/30 hover:shadow-2xl ',
   };
   
   const hoverEffect = hover ? 'hover:-translate-y-1 hover:scale-[1.02]' : '';

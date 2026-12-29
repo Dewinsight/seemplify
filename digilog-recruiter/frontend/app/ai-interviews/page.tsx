@@ -13,7 +13,6 @@ import {
   Clock,
   DollarSign,
   FileQuestion,
-  Loader2,
   ListPlus,
   Medal,
   Play,
@@ -21,15 +20,15 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
-  Sparkles,
   Star,
   TimerReset,
   Trophy,
   Users,
   Volume2,
   Workflow,
-  XCircle
-} from "lucide-react";
+  XCircle,
+  Lightbulb,
+} from "@/components/SeemplifyIcons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -48,6 +47,7 @@ import { getAllCandidates } from "@/services/candidateService";
 import interviewService from "@/services/interviewService";
 import aiInterviewService, { type AIInterview, type AIInterviewCostEstimate, type AIInterviewVoiceOption } from "@/services/aiInterviewService";
 import { AddToCandidateListDialog } from "@/components/candidate-lists/AddToCandidateListDialog";
+import { BusyMark } from "@/components/BusyMark";
 
 function toLocalInputValue(date: Date) {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
@@ -786,9 +786,9 @@ export default function AIInterviewsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-[#F1ECFF]/60 to-[#F1ECFF]/70 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
       <div className="container max-w-screen-2xl space-y-6 py-6">
-        <div className="rounded-2xl border border-white/70 bg-white/85 p-5 shadow-lg shadow-slate-200/60 backdrop-blur dark:border-slate-800 dark:bg-slate-900/85 dark:shadow-none">
+        <div className="rounded-2xl border border-white/70 bg-white p-5 shadow-lg shadow-slate-200/60 dark:border-slate-800 dark:bg-slate-900 dark:shadow-none">
           <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
             <div className="space-y-3">
               <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">
@@ -812,7 +812,7 @@ export default function AIInterviewsPage() {
                 </Button>
               )}
               <Button variant="outline" onClick={loadData} disabled={loading} className="justify-start">
-                {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+                {loading ? <BusyMark className="mr-2 h-4 w-4" /> : <RefreshCw className="mr-2 h-4 w-4" />}
                 Refresh
               </Button>
             </div>
@@ -865,7 +865,7 @@ export default function AIInterviewsPage() {
         </div>
 
         {lastScheduledInterview && (
-          <Card className="border-emerald-200 bg-emerald-50/90 shadow-lg shadow-emerald-100/70 dark:border-emerald-900 dark:bg-emerald-950/30 dark:shadow-none">
+          <Card className="border-emerald-200 bg-emerald-50/90 shadow-lg dark:border-emerald-900 dark:bg-emerald-950/30 dark:shadow-none">
             <CardContent className="flex flex-col gap-4 p-4 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex gap-3">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
@@ -1164,7 +1164,7 @@ export default function AIInterviewsPage() {
                                 disabled={Boolean(previewingVoiceId && !previewing)}
                                 aria-label={`Play ${voice.displayName} voice sample`}
                               >
-                                {previewing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                                {previewing ? <BusyMark className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                                 <span className="ml-1 hidden sm:inline">Play</span>
                               </Button>
                             </div>
@@ -1205,14 +1205,14 @@ export default function AIInterviewsPage() {
                       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                         <div>
                           <div className="flex items-center gap-2 font-semibold text-slate-950 dark:text-white">
-                            <Sparkles className="h-4 w-4 text-blue-600" />
+                            <Lightbulb className="h-4 w-4 text-blue-600" />
                             Voice cost estimate
                           </div>
                           <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                             Based on estimated Azure + LLM cost, a $1 target profit per candidate, then rounded to credits.
                           </p>
                         </div>
-                        {estimatingCost && <Loader2 className="h-4 w-4 animate-spin text-blue-600" />}
+                        {estimatingCost && <BusyMark className="h-4 w-4 text-blue-600" />}
                       </div>
                       {selectedRecipientCount === 0 && (
                         <div className="mt-3 rounded-xl border border-blue-100 bg-white/70 px-3 py-2 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-slate-950/50 dark:text-blue-100">
@@ -1276,7 +1276,7 @@ export default function AIInterviewsPage() {
                         <CardDescription>Choose existing questions or generate a fresh set for the selected job.</CardDescription>
                       </div>
                       <Button size="sm" variant="outline" onClick={generateQuestions} disabled={!form.jobId || generating}>
-                        {generating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileQuestion className="mr-2 h-4 w-4" />}
+                        {generating ? <BusyMark className="mr-2 h-4 w-4" /> : <FileQuestion className="mr-2 h-4 w-4" />}
                         Generate
                       </Button>
                     </div>
@@ -1491,7 +1491,7 @@ export default function AIInterviewsPage() {
                     <div className="rounded-xl border border-white/10 bg-white/5 p-4">
                       <div className="mb-3 flex items-center justify-between gap-3">
                         <div className="text-xs font-medium uppercase tracking-wide text-slate-400">Estimated charge</div>
-                        {estimatingCost && <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-300" />}
+                        {estimatingCost && <BusyMark className="h-3.5 w-3.5 text-slate-300" />}
                       </div>
                       <div className="grid gap-3 text-xs">
                         <div className="flex items-center justify-between gap-3">
@@ -1555,7 +1555,7 @@ export default function AIInterviewsPage() {
                     )}
 
                     <Button className="w-full bg-emerald-500 text-white hover:bg-emerald-600" onClick={submit} disabled={saving}>
-                      {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
+                      {saving ? <BusyMark className="mr-2 h-4 w-4" /> : <Send className="mr-2 h-4 w-4" />}
                       Schedule AI Interview
                     </Button>
                   </CardContent>
@@ -1567,7 +1567,7 @@ export default function AIInterviewsPage() {
           <TabsContent value="interviews" className="space-y-5">
             {loading ? (
               <div className="flex items-center gap-2 rounded-xl border bg-white p-5 text-sm text-muted-foreground dark:border-slate-800 dark:bg-slate-900">
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <BusyMark className="h-4 w-4" />
                 Loading AI interviews...
               </div>
             ) : jobRankingGroups.length ? (
@@ -1762,7 +1762,7 @@ export default function AIInterviewsPage() {
                         </div>
                       </div>
 
-                      <div className="rounded-2xl border border-white/70 bg-white/90 p-5 shadow-lg shadow-slate-200/60 backdrop-blur dark:border-slate-800 dark:bg-slate-900/85 dark:shadow-none">
+                      <div className="rounded-2xl border border-white/70 bg-white p-5 shadow-lg shadow-slate-200/60 dark:border-slate-800 dark:bg-slate-900 dark:shadow-none">
                         <div className="flex items-center justify-between gap-3">
                           <div>
                             <h3 className="text-base font-semibold text-slate-950 dark:text-white">Score distribution</h3>

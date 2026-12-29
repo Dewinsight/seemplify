@@ -2,9 +2,10 @@
 
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
+import { ChevronDown, ChevronRight } from '@/components/SeemplifyIcons';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { BusyMark } from '@/components/BusyMark';
 
 interface ProgressiveDisclosureProps {
   title: string;
@@ -92,7 +93,7 @@ export function ProgressiveDisclosure({
             <div className={cn('border-t', contentClassName)}>
               {loading ? (
                 <div className="flex items-center justify-center p-8">
-                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                  <BusyMark className="h-6 w-6 text-muted-foreground" />
                 </div>
               ) : (
                 children

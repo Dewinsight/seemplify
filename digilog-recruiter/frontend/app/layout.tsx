@@ -2,7 +2,6 @@
 import type React from "react"
 import type { Metadata } from "next"
 import { headers } from "next/headers"
-import { Inter } from "next/font/google"
 import { detectBrandFromHostname } from "@/config/brands"
 import "./globals.css"
 import "./responsive-fixes.css"
@@ -16,6 +15,7 @@ import "./ios-zoom-fix.css"
 import "./login-responsive-fix.css"
 import "./jetstone-theme.css"
 import "./digilog-theme.css"
+import "../design-system/suite.css";
 
 import { ConfigThemeProvider } from "@/components/env-theme-provider"
 import { Toaster } from "@/components/ui/toaster"
@@ -26,7 +26,6 @@ import { ChristmasPopup } from "@/components/ChristmasPopup";
 import Script from 'next/script'
 import { themeInitScript } from '@/lib/theme-sync'
 
-const inter = Inter({ subsets: ["latin"] })
 
 export async function generateMetadata(): Promise<Metadata> {
   const h = await headers()
@@ -66,7 +65,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0" />
       </head>
-      <body className={inter.className}>
+      <body>
         <ErrorBoundary>
           <ConfigThemeProvider attribute="class" enableSystem disableTransitionOnChange>
             <MaintenanceMode />

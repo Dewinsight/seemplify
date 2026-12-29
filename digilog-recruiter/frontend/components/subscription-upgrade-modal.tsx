@@ -15,7 +15,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { createUpgradeRequest } from '@/services/subscriptionService';
 import { useToast } from '@/components/ui/use-toast';
 import { PLAN_FEATURES } from '@/utils/constants';
-import { Loader2 } from 'lucide-react';
+import { BusyMark } from '@/components/BusyMark';
 
 interface SubscriptionUpgradeModalProps {
   isOpen: boolean;
@@ -123,7 +123,7 @@ export function SubscriptionUpgradeModal({
           <Button onClick={handleSubmit} disabled={isSubmitting}>
             {isSubmitting ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <BusyMark className="mr-2 h-4 w-4" />
                 Submitting...
               </>
             ) : (

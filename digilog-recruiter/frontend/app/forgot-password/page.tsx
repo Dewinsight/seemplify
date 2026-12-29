@@ -18,7 +18,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/services/apiConfig";
 import { motion } from "framer-motion";
-import { Mail, ArrowLeft } from "lucide-react";
+import { Mail, ArrowLeft } from "@/components/SeemplifyIcons";
 import Link from "next/link";
 
 const forgotPasswordSchema = z.object({

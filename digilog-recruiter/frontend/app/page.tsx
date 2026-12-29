@@ -8,17 +8,36 @@ import { motion, AnimatePresence, useScroll, useTransform } from 'framer-motion'
 import useSmoothScroll from '@/hooks/useSmoothScroll';
 import StickyHeader from '@/components/StickyHeader';
 import ActiveLink from '@/components/ActiveLink';
-import { 
-  ArrowRight, Zap, BarChart3, Users, Shield, Calendar, Briefcase,
-  FileCheck, ChartPie, Award, Cpu, HeartHandshake, GraduationCap, Sparkles, 
-  LineChart, Clock, Target, Star, BadgeCheck, Check, Database, Menu, X
-} from 'lucide-react';
+import {
+  ArrowRight,
+  Zap,
+  BarChart3,
+  Users,
+  Shield,
+  Calendar,
+  Briefcase,
+  FileCheck,
+  ChartPie,
+  Award,
+  Cpu,
+  HeartHandshake,
+  GraduationCap,
+  LineChart,
+  Clock,
+  Target,
+  Star,
+  BadgeCheck,
+  Check,
+  Database,
+  Menu,
+  X,
+  Lightbulb,
+} from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import AtsComparisonSection from '@/components/AtsComparisonSection';
 import WorkflowSection from '@/components/WorkflowSection';
 import GlassmorphicCard from '@/components/ui/glassmorphic-card';
 import ScrollReveal from '@/components/animations/ScrollReveal';
-import GradientMesh from '@/components/backgrounds/GradientMesh';
 import FAQSection from '@/components/faq/FAQSection';
 import ScrollProgress from '@/components/ui/ScrollProgress';
 import BackToTop from '@/components/ui/BackToTop';
@@ -61,7 +80,7 @@ export default function LandingPage() {
 
   const rootShellClass =
     brand.landingRootClass ??
-    'min-h-screen bg-gradient-to-br from-slate-950 via-purple-950 to-slate-950 text-white overflow-x-hidden relative';
+    'min-h-screen bg-slate-950 text-white overflow-x-hidden relative';
 
   return (
     <div className={rootShellClass}>
@@ -69,7 +88,6 @@ export default function LandingPage() {
       <ScrollProgress />
       
       {/* Enhanced Background Effects with Gradient Mesh */}
-      <GradientMesh />
       
       {/* Back to Top Button */}
       <BackToTop />
@@ -106,7 +124,7 @@ export default function LandingPage() {
             </Button>
             <Button 
               size="sm"
-              className={`text-white border-0 ${brand.id === 'jetstone' ? 'bg-gradient-to-r from-green-700 to-green-900 hover:from-green-800 hover:to-green-950' : 'bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700'}`}
+              className={`text-white border-0 ${brand.id === 'jetstone' ? 'bg-green-700 hover:bg-green-800' : 'bg-blue-500 hover:bg-blue-600'}`}
               onClick={() => router.push('/signup')}
             >
               Sign Up
@@ -133,7 +151,7 @@ export default function LandingPage() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.2 }}
-                className="fixed inset-0 bg-slate-900/95 backdrop-blur-md z-40 xl:hidden"
+                className="fixed inset-0 bg-slate-900 z-40 xl:hidden"
                 onClick={() => setIsMobileMenuOpen(false)}
               />
               
@@ -143,7 +161,7 @@ export default function LandingPage() {
                 animate={{ x: 0 }}
                 exit={{ x: '100%' }}
                 transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-                className="fixed top-0 right-0 bottom-0 w-80 max-w-[85vw] bg-slate-900/98 backdrop-blur-lg border-l border-white/10 z-50 xl:hidden overflow-y-auto"
+                className="fixed top-0 right-0 bottom-0 w-80 max-w-[85vw] bg-slate-900 border-l border-white/10 z-50 xl:hidden overflow-y-auto"
               >
                 {/* Close button */}
                 <div className="flex justify-end p-4">
@@ -227,7 +245,7 @@ export default function LandingPage() {
                       Login
                     </Button>
                     <Button 
-                      className={`w-full text-white border-0 ${brand.id === 'jetstone' ? 'bg-gradient-to-r from-green-700 to-green-900 hover:from-green-800 hover:to-green-950' : 'bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700'}`}
+                      className={`w-full text-white border-0 ${brand.id === 'jetstone' ? 'bg-green-700 hover:bg-green-800' : 'bg-blue-500 hover:bg-blue-600'}`}
                       onClick={() => {
                         setIsMobileMenuOpen(false);
                         router.push('/signup');
@@ -256,7 +274,7 @@ export default function LandingPage() {
           >
             <h2 className="text-5xl md:text-6xl lg:text-7xl xl:text-8xl font-black leading-[1.1] tracking-tight">
               Transform Your
-              <span className={`block bg-clip-text text-transparent animate-gradient ${brand.id === 'jetstone' ? 'bg-gradient-to-r from-green-700 via-amber-700 to-yellow-600' : 'bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400'}`}>
+              <span className={`block ${brand.id === 'jetstone' ? 'text-green-600' : 'text-blue-400'}`}>
                 Hiring Process
               </span>
             </h2>
@@ -278,7 +296,7 @@ export default function LandingPage() {
             transition={{ duration: 0.8, delay: 0.2, ease: [0.21, 0.47, 0.32, 0.98] }}
           >
             <Button 
-              className={`text-white border-0 h-14 px-8 text-lg font-semibold shadow-2xl transition-all duration-300 ${brand.id === 'jetstone' ? 'bg-gradient-to-r from-green-700 via-green-800 to-green-900 hover:from-green-800 hover:via-green-900 hover:to-green-950 shadow-green-500/50 hover:shadow-green-500/70' : 'bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500 hover:from-blue-600 hover:via-purple-600 hover:to-pink-600 shadow-purple-500/50 hover:shadow-purple-500/70'}`}
+              className={`text-white border-0 h-14 px-8 text-lg font-semibold shadow-2xl transition-all duration-300 ${brand.id === 'jetstone' ? 'bg-green-700 hover:bg-green-800 ' : 'bg-blue-500 hover:bg-blue-600 '}`}
               onClick={() => router.push('/signup')}
               onMouseEnter={() => setIsHovering(true)}
               onMouseLeave={() => setIsHovering(false)}
@@ -294,7 +312,7 @@ export default function LandingPage() {
             
             <Button 
               variant="outline" 
-              className="bg-white/5 backdrop-blur-xl border-white/20 text-white hover:bg-white/10 hover:border-white/30 h-14 px-8 text-lg font-semibold transition-all duration-300"
+              className="bg-white/5 border-white/20 text-white hover:bg-white/10 hover:border-white/30 h-14 px-8 text-lg font-semibold transition-all duration-300"
               onClick={() => router.push('/login')}
             >
               Login
@@ -321,7 +339,7 @@ export default function LandingPage() {
               
               {/* Floating UI elements */}
               <motion.div 
-                className="absolute top-5 right-5 bg-white/90 dark:bg-gray-800/90 backdrop-blur-md p-4 rounded-xl shadow-lg border border-white/50"
+                className="absolute top-5 right-5 bg-white dark:bg-gray-800 p-4 rounded-xl shadow-lg border border-white/50"
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.8, duration: 0.6 }}
@@ -333,7 +351,7 @@ export default function LandingPage() {
               </motion.div>
               
               <motion.div 
-                className="absolute bottom-5 left-5 bg-white/90 dark:bg-gray-800/90 backdrop-blur-md p-4 rounded-xl shadow-lg border border-white/50"
+                className="absolute bottom-5 left-5 bg-white dark:bg-gray-800 p-4 rounded-xl shadow-lg border border-white/50"
                 initial={{ opacity: 0, y: -20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 1.0, duration: 0.6 }}
@@ -355,30 +373,30 @@ export default function LandingPage() {
                   icon: <Zap className="w-5 h-5" />,
                   title: "AI-Powered Matching",
                   description: "95% accuracy",
-                  color: "from-blue-500 to-cyan-400"
+                  color: "bg-blue-500"
                 },
                 {
                   icon: <BarChart3 className="w-5 h-5" />,
                   title: "Smart Analytics",
                   description: "Real-time insights",
-                  color: "from-purple-500 to-pink-400"
+                  color: "bg-purple-500"
                 },
                 {
                   icon: <Users className="w-5 h-5" />,
                   title: "Team Collaboration",
                   description: "Seamless workflow",
-                  color: "from-amber-500 to-orange-400"
+                  color: "bg-amber-500"
                 }
               ].map((feature, index) => (
                 <motion.div 
                   key={index} 
-                  className="bg-white/10 backdrop-blur-md p-4 rounded-xl border border-white/10 hover:bg-white/20 transition-all duration-300"
+                  className="bg-white/10 p-4 rounded-xl border border-white/10 hover:bg-white/20 transition-all duration-300"
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: 0.4 + (index * 0.2), duration: 0.6 }}
                   whileHover={{ y: -5, transition: { duration: 0.2 } }}
                 >
-                  <div className={`flex-shrink-0 w-10 h-10 mb-3 bg-gradient-to-br ${feature.color} rounded-lg flex items-center justify-center text-white`}>
+                  <div className={`flex-shrink-0 w-10 h-10 mb-3 ${feature.color} rounded-lg flex items-center justify-center text-white`}>
                     {feature.icon}
                   </div>
                   <h3 className="text-white font-semibold text-base mb-1">{feature.title}</h3>
@@ -395,13 +413,13 @@ export default function LandingPage() {
         <ScrollReveal>
           <div className="text-center mb-20">
             <motion.span 
-              className="inline-flex items-center px-4 py-2 rounded-full bg-gradient-to-r from-blue-500/10 to-purple-500/10 border border-blue-500/20 text-blue-300 text-sm font-semibold mb-6"
+              className="inline-flex items-center px-4 py-2 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-300 text-sm font-semibold mb-6"
               whileHover={{ scale: 1.05 }}
             >
-              <Sparkles className="w-4 h-4 mr-2" />
+              <Lightbulb className="w-4 h-4 mr-2" />
               Intelligent HR Solutions
             </motion.span>
-            <h2 className={`text-4xl md:text-5xl lg:text-6xl font-black mb-6 bg-clip-text text-transparent leading-tight ${brand.id === 'jetstone' ? 'bg-gradient-to-r from-green-900 via-amber-800 to-green-900' : 'bg-gradient-to-r from-white via-blue-100 to-purple-100'}`}>
+            <h2 className={`text-4xl md:text-5xl lg:text-6xl font-black mb-6 leading-tight ${brand.id === 'jetstone' ? 'text-green-900' : 'text-white'}`}>
               Why Choose {brand.name}?
             </h2>
             <p className="text-slate-300 text-xl md:text-2xl max-w-4xl mx-auto leading-relaxed">
@@ -417,42 +435,42 @@ export default function LandingPage() {
               icon: <Cpu className="w-6 h-6" />,
               title: "AI Candidate Matching",
               description: "Advanced algorithms match candidates with 95% accuracy, reducing hiring time and improving quality of hires.",
-              gradient: "from-blue-500 to-cyan-400",
+              gradient: "bg-blue-500",
               delay: 0.1
             },
             {
               icon: <Calendar className="w-6 h-6" />,
               title: "Automated Interviews",
               description: "Smart scheduling system integrates with calendar platforms for effortless interview coordination.",
-              gradient: "from-green-500 to-emerald-400",
+              gradient: "bg-green-500",
               delay: 0.2
             },
             {
               icon: <ChartPie className="w-6 h-6" />,
               title: "Analytics Dashboard",
               description: "Gain actionable insights with comprehensive analytics and reporting to optimize recruitment strategy.",
-              gradient: "from-purple-500 to-pink-400",
+              gradient: "bg-purple-500",
               delay: 0.3
             },
             {
               icon: <Users className="w-6 h-6" />,
               title: "Team Collaboration",
               description: "Seamless collaboration with integrated feedback systems and transparent workflows throughout hiring.",
-              gradient: "from-amber-500 to-orange-400",
+              gradient: "bg-amber-500",
               delay: 0.4
             },
             {
               icon: <Briefcase className="w-6 h-6" />,
               title: "HR Management",
               description: "Complete HR solutions including payroll automation, tax management, and retention tools in one platform.",
-              gradient: "from-pink-500 to-rose-400",
+              gradient: "bg-pink-500",
               delay: 0.5
             },
             {
               icon: <Shield className="w-6 h-6" />,
               title: "Secure Compliance",
               description: "Enterprise-grade security with built-in compliance tools to navigate regulations and protect data.",
-              gradient: "from-indigo-500 to-blue-400",
+              gradient: "bg-indigo-500",
               delay: 0.6
             },
           ].map((feature, index) => (
@@ -460,7 +478,7 @@ export default function LandingPage() {
               <GlassmorphicCard variant="interactive" className="p-8 h-full group">
                 <div className="flex items-start mb-5">
                   <motion.div 
-                    className={`p-3 rounded-xl bg-gradient-to-br ${feature.gradient} mr-4 shadow-lg`}
+                    className={`p-3 rounded-xl ${feature.gradient} mr-4 shadow-lg`}
                     whileHover={{ rotate: [0, -10, 10, -5, 0], scale: 1.1 }}
                     transition={{ duration: 0.5 }}
                   >
@@ -482,8 +500,6 @@ export default function LandingPage() {
       {/* Real-Time AI Matching Section */}
       <section id="ai-matching" className="relative z-10 container mx-auto px-4 py-20">
         {/* Background decoration */}
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-blue-500/5 rounded-full blur-3xl pointer-events-none"></div>
-        <div className="absolute top-1/4 right-0 w-[300px] h-[300px] bg-purple-500/10 rounded-full blur-3xl pointer-events-none"></div>
         
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
           {/* Left side - Interactive dashboard visualization */}
@@ -515,7 +531,7 @@ export default function LandingPage() {
               
               {/* Floating match rates */}
               <motion.div 
-                className="absolute top-5 right-5 bg-white/90 dark:bg-slate-800/90 backdrop-blur-md p-3 rounded-xl shadow-lg border border-white/20"
+                className="absolute top-5 right-5 bg-white dark:bg-slate-800 p-3 rounded-xl shadow-lg border border-white/20"
                 initial={{ opacity: 0, scale: 0.8 }}
                 whileInView={{ opacity: 1, scale: 1 }}
                 viewport={{ once: true }}
@@ -531,7 +547,7 @@ export default function LandingPage() {
               </motion.div>
               
               <motion.div 
-                className="absolute bottom-24 left-10 bg-white/90 dark:bg-slate-800/90 backdrop-blur-md py-2 px-4 rounded-full shadow-lg border border-white/20"
+                className="absolute bottom-24 left-10 bg-white dark:bg-slate-800 py-2 px-4 rounded-full shadow-lg border border-white/20"
                 initial={{ opacity: 0, x: -20 }}
                 whileInView={{ opacity: 1, x: 0 }}
                 viewport={{ once: true }}
@@ -544,7 +560,7 @@ export default function LandingPage() {
               </motion.div>
               
               <motion.div 
-                className="absolute bottom-10 left-1/2 -translate-x-1/2 bg-gradient-to-r from-blue-600 to-purple-600 py-3 px-6 rounded-xl shadow-xl"
+                className="absolute bottom-10 left-1/2 -translate-x-1/2 bg-blue-600 py-3 px-6 rounded-xl shadow-xl"
                 initial={{ opacity: 0, y: 20 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
@@ -559,7 +575,7 @@ export default function LandingPage() {
 
             {/* Animated match progress bars */}
             <motion.div 
-              className="absolute -bottom-8 -right-8 bg-white/10 backdrop-blur-md p-4 rounded-lg shadow-xl border border-white/20 w-64"
+              className="absolute -bottom-8 -right-8 bg-white/10 p-4 rounded-lg shadow-xl border border-white/20 w-64"
               initial={{ opacity: 0, scale: 0.8, rotate: 3 }}
               whileInView={{ opacity: 1, scale: 1, rotate: 3 }}
               viewport={{ once: true }}
@@ -628,7 +644,7 @@ export default function LandingPage() {
               Advanced Technology
             </span>
             <h2 className="text-3xl md:text-4xl font-bold mb-6">
-              Real-Time <span className={`text-transparent bg-clip-text ${brand.id === 'jetstone' ? 'bg-gradient-to-r from-green-700 to-amber-600' : 'bg-gradient-to-r from-blue-400 to-purple-500'}`}>AI Matching</span> Technology
+              Real-Time <span className={` ${brand.id === 'jetstone' ? 'text-green-700' : 'text-blue-400'}`}>AI Matching</span> Technology
             </h2>
             <p className="text-slate-300 text-lg mb-8">
               Our proprietary AI algorithms analyze thousands of data points to identify the perfect candidates for your open positions, 
@@ -676,15 +692,15 @@ export default function LandingPage() {
             </div>
             
             <motion.div 
-              className="bg-gradient-to-r from-blue-500/10 to-purple-500/10 backdrop-blur-sm p-4 rounded-xl border border-white/10"
+              className="bg-blue-500/10 p-4 rounded-xl border border-white/10"
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ delay: 1.0 }}
             >
               <div className="flex items-center">
-                <div className="flex-shrink-0 p-2 bg-gradient-to-r from-blue-500 to-purple-500 rounded-lg mr-4">
-                  <Sparkles className="w-5 h-5 text-white" />
+                <div className="flex-shrink-0 p-2 bg-blue-500 rounded-lg mr-4">
+                  <Lightbulb className="w-5 h-5 text-white" />
                 </div>
                 <div>
                   <div className="font-semibold text-white mb-1">Industry-Leading Results</div>
@@ -715,8 +731,6 @@ export default function LandingPage() {
       {/* Interview and Feedback Technology Section */}
       <section id="interview-tech" className="relative z-10 container mx-auto px-4 py-20">
         {/* Background decoration */}
-        <div className="absolute top-1/2 right-1/3 w-full max-w-[400px] aspect-square bg-purple-500/5 rounded-full blur-3xl pointer-events-none"></div>
-        <div className="absolute bottom-1/4 left-1/4 w-full max-w-[300px] aspect-square bg-blue-500/5 rounded-full blur-3xl pointer-events-none"></div>
         
         <motion.div 
           className="text-center mb-16"
@@ -729,7 +743,7 @@ export default function LandingPage() {
             <Calendar className="w-4 h-4 mr-2" />
             Interview Technology
           </span>
-          <h2 className={`text-3xl md:text-5xl font-bold mb-6 bg-clip-text text-transparent ${brand.id === 'jetstone' ? 'bg-gradient-to-r from-green-900 to-amber-800' : 'bg-gradient-to-r from-white to-purple-200'}`}>
+          <h2 className={`text-3xl md:text-5xl font-bold mb-6 ${brand.id === 'jetstone' ? 'text-green-900' : 'text-white'}`}>
             Smart Interview Management
           </h2>
           <p className="text-slate-300 text-lg max-w-3xl mx-auto">
@@ -761,7 +775,7 @@ export default function LandingPage() {
               <div className="absolute bottom-0 left-0 right-0 p-6">
                 <div className="grid grid-cols-2 gap-4">
                   <motion.div 
-                    className="bg-white/10 backdrop-blur-md p-3 rounded-lg border border-white/20"
+                    className="bg-white/10 p-3 rounded-lg border border-white/20"
                     initial={{ opacity: 0, y: 20 }}
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true }}
@@ -775,7 +789,7 @@ export default function LandingPage() {
                   </motion.div>
                   
                   <motion.div 
-                    className="bg-white/10 backdrop-blur-md p-3 rounded-lg border border-white/20"
+                    className="bg-white/10 p-3 rounded-lg border border-white/20"
                     initial={{ opacity: 0, y: 20 }}
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true }}
@@ -794,7 +808,7 @@ export default function LandingPage() {
             {/* Floating feature cards */}
             {/* Feature cards - visible on all devices but positioned differently */}
             <motion.div 
-              className="absolute -bottom-10 -left-10 md:-bottom-10 md:-left-10 sm:bottom-4 sm:left-4 xs:bottom-4 xs:left-4 bg-gradient-to-br from-purple-500/10 to-purple-900/20 backdrop-blur-md p-4 rounded-lg shadow-xl border border-white/10 max-w-[240px] z-20"
+              className="absolute -bottom-10 -left-10 md:-bottom-10 md:-left-10 sm:bottom-4 sm:left-4 xs:bottom-4 xs:left-4 bg-purple-500/10 p-4 rounded-lg shadow-xl border border-white/10 max-w-[240px] z-20"
               initial={{ opacity: 0, scale: 0.8, x: -20 }}
               whileInView={{ opacity: 1, scale: 1, x: 0 }}
               viewport={{ once: true }}
@@ -802,7 +816,7 @@ export default function LandingPage() {
               style={{ boxShadow: '0 10px 30px -5px rgba(124, 58, 237, 0.3)' }}
             >
               <div className="flex items-start">
-                <div className="p-2 bg-purple-500/30 rounded-lg mr-3 backdrop-blur-md">
+                <div className="p-2 bg-purple-500/30 rounded-lg mr-3">
                   <FileCheck className="w-5 h-5 text-purple-400" />
                 </div>
                 <div>
@@ -815,7 +829,7 @@ export default function LandingPage() {
             </motion.div>
             
             <motion.div 
-              className="absolute -top-8 -right-8 md:-top-8 md:-right-8 sm:top-4 sm:right-4 xs:top-4 xs:right-4 bg-gradient-to-br from-blue-500/10 to-blue-900/20 backdrop-blur-md p-4 rounded-lg shadow-xl border border-white/10 max-w-[240px] z-20"
+              className="absolute -top-8 -right-8 md:-top-8 md:-right-8 sm:top-4 sm:right-4 xs:top-4 xs:right-4 bg-blue-500/10 p-4 rounded-lg shadow-xl border border-white/10 max-w-[240px] z-20"
               initial={{ opacity: 0, scale: 0.8, x: 20 }}
               whileInView={{ opacity: 1, scale: 1, x: 0 }}
               viewport={{ once: true }}
@@ -823,7 +837,7 @@ export default function LandingPage() {
               style={{ boxShadow: '0 10px 30px -5px rgba(59, 130, 246, 0.3)' }}
             >
               <div className="flex items-start">
-                <div className="p-2 bg-blue-500/30 rounded-lg mr-3 backdrop-blur-md">
+                <div className="p-2 bg-blue-500/30 rounded-lg mr-3">
                   <Cpu className="w-5 h-5 text-blue-400" />
                 </div>
                 <div>
@@ -898,7 +912,7 @@ export default function LandingPage() {
               transition={{ delay: 0.8 }}
             >
               <Button 
-                className="bg-gradient-to-r from-purple-500 to-blue-600 hover:from-purple-600 hover:to-blue-700 text-white border-0"
+                className="bg-purple-600 hover:bg-purple-700 text-white border-0"
                 onClick={() => router.push('/signup')}
               >
                 Experience Smart Interviewing

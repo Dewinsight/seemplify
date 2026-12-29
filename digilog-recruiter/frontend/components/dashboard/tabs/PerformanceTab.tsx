@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Users, Briefcase, TrendingUp, FileText } from 'lucide-react';
+import { Users, Briefcase, TrendingUp, FileText } from '@/components/SeemplifyIcons';
 import { 
   BarChart, 
   Bar, 

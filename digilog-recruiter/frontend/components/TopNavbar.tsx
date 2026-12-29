@@ -18,7 +18,7 @@ import {
   Shield,
   GraduationCap,
   ChevronDown,
-} from "lucide-react";
+} from "@/components/SeemplifyIcons";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -174,7 +174,7 @@ const TopNavbar = () => {
   const availableThemes = getAvailableThemeOptions();
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60" data-tutorial="app-navbar">
+    <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background supports-[backdrop-filter]:bg-background/60" data-tutorial="app-navbar">
       <div className="container flex h-20 items-center justify-between max-w-screen-2xl">
         {/* Left Section - Logo and Mobile Menu */}
         <div className="flex items-center gap-4">

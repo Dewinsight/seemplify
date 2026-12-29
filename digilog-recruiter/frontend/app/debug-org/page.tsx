@@ -3,7 +3,7 @@
 import { useOrganization } from '@/context/OrganizationContext';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw } from '@/components/SeemplifyIcons';
 
 export default function DebugOrgPage() {
   const { currentOrganization, organizations, forceRefresh, isLoading } = useOrganization();

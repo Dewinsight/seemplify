@@ -127,7 +127,7 @@
    vanish on a light bg. Repaint ALL clipped headings to a navy -> purple ramp.
    --------------------------------------------------------------------------- */
 .digilog-light-theme .bg-clip-text.text-transparent {
-  background-image: linear-gradient(90deg, #1e0059 0%, #754be5 100%) !important;
+  background-color: #1e0059 !important;
   color: transparent !important;
 }
 
@@ -142,13 +142,21 @@
 .digilog-light-theme .from-blue-400.to-purple-500:not(.bg-clip-text),
 .digilog-light-theme .from-blue-600.to-purple-600:not(.bg-clip-text),
 .digilog-light-theme .from-blue-400.via-purple-400.to-pink-400:not(.bg-clip-text) {
-  background-image: linear-gradient(90deg, #754be5 0%, #6935cf 100%) !important;
+  background-color: #754be5 !important;
 }
 .digilog-light-theme .from-blue-500.via-purple-500.to-pink-500:hover,
 .digilog-light-theme .from-blue-500.to-purple-600:hover,
 .digilog-light-theme .from-purple-500.to-blue-600:hover,
 .digilog-light-theme .from-blue-600.to-purple-600:hover {
-  background-image: linear-gradient(90deg, #6935cf 0%, #1e0059 100%) !important;
+  background-color: #6935cf !important;
+}
+
+/* The same main action, now that buttons are one solid colour. */
+.digilog-light-theme :is(button, a):is(.bg-blue-500, .bg-blue-600) {
+  background-color: #754be5 !important;
+}
+.digilog-light-theme :is(button, a):is(.bg-blue-500, .bg-blue-600):hover {
+  background-color: #6935cf !important;
 }
 
 /* Soften neon glow shadows that read as "dark theme" on a light canvas */

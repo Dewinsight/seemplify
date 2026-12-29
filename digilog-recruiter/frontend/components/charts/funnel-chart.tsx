@@ -72,7 +72,7 @@ export function FunnelChart({
                   style={{ 
                     width: `${widthPercentage}%`,
                     backgroundColor: item.color,
-                    background: `linear-gradient(90deg, ${item.color}, ${item.color}dd)`
+                    background: item.color
                   }}
                 >
                   <span className="text-white text-xs font-medium">

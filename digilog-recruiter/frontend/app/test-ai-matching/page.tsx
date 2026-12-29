@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Input } from "@/components/ui/input"
 import { useToast } from "@/hooks/use-toast"
-import { Bot, Users, Briefcase, Sparkles, TrendingUp, UserPlus, ArrowRight, Check, Zap, RefreshCw, AlertTriangle, ListPlus } from "lucide-react"
+import { Bot, Users, Briefcase, TrendingUp, UserPlus, ArrowRight, Check, Zap, RefreshCw, AlertTriangle, ListPlus, Lightbulb } from "@/components/SeemplifyIcons"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
 import assistantService from "@/services/assistantService"
@@ -17,6 +17,7 @@ import creditsService from "@/services/creditsService"
 import { useCreditError } from "@/hooks/useCreditError"
 import { CreditErrorDialog } from "@/components/ui/credit-error-dialog"
 import { AddToCandidateListDialog } from "@/components/candidate-lists/AddToCandidateListDialog"
+import { BusyMark } from "@/components/BusyMark"
 
 export default function TestAIMatchingPage() {
   const { toast } = useToast()
@@ -275,7 +276,7 @@ export default function TestAIMatchingPage() {
   return (
     <div className="container mx-auto py-8 max-w-7xl">
       <div className="mb-8">
-        <h1 className="text-3xl font-bold mb-2 bg-gradient-to-r from-[#754BE5] to-[#6935CF] bg-clip-text text-transparent">
+        <h1 className="text-3xl font-bold mb-2 text-[#754BE5]">
           AI Matching Test with Embeddings
         </h1>
         <p className="text-gray-600">
@@ -383,7 +384,7 @@ export default function TestAIMatchingPage() {
               <div className="flex items-center justify-between">
                 <div>
                   <CardTitle className="flex items-center gap-2">
-                    <Sparkles className="h-5 w-5 text-purple-500" />
+                    <Lightbulb className="h-5 w-5 text-purple-500" />
                     AI Matching Results for {selectedJob?.title}
                   </CardTitle>
                   <CardDescription>
@@ -626,11 +627,11 @@ export default function TestAIMatchingPage() {
                               candidate.similarityPercentage
                             )}
                             disabled={isAddingThis || !selectedStageId}
-                            className="bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#6935CF] text-white"
+                            className="bg-[#754BE5] hover:bg-[#6935CF] text-white"
                           >
                             {isAddingThis ? (
                               <>
-                                <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-white mr-2" />
+                                <BusyMark className="h-3 w-3 mr-2 text-primary" />
                                 Adding...
                               </>
                             ) : (

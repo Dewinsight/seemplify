@@ -3,6 +3,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { ThinkingChunk } from '../hooks/useWebSocket';
+import { BusyMark } from '@/components/BusyMark';
 
 interface ThinkingProcessProps {
   thinkingMessages: ThinkingChunk[];
@@ -110,23 +111,11 @@ const ThinkingProcess: React.FC<ThinkingProcessProps> = ({
     <div className={`thinking-process space-y-3 ${className}`}>
       {/* Header */}
       <div className="flex items-center gap-2 mb-4">
-        <div className="relative">
-          <div className="w-3 h-3 bg-gradient-to-r from-[#754BE5] to-[#6935CF] rounded-full animate-pulse"></div>
-          <div className="absolute inset-0 bg-gradient-to-r from-[#754BE5] to-[#6935CF] rounded-full animate-ping opacity-40"></div>
-        </div>
+        {isProcessing ? <BusyMark className="h-5 w-5 text-blue-600 dark:text-blue-400" /> : null}
         <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">
-          AI Assistant is thinking...
+          {isProcessing ? "Working on your question" : "How this was answered"}
         </span>
-        {isProcessing && (
-          <div className="ml-auto">
-            <div className="flex space-x-1">
-              <div className="w-1 h-1 bg-blue-500 rounded-full animate-bounce"></div>
-              <div className="w-1 h-1 bg-blue-500 rounded-full animate-bounce delay-100"></div>
-              <div className="w-1 h-1 bg-blue-500 rounded-full animate-bounce delay-200"></div>
-            </div>
-          </div>
-        )}
-      </div>
+              </div>
 
       {/* Thinking Messages */}
       <div className="space-y-2 max-h-64 overflow-y-auto">
@@ -207,7 +196,7 @@ const ThinkingProcess: React.FC<ThinkingProcessProps> = ({
               Processing step {thinkingMessages.length}...
             </span>
             <div className="w-16 h-1 bg-blue-200 dark:bg-blue-800 rounded-full overflow-hidden">
-              <div className="h-full bg-gradient-to-r from-[#754BE5] to-[#6935CF] rounded-full animate-pulse"></div>
+              <div className="h-full bg-[#754BE5] rounded-full animate-pulse"></div>
             </div>
           </div>
         </div>

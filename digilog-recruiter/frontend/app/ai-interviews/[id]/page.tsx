@@ -11,7 +11,6 @@ import {
   Clock,
   Copy,
   FileText,
-  Loader2,
   Mail,
   MessageSquareText,
   RefreshCw,
@@ -23,8 +22,8 @@ import {
   UserRound,
   Users,
   Volume2,
-  XCircle
-} from "lucide-react";
+  XCircle,
+} from "@/components/SeemplifyIcons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -36,6 +35,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Input } from "@/components/ui/input";
 import aiInterviewService, { type AIInterview, type AIInterviewSession } from "@/services/aiInterviewService";
+import { BusyMark } from "@/components/BusyMark";
 
 function formatDate(value?: string) {
   if (!value) return "Not set";
@@ -383,7 +383,7 @@ export default function AIInterviewDetailPage() {
     return (
       <div className="container py-8">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <BusyMark className="h-4 w-4" />
           Loading AI interview...
         </div>
       </div>
@@ -421,12 +421,12 @@ export default function AIInterviewDetailPage() {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={load} disabled={loading}>
-              {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+              {loading ? <BusyMark className="mr-2 h-4 w-4" /> : <RefreshCw className="mr-2 h-4 w-4" />}
               Refresh
             </Button>
             {aiInterview.status !== "cancelled" && aiInterview.status !== "completed" && (
               <Button variant="destructive" onClick={cancel} disabled={cancelling}>
-                {cancelling ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <XCircle className="mr-2 h-4 w-4" />}
+                {cancelling ? <BusyMark className="mr-2 h-4 w-4" /> : <XCircle className="mr-2 h-4 w-4" />}
                 Cancel
               </Button>
             )}
@@ -683,7 +683,7 @@ export default function AIInterviewDetailPage() {
                 </TabsList>
                 {["sent", "opened", "email_failed", "credit_blocked", "credit_error"].includes(selectedSession.status) && (
                   <Button size="sm" variant="outline" onClick={() => resend(selectedSession._id)} disabled={resending === selectedSession._id}>
-                    {resending === selectedSession._id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RotateCcw className="mr-2 h-4 w-4" />}
+                    {resending === selectedSession._id ? <BusyMark className="mr-2 h-4 w-4" /> : <RotateCcw className="mr-2 h-4 w-4" />}
                     Resend
                   </Button>
                 )}
@@ -691,7 +691,7 @@ export default function AIInterviewDetailPage() {
 
               <TabsContent value="transcript">
                 <Card className="overflow-hidden border-0 bg-white shadow-sm">
-                  <CardHeader className="space-y-4 border-b bg-gradient-to-br from-slate-50 to-white">
+                  <CardHeader className="space-y-4 border-b bg-slate-50">
                     <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                       <div>
                         <CardTitle className="flex items-center gap-2 text-base">

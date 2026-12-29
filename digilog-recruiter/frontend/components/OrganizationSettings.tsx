@@ -12,7 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Building2, Users, Settings, AlertTriangle } from 'lucide-react';
+import { Building2, Users, Settings, AlertTriangle } from '@/components/SeemplifyIcons';
 
 interface OrganizationSettingsProps {
   className?: string;

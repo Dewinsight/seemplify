@@ -4,9 +4,19 @@ import type React from "react"
 import { useState, useRef, useEffect, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import {
-  Upload, FileText, CheckCircle, AlertCircle, X, Loader2,
-  Users, Plus, Eye, Zap, BarChart3, Clock, RefreshCw,
-} from "lucide-react"
+  Upload,
+  FileText,
+  CheckCircle,
+  AlertCircle,
+  X,
+  Users,
+  Plus,
+  Eye,
+  Zap,
+  BarChart3,
+  Clock,
+  RefreshCw,
+} from "@/components/SeemplifyIcons"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
@@ -18,6 +28,7 @@ import {
   getBulkUploadStatus,
   type BulkUploadStatus,
 } from "@/services/candidateService"
+import { BusyMark } from "@/components/BusyMark"
 
 type PageState = "idle" | "uploading" | "processing" | "completed"
 
@@ -239,7 +250,7 @@ export default function BulkUploadPage() {
       {pageState === "uploading" && (
         <Card>
           <CardContent className="py-16 text-center space-y-4">
-            <Loader2 className="h-12 w-12 animate-spin mx-auto text-blue-500" />
+            <BusyMark className="h-12 w-12 mx-auto text-blue-500" />
             <h2 className="text-xl font-semibold">Uploading {selectedFiles.length} files...</h2>
             <p className="text-muted-foreground">Sending files to the server. This may take a moment for large batches.</p>
             <p className="text-sm text-muted-foreground"><Clock className="inline h-3 w-3 mr-1" />{formatTime(elapsedSeconds)}</p>
@@ -280,7 +291,7 @@ export default function BulkUploadPage() {
               <div className="flex items-center justify-between">
                 <CardTitle className="flex items-center gap-2">
                   {pageState === "processing" ? (
-                    <><Loader2 className="h-5 w-5 animate-spin text-blue-500" /> Processing CVs...</>
+                    <><BusyMark className="h-5 w-5 text-blue-500" /> Processing CVs...</>
                   ) : (
                     <><CheckCircle className="h-5 w-5 text-green-500" /> Processing Complete</>
                   )}
@@ -322,7 +333,7 @@ export default function BulkUploadPage() {
                   ))}
                   {status.completed === 0 && (
                     <div className="py-8 text-center text-muted-foreground">
-                      <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2" />
+                      <BusyMark className="h-6 w-6 mx-auto mb-2" />
                       Starting CV processing...
                     </div>
                   )}

@@ -6,21 +6,20 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Progress } from '@/components/ui/progress'
-import { 
-  Trophy, 
-  TrendingUp, 
-  Users, 
+import {
+  Trophy,
+  TrendingUp,
+  Users,
   Award,
   Star,
   MessageSquare,
   User,
-  Loader2,
   ChevronDown,
   ChevronUp,
   Medal,
   BarChart3,
-  FileText
-} from 'lucide-react'
+  FileText,
+} from '@/components/SeemplifyIcons'
 import { 
   Select,
   SelectContent,
@@ -37,6 +36,7 @@ import leaderboardService, {
 } from '@/services/leaderboardService'
 import { cn } from '@/lib/utils'
 import Link from 'next/link'
+import { BusyMark } from '@/components/BusyMark'
 
 interface FeedbackLeaderboardProps {
   jobId: string
@@ -362,7 +362,7 @@ export function FeedbackLeaderboard({ jobId }: FeedbackLeaderboardProps) {
     return (
       <Card>
         <CardContent className="p-12 flex flex-col items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin text-blue-600 mb-4" />
+          <BusyMark className="h-8 w-8 text-blue-600 mb-4" />
           <p className="text-gray-500">Loading leaderboard...</p>
         </CardContent>
       </Card>
@@ -387,7 +387,7 @@ export function FeedbackLeaderboard({ jobId }: FeedbackLeaderboardProps) {
   return (
     <div className="space-y-6">
       {/* Header with Statistics */}
-      <Card className="border-0 bg-gradient-to-br from-[#754BE5] to-[#6935CF] text-white shadow-xl">
+      <Card className="border-0 bg-[#754BE5] text-white shadow-xl">
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
@@ -409,25 +409,25 @@ export function FeedbackLeaderboard({ jobId }: FeedbackLeaderboardProps) {
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4">
+            <div className="bg-white/10 rounded-lg p-4">
               <div className="text-white/80 text-sm mb-1">Total Candidates</div>
               <div className="text-3xl font-bold">
                 {leaderboardData.overallStatistics.totalCandidatesInterviewed}
               </div>
             </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4">
+            <div className="bg-white/10 rounded-lg p-4">
               <div className="text-white/80 text-sm mb-1">Average Score</div>
               <div className="text-3xl font-bold">
                 {leaderboardData.overallStatistics.averageScoreAllStages.toFixed(1)}
               </div>
             </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4">
+            <div className="bg-white/10 rounded-lg p-4">
               <div className="text-white/80 text-sm mb-1">Total Feedback</div>
               <div className="text-3xl font-bold">
                 {leaderboardData.overallStatistics.totalFeedbackResponses}
               </div>
             </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4">
+            <div className="bg-white/10 rounded-lg p-4">
               <div className="text-white/80 text-sm mb-1">Interview Stages</div>
               <div className="text-3xl font-bold">
                 {leaderboardData.overallStatistics.totalStages}

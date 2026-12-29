@@ -5,9 +5,10 @@ import { Button } from './button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './card';
 import { Badge } from './badge';
 import { Alert, AlertDescription } from './alert';
-import { Loader2, Calendar, AlertTriangle, CheckCircle, XCircle, RefreshCw, UserCheck } from 'lucide-react';
+import { Calendar, AlertTriangle, CheckCircle, XCircle, RefreshCw, UserCheck } from '@/components/SeemplifyIcons';
 import { grantService, GrantStatus, GrantVerification } from '../../services/grantService';
 import { useToast } from './use-toast';
+import { BusyMark } from '@/components/BusyMark';
 
 interface GrantVerificationProps {
   onGrantStatusChange?: (status: GrantStatus) => void;
@@ -173,7 +174,7 @@ export function GrantVerification({ onGrantStatusChange, showAdminControls = fal
       case 'revoked':
         return <Badge variant="secondary"><XCircle className="w-3 h-3 mr-1" />Revoked</Badge>;
       case 'reauth_pending':
-        return <Badge variant="outline"><Loader2 className="w-3 h-3 mr-1 animate-spin" />Re-auth Pending</Badge>;
+        return <Badge variant="outline"><BusyMark className="w-3 h-3 mr-1" />Re-auth Pending</Badge>;
       case 'no_grant':
         return <Badge variant="outline"><AlertTriangle className="w-3 h-3 mr-1" />No Grant</Badge>;
       default:
@@ -185,7 +186,7 @@ export function GrantVerification({ onGrantStatusChange, showAdminControls = fal
     return (
       <Card>
         <CardContent className="flex items-center justify-center p-6">
-          <Loader2 className="w-6 h-6 animate-spin mr-2" />
+          <BusyMark className="w-6 h-6 mr-2" />
           Loading grant status...
         </CardContent>
       </Card>
@@ -265,7 +266,7 @@ export function GrantVerification({ onGrantStatusChange, showAdminControls = fal
           >
             {verifying ? (
               <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                <BusyMark className="w-4 h-4 mr-2" />
                 Verifying...
               </>
             ) : (
@@ -283,7 +284,7 @@ export function GrantVerification({ onGrantStatusChange, showAdminControls = fal
             >
               {reauthenticating ? (
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  <BusyMark className="w-4 h-4 mr-2" />
                   Re-authenticating...
                 </>
               ) : (
@@ -303,7 +304,7 @@ export function GrantVerification({ onGrantStatusChange, showAdminControls = fal
             >
               {switchingAccount ? (
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  <BusyMark className="w-4 h-4 mr-2" />
                   Switching Account...
                 </>
               ) : (

@@ -12,9 +12,10 @@ import {
   AlertDialogTitle
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, AlertTriangle } from "lucide-react";
+import { AlertTriangle } from "@/components/SeemplifyIcons";
 import { apiRequest } from "@/services/apiConfig";
 import { useToast } from "@/components/ui/use-toast";
+import { BusyMark } from "@/components/BusyMark";
 
 interface Plan {
   _id: string;
@@ -128,7 +129,7 @@ export default function PlanDeleteModal({ isOpen, onClose, plan, onSuccess }: Pl
             disabled={loading || plan.isDefault}
             className="bg-red-600 hover:bg-red-700"
           >
-            {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {loading && <BusyMark className="mr-2 h-4 w-4" />}
             {loading ? "Deleting..." : "Delete Plan"}
           </AlertDialogAction>
         </AlertDialogFooter>

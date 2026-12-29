@@ -29,11 +29,9 @@ import {
   Send,
   Plus,
   File,
-  Loader2,
   MoreHorizontal,
   HelpCircle,
   Lightbulb,
-  Wand2,
   Filter,
   RefreshCw,
   Briefcase,
@@ -44,9 +42,9 @@ import {
   TrendingUp,
   Trophy,
   BarChart3,
-  Sparkles,
   Bot,
-} from "lucide-react"
+  PenLine,
+} from "@/components/SeemplifyIcons"
 import useMobile from "@/hooks/use-mobile"
 import { Button } from "@/components/ui/button"
 import { PublicJobDialog } from "@/components/jobs/public-job-dialog"
@@ -122,6 +120,7 @@ import { formatCurrency } from "@/lib/currencies"
 import { useCreditError } from "@/hooks/useCreditError"
 import { CreditErrorDialog } from "@/components/ui/credit-error-dialog"
 import { JobSetupWizard } from "@/components/wizards/JobSetupWizard"
+import { BusyMark } from "@/components/BusyMark"
 
 function JobDetailInnerPage() {
   const params = useParams()
@@ -910,7 +909,7 @@ function JobDetailInnerPage() {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
         <div className="text-center">
-          <Loader2 className="animate-spin h-8 w-8 text-primary mx-auto mb-4" />
+          <BusyMark className="h-8 w-8 text-primary mx-auto mb-4" />
           <p className="text-muted-foreground">Loading job details...</p>
         </div>
       </div>
@@ -940,7 +939,7 @@ function JobDetailInnerPage() {
 
   return (
     <div className={cn(
-      "min-h-screen bg-gradient-to-br from-slate-50 via-[#F1ECFF] to-[#E9E2FB] dark:from-slate-900 dark:via-slate-900 dark:to-gray-900",
+      "min-h-screen bg-slate-50 dark:bg-slate-900",
       isMobile && "pb-20" // Add bottom padding on mobile for the bottom action bar
     )}>
       <JobSetupWizard isOpen={showSetupWizard} onClose={() => setShowSetupWizard(false)} />
@@ -991,8 +990,8 @@ function JobDetailInnerPage() {
                 </div>
 
                 <TabsContent value="overview" className="space-y-4 sm:space-y-6">
-                  <Card className="border-0 bg-white/60 backdrop-blur-xl shadow-lg dark:bg-slate-800/60 dark:backdrop-blur-xl dark:shadow-2xl">
-                    <CardHeader className="bg-gradient-to-r from-[#754BE5] to-[#6935CF] text-white rounded-t-lg">
+                  <Card className="border-0 bg-white shadow-lg dark:bg-slate-800 dark:shadow-2xl">
+                    <CardHeader className="bg-[#754BE5] text-white rounded-t-lg">
                       <CardTitle className="text-xl font-semibold flex items-center gap-2">
                         <FileText className="h-5 w-5" />
                         Job Details
@@ -1002,12 +1001,12 @@ function JobDetailInnerPage() {
                         {/* Public Job Application Management */}
                         <div className="space-y-3">
                           <div className="flex items-center gap-3 px-1">
-                            <div className="w-8 h-8 rounded-lg bg-gradient-to-r from-green-600 to-green-700 flex items-center justify-center">
+                            <div className="w-8 h-8 rounded-lg bg-green-600 flex items-center justify-center">
                               <Globe className="h-4 w-4 text-white" />
                             </div>
                             <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-gray-100">Public Applications</h3>
                           </div>
-                          <div className="p-4 sm:p-5 lg:p-6 rounded-xl bg-gradient-to-br from-green-50/50 to-green-100/50 border border-green-200 dark:from-slate-800/50 dark:to-slate-700/50 dark:border-slate-700">
+                          <div className="p-4 sm:p-5 lg:p-6 rounded-xl bg-green-50/50 border border-green-200 dark:bg-slate-800/50 dark:border-slate-700">
                             {/* Mobile-Responsive Toggle Section */}
                             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4 sm:mb-6">
                               <div className="flex-1">
@@ -1030,7 +1029,7 @@ function JobDetailInnerPage() {
                             </div>
                             <div className="flex items-center gap-3">
                               {isUpdatingPublicStatus && (
-                                <Loader2 className="h-4 w-4 animate-spin text-gray-500" />
+                                <BusyMark className="h-4 w-4 text-gray-500" />
                               )}
                               <Switch
                                 checked={jobData?.isPublic || false}
@@ -1083,7 +1082,7 @@ function JobDetailInnerPage() {
 
                                   {/* Application Slots Info & Management */}
                                   {jobData?.candidateApplyLimit && jobData.candidateApplyLimit > 0 && (
-                                    <div className="p-3 bg-gradient-to-r from-[#F1ECFF] to-[#E9E2FB] dark:from-slate-800 dark:to-slate-700 rounded-lg border border-blue-200 dark:border-slate-600 space-y-2">
+                                    <div className="p-3 bg-[#F1ECFF] dark:bg-slate-800 rounded-lg border border-blue-200 dark:border-slate-600 space-y-2">
                                       <div className="flex items-center justify-between">
                                         <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Application Slots:</span>
                                         <span className="text-sm font-bold text-blue-600 dark:text-blue-400">
@@ -1092,7 +1091,7 @@ function JobDetailInnerPage() {
                                       </div>
                                       <div className="w-full bg-gray-200 dark:bg-slate-600 rounded-full h-2">
                                         <div
-                                          className="bg-gradient-to-r from-[#754BE5] to-[#6935CF] h-2 rounded-full transition-all duration-300"
+                                          className="bg-[#754BE5] h-2 rounded-full transition-all duration-300"
                                           style={{
                                             width: `${Math.min(((jobData?.publicApplicationCount || 0) / jobData.candidateApplyLimit) * 100, 100)}%`
                                           }}
@@ -1131,7 +1130,7 @@ function JobDetailInnerPage() {
                               ) : (
                                 <div className="text-center py-4">
                                   <div className="flex items-center justify-center gap-2 text-blue-600 mb-2">
-                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                    <BusyMark className="h-4 w-4" />
                                     <span className="text-sm font-medium">Generating public link...</span>
                                   </div>
                                   <p className="text-xs text-gray-500">
@@ -1145,7 +1144,7 @@ function JobDetailInnerPage() {
 
                       {/* Mobile-First Stats Grid */}
                       <div className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-                        <div className="group p-3 sm:p-4 lg:p-5 rounded-xl bg-gradient-to-br from-[#F1ECFF] to-[#E9E2FB] hover:from-[#E9E2FB] hover:to-[#D9CCF8] transition-all duration-200 dark:from-slate-800 dark:to-slate-700 dark:hover:from-slate-700 dark:hover:to-slate-600 min-h-[80px] flex items-center">
+                        <div className="group p-3 sm:p-4 lg:p-5 rounded-xl bg-[#F1ECFF] hover:bg-[#E9E2FB] transition-all duration-200 dark:bg-slate-800 dark:hover:bg-slate-700 min-h-[80px] flex items-center">
                           <div className="flex items-center gap-3 w-full">
                             <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg bg-blue-600 flex items-center justify-center flex-shrink-0">
                               <Building className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
@@ -1157,7 +1156,7 @@ function JobDetailInnerPage() {
                           </div>
                         </div>
                         
-                        <div className="group p-3 sm:p-4 lg:p-5 rounded-xl bg-gradient-to-br from-gray-50 to-gray-100 hover:from-gray-100 hover:to-gray-200 transition-all duration-200 dark:from-slate-800 dark:to-slate-700 dark:hover:from-slate-700 dark:hover:to-slate-600 min-h-[80px] flex items-center">
+                        <div className="group p-3 sm:p-4 lg:p-5 rounded-xl bg-gray-50 hover:bg-gray-100 transition-all duration-200 dark:bg-slate-800 dark:hover:bg-slate-700 min-h-[80px] flex items-center">
                           <div className="flex items-center gap-3 w-full">
                             <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg bg-gray-600 flex items-center justify-center flex-shrink-0">
                               <MapPin className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
@@ -1169,7 +1168,7 @@ function JobDetailInnerPage() {
                           </div>
                         </div>
                         
-                        <div className="group p-3 sm:p-4 lg:p-5 rounded-xl bg-gradient-to-br from-[#F1ECFF] to-[#E9E2FB] hover:from-[#E9E2FB] hover:to-[#D9CCF8] transition-all duration-200 dark:from-slate-800 dark:to-slate-700 dark:hover:from-slate-700 dark:hover:to-slate-600 min-h-[80px] flex items-center">
+                        <div className="group p-3 sm:p-4 lg:p-5 rounded-xl bg-[#F1ECFF] hover:bg-[#E9E2FB] transition-all duration-200 dark:bg-slate-800 dark:hover:bg-slate-700 min-h-[80px] flex items-center">
                           <div className="flex items-center gap-3 w-full">
                             <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg bg-blue-600 flex items-center justify-center flex-shrink-0">
                               <Clock className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
@@ -1181,7 +1180,7 @@ function JobDetailInnerPage() {
                           </div>
                         </div>
                         
-                        <div className="group p-3 sm:p-4 lg:p-5 rounded-xl bg-gradient-to-br from-green-50 to-green-100 hover:from-green-100 hover:to-green-200 transition-all duration-200 dark:from-slate-800 dark:to-slate-700 dark:hover:from-slate-700 dark:hover:to-slate-600 min-h-[80px] flex items-center">
+                        <div className="group p-3 sm:p-4 lg:p-5 rounded-xl bg-green-50 hover:bg-green-100 transition-all duration-200 dark:bg-slate-800 dark:hover:bg-slate-700 min-h-[80px] flex items-center">
                           <div className="flex items-center gap-3 w-full">
                             <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg bg-green-600 flex items-center justify-center flex-shrink-0">
                               <Briefcase className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
@@ -1193,7 +1192,7 @@ function JobDetailInnerPage() {
                           </div>
                         </div>
                         
-                        <div className="group p-3 sm:p-4 lg:p-5 rounded-xl bg-gradient-to-br from-purple-50 to-purple-100 hover:from-purple-100 hover:to-purple-200 transition-all duration-200 dark:from-slate-800 dark:to-slate-700 dark:hover:from-slate-700 dark:hover:to-slate-600 min-h-[80px] flex items-center">
+                        <div className="group p-3 sm:p-4 lg:p-5 rounded-xl bg-purple-50 hover:bg-purple-100 transition-all duration-200 dark:bg-slate-800 dark:hover:bg-slate-700 min-h-[80px] flex items-center">
                           <div className="flex items-center gap-3 w-full">
                             <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg bg-purple-600 flex items-center justify-center flex-shrink-0">
                               <Calendar className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
@@ -1205,7 +1204,7 @@ function JobDetailInnerPage() {
                           </div>
                         </div>
                         
-                        <div className="group p-3 sm:p-4 lg:p-5 rounded-xl bg-gradient-to-br from-orange-50 to-orange-100 hover:from-orange-100 hover:to-orange-200 transition-all duration-200 dark:from-slate-800 dark:to-slate-700 dark:hover:from-slate-700 dark:hover:to-slate-600 min-h-[80px] flex items-center">
+                        <div className="group p-3 sm:p-4 lg:p-5 rounded-xl bg-orange-50 hover:bg-orange-100 transition-all duration-200 dark:bg-slate-800 dark:hover:bg-slate-700 min-h-[80px] flex items-center">
                           <div className="flex items-center gap-3 w-full">
                             <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg bg-orange-600 flex items-center justify-center flex-shrink-0">
                               <Calendar className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
@@ -1227,12 +1226,12 @@ function JobDetailInnerPage() {
                         {/* Job Description */}
                         <div className="space-y-3">
                           <div className="flex items-center gap-3 px-1">
-                            <div className="w-8 h-8 rounded-lg bg-gradient-to-r from-[#754BE5] to-[#6935CF] flex items-center justify-center flex-shrink-0">
+                            <div className="w-8 h-8 rounded-lg bg-[#754BE5] flex items-center justify-center flex-shrink-0">
                               <FileText className="h-4 w-4 text-white" />
                             </div>
                             <h3 className="text-base sm:text-lg lg:text-xl font-bold text-gray-900 dark:text-gray-100">Description</h3>
                           </div>
-                          <div className="p-4 sm:p-5 lg:p-6 rounded-xl bg-gradient-to-br from-[#F1ECFF]/50 to-[#E9E2FB]/50 border border-blue-200 dark:from-slate-800/50 dark:to-slate-700/50 dark:border-slate-700">
+                          <div className="p-4 sm:p-5 lg:p-6 rounded-xl bg-[#F1ECFF]/50 border border-blue-200 dark:bg-slate-800/50 dark:border-slate-700">
                             <div className="prose prose-sm sm:prose max-w-none dark:prose-invert">
                               <div className="text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-wrap break-words text-sm sm:text-base">
                                 {jobData?.description || 'No description available.'}
@@ -1245,12 +1244,12 @@ function JobDetailInnerPage() {
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
                           <div className="space-y-3">
                             <div className="flex items-center gap-3 px-1">
-                              <div className="w-8 h-8 rounded-lg bg-gradient-to-r from-green-600 to-green-700 flex items-center justify-center">
+                              <div className="w-8 h-8 rounded-lg bg-green-600 flex items-center justify-center">
                                 <CheckCircle className="h-4 w-4 text-white" />
                               </div>
                               <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-gray-100">Requirements</h3>
                             </div>
-                            <div className="p-4 sm:p-5 rounded-xl bg-gradient-to-br from-green-50/50 to-green-100/50 border border-green-200 dark:from-slate-800/50 dark:to-slate-700/50 dark:border-slate-700">
+                            <div className="p-4 sm:p-5 rounded-xl bg-green-50/50 border border-green-200 dark:bg-slate-800/50 dark:border-slate-700">
                               {jobData?.requirements ? (
                                 <div className="prose prose-sm max-w-none dark:prose-invert">
                                   <div className="text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-wrap text-sm sm:text-base">
@@ -1265,12 +1264,12 @@ function JobDetailInnerPage() {
 
                           <div className="space-y-3">
                             <div className="flex items-center gap-3 px-1">
-                              <div className="w-8 h-8 rounded-lg bg-gradient-to-r from-purple-600 to-purple-700 flex items-center justify-center">
+                              <div className="w-8 h-8 rounded-lg bg-purple-600 flex items-center justify-center">
                                 <Star className="h-4 w-4 text-white" />
                               </div>
                               <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-gray-100">Responsibilities</h3>
                             </div>
-                            <div className="p-4 sm:p-5 rounded-xl bg-gradient-to-br from-purple-50/50 to-purple-100/50 border border-purple-200 dark:from-slate-800/50 dark:to-slate-700/50 dark:border-slate-700">
+                            <div className="p-4 sm:p-5 rounded-xl bg-purple-50/50 border border-purple-200 dark:bg-slate-800/50 dark:border-slate-700">
                               {jobData?.responsibilities ? (
                                 <div className="prose prose-sm max-w-none dark:prose-invert">
                                   <div className="text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-wrap text-sm sm:text-base">
@@ -1290,12 +1289,12 @@ function JobDetailInnerPage() {
                           {jobData?.skills && (
                             <div className="space-y-3">
                               <div className="flex items-center gap-3 px-1">
-                                <div className="w-8 h-8 rounded-lg bg-gradient-to-r from-orange-600 to-orange-700 flex items-center justify-center">
+                                <div className="w-8 h-8 rounded-lg bg-orange-600 flex items-center justify-center">
                                   <Star className="h-4 w-4 text-white" />
                                 </div>
                                 <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-gray-100">Required Skills</h3>
                               </div>
-                              <div className="p-4 sm:p-5 rounded-xl bg-gradient-to-br from-orange-50/50 to-orange-100/50 border border-orange-200 dark:from-slate-800/50 dark:to-slate-700/50 dark:border-slate-700">
+                              <div className="p-4 sm:p-5 rounded-xl bg-orange-50/50 border border-orange-200 dark:bg-slate-800/50 dark:border-slate-700">
                                 <div className="prose prose-sm max-w-none dark:prose-invert">
                                   <div className="text-gray-700 dark:text-gray-300 leading-relaxed text-sm sm:text-base">
                                     {jobData?.skills}
@@ -1308,12 +1307,12 @@ function JobDetailInnerPage() {
                           {jobData?.benefits && (
                             <div className="space-y-3">
                               <div className="flex items-center gap-3 px-1">
-                                <div className="w-8 h-8 rounded-lg bg-gradient-to-r from-emerald-600 to-emerald-700 flex items-center justify-center">
+                                <div className="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center">
                                   <Star className="h-4 w-4 text-white" />
                                 </div>
                                 <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-gray-100">Benefits</h3>
                               </div>
-                              <div className="p-4 sm:p-5 rounded-xl bg-gradient-to-br from-emerald-50/50 to-emerald-100/50 border border-emerald-200 dark:from-slate-800/50 dark:to-slate-700/50 dark:border-slate-700">
+                              <div className="p-4 sm:p-5 rounded-xl bg-emerald-50/50 border border-emerald-200 dark:bg-slate-800/50 dark:border-slate-700">
                                 <div className="prose prose-sm max-w-none dark:prose-invert">
                                   <div className="text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-wrap text-sm sm:text-base">
                                     {jobData?.benefits}
@@ -1358,16 +1357,16 @@ function JobDetailInnerPage() {
                           </Button>
                         </div>
                       ) : (
-                        <TabsList className="grid w-full grid-cols-2 bg-gradient-to-r from-gray-100 to-[#F1ECFF] dark:from-slate-700 dark:to-slate-800 p-2 rounded-xl h-auto sm:h-12 gap-1">
+                        <TabsList className="grid w-full grid-cols-2 bg-gray-100 dark:bg-slate-700 p-2 rounded-xl h-auto sm:h-12 gap-1">
                           <TabsTrigger 
                             value="ai-matches"
-                            className="data-[state=active]:bg-gradient-to-r data-[state=active]:from-[#6935CF] data-[state=active]:to-[#5A2CB5] data-[state=active]:text-white data-[state=active]:shadow-lg rounded-lg font-medium transition-all duration-200 text-gray-700 dark:text-slate-300 dark:data-[state=active]:text-white hover:bg-white/50 dark:hover:bg-slate-600/50 text-sm sm:text-base min-h-[44px] px-3 py-2"
+                            className="data-[state=active]:bg-[#6935CF] data-[state=active]:text-white data-[state=active]:shadow-lg rounded-lg font-medium transition-all duration-200 text-gray-700 dark:text-slate-300 dark:data-[state=active]:text-white hover:bg-white/50 dark:hover:bg-slate-600/50 text-sm sm:text-base min-h-[44px] px-3 py-2"
                           >
                             🤖 AI Matches
                           </TabsTrigger>
                           <TabsTrigger 
                             value="shortlist"
-                            className="data-[state=active]:bg-gradient-to-r data-[state=active]:from-[#6935CF] data-[state=active]:to-[#5A2CB5] data-[state=active]:text-white data-[state=active]:shadow-lg rounded-lg font-medium transition-all duration-200 text-gray-700 dark:text-slate-300 dark:data-[state=active]:text-white hover:bg-white/50 dark:hover:bg-slate-600/50 text-sm sm:text-base min-h-[44px] px-3 py-2"
+                            className="data-[state=active]:bg-[#6935CF] data-[state=active]:text-white data-[state=active]:shadow-lg rounded-lg font-medium transition-all duration-200 text-gray-700 dark:text-slate-300 dark:data-[state=active]:text-white hover:bg-white/50 dark:hover:bg-slate-600/50 text-sm sm:text-base min-h-[44px] px-3 py-2"
                           >
                             ⭐ Shortlist
                           </TabsTrigger>
@@ -1403,8 +1402,8 @@ function JobDetailInnerPage() {
                 </TabsContent>
 
                 <TabsContent value="questions" className="space-y-3 sm:space-y-4">
-                  <Card className="border-0 bg-white/60 backdrop-blur-xl shadow-lg dark:bg-slate-800/60 dark:backdrop-blur-xl dark:shadow-2xl">
-                    <CardHeader className="bg-gradient-to-r from-purple-600 to-purple-700 text-white rounded-t-lg">
+                  <Card className="border-0 bg-white shadow-lg dark:bg-slate-800 dark:shadow-2xl">
+                    <CardHeader className="bg-purple-600 text-white rounded-t-lg">
                       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
                         <div className="min-w-0 flex-1">
                           <CardTitle className="text-lg sm:text-xl font-semibold flex items-center gap-2">
@@ -1419,7 +1418,7 @@ function JobDetailInnerPage() {
                     </CardHeader>
                     <CardContent className="p-6">
                       {/* Filters */}
-                      <div className="mb-6 p-4 bg-gradient-to-r from-gray-50 to-purple-50 rounded-lg dark:from-slate-800 dark:to-purple-900/30">
+                      <div className="mb-6 p-4 bg-gray-50 rounded-lg dark:bg-slate-800">
                         <div className="flex items-center gap-2 mb-3">
                           <Filter className="h-4 w-4 text-purple-600 flex-shrink-0" />
                           <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Filters:</span>
@@ -1477,12 +1476,12 @@ function JobDetailInnerPage() {
                       {/* Questions List */}
                       {questionsLoading ? (
                         <div className="flex items-center justify-center py-12">
-                          <Loader2 className="animate-spin h-8 w-8 text-purple-600 mr-3" />
+                          <BusyMark className="h-8 w-8 text-purple-600 mr-3" />
                           <span className="text-gray-600">Loading interview questions...</span>
                         </div>
                       ) : interviewQuestions.length === 0 ? (
                         <div className="text-center py-12">
-                          <div className="w-24 h-24 rounded-full bg-gradient-to-br from-purple-100 to-purple-200 flex items-center justify-center mb-6 mx-auto dark:from-purple-900/30 dark:to-purple-800/30">
+                          <div className="w-24 h-24 rounded-full bg-purple-100 flex items-center justify-center mb-6 mx-auto dark:bg-purple-900/30">
                             <HelpCircle className="h-12 w-12 text-purple-600 dark:text-purple-400" />
                           </div>
                           <h3 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">🎯 Ready to interview?</h3>
@@ -1492,9 +1491,9 @@ function JobDetailInnerPage() {
                           <div className="flex flex-wrap justify-center gap-3">
                             <Button 
                               onClick={() => setShowAdvancedGenerator(true)}
-                              className="bg-gradient-to-r from-purple-600 to-purple-700 hover:from-purple-700 hover:to-purple-800"
+                              className="bg-purple-600 hover:bg-purple-700"
                             >
-                              <Sparkles className="mr-2 h-5 w-5" />
+                              <Lightbulb className="mr-2 h-5 w-5" />
                               Generate Advanced Questions
                             </Button>
                             <Button 
@@ -1521,7 +1520,7 @@ function JobDetailInnerPage() {
                                 onClick={() => setShowAdvancedGenerator(true)}
                                 className="min-h-[40px] border-purple-200 text-purple-600 hover:bg-purple-50"
                               >
-                                <Sparkles className="h-4 w-4 mr-2" />
+                                <Lightbulb className="h-4 w-4 mr-2" />
                                 Generate Advanced Questions
                               </Button>
                               <Button 
@@ -1858,7 +1857,7 @@ function JobDetailInnerPage() {
                     <TabsList className="flex w-full bg-white dark:bg-slate-900 p-1 rounded-xl shadow-lg border border-slate-200 dark:border-slate-700 gap-1 mb-6" data-tutorial="pipeline-tabs">
                       <TabsTrigger 
                         value="board" 
-                        className="flex-1 flex items-center justify-center h-11 sm:h-12 font-medium rounded-lg transition-all duration-200 data-[state=active]:bg-gradient-to-r data-[state=active]:from-[#754BE5] data-[state=active]:to-[#6935CF] data-[state=active]:text-white data-[state=active]:shadow-md hover:bg-slate-100 dark:hover:bg-slate-800 group"
+                        className="flex-1 flex items-center justify-center h-11 sm:h-12 font-medium rounded-lg transition-all duration-200 data-[state=active]:bg-[#754BE5] data-[state=active]:text-white data-[state=active]:shadow-md hover:bg-slate-100 dark:hover:bg-slate-800 group"
                       >
                         <div className="flex items-center gap-2">
                           <Workflow className="h-6 w-6 sm:h-5 sm:w-5 flex-shrink-0 transition-transform group-data-[state=active]:scale-110" />
@@ -1867,7 +1866,7 @@ function JobDetailInnerPage() {
                       </TabsTrigger>
                       <TabsTrigger 
                         value="configuration" 
-                        className="flex-1 flex items-center justify-center h-11 sm:h-12 font-medium rounded-lg transition-all duration-200 data-[state=active]:bg-gradient-to-r data-[state=active]:from-[#754BE5] data-[state=active]:to-[#6935CF] data-[state=active]:text-white data-[state=active]:shadow-md hover:bg-slate-100 dark:hover:bg-slate-800 group"
+                        className="flex-1 flex items-center justify-center h-11 sm:h-12 font-medium rounded-lg transition-all duration-200 data-[state=active]:bg-[#754BE5] data-[state=active]:text-white data-[state=active]:shadow-md hover:bg-slate-100 dark:hover:bg-slate-800 group"
                       >
                         <div className="flex items-center gap-2">
                           <Settings className="h-6 w-6 sm:h-5 sm:w-5 flex-shrink-0 transition-transform group-data-[state=active]:scale-110" />
@@ -1876,7 +1875,7 @@ function JobDetailInnerPage() {
                       </TabsTrigger>
                       <TabsTrigger 
                         value="email-settings" 
-                        className="flex-1 flex items-center justify-center h-11 sm:h-12 font-medium rounded-lg transition-all duration-200 data-[state=active]:bg-gradient-to-r data-[state=active]:from-[#754BE5] data-[state=active]:to-[#6935CF] data-[state=active]:text-white data-[state=active]:shadow-md hover:bg-slate-100 dark:hover:bg-slate-800 group"
+                        className="flex-1 flex items-center justify-center h-11 sm:h-12 font-medium rounded-lg transition-all duration-200 data-[state=active]:bg-[#754BE5] data-[state=active]:text-white data-[state=active]:shadow-md hover:bg-slate-100 dark:hover:bg-slate-800 group"
                       >
                         <div className="flex items-center gap-2">
                           <Mail className="h-6 w-6 sm:h-5 sm:w-5 flex-shrink-0 transition-transform group-data-[state=active]:scale-110" />
@@ -1887,7 +1886,7 @@ function JobDetailInnerPage() {
 
                     <TabsContent value="board" className="mt-0">
                       <div className="space-y-4 sm:space-y-6">
-                        <Card className="border-0 bg-white/70 dark:bg-slate-800/60 backdrop-blur-xl shadow-sm dark:shadow-xl dark:border-slate-700">
+                        <Card className="border-0 bg-white dark:bg-slate-800 shadow-sm dark:shadow-xl dark:border-slate-700">
                           <CardContent className="p-4 sm:p-5">
                             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                               <div className="min-w-0">
@@ -1901,7 +1900,7 @@ function JobDetailInnerPage() {
                               </div>
                               <Button
                                 onClick={() => setShowBulkRejectionDialog(true)}
-                                className="w-full sm:w-auto bg-gradient-to-r from-orange-600 to-red-600 hover:from-orange-700 hover:to-red-700"
+                                className="w-full sm:w-auto bg-orange-600 hover:bg-orange-700"
                               >
                                 <Send className="h-4 w-4 mr-2" />
                                 Manage Rejections
@@ -1927,8 +1926,8 @@ function JobDetailInnerPage() {
                     </TabsContent>
 
                     <TabsContent value="configuration" className="mt-0">
-                      <Card className="border-0 bg-white/60 dark:bg-slate-800/60 backdrop-blur-xl shadow-lg dark:shadow-2xl dark:border-slate-700">
-                        <CardHeader className="bg-gradient-to-r from-[#6935CF] to-[#5A2CB5] text-white rounded-t-lg px-4 sm:px-6" data-tutorial="job-settings">
+                      <Card className="border-0 bg-white dark:bg-slate-800 shadow-lg dark:shadow-2xl dark:border-slate-700">
+                        <CardHeader className="bg-[#6935CF] text-white rounded-t-lg px-4 sm:px-6" data-tutorial="job-settings">
                           <CardTitle className="text-lg sm:text-xl font-semibold flex items-center gap-2">
                             <Settings className="h-5 w-5 flex-shrink-0" />
                             <span className="truncate">Stage Configuration</span>
@@ -1951,8 +1950,8 @@ function JobDetailInnerPage() {
                     </TabsContent>
 
                     <TabsContent value="email-settings" className="mt-0">
-                      <Card className="border-0 bg-white/60 dark:bg-slate-800/60 backdrop-blur-xl shadow-lg dark:shadow-2xl dark:border-slate-700">
-                        <CardHeader className="bg-gradient-to-r from-sky-500 to-[#6935CF] text-white rounded-t-lg px-4 sm:px-6">
+                      <Card className="border-0 bg-white dark:bg-slate-800 shadow-lg dark:shadow-2xl dark:border-slate-700">
+                        <CardHeader className="bg-sky-600 text-white rounded-t-lg px-4 sm:px-6">
                           <CardTitle className="text-lg sm:text-xl font-semibold flex items-center gap-2">
                             <Mail className="h-5 w-5 flex-shrink-0" />
                             <span className="truncate">Email Settings</span>
@@ -2002,8 +2001,8 @@ function JobDetailInnerPage() {
                     </TabsList>
 
                     <TabsContent value="overview" className="mt-0">
-                      <Card className="border-0 bg-white/60 dark:bg-slate-800/60 backdrop-blur-xl shadow-lg dark:shadow-2xl dark:border-slate-700">
-                        <CardHeader className="bg-gradient-to-r from-emerald-600 to-emerald-700 text-white rounded-t-lg px-4 sm:px-6">
+                      <Card className="border-0 bg-white dark:bg-slate-800 shadow-lg dark:shadow-2xl dark:border-slate-700">
+                        <CardHeader className="bg-emerald-600 text-white rounded-t-lg px-4 sm:px-6">
                           <CardTitle className="text-lg sm:text-xl font-semibold flex items-center gap-2">
                             <Calendar className="h-5 w-5 flex-shrink-0" />
                             <span className="truncate">Interview Overview</span>
@@ -2015,12 +2014,12 @@ function JobDetailInnerPage() {
                         <CardContent className="p-4 sm:p-6">
                       {interviewsLoading ? (
                         <div className="flex items-center justify-center py-8">
-                          <Loader2 className="h-8 w-8 animate-spin text-emerald-600" />
+                          <BusyMark className="h-8 w-8 text-emerald-600" />
                           <span className="ml-2 text-gray-600">Loading interviews...</span>
                         </div>
                       ) : jobInterviews.length === 0 ? (
                         <div className="text-center py-12">
-                          <div className="w-24 h-24 rounded-full bg-gradient-to-br from-emerald-100 to-emerald-200 flex items-center justify-center mb-6 mx-auto dark:from-emerald-900/30 dark:to-emerald-800/30">
+                          <div className="w-24 h-24 rounded-full bg-emerald-100 flex items-center justify-center mb-6 mx-auto dark:bg-emerald-900/30">
                             <Calendar className="h-12 w-12 text-emerald-600 dark:text-emerald-400" />
                           </div>
                           <h3 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">No interviews yet</h3>
@@ -2029,7 +2028,7 @@ function JobDetailInnerPage() {
                           </p>
                           <Button 
                             onClick={() => setInterviewsTab('setup')}
-                            className="bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800"
+                            className="bg-emerald-600 hover:bg-emerald-700"
                           >
                             <Plus className="mr-2 h-5 w-5" />
                             Setup Interview
@@ -2154,8 +2153,8 @@ function JobDetailInnerPage() {
                     </TabsContent>
 
                     <TabsContent value="feedback-form" className="mt-0">
-                      <Card className="border-0 bg-white/60 dark:bg-slate-800/60 backdrop-blur-xl shadow-lg dark:shadow-2xl dark:border-slate-700">
-                        <CardHeader className="bg-gradient-to-r from-purple-500 to-[#F1ECFF]0 text-white rounded-t-lg px-4 sm:px-6">
+                      <Card className="border-0 bg-white dark:bg-slate-800 shadow-lg dark:shadow-2xl dark:border-slate-700">
+                        <CardHeader className="bg-purple-600 text-white rounded-t-lg px-4 sm:px-6">
                           <CardTitle className="text-lg sm:text-xl font-semibold flex items-center gap-2">
                             <MessageSquare className="h-5 w-5 flex-shrink-0" />
                             <span className="truncate">Feedback Form Management</span>
@@ -2261,7 +2260,7 @@ function JobDetailInnerPage() {
                       >
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
                           <div className="text-center p-4 sm:p-6 rounded-xl bg-white dark:bg-slate-800 shadow-sm">
-                            <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-[#754BE5] to-[#6935CF] flex items-center justify-center mx-auto mb-3 sm:mb-4">
+                            <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-[#754BE5] flex items-center justify-center mx-auto mb-3 sm:mb-4">
                               <Users className="h-6 w-6 sm:h-8 sm:w-8 text-white" />
                             </div>
                             <h3 className="text-base sm:text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Application Rate</h3>
@@ -2274,7 +2273,7 @@ function JobDetailInnerPage() {
                           </div>
                           
                           <div className="text-center p-4 sm:p-6 rounded-xl bg-white dark:bg-slate-800 shadow-sm">
-                            <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-green-500 to-green-600 flex items-center justify-center mx-auto mb-3 sm:mb-4">
+                            <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-green-500 flex items-center justify-center mx-auto mb-3 sm:mb-4">
                               <CheckCircle className="h-6 w-6 sm:h-8 sm:w-8 text-white" />
                             </div>
                             <h3 className="text-base sm:text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Job Readiness</h3>
@@ -2288,7 +2287,7 @@ function JobDetailInnerPage() {
                           </div>
                           
                           <div className="text-center p-4 sm:p-6 rounded-xl bg-white dark:bg-slate-800 shadow-sm">
-                            <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-purple-500 to-purple-600 flex items-center justify-center mx-auto mb-3 sm:mb-4">
+                            <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-purple-500 flex items-center justify-center mx-auto mb-3 sm:mb-4">
                               <Star className="h-6 w-6 sm:h-8 sm:w-8 text-white" />
                             </div>
                             <h3 className="text-base sm:text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Position Demand</h3>

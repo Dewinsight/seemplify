@@ -20,7 +20,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { AlertTriangle, Crown, Shield, Loader2 } from 'lucide-react';
+import { AlertTriangle, Crown, Shield } from '@/components/SeemplifyIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 interface Member {
   _id: string;
@@ -220,7 +221,7 @@ export function TransferOwnershipDialog({
           >
             {isTransferring ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <BusyMark className="mr-2 h-4 w-4" />
                 Transferring...
               </>
             ) : (

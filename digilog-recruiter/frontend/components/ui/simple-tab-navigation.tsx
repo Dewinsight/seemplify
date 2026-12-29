@@ -16,8 +16,8 @@ import {
   TrendingUp,
   Mail,
   ChevronLeft,
-  ChevronRight
-} from 'lucide-react'
+  ChevronRight,
+} from '@/components/SeemplifyIcons'
 import { cn } from '@/lib/utils'
 
 interface SimpleTabNavigationProps {
@@ -140,7 +140,7 @@ export const SimpleTabNavigation: React.FC<SimpleTabNavigationProps> = ({
 
   if (isMobile) {
     return (
-      <Card className="border-0 bg-white/60 dark:bg-slate-800/60 backdrop-blur-xl shadow-lg mb-4 overflow-hidden">
+      <Card className="border-0 bg-white dark:bg-slate-800 shadow-lg mb-4 overflow-hidden">
         {/* Swipeable Carousel Area */}
         <div
           className="relative"
@@ -152,7 +152,7 @@ export const SimpleTabNavigation: React.FC<SimpleTabNavigationProps> = ({
           {currentIndex > 0 && (
             <button
               onClick={goToPrevTab}
-              className="absolute left-1 top-1/2 -translate-y-1/2 z-10 w-8 h-8 flex items-center justify-center rounded-full bg-white/80 dark:bg-slate-700/80 shadow-md backdrop-blur-sm opacity-60 hover:opacity-100 transition-opacity"
+              className="absolute left-1 top-1/2 -translate-y-1/2 z-10 w-8 h-8 flex items-center justify-center rounded-full bg-white dark:bg-slate-700 shadow-md opacity-60 hover:opacity-100 transition-opacity"
               aria-label="Previous tab"
             >
               <ChevronLeft className="h-4 w-4 text-gray-600 dark:text-gray-300" />
@@ -161,7 +161,7 @@ export const SimpleTabNavigation: React.FC<SimpleTabNavigationProps> = ({
           {currentIndex < tabs.length - 1 && (
             <button
               onClick={goToNextTab}
-              className="absolute right-1 top-1/2 -translate-y-1/2 z-10 w-8 h-8 flex items-center justify-center rounded-full bg-white/80 dark:bg-slate-700/80 shadow-md backdrop-blur-sm opacity-60 hover:opacity-100 transition-opacity"
+              className="absolute right-1 top-1/2 -translate-y-1/2 z-10 w-8 h-8 flex items-center justify-center rounded-full bg-white dark:bg-slate-700 shadow-md opacity-60 hover:opacity-100 transition-opacity"
               aria-label="Next tab"
             >
               <ChevronRight className="h-4 w-4 text-gray-600 dark:text-gray-300" />
@@ -188,7 +188,7 @@ export const SimpleTabNavigation: React.FC<SimpleTabNavigationProps> = ({
                       "rounded-xl transition-all duration-300 ease-out",
                       "border-2",
                       isActive
-                        ? "bg-blue-600 text-white shadow-lg shadow-blue-500/30 border-blue-500 scale-105"
+                        ? "bg-blue-600 text-white shadow-lg border-blue-500 scale-105"
                         : "bg-white/80 dark:bg-slate-700/80 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-slate-600 border-transparent hover:border-gray-200 dark:hover:border-slate-500"
                     )}
                   >
@@ -252,7 +252,7 @@ export const SimpleTabNavigation: React.FC<SimpleTabNavigationProps> = ({
   }
 
   return (
-    <Card className="border-0 bg-white/60 backdrop-blur-xl shadow-lg mb-6">
+    <Card className="border-0 bg-white shadow-lg mb-6">
       <CardContent className="p-4 sm:p-6">
         {/* Desktop Tab Grid */}
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 lg:gap-4">

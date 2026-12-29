@@ -4,7 +4,8 @@ import { useState, useEffect } from 'react';
 import { useOrganization } from '@/context/OrganizationContext';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { CheckCircle, X, RefreshCw } from 'lucide-react';
+import { CheckCircle, X, RefreshCw } from '@/components/SeemplifyIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function OrganizationUpdateNotice() {
   const { currentOrganization, forceRefresh } = useOrganization();
@@ -65,7 +66,7 @@ export default function OrganizationUpdateNotice() {
             className="border-blue-300 text-blue-700 hover:bg-blue-100"
           >
             {isRefreshing ? (
-              <RefreshCw className="h-4 w-4 animate-spin" />
+              <BusyMark className="h-4 w-4" />
             ) : (
               <>
                 <RefreshCw className="h-4 w-4 mr-1" />

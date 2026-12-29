@@ -150,7 +150,7 @@
 }
 
 .message-bubble.user {
-  background: linear-gradient(135deg, #3B82F6 0%, #8B5CF6 30%, #6366F1 60%, #EC4899 100%);
+  background: #3B82F6;
   background-size: 300% 300%;
   animation: gradientShift 6s ease infinite;
   box-shadow: 0 20px 40px -10px rgba(59, 130, 246, 0.4), 0 15px 20px -10px rgba(59, 130, 246, 0.3);
@@ -182,7 +182,7 @@
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: linear-gradient(45deg, #3B82F6, #8B5CF6);
+  background: #3B82F6;
   animation: typingDots 2s infinite ease-in-out;
   box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
 }
@@ -196,7 +196,7 @@
 }
 
 .dark .typing-dot {
-  background: linear-gradient(45deg, #60A5FA, #A78BFA);
+  background: #60A5FA;
   box-shadow: 0 4px 12px rgba(96, 165, 250, 0.4);
 }
 
@@ -216,7 +216,7 @@
   justify-content: space-between;
   align-items: center;
   padding: 20px 24px;
-  background: linear-gradient(135deg, #334155, #475569);
+  background: #334155;
   border-bottom: 1px solid rgba(71, 85, 105, 0.5);
   font-size: 13px;
   color: #cbd5e1;
@@ -226,10 +226,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 1.2px;
-  background: linear-gradient(45deg, #60A5FA, #A78BFA);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: #60A5FA;
 }
 
 .code-copy-btn {
@@ -251,7 +248,7 @@
 }
 
 .code-copy-btn:hover {
-  background: linear-gradient(45deg, #64748b, #475569);
+  background: #64748b;
   transform: translateY(-2px);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
 }
@@ -277,10 +274,7 @@
   font-size: 2.2em;
   border-bottom: 3px solid #e5e7eb;
   padding-bottom: 0.8em;
-  background: linear-gradient(135deg, #3B82F6, #8B5CF6, #EC4899);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: #3B82F6;
 }
 
 .dark .markdown-content h1 {
@@ -291,10 +285,7 @@
   font-size: 1.8em;
   border-bottom: 2px solid #e5e7eb;
   padding-bottom: 0.6em;
-  background: linear-gradient(135deg, #3B82F6, #6366F1);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: #3B82F6;
 }
 
 .dark .markdown-content h2 {
@@ -329,7 +320,7 @@
   border-left: 4px solid #3B82F6;
   padding: 20px 28px;
   margin: 28px 0;
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.08), rgba(139, 92, 246, 0.08));
+  background: rgba(59, 130, 246, 0.08);
   border-radius: 16px;
   font-style: italic;
   position: relative;
@@ -343,11 +334,11 @@
   left: 0;
   right: 0;
   height: 1px;
-  background: linear-gradient(90deg, #3B82F6, #8B5CF6);
+  background: #3B82F6;
 }
 
 .dark .markdown-content blockquote {
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.12), rgba(139, 92, 246, 0.12));
+  background: rgba(59, 130, 246, 0.12);
   border-left-color: #60A5FA;
 }
 
@@ -369,7 +360,7 @@
 }
 
 .markdown-content th {
-  background: linear-gradient(135deg, #f8fafc, #f1f5f9);
+  background: #f8fafc;
   font-weight: 700;
   font-size: 0.9em;
   text-transform: uppercase;
@@ -378,7 +369,7 @@
 }
 
 .dark .markdown-content th {
-  background: linear-gradient(135deg, #374151, #4b5563);
+  background: #374151;
   color: #f9fafb;
   border-bottom-color: #4b5563;
 }
@@ -503,25 +494,25 @@
 }
 
 .chat-messages::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, rgba(59, 130, 246, 0.3), rgba(139, 92, 246, 0.3));
+  background: rgba(59, 130, 246, 0.3);
   border-radius: 3px;
   transition: background 0.3s ease;
 }
 
 .chat-messages::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, rgba(59, 130, 246, 0.5), rgba(139, 92, 246, 0.5));
+  background: rgba(59, 130, 246, 0.5);
 }
 
 /* Enhanced skeleton loading */
 .skeleton {
-  background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
+  background: #f0f0f0;
   background-size: 200% 100%;
   animation: shimmer 2s infinite;
   border-radius: 12px;
 }
 
 .dark .skeleton {
-  background: linear-gradient(90deg, #374151 25%, #4b5563 50%, #374151 75%);
+  background: #374151;
   background-size: 200% 100%;
 }
 
@@ -568,7 +559,7 @@
 
 .confidence-fill {
   height: 100%;
-  background: linear-gradient(90deg, #10b981, #34d399);
+  background: #10b981;
   border-radius: 3px;
   transition: width 0.8s cubic-bezier(0.4, 0, 0.2, 1);
   position: relative;
@@ -671,7 +662,7 @@
 
 .gradient-border {
   position: relative;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: #667eea;
   padding: 2px;
   border-radius: 16px;
 }
@@ -741,15 +732,6 @@
   }
 }
 
-@keyframes iconBounce {
-  0%, 100% {
-    transform: translateY(0) scale(1);
-  }
-  50% {
-    transform: translateY(-5px) scale(1.1);
-  }
-}
-
 @keyframes textTypewriter {
   from {
     width: 0;
@@ -770,7 +752,7 @@
 
 /* Job Form Specific Styles */
 .job-form-container {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.95), rgba(240, 248, 255, 0.95));
+  background: rgba(255, 255, 255, 0.95);
   backdrop-filter: blur(30px);
   -webkit-backdrop-filter: blur(30px);
   border: 1px solid rgba(255, 255, 255, 0.3);
@@ -780,7 +762,7 @@
 }
 
 .dark .job-form-container {
-  background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.95));
+  background: rgba(15, 23, 42, 0.95);
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
@@ -841,14 +823,10 @@
 }
 
 .icon-container {
-  animation: iconBounce 2s ease-in-out infinite;
 }
 
 .question-text {
-  background: linear-gradient(135deg, #1f2937, #374151, #4b5563);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: #1f2937;
   animation: textTypewriter 0.8s ease-out;
   white-space: nowrap;
   overflow: hidden;
@@ -858,10 +836,7 @@
 }
 
 .dark .question-text {
-  background: linear-gradient(135deg, #f9fafb, #e5e7eb, #d1d5db);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: #f9fafb;
 }
 
 .input-field-enhanced {
@@ -922,7 +897,7 @@
   content: '';
   position: absolute;
   inset: -2px;
-  background: linear-gradient(45deg, #3b82f6, #8b5cf6, #ec4899, #3b82f6);
+  background: #3b82f6;
   background-size: 300% 300%;
   border-radius: inherit;
   opacity: 0;
@@ -960,7 +935,7 @@
 
 /* AI suggestion button styles */
 .ai-suggestion-btn {
-  background: linear-gradient(135deg, rgba(139, 92, 246, 0.1), rgba(59, 130, 246, 0.1));
+  background: rgba(139, 92, 246, 0.1);
   border: 1px solid rgba(139, 92, 246, 0.3);
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   position: relative;
@@ -983,7 +958,7 @@
 }
 
 .ai-suggestion-btn:hover {
-  background: linear-gradient(135deg, rgba(139, 92, 246, 0.2), rgba(59, 130, 246, 0.2));
+  background: rgba(139, 92, 246, 0.2);
   border-color: rgba(139, 92, 246, 0.5);
   transform: translateY(-2px);
   box-shadow: 0 8px 25px -5px rgba(139, 92, 246, 0.3);

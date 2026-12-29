@@ -14,11 +14,34 @@ import { Progress } from '@/components/ui/progress'
 import StickyHeader from '@/components/StickyHeader'
 import { useBrandConfig } from '@/context/BrandContext'
 import {
-  MapPin, Clock, Calendar, Building, Users, GraduationCap, Award,
-  CheckCircle, AlertCircle, Briefcase, Home, FileText, DollarSign,
-  Target, Zap, Star, ArrowRight, Globe, Smartphone, Heart,
-  TrendingUp, Shield, Menu, X, ArrowLeft, BookOpen, Sparkles
-} from 'lucide-react'
+  MapPin,
+  Clock,
+  Calendar,
+  Building,
+  Users,
+  GraduationCap,
+  Award,
+  CheckCircle,
+  AlertCircle,
+  Briefcase,
+  Home,
+  FileText,
+  DollarSign,
+  Target,
+  Zap,
+  Star,
+  ArrowRight,
+  Globe,
+  Smartphone,
+  Heart,
+  TrendingUp,
+  Shield,
+  Menu,
+  X,
+  ArrowLeft,
+  BookOpen,
+  Lightbulb,
+} from '@/components/SeemplifyIcons'
 import { formatSalary } from '@/services/jobService'
 import { toast } from 'sonner'
 import { PublicJobApplicationForm } from '@/components/ui/public-job-application-form'
@@ -69,8 +92,8 @@ export default function PublicJobPage() {
   const brand = useBrandConfig()
   const rootBase =
     brand.id === 'digilog'
-      ? 'min-h-screen bg-gradient-to-b from-[#F1ECFF] via-[#FAF9FE] to-white text-[#1E0059] digilog-light-theme'
-      : 'min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 text-white'
+      ? 'min-h-screen bg-[#F1ECFF] text-[#1E0059] digilog-light-theme'
+      : 'min-h-screen bg-slate-900 text-white'
   const params = useParams()
   const router = useRouter()
   const jobId = params.jobId as string
@@ -143,13 +166,11 @@ export default function PublicJobPage() {
   if (loading) {
     return (
       <div className={rootBase}>
-        {/* Background Effects */}
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none"></div>
         
         <StickyHeader>
           <div className="container mx-auto px-4 flex justify-between items-center">
             <Link href="/" className="flex items-center">
-              <div className="w-10 h-10 bg-gradient-to-br from-blue-400 to-purple-500 rounded-xl flex items-center justify-center shadow-xl">
+              <div className="w-10 h-10 bg-blue-400 rounded-xl flex items-center justify-center shadow-xl">
                 <span className="font-extrabold text-white tracking-tighter">HR</span>
               </div>
               <div className="ml-3">
@@ -171,7 +192,7 @@ export default function PublicJobPage() {
         <div className="h-24"></div>
         <div className="container mx-auto px-4 py-12 max-w-6xl">
           <div className="space-y-8">
-            <Card className="bg-white/5 backdrop-blur-sm border-white/10">
+            <Card className="bg-white/5 border-white/10">
               <CardContent className="p-8">
               <div className="space-y-6">
                   <Skeleton className="h-12 w-3/4 bg-white/20" />
@@ -193,10 +214,8 @@ export default function PublicJobPage() {
   if (error) {
     return (
       <div className={`${rootBase} flex items-center justify-center px-4`}>
-        {/* Background Effects */}
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none"></div>
         
-        <Card className="w-full max-w-lg bg-white/5 backdrop-blur-sm border-white/10">
+        <Card className="w-full max-w-lg bg-white/5 border-white/10">
           <CardHeader className="text-center pb-4">
             <div className="mx-auto w-16 h-16 bg-red-500/20 rounded-full flex items-center justify-center mb-4">
               <AlertCircle className="h-8 w-8 text-red-400" />
@@ -210,7 +229,7 @@ export default function PublicJobPage() {
           </CardHeader>
           <CardContent className="pt-0">
             <Link href="/public/jobs">
-              <Button className="w-full bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white border-0">
+              <Button className="w-full bg-blue-600 hover:bg-blue-700 text-white border-0">
                 Browse All Jobs
             </Button>
             </Link>
@@ -226,17 +245,13 @@ export default function PublicJobPage() {
 
   return (
     <div className={`${rootBase} overflow-x-hidden`}>
-      {/* Background Effects */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none"></div>
-      <div className="absolute top-1/4 left-1/4 w-full max-w-[24rem] aspect-square bg-blue-500/20 rounded-full blur-3xl animate-pulse pointer-events-none"></div>
-      <div className="absolute bottom-1/4 right-1/4 w-full max-w-[24rem] aspect-square bg-purple-500/20 rounded-full blur-3xl animate-pulse delay-1000 pointer-events-none"></div>
       
       {/* Navbar */}
       <StickyHeader>
         <div className="container mx-auto px-4 flex justify-between items-center">
           <Link href="/" className="flex items-center">
             <div className="relative">
-              <div className="w-10 h-10 bg-gradient-to-br from-blue-400 to-purple-500 rounded-xl flex items-center justify-center shadow-xl">
+              <div className="w-10 h-10 bg-blue-400 rounded-xl flex items-center justify-center shadow-xl">
                 <span className="font-extrabold text-white tracking-tighter">HR</span>
               </div>
               <div className="absolute -top-1 -right-1 w-3 h-3 bg-green-400 rounded-full border-2 border-slate-900 animate-pulse"></div>
@@ -256,7 +271,7 @@ export default function PublicJobPage() {
             </Link>
             <Button 
               size="sm"
-              className="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white border-0"
+              className="bg-blue-600 hover:bg-blue-700 text-white border-0"
               onClick={() => router.push('/signup')}
             >
               Sign Up
@@ -278,7 +293,7 @@ export default function PublicJobPage() {
               initial={{ opacity: 0, y: -20 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -20 }}
-              className="md:hidden bg-slate-900/95 backdrop-blur-md border-t border-white/10 p-4"
+              className="md:hidden bg-slate-900 border-t border-white/10 p-4"
             >
               <div className="space-y-2">
                 <Link href="/public/jobs">
@@ -288,7 +303,7 @@ export default function PublicJobPage() {
                   </Button>
                 </Link>
                 <Button 
-                  className="w-full bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white border-0"
+                  className="w-full bg-blue-600 hover:bg-blue-700 text-white border-0"
                   onClick={() => {
                     setIsMobileMenuOpen(false)
                     router.push('/signup')
@@ -322,7 +337,7 @@ export default function PublicJobPage() {
                   className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover border-2 border-white/20 shadow-lg"
                 />
               ) : (
-                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center shadow-lg">
+                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-blue-500 flex items-center justify-center shadow-lg">
                   <Building className="h-8 w-8 sm:h-10 sm:w-10 text-white" />
             </div>
               )}
@@ -350,7 +365,7 @@ export default function PublicJobPage() {
 
           {/* Job Title */}
           <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold mb-4 leading-tight">
-            <span className="bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
+            <span className="text-blue-400">
               {job.title}
             </span>
           </h1>
@@ -384,7 +399,7 @@ export default function PublicJobPage() {
               <Button 
                 size="lg" 
                 onClick={handleApplyClick}
-                className="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white border-0 px-8 py-4 text-lg font-semibold shadow-lg hover:shadow-xl transition-all duration-300"
+                className="bg-blue-600 hover:bg-blue-700 text-white border-0 px-8 py-4 text-lg font-semibold shadow-lg hover:shadow-xl transition-all duration-300"
               >
                 Apply for This Position
                 <ArrowRight className="ml-2 h-5 w-5" />
@@ -435,7 +450,7 @@ export default function PublicJobPage() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.1 }}
             >
-              <Card className="bg-white/5 backdrop-blur-sm border-white/10 hover:bg-white/10 transition-colors">
+              <Card className="bg-white/5 border-white/10 hover:bg-white/10 transition-colors">
                 <CardHeader className="pb-4">
                   <CardTitle className="text-2xl font-bold text-white flex items-center gap-2">
                     <BookOpen className="h-6 w-6 text-blue-400" />
@@ -464,7 +479,7 @@ export default function PublicJobPage() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, delay: 0.2 }}
               >
-                <Card className="bg-white/5 backdrop-blur-sm border-white/10 hover:bg-white/10 transition-colors">
+                <Card className="bg-white/5 border-white/10 hover:bg-white/10 transition-colors">
                   <CardHeader className="pb-4">
                     <CardTitle className="text-2xl font-bold text-white flex items-center gap-2">
                       <Target className="h-6 w-6 text-purple-400" />
@@ -492,7 +507,7 @@ export default function PublicJobPage() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.3 }}
             >
-              <Card className="bg-white/5 backdrop-blur-sm border-white/10 hover:bg-white/10 transition-colors">
+              <Card className="bg-white/5 border-white/10 hover:bg-white/10 transition-colors">
                 <CardHeader className="pb-4">
                   <CardTitle className="text-2xl font-bold text-white flex items-center gap-2">
                     <Shield className="h-6 w-6 text-green-400" />
@@ -566,7 +581,7 @@ export default function PublicJobPage() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, delay: 0.4 }}
               >
-                <Card className="bg-white/5 backdrop-blur-sm border-white/10 hover:bg-white/10 transition-colors">
+                <Card className="bg-white/5 border-white/10 hover:bg-white/10 transition-colors">
                   <CardHeader className="pb-4">
                     <CardTitle className="text-2xl font-bold text-white flex items-center gap-2">
                       <Zap className="h-6 w-6 text-amber-400" />
@@ -584,7 +599,7 @@ export default function PublicJobPage() {
                           transition={{ delay: index * 0.05 }}
                         >
                         <Badge 
-                            className="w-full justify-center py-3 px-4 text-sm font-medium bg-gradient-to-r from-blue-500/20 to-purple-500/20 text-white border-white/20 hover:from-blue-500/30 hover:to-purple-500/30 transition-all duration-200"
+                            className="w-full justify-center py-3 px-4 text-sm font-medium bg-blue-600/20 text-white border-white/20 hover:bg-blue-500/30 transition-all duration-200"
                         >
                           {skill.trim()}
                         </Badge>
@@ -603,7 +618,7 @@ export default function PublicJobPage() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, delay: 0.5 }}
               >
-                <Card className="bg-white/5 backdrop-blur-sm border-white/10 hover:bg-white/10 transition-colors">
+                <Card className="bg-white/5 border-white/10 hover:bg-white/10 transition-colors">
                   <CardHeader className="pb-4">
                     <CardTitle className="text-2xl font-bold text-white flex items-center gap-2">
                       <Heart className="h-6 w-6 text-pink-400" />
@@ -634,10 +649,10 @@ export default function PublicJobPage() {
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.6, delay: 0.2 }}
             >
-              <Card className="bg-white/5 backdrop-blur-sm border-white/10 hover:bg-white/10 transition-colors sticky top-24">
+              <Card className="bg-white/5 border-white/10 hover:bg-white/10 transition-colors sticky top-24">
                 <CardHeader className="pb-4">
                   <CardTitle className="text-xl font-bold text-white flex items-center gap-2">
-                    <Sparkles className="h-5 w-5 text-blue-400" />
+                    <Lightbulb className="h-5 w-5 text-blue-400" />
                     Job Summary
                   </CardTitle>
               </CardHeader>
@@ -693,9 +708,8 @@ export default function PublicJobPage() {
               transition={{ duration: 0.6, delay: 0.3 }}
               className="lg:sticky lg:top-32"
             >
-               <Card className="bg-white/10 backdrop-blur-md border-white/20 shadow-2xl relative overflow-hidden">
-                 {/* Background gradient overlay */}
-                 <div className="absolute inset-0 bg-gradient-to-br from-blue-500/30 to-purple-500/30 opacity-50"></div>
+               <Card className="bg-white/10 border-white/20 shadow-2xl relative overflow-hidden">
+                 <div className="absolute inset-0 bg-blue-500/30 opacity-50"></div>
                  
                  <div className="relative z-10">
               <CardHeader className="text-center pb-4">
@@ -707,7 +721,7 @@ export default function PublicJobPage() {
               <CardContent className="text-center">
                 <Button 
                   onClick={handleApplyClick}
-                       className="w-full bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white border-0 shadow-lg hover:shadow-2xl transition-all duration-300 h-12 lg:h-14 text-sm lg:text-base font-semibold"
+                       className="w-full bg-blue-600 hover:bg-blue-700 text-white border-0 shadow-lg hover:shadow-2xl transition-all duration-300 h-12 lg:h-14 text-sm lg:text-base font-semibold"
                   size="lg"
                 >
                        <ArrowRight className="mr-2 h-4 w-4 lg:h-5 lg:w-5" />
@@ -731,7 +745,7 @@ export default function PublicJobPage() {
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ duration: 0.6, delay: 0.4 }}
                   >
-                    <Alert className="border-amber-500/30 bg-amber-500/10 backdrop-blur-sm">
+                    <Alert className="border-amber-500/30 bg-amber-500/10">
                       <AlertCircle className="h-5 w-5 text-amber-400" />
                       <AlertDescription className="text-amber-300 font-medium">
                       <strong>Hurry!</strong> Application deadline is in {days} day{days !== 1 ? 's' : ''}. 
@@ -752,7 +766,7 @@ export default function PublicJobPage() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-12">
           <div className="space-y-4">
             <div className="flex items-center">
-              <div className="w-10 h-10 bg-gradient-to-br from-blue-400 to-purple-500 rounded-lg flex items-center justify-center shadow-lg">
+              <div className="w-10 h-10 bg-blue-400 rounded-lg flex items-center justify-center shadow-lg">
                 <span className="font-extrabold text-white text-sm">HR</span>
               </div>
               <h3 className="ml-3 text-white text-xl font-bold">SmartHR</h3>

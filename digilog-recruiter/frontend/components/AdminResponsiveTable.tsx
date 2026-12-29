@@ -9,11 +9,12 @@ import {
   TableHeader,
   TableRow
 } from '@/components/ui/table';
-import { ChevronDown, ChevronUp, ChevronRight, Search } from 'lucide-react';
+import { ChevronDown, ChevronUp, ChevronRight, Search } from '@/components/SeemplifyIcons';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
+import { BusyMark } from '@/components/BusyMark';
 
 export interface Column<T> {
   header: string;
@@ -201,7 +202,7 @@ export default function AdminResponsiveTable<T extends { [key: string]: any }>({
                   className="text-center text-gray-400 py-8"
                 >
                   <div className="flex flex-col items-center justify-center p-4">
-                    <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-blue-500 mb-2"></div>
+                    <BusyMark className="h-8 w-8 mb-2 text-primary" />
                     <p>Loading data...</p>
                   </div>
                 </TableCell>

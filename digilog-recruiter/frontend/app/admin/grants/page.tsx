@@ -34,16 +34,17 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { apiRequest } from '@/services/apiConfig';
-import { 
+import {
   Calendar,
   RefreshCw,
   Unlink,
   AlertCircle,
   CheckCircle2,
   Clock,
-  Users
-} from 'lucide-react';
+  Users,
+} from '@/components/SeemplifyIcons';
 import { format, formatDistanceToNow } from 'date-fns';
+import { BusyMark } from '@/components/BusyMark';
 
 interface Grant {
   userId: string;
@@ -221,7 +222,7 @@ export default function AdminGrantsPage() {
           <main className="flex-1 overflow-y-auto p-8">
             <div className="flex items-center justify-center h-64">
               <div className="text-center">
-                <RefreshCw className="w-8 h-8 animate-spin mx-auto mb-4 text-blue-600" />
+                <BusyMark className="w-8 h-8 mx-auto mb-4 text-blue-600" />
                 <p className="text-gray-600">Loading grants...</p>
               </div>
             </div>
@@ -496,7 +497,7 @@ export default function AdminGrantsPage() {
             >
               {revoking ? (
                 <>
-                  <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
+                  <BusyMark className="w-4 h-4 mr-2" />
                   Revoking...
                 </>
               ) : (

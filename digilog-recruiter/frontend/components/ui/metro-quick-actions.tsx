@@ -6,15 +6,14 @@ import interviewService from "@/services/interviewService";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import {
-	Users,
-	Briefcase,
-	Calendar,
-	Settings,
-	Upload,
-	UserPlus,
-	Clock,
-	TrendingUp,
-} from "lucide-react";
+  Users,
+  Briefcase,
+  Calendar,
+  Settings,
+  Upload,
+  UserPlus,
+  TrendingUp,
+} from "@/components/SeemplifyIcons";
 import "@/styles/metro-layout.css";
 
 interface MetroAction {

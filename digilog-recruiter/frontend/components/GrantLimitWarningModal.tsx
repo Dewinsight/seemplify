@@ -11,14 +11,9 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { 
-  AlertTriangle, 
-  Calendar, 
-  Clock, 
-  RefreshCw,
-  Users
-} from 'lucide-react';
+import { AlertTriangle, Calendar, Clock, Users } from '@/components/SeemplifyIcons';
 import { apiRequest } from '@/services/apiConfig';
+import { BusyMark } from '@/components/BusyMark';
 
 interface GrantUsageStats {
   currentCount: number;
@@ -106,7 +101,7 @@ export default function GrantLimitWarningModal({
         <div className="space-y-4">
           {loading ? (
             <div className="flex items-center justify-center py-8">
-              <RefreshCw className="w-6 h-6 animate-spin text-blue-600" />
+              <BusyMark className="w-6 h-6 text-blue-600" />
               <span className="ml-2 text-gray-600">Loading grant information...</span>
             </div>
           ) : stats ? (
@@ -209,7 +204,7 @@ export default function GrantLimitWarningModal({
           >
             {continuing ? (
               <>
-                <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
+                <BusyMark className="w-4 h-4 mr-2" />
                 Connecting...
               </>
             ) : (

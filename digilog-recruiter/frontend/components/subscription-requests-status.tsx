@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { getUserRequests, cancelRequest, SubscriptionRequest } from '@/services/subscriptionService';
 import { useToast } from '@/components/ui/use-toast';
-import { AlertCircle, Loader2, Check, X, FileText, Clock, Info } from 'lucide-react';
+import { AlertCircle, Check, X, FileText, Clock, Info } from '@/components/SeemplifyIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 interface SubscriptionRequestsStatusProps {
   requestType?: 'user' | 'organization';
@@ -125,7 +126,7 @@ export function SubscriptionRequestsStatus({
       <CardContent>
         {loading ? (
           <div className="flex justify-center items-center py-6">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+            <BusyMark className="h-8 w-8 text-muted-foreground" />
           </div>
         ) : error ? (
           <Alert variant="destructive">

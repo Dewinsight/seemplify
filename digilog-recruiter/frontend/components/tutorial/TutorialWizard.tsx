@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react"
 import { createPortal } from "react-dom"
-import { X, ChevronLeft, ChevronRight, HelpCircle, Sparkles } from "lucide-react"
+import { X, ChevronLeft, ChevronRight, HelpCircle, Lightbulb } from "@/components/SeemplifyIcons"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -383,11 +383,11 @@ export function TutorialWizard({
   if (!isOpen || !currentStep) return null
 
   const tooltipContent = (
-    <Card className="shadow-xl border-2 border-primary/20 bg-background/95 backdrop-blur w-full">
+    <Card className="shadow-xl border-2 border-primary/20 bg-background w-full">
       <CardHeader className="pb-3 px-4 sm:px-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <Sparkles className="h-4 w-4 sm:h-5 sm:w-5 text-primary flex-shrink-0" />
+            <Lightbulb className="h-4 w-4 sm:h-5 sm:w-5 text-primary flex-shrink-0" />
             <CardTitle className="text-sm sm:text-lg font-semibold truncate">{currentStep.title}</CardTitle>
           </div>
           <Button 

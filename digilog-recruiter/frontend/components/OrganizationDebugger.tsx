@@ -5,7 +5,7 @@ import { useOrganization } from '@/context/OrganizationContext';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { RefreshCw, AlertCircle, CheckCircle } from 'lucide-react';
+import { RefreshCw, AlertCircle, CheckCircle } from '@/components/SeemplifyIcons';
 import OrganizationSetupModal from '@/components/OrganizationSetupModal';
 
 export default function OrganizationDebugger() {

@@ -9,13 +9,14 @@ import { ScrollArea } from './scroll-area';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from './tabs';
 import { Alert, AlertDescription } from './alert';
 import { Button } from './button';
-import { Search, RefreshCw, Filter, CheckCircle2, AlertCircle, Trash2, Loader2, Edit2, ChevronDown, ChevronUp, Save, X } from 'lucide-react';
+import { Search, RefreshCw, Filter, CheckCircle2, AlertCircle, Trash2, Edit2, ChevronDown, ChevronUp, Save, X } from '@/components/SeemplifyIcons';
 import { Input } from './input';
 import { Textarea } from './textarea';
 import { InterviewQuestion, InterviewQuestionCreateData } from '@/services/interviewService';
 import { apiRequest } from '@/services/apiConfig';
 import interviewService from '@/services/interviewService';
 import { toast } from 'sonner';
+import { BusyMark } from '@/components/BusyMark';
 
 interface InterviewQuestionSelectorProps {
   jobId: string | undefined;
@@ -237,7 +238,7 @@ export function InterviewQuestionSelector({
         >
           {loading ? (
             <>
-              <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+              <BusyMark className="mr-2 h-4 w-4" />
               Loading...
             </>
           ) : (
@@ -298,7 +299,7 @@ export function InterviewQuestionSelector({
             </Alert>
           ) : loading ? (
             <div className="py-8 flex items-center justify-center">
-              <RefreshCw className="h-6 w-6 animate-spin text-primary" />
+              <BusyMark className="h-6 w-6 text-primary" />
               <span className="ml-2">Loading questions...</span>
             </div>
           ) : filteredQuestions.length === 0 ? (
@@ -379,7 +380,7 @@ export function InterviewQuestionSelector({
                           onClick={(e) => handleDeleteQuestion(question._id, e)}
                           disabled={deletingId === question._id}
                         >
-                          {deletingId === question._id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                          {deletingId === question._id ? <BusyMark className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
                         </Button>
                       </div>
                     </div>
@@ -440,7 +441,7 @@ export function InterviewQuestionSelector({
                             <div className="flex justify-end gap-2">
                               <Button variant="outline" size="sm" onClick={handleCancelEdit}><X className="h-4 w-4 mr-1" />Cancel</Button>
                               <Button size="sm" onClick={(e) => handleSaveEdit(question._id, e)} disabled={savingId === question._id}>
-                                {savingId === question._id ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Save className="h-4 w-4 mr-1" />}Save
+                                {savingId === question._id ? <BusyMark className="h-4 w-4 mr-1" /> : <Save className="h-4 w-4 mr-1" />}Save
                               </Button>
                             </div>
                           </div>

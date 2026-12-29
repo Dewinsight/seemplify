@@ -16,17 +16,16 @@ import {
 } from '@/components/ui/dialog';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { 
-  FileText, 
-  Plus, 
-  Edit, 
-  Trash2, 
-  Copy, 
-  Star, 
-  Loader2,
+import {
+  FileText,
+  Plus,
+  Edit,
+  Trash2,
+  Copy,
+  Star,
   MoreVertical,
-  Settings
-} from 'lucide-react';
+  Settings,
+} from '@/components/SeemplifyIcons';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -46,6 +45,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui/tabs';
+import { BusyMark } from '@/components/BusyMark';
 
 const SYSTEM_FIELDS: Array<{id: string, label: string, description: string}> = [
   { id: 'name', label: 'Name', description: 'Respondent name' },
@@ -286,7 +286,7 @@ export function FeedbackFormTemplateManager({ onTemplateSelected }: FeedbackForm
   if (loading) {
     return (
       <div className="flex items-center justify-center p-8">
-        <Loader2 className="h-6 w-6 animate-spin" />
+        <BusyMark className="h-6 w-6" />
       </div>
     );
   }
@@ -543,7 +543,7 @@ export function FeedbackFormTemplateManager({ onTemplateSelected }: FeedbackForm
             <Button onClick={handleSaveTemplate} disabled={saving}>
               {saving ? (
                 <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  <BusyMark className="h-4 w-4 mr-2" />
                   Saving...
                 </>
               ) : (

@@ -6,13 +6,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { 
-  Building2, 
-  Users, 
-  Plus, 
-  Edit3, 
-  Trash2, 
-  Globe, 
+import {
+  Building2,
+  Users,
+  Plus,
+  Edit3,
+  Trash2,
+  Globe,
   Crown,
   Shield,
   User,
@@ -23,8 +23,8 @@ import {
   Coins,
   TrendingUp,
   Calendar,
-  AlertTriangle
-} from 'lucide-react';
+  AlertTriangle,
+} from '@/components/SeemplifyIcons';
 import { useOrganization } from '@/context/OrganizationContext';
 import OrganizationSetupModal from '@/components/OrganizationSetupModal';
 import OrganizationSettings from '@/components/OrganizationSettings';
@@ -43,6 +43,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function OrganizationPage() {
   const { 
@@ -237,7 +238,7 @@ export default function OrganizationPage() {
       <div className="container mx-auto py-6">
         <div className="flex items-center justify-center h-64">
           <div className="text-center">
-            <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+            <BusyMark className="w-8 h-8 mx-auto mb-4 text-blue-600" />
             <p className="text-gray-500">Loading organization...</p>
           </div>
         </div>
@@ -333,7 +334,7 @@ export default function OrganizationPage() {
           <CardContent>
             {loadingCredits ? (
               <div className="flex items-center justify-center py-8">
-                <div className="animate-spin w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full" />
+                <BusyMark className="w-8 h-8 text-blue-600" />
               </div>
             ) : (
               <div className="space-y-4">
@@ -539,7 +540,7 @@ export default function OrganizationPage() {
                 key={org._id} 
                 className={`transition-all hover:shadow-md ${
                   org._id === currentOrganization?._id 
-                    ? 'border-blue-500 shadow-blue-100 shadow-lg' 
+                    ? 'border-blue-500 shadow-lg' 
                     : 'border-gray-200'
                 }`}
               >

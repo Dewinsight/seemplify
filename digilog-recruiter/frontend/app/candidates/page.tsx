@@ -18,9 +18,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Upload,
-  Loader2,
   ListPlus,
-} from "lucide-react"
+} from "@/components/SeemplifyIcons"
 import useMobile from "@/hooks/use-mobile"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -54,6 +53,7 @@ import candidateShortlistService, { type CandidateShortlistInfo } from "@/servic
 import { AddToCandidateListDialog } from "@/components/candidate-lists/AddToCandidateListDialog"
 import { toast } from "sonner"
 import { TourProvider, useTour, type StepType } from "@reactour/tour"
+import { BusyMark } from "@/components/BusyMark"
 
 // Helper function to format date
 function formatDate(dateString: string) {
@@ -542,9 +542,9 @@ export default function CandidatesPage() {
 
     if (loading) {
       return (
-        <div className="min-h-screen bg-gradient-to-br from-gray-50 via-white to-[#F1ECFF]/30 dark:from-gray-950 dark:via-gray-900 dark:to-[#1E0059]/30 flex items-center justify-center">
+        <div className="min-h-screen bg-gray-50 dark:bg-gray-950 flex items-center justify-center">
           <div className="text-center">
-            <div className="w-16 h-16 rounded-full bg-gradient-to-br from-[#754BE5]/10 to-[#6935CF]/10 dark:from-[#754BE5]/20 dark:to-[#6935CF]/20 flex items-center justify-center mx-auto mb-4">
+            <div className="w-16 h-16 rounded-full bg-[#754BE5]/10 dark:bg-[#754BE5]/20 flex items-center justify-center mx-auto mb-4">
               <Users className="h-8 w-8 text-primary animate-pulse" />
             </div>
             <p className="text-lg font-medium text-gray-600 dark:text-gray-400">Loading candidates...</p>
@@ -554,12 +554,12 @@ export default function CandidatesPage() {
     }
 
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 via-white to-[#F1ECFF]/30 dark:from-gray-950 dark:via-gray-900 dark:to-[#1E0059]/30 p-4 lg:p-8 candidates-container">
+      <div className="min-h-screen bg-gray-50 dark:bg-gray-950 p-4 lg:p-8 candidates-container">
         <div className="max-w-7xl mx-auto space-y-8">
           {/* Header */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             <div>
-              <h1 className="text-4xl font-bold text-gray-900 dark:text-gray-100 bg-gradient-to-r from-[#1E0059] to-[#754BE5] bg-clip-text text-transparent candidate-page-title">
+              <h1 className="text-4xl font-bold text-gray-900 dark:text-gray-100 text-[#1E0059] candidate-page-title">
                 Candidate Management
               </h1>
               <p className="text-lg text-gray-600 dark:text-gray-400 mt-2 candidate-page-description">
@@ -584,7 +584,7 @@ export default function CandidatesPage() {
           </div>
 
           {/* Search and Filters */}
-          <Card className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-xl border-gray-200/50 dark:border-gray-700/50 shadow-lg" data-tutorial="filter-section">
+          <Card className="bg-white dark:bg-gray-800 border-gray-200/50 dark:border-gray-700/50 shadow-lg" data-tutorial="filter-section">
             <CardHeader className="pb-4">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
@@ -601,7 +601,7 @@ export default function CandidatesPage() {
                 <div className="flex items-center gap-3">
                   <div className="relative">
                     {isSearching ? (
-                      <Loader2 className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-blue-500 animate-spin" />
+                      <BusyMark className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-blue-500" />
                     ) : (
                       <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400 dark:text-gray-500" />
                     )}
@@ -673,7 +673,7 @@ export default function CandidatesPage() {
           </Card>
 
           {/* Candidates Table */}
-          <Card className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-xl border-gray-200/50 dark:border-gray-700/50 shadow-lg" data-tutorial="candidates-table">
+          <Card className="bg-white dark:bg-gray-800 border-gray-200/50 dark:border-gray-700/50 shadow-lg" data-tutorial="candidates-table">
             <CardHeader className="pb-4">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
@@ -721,7 +721,7 @@ export default function CandidatesPage() {
                     return (
                       <Card
                         key={candidate._id}
-                        className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-xl border-gray-200/50 dark:border-gray-700/50 shadow-lg"
+                        className="bg-white dark:bg-gray-800 border-gray-200/50 dark:border-gray-700/50 shadow-lg"
                         onClick={() => router.push(`/candidates/${candidate._id}`)}
                       >
                         <CardContent className="p-4">
@@ -733,7 +733,7 @@ export default function CandidatesPage() {
                               onClick={(e) => e.stopPropagation()}
                             />
                             <Avatar className="h-12 w-12 ring-2 ring-gray-200 dark:ring-gray-700">
-                              <AvatarFallback className="bg-gradient-to-br from-[#754BE5] to-[#6935CF] text-white font-semibold">
+                              <AvatarFallback className="bg-[#754BE5] text-white font-semibold">
                                 {candidate.firstName?.charAt(0) || ""}
                                 {candidate.lastName?.charAt(0) || ""}
                               </AvatarFallback>
@@ -841,7 +841,7 @@ export default function CandidatesPage() {
                           <TableCell>
                             <div className="flex items-center space-x-3">
                               <Avatar className="h-10 w-10 ring-2 ring-gray-200 dark:ring-gray-700">
-                                <AvatarFallback className="bg-gradient-to-br from-[#754BE5] to-[#6935CF] text-white font-semibold">
+                                <AvatarFallback className="bg-[#754BE5] text-white font-semibold">
                                   {candidate.firstName?.charAt(0) || ""}
                                   {candidate.lastName?.charAt(0) || ""}
                                 </AvatarFallback>
@@ -978,7 +978,7 @@ export default function CandidatesPage() {
               {/* Empty State */}
               {candidates.length === 0 && (
                 <div className="text-center py-12">
-                  <div className="w-16 h-16 rounded-full bg-gradient-to-br from-[#754BE5]/10 to-[#6935CF]/10 dark:from-[#754BE5]/20 dark:to-[#6935CF]/20 flex items-center justify-center mx-auto mb-4">
+                  <div className="w-16 h-16 rounded-full bg-[#754BE5]/10 dark:bg-[#754BE5]/20 flex items-center justify-center mx-auto mb-4">
                     <Users className="h-8 w-8 text-primary" />
                   </div>
                   <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">
@@ -991,7 +991,7 @@ export default function CandidatesPage() {
                     }
                   </p>
                   {!searchTerm && (
-                    <Button asChild className="bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#5a2cb5]">
+                    <Button asChild className="bg-[#754BE5] hover:bg-[#6935CF]">
                       <Link href="/candidates/new">
                         <Plus className="h-4 w-4 mr-2" />
                         Add Your First Candidate
@@ -1043,7 +1043,7 @@ export default function CandidatesPage() {
           <DialogContent className="max-w-[95vw] sm:max-w-2xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle className="text-xl font-bold flex items-center gap-3">
-                <div className="h-10 w-10 rounded-full bg-gradient-to-r from-[#754BE5] to-[#6935CF] flex items-center justify-center">
+                <div className="h-10 w-10 rounded-full bg-[#754BE5] flex items-center justify-center">
                   <Star className="h-5 w-5 text-white" />
                 </div>
                 Add Candidate to Shortlist
@@ -1072,7 +1072,7 @@ export default function CandidatesPage() {
 
               {loadingJobs ? (
                 <div className="flex items-center justify-center py-8">
-                  <Loader2 className="animate-spin h-8 w-8 text-primary" />
+                  <BusyMark className="h-8 w-8 text-primary" />
                   <span className="ml-3 text-gray-600">Loading available jobs...</span>
                 </div>
               ) : allJobs.length === 0 ? (
@@ -1138,7 +1138,7 @@ export default function CandidatesPage() {
                           )}
                           {addingToShortlist ? (
                             <div className="flex items-center gap-2 text-blue-600">
-                              <Loader2 className="animate-spin h-3 w-3" />
+                              <BusyMark className="h-3 w-3" />
                               <span className="text-xs">Adding...</span>
                             </div>
                           ) : (

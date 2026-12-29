@@ -3,19 +3,18 @@
 import React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
-import { 
-  Mail, 
-  Building, 
+import {
+  Mail,
+  Building,
   Settings,
   CheckCircle,
   AlertTriangle,
   Edit,
   MapPin,
-  Clock,
-  Sparkles,
   Crown,
   Phone,
-} from "lucide-react";
+  Lightbulb,
+} from "@/components/SeemplifyIcons";
 import { Button } from "./button";
 import { Badge } from "./badge";
 import { Avatar, AvatarFallback, AvatarImage } from "./avatar";
@@ -74,21 +73,16 @@ export function DashboardProfileCard({ className }: DashboardProfileCardProps) {
 
   return (
     <Card className={cn(
-      "overflow-hidden bg-gradient-to-br from-card to-muted/30",
+      "overflow-hidden bg-card",
       "border-border/50 shadow-lg hover:shadow-xl transition-all duration-300",
       className
     )} data-tutorial="dashboard-profile-card-inner">
-      {/* Modern header with gradient */}
-      <div className="relative h-24 sm:h-28 md:h-32 lg:h-28 xl:h-32 2xl:h-36 bg-gradient-to-br from-[#754BE5] via-[#6935CF] to-[#1E0059]">
+      <div className="relative h-24 sm:h-28 md:h-32 lg:h-28 xl:h-32 2xl:h-36 bg-[#754BE5]">
         <div className="absolute inset-0 bg-black/20" />
         <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent" />
         
         {/* Pattern overlay */}
         <div className="absolute inset-0 opacity-20">
-          <div className="absolute inset-0" style={{
-            backgroundImage: `radial-gradient(circle at 2px 2px, white 1px, transparent 1px)`,
-            backgroundSize: '32px 32px'
-          }} />
         </div>
 
         {/* Edit button */}
@@ -96,7 +90,7 @@ export function DashboardProfileCard({ className }: DashboardProfileCardProps) {
           size="sm" 
           variant="ghost" 
           asChild 
-          className="absolute top-4 right-4 h-8 w-8 p-0 text-white hover:bg-white/20 backdrop-blur-sm"
+          className="absolute top-4 right-4 h-8 w-8 p-0 text-white hover:bg-white/20"
         >
           <Link href="/settings">
             <Edit className="h-4 w-4" />
@@ -108,7 +102,7 @@ export function DashboardProfileCard({ className }: DashboardProfileCardProps) {
           <div className="relative">
             <Avatar className="h-16 w-16 sm:h-18 sm:w-18 md:h-20 md:w-20 lg:h-18 lg:w-18 xl:h-20 xl:w-20 2xl:h-24 2xl:w-24 border-4 border-background shadow-xl">
               <AvatarImage src={getUserAvatar() || undefined} alt={getUserDisplayName()} />
-              <AvatarFallback className="text-xl font-semibold bg-gradient-to-br from-[#754BE5] to-[#6935CF] text-white">
+              <AvatarFallback className="text-xl font-semibold bg-[#754BE5] text-white">
                 {getUserDisplayName().charAt(0).toUpperCase()}
               </AvatarFallback>
             </Avatar>
@@ -136,7 +130,7 @@ export function DashboardProfileCard({ className }: DashboardProfileCardProps) {
           {user.profile?.title && (
             <div className="space-y-1">
               <p className="text-xs text-muted-foreground flex items-center gap-1">
-                <Sparkles className="h-3 w-3" />
+                <Lightbulb className="h-3 w-3" />
                 Title
               </p>
               <p className="text-sm font-medium">{user.profile.title}</p>
@@ -160,7 +154,7 @@ export function DashboardProfileCard({ className }: DashboardProfileCardProps) {
           {user.role && (
             <div className="space-y-1">
               <p className="text-xs text-muted-foreground flex items-center gap-1">
-                <Sparkles className="h-3 w-3" />
+                <Lightbulb className="h-3 w-3" />
                 Role
               </p>
               <p className="text-sm font-medium capitalize">{user.role}</p>
@@ -198,7 +192,7 @@ export function DashboardProfileCard({ className }: DashboardProfileCardProps) {
               className="h-2 bg-muted"
             />
             <div 
-              className="absolute inset-0 h-2 rounded-full bg-gradient-to-r from-[#754BE5] to-[#6935CF] opacity-20"
+              className="absolute inset-0 h-2 rounded-full bg-[#754BE5] opacity-20"
               style={{ width: `${completionPercentage}%` }}
             />
           </div>
@@ -222,7 +216,7 @@ export function DashboardProfileCard({ className }: DashboardProfileCardProps) {
               )}
               <Button 
                 asChild 
-                className="w-full bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#5a2cb5] text-white shadow-md hover:shadow-lg transition-all duration-300" 
+                className="w-full bg-[#754BE5] hover:bg-[#6935CF] text-white shadow-md hover:shadow-lg transition-all duration-300" 
                 size="sm"
               >
                 <Link href="/settings">

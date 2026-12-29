@@ -42,11 +42,12 @@ import {
   Filter,
   BarChart3,
   PieChart as PieChartIcon,
-  Activity
-} from 'lucide-react'
+  Activity,
+} from '@/components/SeemplifyIcons'
 import { toast } from 'sonner'
 import pipelineService from '@/services/pipelineService'
 import aiAnalysisService, { JobComparativeAnalysis } from '@/services/aiAnalysisService'
+import { BusyMark } from '@/components/BusyMark'
 
 
 interface PipelineAnalyticsEnhancedProps {
@@ -158,7 +159,7 @@ export function PipelineAnalyticsEnhanced({
     return (
       <div className="flex items-center justify-center p-8">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
+          <BusyMark className="h-8 w-8 mx-auto mb-4 text-primary" />
           <p className="text-muted-foreground">Loading pipeline analytics...</p>
         </div>
       </div>

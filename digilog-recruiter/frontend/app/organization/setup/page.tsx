@@ -9,9 +9,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Building2, LogOut, ArrowRight, Mail, Check, Loader2 } from 'lucide-react';
+import { Building2, LogOut, ArrowRight, Mail, Check } from '@/components/SeemplifyIcons';
 import { motion } from 'framer-motion';
 import { useToast } from '@/hooks/use-toast';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function OrganizationSetupPage() {
   const { currentOrganization, isLoading, createOrganization } = useOrganization();
@@ -103,9 +104,9 @@ export default function OrganizationSetupPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#1E0059] via-[#3a1f8f] to-[#1E0059]">
+      <div className="min-h-screen flex items-center justify-center bg-[#1E0059]">
         <div className="text-center">
-          <div className="w-12 h-12 border-4 border-white/30 border-t-white rounded-full animate-spin mx-auto mb-4" />
+          <BusyMark className="w-12 h-12 mx-auto mb-4 text-white" />
           <p className="text-slate-200">Loading...</p>
         </div>
       </div>
@@ -113,19 +114,17 @@ export default function OrganizationSetupPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#1E0059] via-[#3a1f8f] to-[#1E0059] relative overflow-hidden flex items-center justify-center p-4">
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-[#754BE5]/30 rounded-full blur-3xl animate-pulse" />
-      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-[#6935CF]/30 rounded-full blur-3xl animate-pulse delay-1000" />
+    <div className="min-h-screen bg-[#1E0059] relative overflow-hidden flex items-center justify-center p-4">
 
       <div className="relative z-10 w-full max-w-lg">
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}>
-          <Card className="bg-white/95 backdrop-blur-2xl border-white/20 shadow-2xl">
+          <Card className="bg-white border-white/20 shadow-2xl">
             <CardHeader className="text-center pb-4">
               <motion.div
                 initial={{ scale: 0 }}
                 animate={{ scale: 1 }}
                 transition={{ delay: 0.15, type: 'spring' }}
-                className="mx-auto w-16 h-16 bg-gradient-to-br from-[#754BE5] to-[#6935CF] rounded-2xl flex items-center justify-center mb-4 shadow-xl"
+                className="mx-auto w-16 h-16 bg-[#754BE5] rounded-2xl flex items-center justify-center mb-4 shadow-xl"
               >
                 <Building2 className="w-8 h-8 text-white" />
               </motion.div>
@@ -212,11 +211,11 @@ export default function OrganizationSetupPage() {
                     type="submit"
                     size="lg"
                     disabled={creating}
-                    className="w-full h-12 bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#5a2bb8] text-white font-semibold shadow-lg"
+                    className="w-full h-12 bg-[#754BE5] hover:bg-[#6935CF] text-white font-semibold shadow-lg"
                   >
                     {creating ? (
                       <>
-                        <Loader2 className="w-5 h-5 mr-2 animate-spin" /> Creating...
+                        <BusyMark className="w-5 h-5 mr-2" /> Creating...
                       </>
                     ) : (
                       <>
@@ -229,7 +228,7 @@ export default function OrganizationSetupPage() {
                 <div className="space-y-3">
                   {loadingInvites ? (
                     <div className="flex items-center justify-center py-8 text-slate-500">
-                      <Loader2 className="w-5 h-5 mr-2 animate-spin" /> Checking invitations...
+                      <BusyMark className="w-5 h-5 mr-2" /> Checking invitations...
                     </div>
                   ) : invites.length === 0 ? (
                     <div className="text-center py-8">
@@ -257,10 +256,10 @@ export default function OrganizationSetupPage() {
                           size="sm"
                           disabled={acceptingToken === inv.token}
                           onClick={() => handleAccept(inv.token)}
-                          className="bg-gradient-to-r from-[#754BE5] to-[#6935CF] text-white shrink-0"
+                          className="bg-[#754BE5] text-white shrink-0"
                         >
                           {acceptingToken === inv.token ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <BusyMark className="w-4 h-4" />
                           ) : (
                             <>
                               <Check className="w-4 h-4 mr-1" /> Join

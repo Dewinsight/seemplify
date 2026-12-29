@@ -1,6 +1,6 @@
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { AlertTriangle } from "lucide-react"
+import { AlertTriangle } from "@/components/SeemplifyIcons"
 
 export const metadata = {
   title: "Teams Admin Setup | SMART HR",
@@ -9,7 +9,7 @@ export const metadata = {
 
 export default function TeamsAdminSetupPage() {
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
+    <div className="min-h-screen bg-slate-50">
       <div className="mx-auto max-w-3xl p-6 space-y-6">
         <header className="space-y-2">
           <h1 className="text-2xl font-semibold tracking-tight">

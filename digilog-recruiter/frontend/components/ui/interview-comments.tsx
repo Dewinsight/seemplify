@@ -9,14 +9,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Separator } from '@/components/ui/separator';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { 
-  MessageSquare, 
-  Plus, 
-  Loader2, 
-  TrendingUp, 
-  Users, 
-  Heart, 
-  ThumbsUp, 
+import {
+  MessageSquare,
+  Plus,
+  TrendingUp,
+  Users,
+  Heart,
+  ThumbsUp,
   AlertTriangle,
   CheckCircle,
   Edit3,
@@ -29,13 +28,14 @@ import {
   ChevronUp,
   BarChart3,
   Target,
-  Sparkles
-} from 'lucide-react';
+  Lightbulb,
+} from '@/components/SeemplifyIcons';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { toast } from 'sonner';
 import interviewService from '@/services/interviewService';
 import { HRLogo } from "@/components/ui/HRLogo";
+import { BusyMark } from '@/components/BusyMark';
 
 interface Comment {
   _id: string;
@@ -333,7 +333,7 @@ export function InterviewComments({ interviewId, teamAnalysis, onAnalysisGenerat
                 >
                   {analyzing ? (
                     <>
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      <BusyMark className="h-4 w-4 mr-2" />
                       Analyzing...
                     </>
                   ) : (
@@ -528,7 +528,7 @@ export function InterviewComments({ interviewId, teamAnalysis, onAnalysisGenerat
               {/* Final AI Recommendation */}
               <div className="p-4 border rounded-lg bg-blue-50">
                 <h3 className="font-semibold mb-3 flex items-center gap-2">
-                  <Sparkles className="h-4 w-4" />
+                  <Lightbulb className="h-4 w-4" />
                   Final AI Recommendation
                 </h3>
                 <div className="space-y-3">
@@ -709,7 +709,7 @@ export function InterviewComments({ interviewId, teamAnalysis, onAnalysisGenerat
             >
               {submitting ? (
                 <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  <BusyMark className="h-4 w-4 mr-2" />
                   Adding...
                 </>
               ) : (

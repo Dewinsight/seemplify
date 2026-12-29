@@ -25,12 +25,30 @@ import {
   DropdownMenuLabel
 } from '@/components/ui/dropdown-menu'
 import {
-  Users, Calendar, Clock, AlertTriangle, CalendarPlus, Trash2, Search,
-  RefreshCw, Mail, Phone, Star, ArrowRight, ArrowLeft, MoreHorizontal,
-  Settings, Copy, ExternalLink, User, MoveRight, Eye
-} from 'lucide-react'
+  Users,
+  Calendar,
+  Clock,
+  AlertTriangle,
+  CalendarPlus,
+  Trash2,
+  Search,
+  RefreshCw,
+  Mail,
+  Phone,
+  Star,
+  ArrowRight,
+  ArrowLeft,
+  MoreHorizontal,
+  Settings,
+  Copy,
+  ExternalLink,
+  User,
+  MoveRight,
+  Eye,
+} from '@/components/SeemplifyIcons'
 import { toast } from 'sonner'
 import pipelineService from '@/services/pipelineService'
+import { BusyMark } from '@/components/BusyMark'
 
 interface ImprovedPipelineBoardProps {
   jobId: string
@@ -194,10 +212,10 @@ export function ImprovedPipelineBoard({
 
   const getPriorityColor = (priority: string) => {
     switch (priority) {
-      case 'high': return 'border-l-red-500 bg-gradient-to-r from-red-50 via-white to-white dark:from-red-950/30 dark:via-slate-800 dark:to-slate-800 shadow-red-100 dark:shadow-red-900/20'
-      case 'medium': return 'border-l-yellow-500 bg-gradient-to-r from-yellow-50 via-white to-white dark:from-yellow-950/30 dark:via-slate-800 dark:to-slate-800 shadow-yellow-100 dark:shadow-yellow-900/20'
-      case 'low': return 'border-l-green-500 bg-gradient-to-r from-green-50 via-white to-white dark:from-green-950/30 dark:via-slate-800 dark:to-slate-800 shadow-green-100 dark:shadow-green-900/20'
-      default: return 'border-l-gray-300 bg-gradient-to-r from-gray-50 via-white to-white dark:from-gray-800 dark:via-slate-800 dark:to-slate-800'
+      case 'high': return 'border-l-red-500 bg-red-50 dark:bg-red-950/30 '
+      case 'medium': return 'border-l-yellow-500 bg-yellow-50 dark:bg-yellow-950/30 '
+      case 'low': return 'border-l-green-500 bg-green-50 dark:bg-green-950/30 '
+      default: return 'border-l-gray-300 bg-gray-50 dark:bg-gray-800'
     }
   }
 
@@ -512,7 +530,7 @@ export function ImprovedPipelineBoard({
     return (
       <div className="flex items-center justify-center p-8">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
+          <BusyMark className="h-8 w-8 mx-auto mb-4 text-primary" />
           <p className="text-muted-foreground">Loading pipeline...</p>
         </div>
       </div>
@@ -521,7 +539,7 @@ export function ImprovedPipelineBoard({
 
   if (stageColumns.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[400px] p-6 bg-white/80 backdrop-blur-sm rounded-xl border border-blue-100 shadow-lg">
+      <div className="flex flex-col items-center justify-center min-h-[400px] p-6 bg-white rounded-xl border border-blue-100 shadow-lg">
         <div className="text-center max-w-md">
           <div className="mb-4 bg-blue-50 p-4 rounded-full inline-flex">
             <AlertTriangle className="h-10 w-10 text-blue-600" />
@@ -533,7 +551,7 @@ export function ImprovedPipelineBoard({
           <Button
             onClick={() => onNavigateToStages?.()}
             size="lg"
-            className="bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#5a2cb5]"
+            className="bg-[#754BE5] hover:bg-[#6935CF]"
           >
             <Settings className="mr-2 h-4 w-4" />
             Configure Stages
@@ -638,7 +656,7 @@ export function ImprovedPipelineBoard({
               </Button>
               <Button
                 onClick={() => setShowBulkMoveModal(true)}
-                className="bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#5a2cb5]"
+                className="bg-[#754BE5] hover:bg-[#6935CF]"
               >
                 <ArrowRight className="h-4 w-4 mr-2" />
                 Move Selected
@@ -650,7 +668,7 @@ export function ImprovedPipelineBoard({
         {/* Pipeline Health Summary */}
         <div className="hidden sm:grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-4" data-tutorial="pipeline-analytics-summary">
           {stageColumns.map((column, index) => (
-            <Card key={column.stage._id} className="relative overflow-hidden border-0 bg-white/60 dark:bg-slate-800/60 backdrop-blur-xl shadow-lg">
+            <Card key={column.stage._id} className="relative overflow-hidden border-0 bg-white dark:bg-slate-800 shadow-lg">
               <CardHeader className="pb-2 px-3 sm:px-4 pt-3 sm:pt-4">
                 <div className="flex items-center justify-between">
                   <CardTitle className="text-xs sm:text-sm font-medium flex items-center gap-2 text-gray-900 dark:text-gray-100">
@@ -738,8 +756,8 @@ export function ImprovedPipelineBoard({
                 <CarouselItem key={column.stage._id} className="pl-2 md:pl-4 basis-[336px] sm:basis-[360px] md:basis-[400px] lg:basis-[420px] xl:basis-[450px]">
                   <div className="space-y-4 h-full">
                     {/* Stage Header */}
-                    <div className="sticky top-0 z-10 bg-background/95 backdrop-blur pb-2">
-                      <Card className="border-0 bg-white/60 dark:bg-slate-800/60 backdrop-blur-xl shadow-md">
+                    <div className="sticky top-0 z-10 bg-background pb-2">
+                      <Card className="border-0 bg-white dark:bg-slate-800 shadow-md">
                         <CardHeader className="pb-3 px-3 sm:px-4 pt-3 sm:pt-4">
                           <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2">
@@ -927,10 +945,10 @@ export function ImprovedPipelineBoard({
                 <Button
                   size="lg"
                   onClick={() => setShowBulkMoveModal(true)}
-                  className="rounded-full shadow-2xl hover:shadow-blue-500/50 bg-gradient-to-r from-[#754BE5] via-[#6935CF] to-[#1E0059] hover:from-[#6935CF] hover:via-[#5a2cb5] hover:to-[#1E0059] text-white border-2 border-white/20 h-16 px-6 gap-3 group"
+                  className="rounded-full shadow-2xl bg-[#754BE5] hover:bg-[#6935CF] text-white border-2 border-white/20 h-16 px-6 gap-3 group"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="flex items-center justify-center w-8 h-8 rounded-full bg-white/20 backdrop-blur-sm">
+                    <div className="flex items-center justify-center w-8 h-8 rounded-full bg-white/20">
                       <span className="text-sm font-bold">{selectedCandidates.size}</span>
                     </div>
                     <span className="font-semibold">Move Selected</span>

@@ -6,7 +6,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
-import { MoreHorizontal, Shield, Eye, Edit } from "lucide-react"
+import { MoreHorizontal, Shield, Eye, Edit } from "@/components/SeemplifyIcons"
 import { ChangeRoleDialog } from "./change-role-dialog"
 import { RemoveMemberDialog } from "./remove-member-dialog"
 

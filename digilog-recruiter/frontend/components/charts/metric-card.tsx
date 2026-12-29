@@ -4,7 +4,7 @@ import React from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
-import { TrendingUp, TrendingDown, Minus } from 'lucide-react'
+import { TrendingUp, TrendingDown, Minus } from '@/components/SeemplifyIcons'
 
 interface MetricCardProps {
   title: string
@@ -23,10 +23,10 @@ interface MetricCardProps {
 
 const variantStyles = {
   default: 'border-gray-300 bg-white dark:bg-slate-900 shadow-md hover:shadow-lg dark:border-slate-600',
-  success: 'border-green-300 dark:border-green-700 bg-gradient-to-br from-green-100 to-emerald-100 dark:from-green-950/20 dark:to-emerald-950/20 shadow-md hover:shadow-lg',
-  warning: 'border-yellow-300 dark:border-yellow-700 bg-gradient-to-br from-yellow-100 to-amber-100 dark:from-yellow-950/20 dark:to-amber-950/20 shadow-md hover:shadow-lg',
-  danger: 'border-red-300 dark:border-red-700 bg-gradient-to-br from-red-100 to-rose-100 dark:from-red-950/20 dark:to-rose-950/20 shadow-md hover:shadow-lg',
-  info: 'border-blue-300 bg-gradient-to-br from-[#E9E2FB] to-[#D9CCF8] dark:border-blue-700 dark:from-[#1E0059]/20 dark:to-[#1E0059]/20 shadow-md hover:shadow-lg',
+  success: 'border-green-300 dark:border-green-700 bg-green-100 dark:bg-green-950/20 shadow-md hover:shadow-lg',
+  warning: 'border-yellow-300 dark:border-yellow-700 bg-yellow-100 dark:bg-yellow-950/20 shadow-md hover:shadow-lg',
+  danger: 'border-red-300 dark:border-red-700 bg-red-100 dark:bg-red-950/20 shadow-md hover:shadow-lg',
+  info: 'border-blue-300 bg-[#E9E2FB] dark:border-blue-700 dark:bg-[#1E0059]/20 shadow-md hover:shadow-lg',
 }
 
 const sizeStyles = {

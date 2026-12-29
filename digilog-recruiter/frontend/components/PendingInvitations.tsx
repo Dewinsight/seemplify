@@ -6,7 +6,7 @@ import { PendingInvitation } from '@/services/organizationService';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Trash2, Calendar, User, Mail, Clock, X } from 'lucide-react';
+import { Trash2, Calendar, User, Mail, Clock, X } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { 
   AlertDialog, 
@@ -19,6 +19,7 @@ import {
   AlertDialogTitle, 
   AlertDialogTrigger 
 } from '@/components/ui/alert-dialog';
+import { BusyMark } from '@/components/BusyMark';
 
 interface PendingInvitationsProps {
   className?: string;
@@ -95,7 +96,7 @@ const PendingInvitations: React.FC<PendingInvitationsProps> = ({ className = "" 
     return (
       <div className={`space-y-4 ${className}`}>
         <div className="text-center py-8">
-          <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+          <BusyMark className="w-8 h-8 mx-auto mb-4 text-blue-600" />
           <p className="text-gray-500">Loading pending invitations...</p>
         </div>
       </div>
@@ -180,7 +181,7 @@ const PendingInvitations: React.FC<PendingInvitationsProps> = ({ className = "" 
                         className="text-red-600 hover:text-red-700 hover:bg-red-50"
                       >
                         {cancellingInvite === invite._id ? (
-                          <div className="w-4 h-4 border-2 border-red-600 border-t-transparent rounded-full animate-spin" />
+                          <BusyMark className="w-4 h-4 text-red-600" />
                         ) : (
                           <X className="w-4 h-4" />
                         )}

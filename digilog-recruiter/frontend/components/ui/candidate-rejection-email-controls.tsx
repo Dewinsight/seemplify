@@ -9,17 +9,17 @@ import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/components/ui/use-toast'
-import { 
-  Mail, 
-  Users, 
-  Loader2, 
-  AlertCircle, 
-  Send, 
+import {
+  Mail,
+  Users,
+  AlertCircle,
+  Send,
   X,
   CheckCircle2,
-  Settings
-} from 'lucide-react'
+  Settings,
+} from '@/components/SeemplifyIcons'
 import candidateEmailService, { CandidateEmailData } from '../../services/candidateEmailService'
+import { BusyMark } from '@/components/BusyMark'
 
 const PIPELINE_DEFAULT_MESSAGE =
   "Thank you for your interest in this position. After careful consideration, we've decided to move forward with other candidates whose experience more closely aligns with our current needs."
@@ -270,7 +270,7 @@ function BulkEmailDialog({
           <Button onClick={sendBulkEmails} disabled={sending || selectedCandidates.length === 0}>
             {sending ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                <BusyMark className="h-4 w-4 mr-2" />
                 Sending...
               </>
             ) : (
@@ -452,7 +452,7 @@ function SingleEmailDialog({
           <Button onClick={sendEmail} disabled={sending}>
             {sending ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                <BusyMark className="h-4 w-4 mr-2" />
                 Sending...
               </>
             ) : (

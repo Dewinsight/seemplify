@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Calendar, Clock, MapPin, Video, Phone, Users, Mail, MessageCircle, AlertCircle, CheckCircle, ChevronLeft, Loader2, Bot, Eye, EyeOff } from 'lucide-react';
+import { Calendar, MapPin, Video, Phone, Users, Mail, MessageCircle, AlertCircle, CheckCircle, ChevronLeft, Bot, Eye, EyeOff } from '@/components/SeemplifyIcons';
 import { Button } from '../button';
 import { Card, CardContent } from '../card';
 import { Badge } from '../badge';
@@ -13,6 +13,7 @@ import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { useUser } from '@/context/UserContext';
 import interviewService from '@/services/interviewService';
+import { BusyMark } from '@/components/BusyMark';
 
 interface ReviewScheduleStepProps {
   data: InterviewSchedulerData;
@@ -342,7 +343,7 @@ export function ReviewScheduleStep({
                   >
                     {checkingAvailability ? (
                       <>
-                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        <BusyMark className="h-4 w-4 mr-2" />
                         Checking...
                       </>
                     ) : (
@@ -382,7 +383,7 @@ export function ReviewScheduleStep({
         >
           {isLoading ? (
             <>
-              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              <BusyMark className="h-4 w-4 mr-2" />
               Scheduling...
             </>
           ) : (

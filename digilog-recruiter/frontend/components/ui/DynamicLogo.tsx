@@ -65,7 +65,7 @@ export const DynamicLogo = ({
         ) : (
           <div
             className={cn(
-              `bg-gradient-to-br ${brand.gradient} rounded-xl flex items-center justify-center shadow-xl transition-all duration-300`,
+              `${brand.gradient} rounded-xl flex items-center justify-center shadow-xl transition-all duration-300`,
               selectedSize.container
             )}
           >
@@ -145,7 +145,7 @@ export const DynamicLogoIcon = ({
     <div className={cn("relative", className)}>
       <div
         className={cn(
-          `bg-gradient-to-br ${brand.gradient} rounded-xl flex items-center justify-center shadow-xl transition-all duration-300`,
+          `${brand.gradient} rounded-xl flex items-center justify-center shadow-xl transition-all duration-300`,
           selectedSize.container
         )}
       >

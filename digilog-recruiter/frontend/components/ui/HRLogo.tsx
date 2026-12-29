@@ -11,7 +11,7 @@ export const HRLogo = ({
   size = 'md',
   className,
   textColor = "text-white",
-  bgClassName = "bg-gradient-to-br from-blue-400 to-purple-500"
+  bgClassName = "bg-blue-400"
 }: HRLogoProps) => {
   const sizeClasses = {
     xs: {

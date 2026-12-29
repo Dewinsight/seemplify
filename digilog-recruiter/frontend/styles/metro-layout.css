@@ -81,7 +81,7 @@
   flex-direction: column;
   text-decoration: none;
   color: white;
-  background: linear-gradient(135deg, var(--tile-from), var(--tile-to));
+  background: var(--tile-from);
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
 }
 
@@ -433,7 +433,7 @@
 }
 
 .metro-tile-pattern-dots {
-  background-image: radial-gradient(circle, currentColor 1px, transparent 1px);
+  background-image: none;
   background-size: 20px 20px;
 }
 

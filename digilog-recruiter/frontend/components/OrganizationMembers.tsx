@@ -40,25 +40,25 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { toast } from 'sonner';
-import { 
-  Users, 
-  UserPlus, 
-  Mail, 
-  MoreVertical, 
-  Crown, 
-  Shield, 
-  UserCheck, 
-  User, 
+import {
+  Users,
+  UserPlus,
+  Mail,
+  MoreVertical,
+  Crown,
+  Shield,
+  UserCheck,
+  User,
   Eye,
   Copy,
   Trash2,
   AlertCircle,
   CheckCircle2,
-  Loader2,
   RefreshCw,
   UserCog,
-  UserMinus
-} from 'lucide-react';
+  UserMinus,
+} from '@/components/SeemplifyIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 interface OrganizationMembersProps {
   className?: string;
@@ -648,7 +648,7 @@ const OrganizationMembers: React.FC<OrganizationMembersProps> = ({ className = "
                   >
                     {isInviting ? (
                       <div className="flex items-center space-x-2">
-                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <BusyMark className="w-4 h-4" />
                         <span>Sending...</span>
                       </div>
                     ) : (
@@ -779,7 +779,7 @@ const OrganizationMembers: React.FC<OrganizationMembersProps> = ({ className = "
                             src={member.user?.profile?.avatar} 
                             alt={`${member.user?.profile?.firstName || ''} ${member.user?.profile?.lastName || ''}`}
                           />
-                          <AvatarFallback className="text-sm font-medium bg-gradient-to-br from-[#754BE5] to-[#6935CF] text-white">
+                          <AvatarFallback className="text-sm font-medium bg-[#754BE5] text-white">
                             {(member.user?.profile?.firstName?.charAt(0)?.toUpperCase()) || 
                              (member.user?.email?.charAt(0)?.toUpperCase()) || 'U'}
                             {(member.user?.profile?.lastName?.charAt(0)?.toUpperCase()) || ''}
@@ -964,7 +964,7 @@ const OrganizationMembers: React.FC<OrganizationMembersProps> = ({ className = "
           <div className="flex items-center gap-4 py-4 border-b">
             <Avatar className="w-16 h-16">
                 <AvatarImage src={selectedMemberForActions?.user?.profile?.avatar} />
-              <AvatarFallback className="bg-gradient-to-br from-[#754BE5] to-[#6935CF] text-white text-lg">
+              <AvatarFallback className="bg-[#754BE5] text-white text-lg">
                   {selectedMemberForActions?.user?.profile?.firstName?.charAt(0) || 
                    selectedMemberForActions?.user?.email?.charAt(0) || 'U'}
                 </AvatarFallback>
@@ -1203,7 +1203,7 @@ const OrganizationMembers: React.FC<OrganizationMembersProps> = ({ className = "
                 currentOrganization.subscription?.plan === 'free' ? 'bg-gray-500' :
                 currentOrganization.subscription?.plan === 'basic' ? 'bg-blue-500' :
                 currentOrganization.subscription?.plan === 'pro' ? 'bg-purple-500' :
-                'bg-gradient-to-r from-yellow-500 to-orange-500'
+                'bg-yellow-500'
               } text-white`}>
                 {currentOrganization.subscription?.planName || currentOrganization.subscription?.plan || 'Free'}
               </Badge>

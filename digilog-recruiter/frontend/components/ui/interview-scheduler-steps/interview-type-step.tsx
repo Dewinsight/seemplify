@@ -1,7 +1,7 @@
 "use client";
 
 import React from 'react';
-import { Users, User, Badge } from 'lucide-react';
+import { Users, User, Badge } from '@/components/SeemplifyIcons';
 import { Button } from '../button';
 import { Card, CardContent } from '../card';
 import { cn } from '@/lib/utils';

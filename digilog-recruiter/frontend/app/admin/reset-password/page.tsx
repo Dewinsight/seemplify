@@ -7,9 +7,10 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Shield, Lock, AlertCircle, ArrowLeft, Check, Eye, EyeOff } from 'lucide-react';
+import { Shield, Lock, AlertCircle, ArrowLeft, Check, Eye, EyeOff } from '@/components/SeemplifyIcons';
 import { apiRequest } from '@/services/apiConfig';
 import Link from 'next/link';
+import { BusyMark } from '@/components/BusyMark';
 
 // Search params wrapper component
 function ResetPasswordForm() {
@@ -99,13 +100,12 @@ function ResetPasswordForm() {
 
   if (step === 'password') {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900">
-        <div className="absolute inset-0 bg-[url('/grid.svg')] bg-center [mask-image:linear-gradient(180deg,white,rgba(255,255,255,0))]" />
+      <div className="min-h-screen flex items-center justify-center bg-gray-900">
         
-        <Card className="w-full max-w-md mx-4 relative z-10 border-gray-700 bg-gray-800/50 backdrop-blur-xl">
+        <Card className="w-full max-w-md mx-4 relative z-10 border-gray-700 bg-gray-800/50">
           <CardHeader className="space-y-1">
             <div className="flex items-center justify-center mb-4">
-              <div className="p-3 bg-gradient-to-br from-green-500 to-[#6935CF] rounded-full">
+              <div className="p-3 bg-green-500 rounded-full">
                 <Lock className="h-8 w-8 text-white" />
               </div>
             </div>
@@ -164,7 +164,7 @@ function ResetPasswordForm() {
 
               <Button
                 type="submit"
-                className="w-full bg-gradient-to-r from-green-500 to-[#6935CF] hover:from-green-600 hover:to-[#5A2CB5] text-white font-medium"
+                className="w-full bg-green-600 hover:bg-green-700 text-white font-medium"
                 disabled={loading}
               >
                 {loading ? 'Setting Password...' : 'Set New Password'}
@@ -187,13 +187,12 @@ function ResetPasswordForm() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900">
-      <div className="absolute inset-0 bg-[url('/grid.svg')] bg-center [mask-image:linear-gradient(180deg,white,rgba(255,255,255,0))]" />
+    <div className="min-h-screen flex items-center justify-center bg-gray-900">
       
-      <Card className="w-full max-w-md mx-4 relative z-10 border-gray-700 bg-gray-800/50 backdrop-blur-xl">
+      <Card className="w-full max-w-md mx-4 relative z-10 border-gray-700 bg-gray-800/50">
         <CardHeader className="space-y-1">
           <div className="flex items-center justify-center mb-4">
-            <div className="p-3 bg-gradient-to-br from-[#754BE5] to-[#6935CF] rounded-full">
+            <div className="p-3 bg-[#754BE5] rounded-full">
               <Shield className="h-8 w-8 text-white" />
             </div>
           </div>
@@ -245,7 +244,7 @@ function ResetPasswordForm() {
 
             <Button
               type="submit"
-              className="w-full bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#5a2cb5] text-white font-medium"
+              className="w-full bg-[#754BE5] hover:bg-[#6935CF] text-white font-medium"
               disabled={loading}
             >
               {loading ? 'Verifying...' : 'Verify Code'}
@@ -271,8 +270,8 @@ function ResetPasswordForm() {
 export default function AdminResetPasswordPage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900">
-        <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-screen flex items-center justify-center bg-gray-900">
+        <BusyMark className="w-10 h-10 text-blue-600" />
       </div>
     }>
       <ResetPasswordForm />

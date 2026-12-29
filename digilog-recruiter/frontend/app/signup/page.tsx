@@ -22,13 +22,12 @@ import {
 import { motion } from "framer-motion";
 import {
   ArrowRight,
-  Sparkles,
   Shield,
   Users,
   Zap,
   Mail,
-  Lock
-} from "lucide-react";
+  Lock,
+} from "@/components/SeemplifyIcons";
 import { useBrandConfig } from "@/context/BrandContext";
 
 export default function SignupPage() {
@@ -37,23 +36,17 @@ export default function SignupPage() {
   const { toast } = useToast();
   const brand = useBrandConfig();
   const authShell =
-    brand.authShellClass ?? 'bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900';
+    brand.authShellClass ?? 'bg-slate-900';
   const jet = brand.id === 'jetstone';
   const textColor = jet ? 'text-slate-800' : 'text-white';
   const textMuted = jet ? 'text-slate-600' : 'text-slate-300';
   const cardBg = jet ? 'bg-white/60 border-slate-200/50 shadow-xl' : 'bg-white/15 border-white/30 shadow-2xl';
   const featureBg = jet ? 'bg-white/40 border-slate-200/50 hover:bg-white/60' : 'bg-white/5 border-white/10 hover:bg-white/10';
   const linkBg = jet ? 'bg-white/50 border-slate-200/50 hover:bg-white/80 hover:border-slate-300/50' : 'bg-white/10 border-white/20 hover:bg-white/20 hover:border-white/30';
-  const accentGrad = jet ? 'from-green-600 to-amber-600' : 'from-[#A284F1] via-[#754BE5] to-[#6935CF]';
-  const btnGrad = jet ? 'bg-gradient-to-r from-green-700 to-green-900 hover:from-green-800 hover:to-green-950 focus:ring-2 focus:ring-green-400/50' : 'bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#5a2bb8] focus:ring-2 focus:ring-[#754BE5]/50';
-  const iconGrad = jet ? 'bg-gradient-to-br from-green-500 to-amber-600' : 'bg-gradient-to-br from-[#754BE5] to-[#6935CF]';
-  const orb1 = jet ? 'bg-green-500/18' : 'bg-blue-500/20';
-  const orb2 = jet ? 'bg-amber-400/18' : 'bg-purple-500/20';
-  const orb3 = jet ? 'bg-yellow-400/14' : 'bg-pink-500/20';
-  const particleColor = jet ? 'bg-green-400/40' : 'bg-blue-400/30';
-  const mouseGlowColor = jet ? 'rgba(21,128,61,0.14)' : 'rgba(59,130,246,0.15)';
+  const accentGrad = jet ? 'bg-green-600' : 'bg-[#A284F1]';
+  const btnGrad = jet ? 'bg-green-700 hover:bg-green-800 focus:ring-2 focus:ring-green-400/50' : 'bg-[#754BE5] hover:bg-[#6935CF] focus:ring-2 focus:ring-[#754BE5]/50';
+  const iconGrad = jet ? 'bg-green-500' : 'bg-[#754BE5]';
   const [isLoading, setIsLoading] = useState(false);
-  const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -62,18 +55,6 @@ export default function SignupPage() {
   const [otpEmail, setOtpEmail] = useState("");
   const [otpBrowserInfo, setOtpBrowserInfo] = useState<any>(undefined);
   const [otpMessage, setOtpMessage] = useState("");
-
-  // Track mouse movement for the background effect
-  useEffect(() => {
-    const handleMouseMove = (event: MouseEvent) => {
-      setMousePosition({ x: event.clientX, y: event.clientY });
-    };
-
-    window.addEventListener('mousemove', handleMouseMove);
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-    };
-  }, []);
 
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -141,8 +122,6 @@ export default function SignupPage() {
   if (showOTP) {
     return (
       <div className={`min-h-screen ${authShell} relative overflow-hidden flex items-center justify-center p-6`}>
-        <div className={`absolute top-1/4 left-1/4 w-96 h-96 rounded-full blur-3xl animate-pulse pointer-events-none ${orb1}`}></div>
-        <div className={`absolute bottom-1/4 right-1/4 w-96 h-96 rounded-full blur-3xl animate-pulse delay-1000 pointer-events-none ${orb2}`}></div>
         <motion.div
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
@@ -163,30 +142,8 @@ export default function SignupPage() {
 
   return (
     <div className={`h-screen ${authShell} relative overflow-hidden`}>
-      {/* Animated Background Elements */}
-      <div
-        className="absolute inset-0 opacity-30"
-        style={{
-          background: `radial-gradient(600px circle at ${mousePosition.x}px ${mousePosition.y}px, ${mouseGlowColor}, transparent ${jet ? '42%' : '40%'})`
-        }}
-      />
 
-      {/* Floating Orbs */}
-      <div className={`absolute top-1/4 left-1/4 w-96 h-96 rounded-full blur-3xl animate-pulse ${orb1}`}></div>
-      <div className={`absolute bottom-1/4 right-1/4 w-96 h-96 rounded-full blur-3xl animate-pulse delay-1000 ${orb2}`}></div>
-      <div className={`absolute top-3/4 left-1/3 w-64 h-64 rounded-full blur-3xl animate-pulse delay-2000 ${orb3}`}></div>
 
-      {/* Grid Pattern Overlay */}
-      <div
-        className="absolute inset-0 opacity-10"
-        style={{
-          backgroundImage: `
-            linear-gradient(rgba(255, 255, 255, 0.1) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(255, 255, 255, 0.1) 1px, transparent 1px)
-          `,
-          backgroundSize: '50px 50px'
-        }}
-      />
 
       <div className="relative z-10 flex h-screen">
         {/* Left Side - Brand & Features */}
@@ -221,7 +178,7 @@ export default function SignupPage() {
                   </div>
                 ) : (
                   <div className="relative">
-                    <div className={`w-10 h-10 lg:w-12 lg:h-12 xl:w-14 xl:h-14 bg-gradient-to-br ${brand.gradient} rounded-xl flex items-center justify-center shadow-2xl`}>
+                    <div className={`w-10 h-10 lg:w-12 lg:h-12 xl:w-14 xl:h-14 ${brand.gradient} rounded-xl flex items-center justify-center shadow-2xl`}>
                       <span className="font-extrabold text-base lg:text-lg xl:text-xl tracking-tighter text-white">{brand.shortName}</span>
                     </div>
                     <div className={`absolute -top-1 -right-1 w-3 h-3 lg:w-4 lg:h-4 ${brand.colors.pulse} rounded-full border-2 border-slate-900 animate-pulse`}></div>
@@ -239,7 +196,7 @@ export default function SignupPage() {
             <div className="max-w-md">
               <h2 className={`text-2xl lg:text-3xl xl:text-4xl 2xl:text-5xl font-bold mb-3 lg:mb-4 leading-tight ${textColor}`}>
                 Join our
-                <span className={`block bg-clip-text text-transparent bg-gradient-to-r ${accentGrad}`}>
+                <span className={`block ${accentGrad}`}>
                   smart platform
                 </span>
               </h2>
@@ -270,7 +227,7 @@ export default function SignupPage() {
             ].map((feature, index) => (
               <div
                 key={index}
-                className={`flex items-center p-2 lg:p-3 xl:p-4 backdrop-blur-sm rounded-lg lg:rounded-xl transition-all duration-300 group ${featureBg}`}
+                className={`flex items-center p-2 lg:p-3 xl:p-4 rounded-lg lg:rounded-xl transition-all duration-300 group ${featureBg}`}
               >
                 <div className={`flex-shrink-0 w-8 h-8 lg:w-9 lg:h-9 xl:w-10 xl:h-10 rounded-lg flex items-center justify-center text-white group-hover:scale-110 transition-transform duration-300 ${iconGrad}`}>
                   {feature.icon}
@@ -320,35 +277,10 @@ export default function SignupPage() {
                   <Image src={brand.logo} alt={brand.name} width={200} height={48} className="object-contain h-12 w-auto" />
                 </div>
               ) : (
-                <div className={`w-14 h-14 bg-gradient-to-br ${brand.gradient} rounded-xl flex items-center justify-center shadow-2xl`}>
+                <div className={`w-14 h-14 ${brand.gradient} rounded-xl flex items-center justify-center shadow-2xl`}>
                   <span className={`font-extrabold text-xl tracking-tighter ${textColor}`}>{brand.shortName}</span>
                 </div>
               )}
-            </div>
-
-            {/* Floating Particles */}
-            <div className="absolute inset-0 overflow-hidden pointer-events-none">
-              {Array.from({ length: 20 }).map((_, i) => (
-                <motion.div
-                  key={i}
-                  className={`absolute w-1 h-1 rounded-full ${particleColor}`}
-                  initial={{
-                    x: Math.random() * 400,
-                    y: Math.random() * 600,
-                    scale: 0
-                  }}
-                  animate={{
-                    y: [Math.random() * 600, Math.random() * 600 - 100],
-                    scale: [0, 1, 0],
-                    opacity: [0, 1, 0]
-                  }}
-                  transition={{
-                    duration: 3 + Math.random() * 2,
-                    repeat: Infinity,
-                    delay: Math.random() * 2
-                  }}
-                />
-              ))}
             </div>
 
             {/* Enhanced Signup Card */}
@@ -357,10 +289,7 @@ export default function SignupPage() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ duration: 0.5, type: "spring", stiffness: 100 }}
             >
-              <Card className={`backdrop-blur-2xl overflow-hidden relative ${cardBg}`}>
-                {/* Subtle Animated Border */}
-                <div className={`absolute inset-0 rounded-lg animate-pulse opacity-30 ${jet ? 'bg-gradient-to-r from-green-500/12 via-amber-500/12 to-yellow-500/10' : 'bg-gradient-to-r from-[#754BE5]/10 via-[#6935CF]/10 to-[#A284F1]/10'}`}></div>
-
+              <Card className={`overflow-hidden relative ${cardBg}`}>
                 <CardHeader className="space-y-1 text-center pb-6 relative z-10">
                   <motion.div
                     initial={{ opacity: 0, y: -10 }}
@@ -369,12 +298,6 @@ export default function SignupPage() {
                   >
                     <CardTitle className={`text-2xl font-bold flex items-center justify-center gap-2 ${textColor}`}>
                       Create Account
-                      <motion.div
-                        animate={{ rotate: [0, 10, 0] }}
-                        transition={{ duration: 2, repeat: Infinity }}
-                      >
-                        <Sparkles className="w-5 h-5 text-yellow-400" />
-                      </motion.div>
                     </CardTitle>
                   </motion.div>
                   <motion.div

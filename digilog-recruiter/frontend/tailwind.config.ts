@@ -1,6 +1,7 @@
 import type { Config } from "tailwindcss"
 
 const config = {
+  presets: [require("./design-system/tailwind-preset.cjs")],
   darkMode: ["class"],
   content: [
     "./pages/**/*.{ts,tsx}",
@@ -12,13 +13,13 @@ const config = {
   ],
   safelist: [
     // Multi-brand system colors
-    'from-blue-400', 'to-purple-500', 'bg-green-400',   // SmartHR
-    'from-teal-500', 'to-cyan-600', 'bg-teal-400',      // Jetstone
-    'from-orange-400', 'to-red-500', 'bg-amber-400',    // Producive
+    'bg-blue-400', '', 'bg-green-400',   // SmartHR
+    'bg-teal-500', '', 'bg-teal-400',      // Jetstone
+    'bg-orange-400', '', 'bg-amber-400',    // Producive
     // Metro gradient classes - 3 color scheme
-    'from-indigo-500', 'to-indigo-600', // Primary
-    'from-teal-500', 'to-teal-600',     // Secondary
-    'from-slate-600', 'to-slate-700',   // Accent/Neutral
+    'bg-indigo-500', '', // Primary
+    'bg-teal-500', '',     // Secondary
+    'bg-slate-600', '',   // Accent/Neutral
     // Grid classes
     'col-span-1', 'col-span-2', 'col-span-3', 'col-span-4', 'col-span-5', 'col-span-6', 'col-span-7', 'col-span-8', 'col-span-9',
     'row-span-1', 'row-span-2', 'row-span-3',
@@ -96,11 +97,6 @@ const config = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
-      },
-      borderRadius: {
-        lg: "var(--radius)",
-        md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
       },
       backgroundImage: {
         'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',

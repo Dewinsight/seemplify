@@ -17,8 +17,9 @@ import {
   AlertDialogTitle, 
   AlertDialogTrigger 
 } from '@/components/ui/alert-dialog';
-import { Building2, Calendar, User, Mail, Clock, Check, X, RefreshCw } from 'lucide-react';
+import { Building2, Calendar, User, Mail, Clock, Check, X, RefreshCw } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
+import { BusyMark } from '@/components/BusyMark';
 
 const UserPendingInvitationsSection: React.FC = () => {
   const { getUserPendingInvitations, acceptInvite } = useOrganization();
@@ -91,7 +92,7 @@ const UserPendingInvitationsSection: React.FC = () => {
     return (
       <div className="space-y-4">
         <div className="text-center py-8">
-          <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+          <BusyMark className="w-8 h-8 mx-auto mb-4 text-blue-600" />
           <p className="text-gray-500">Loading pending invitations...</p>
         </div>
       </div>
@@ -137,7 +138,7 @@ const UserPendingInvitationsSection: React.FC = () => {
 
       <div className="grid gap-4">
         {pendingInvites.map((invite) => (
-          <Card key={invite._id} className="hover:shadow-md transition-shadow border-l-4 border-l-blue-500">
+          <Card key={invite._id} className="hover:shadow-md transition-shadow">
             <CardContent className="p-4">
               <div className="flex items-start justify-between">
                 <div className="flex-1">
@@ -190,7 +191,7 @@ const UserPendingInvitationsSection: React.FC = () => {
                         className="bg-green-600 hover:bg-green-700"
                       >
                         {acceptingInvite === invite._id ? (
-                          <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                          <BusyMark className="w-4 h-4 text-white" />
                         ) : (
                           <>
                             <Check className="w-4 h-4 mr-1" />
