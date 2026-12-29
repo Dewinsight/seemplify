@@ -10,7 +10,6 @@ import {
   Mic,
   Bot,
   User,
-  Sparkles,
   FileText,
   Users,
   Briefcase,
@@ -28,7 +27,6 @@ import {
   TrendingUp,
   ThumbsUp,
   ThumbsDown,
-  RefreshCw,
   Edit2,
   Target,
   UserPlus,
@@ -40,9 +38,6 @@ import {
   PinOff,
   ExternalLink,
   Copy,
-  Loader2,
-  Stars,
-  Wand2,
   Rocket,
   Heart,
   MessageCircle,
@@ -51,7 +46,8 @@ import {
   Shield,
   Save,
   ArrowRight,
-} from "lucide-react"
+  PenLine,
+} from "@/components/SeemplifyIcons"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -70,6 +66,7 @@ import useWebSocket from "@/hooks/useWebSocket"
 import ThinkingProcess from "@/components/ThinkingProcess"
 import MessageRenderer from "@/components/MessageRenderer"
 import { GuideRenderer } from "@/components/ai-assistant/GuideRenderer"
+import { BusyMark } from "@/components/BusyMark"
 
 // Chat Session Interface
 interface ChatSession {
@@ -95,7 +92,7 @@ const suggestedPrompts = [
     text: "How do I create a job posting?",
     icon: <Briefcase className="h-5 w-5" />,
     category: "job_creation",
-    gradient: "from-[#F1ECFF]0 to-cyan-500",
+    gradient: "bg-[#754BE5]",
     followUp: "I'll show you how to create a job posting step-by-step with a navigation button.",
     action: "navigate"
   },
@@ -103,35 +100,35 @@ const suggestedPrompts = [
     text: "Where can I find candidates?",
     icon: <Users className="h-5 w-5" />,
     category: "candidate_search", 
-    gradient: "from-purple-500 to-[#F1ECFF]0",
+    gradient: "bg-purple-500",
     followUp: "I'll direct you to the Candidates page where you can search and filter candidates."
   },
   {
     text: "Show me where to view jobs",
     icon: <Search className="h-5 w-5" />,
     category: "job_listing",
-    gradient: "from-green-500 to-emerald-500",
+    gradient: "bg-green-500",
     followUp: "I'll take you to the Jobs page where you can see all your postings..."
   },
   {
     text: "Where are analytics located?",
     icon: <BarChart3 className="h-5 w-5" />,
     category: "analytics",
-    gradient: "from-orange-500 to-red-500",
+    gradient: "bg-orange-500",
     followUp: "I'll show you where to find recruitment analytics and reports..."
   },
   {
     text: "Generate interview questions for a role",
     icon: <FileText className="h-5 w-5" />,
     category: "content_generation",
-    gradient: "from-[#F1ECFF]0 to-purple-500",
+    gradient: "bg-[#754BE5]",
     followUp: "I can generate interview questions for any role. What position are you hiring for?"
   },
   {
     text: "How do I schedule an interview?",
     icon: <Clock className="h-5 w-5" />,
     category: "interview_guide",
-    gradient: "from-teal-500 to-[#F1ECFF]0",
+    gradient: "bg-teal-500",
     followUp: "I'll guide you through the interview scheduling process."
   },
 ]
@@ -175,21 +172,21 @@ function ChatSessionItem({
       onClick={onClick}
       className={`group relative flex items-center justify-between p-3 rounded-xl cursor-pointer transition-all duration-300 ease-out transform hover:scale-[1.02] ${
         isActive
-          ? "bg-gradient-to-r from-[#F1ECFF] to-[#E9E2FB] dark:from-[#2E1568]/20 dark:to-[#2E1568]/20 shadow-lg border border-blue-200/50 dark:border-blue-700/50"
-          : "hover:bg-white/80 dark:hover:bg-gray-800/80 hover:shadow-md backdrop-blur-sm"
+          ? "bg-[#F1ECFF] dark:bg-[#2E1568]/20 shadow-lg border border-blue-200/50 dark:border-blue-700/50"
+          : "hover:bg-white dark:hover:bg-gray-800 hover:shadow-md"
       }`}
     >
       {/* Active indicator */}
       {isActive && (
-        <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-8 bg-gradient-to-b from-[#754BE5] to-[#6935CF] rounded-r-full" />
+        <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-8 bg-[#754BE5] rounded-r-full" />
       )}
       
       {/* Conversation Icon */}
       <div className={`flex items-center gap-3 flex-1 min-w-0 ${isActive ? 'ml-3' : ''}`}>
         <div className={`w-10 h-10 rounded-lg flex items-center justify-center transition-all duration-300 ${
           isActive 
-            ? 'bg-gradient-to-br from-[#754BE5] to-[#6935CF] shadow-lg' 
-            : 'bg-gradient-to-br from-gray-100 to-gray-200 dark:from-gray-700 dark:to-gray-800 group-hover:from-[#E9E2FB] group-hover:to-[#E9E2FB] dark:group-hover:from-[#2E1568]/30 dark:group-hover:to-[#2E1568]/30'
+            ? 'bg-[#754BE5] shadow-lg' 
+            : 'bg-gray-100 dark:bg-gray-700 group-hover:bg-[#E9E2FB] dark:group-hover:bg-[#2E1568]/30'
         }`}>
           <MessageCircle className={`h-5 w-5 transition-colors duration-300 ${
             isActive ? 'text-white' : 'text-gray-600 dark:text-gray-400 group-hover:text-blue-600 dark:group-hover:text-blue-400'
@@ -1463,24 +1460,15 @@ export default function AssistantPage() {
 
   return (
     <>
-      <div className="fixed top-16 inset-x-0 bottom-0 bg-gradient-to-br from-white via-[#F1ECFF]/50 to-[#F1ECFF]/60 dark:from-gray-950 dark:via-[#1E0059]/20 dark:to-[#1E0059]/30 overflow-hidden">
-        {/* Modern geometric background pattern */}
-        <div className="absolute inset-0 opacity-30 dark:opacity-10">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,rgba(59,130,246,0.15)_1px,transparent_0)] bg-[length:24px_24px]" />
-          <div className="absolute inset-0 bg-[linear-gradient(45deg,transparent_49%,rgba(59,130,246,0.05)_50%,transparent_51%)] bg-[length:20px_20px]" />
-        </div>
+      <div className="fixed top-16 inset-x-0 bottom-0 bg-white dark:bg-gray-950 overflow-hidden">
         
         {/* Enhanced floating elements with better positioning */}
-        <div className="absolute top-20 left-20 w-32 h-32 bg-gradient-to-br from-[#754BE5]/10 via-[#6935CF]/10 to-[#A284F1]/10 rounded-full blur-3xl animate-pulse" />
-        <div className="absolute bottom-32 right-32 w-40 h-40 bg-gradient-to-br from-[#9B7BEC]/10 via-[#9B7BEC]/10 to-cyan-400/10 rounded-full blur-3xl animate-pulse delay-1000" />
-        <div className="absolute top-1/3 right-1/4 w-24 h-24 bg-gradient-to-br from-purple-400/10 via-[#9B7BEC]/10 to-rose-400/10 rounded-full blur-2xl animate-pulse delay-500" />
-        <div className="absolute bottom-1/4 left-1/3 w-28 h-28 bg-gradient-to-br from-emerald-400/10 via-teal-400/10 to-cyan-400/10 rounded-full blur-2xl animate-pulse delay-700" />
 
         <div className="flex h-full relative z-10">
         {/* Mobile Overlay */}
         {sidebarOpen && (
           <div 
-            className="fixed top-16 inset-x-0 bottom-0 bg-black/50 backdrop-blur-sm z-20 lg:hidden"
+            className="fixed top-16 inset-x-0 bottom-0 bg-black/50 z-20 lg:hidden"
             onClick={() => setSidebarOpen(false)}
           />
         )}
@@ -1490,23 +1478,20 @@ export default function AssistantPage() {
         } transition-all duration-500 ease-out lg:translate-x-0
         fixed lg:relative top-16 lg:top-0 bottom-0 lg:bottom-0 left-0 z-30 lg:z-auto
         ${sidebarCollapsed ? 'lg:w-16' : 'w-64 sm:w-72 md:w-80 lg:w-64 xl:w-72'}
-        flex-shrink-0 bg-white/80 dark:bg-gray-900/80 backdrop-blur-xl
+        flex-shrink-0 bg-white dark:bg-gray-900
         border-r border-gray-200/30 dark:border-gray-700/30 flex flex-col
         shadow-2xl lg:shadow-xl overflow-hidden`}>
-          {/* Modern gradient overlay */}
-          <div className="absolute inset-0 bg-gradient-to-b from-[#F1ECFF]/20 via-white/10 to-[#F1ECFF]/20 dark:from-[#1E0059]/20 dark:via-gray-900/10 dark:to-[#1E0059]/20 pointer-events-none" />
+          <div className="absolute inset-0 bg-[#F1ECFF]/20 dark:bg-[#1E0059]/20 pointer-events-none" />
           
-          {/* Animated border glow */}
-          <div className="absolute inset-0 bg-gradient-to-b from-[#754BE5]/10 via-[#6935CF]/5 to-[#1E0059]/10 opacity-0 hover:opacity-100 transition-all duration-700 blur-xl" />
           
           {/* Modern Sidebar Header */}
-          <div className="relative px-4 py-4 border-b border-gray-200/30 dark:border-gray-700/30 bg-white/60 dark:bg-gray-900/60 backdrop-blur-xl">
+          <div className="relative px-4 py-4 border-b border-gray-200/30 dark:border-gray-700/30 bg-white dark:bg-gray-900">
             <div className="flex items-center justify-between">
               {!sidebarCollapsed ? (
                 <>
                   <div className="flex items-center gap-3 flex-1 min-w-0">
                     <div>
-                      <h2 className="text-base font-bold bg-gradient-to-r from-gray-900 to-gray-700 dark:from-white dark:to-gray-300 bg-clip-text text-transparent">
+                      <h2 className="text-base font-bold text-gray-900 dark:text-white">
                         Chat History
                       </h2>
                       <p className="text-xs text-gray-500 dark:text-gray-400 font-medium">
@@ -1519,7 +1504,7 @@ export default function AssistantPage() {
                     <Button
                       onClick={createNewChatSession}
                       size="icon"
-                      className="h-8 w-8 bg-gradient-to-r from-[#754BE5] via-[#6935CF] to-[#1E0059] hover:from-[#6935CF] hover:via-[#5a2cb5] hover:to-[#1E0059] shadow-lg hover:shadow-xl hover:shadow-blue-500/30 transition-all duration-300 border-0 rounded-lg transform hover:scale-105"
+                      className="h-8 w-8 bg-[#754BE5] hover:bg-[#6935CF] shadow-lg hover:shadow-xl transition-all duration-300 border-0 rounded-lg transform hover:scale-105"
                       title="Start New Chat"
                     >
                       <Plus className="h-4 w-4" />
@@ -1557,7 +1542,7 @@ export default function AssistantPage() {
                   <Button
                     onClick={createNewChatSession}
                     size="icon"
-                    className="h-10 w-10 bg-gradient-to-r from-[#754BE5] via-[#6935CF] to-[#1E0059] hover:from-[#6935CF] hover:via-[#5a2cb5] hover:to-[#1E0059] shadow-lg hover:shadow-xl hover:shadow-blue-500/30 transition-all duration-300 border-0 rounded-lg transform hover:scale-105"
+                    className="h-10 w-10 bg-[#754BE5] hover:bg-[#6935CF] shadow-lg hover:shadow-xl transition-all duration-300 border-0 rounded-lg transform hover:scale-105"
                     title="Start New Chat"
                   >
                     <Plus className="h-5 w-5" />
@@ -1575,23 +1560,17 @@ export default function AssistantPage() {
                   <div className="flex items-center justify-center py-16">
                     <div className="text-center">
                       <div className="relative mb-4">
-                        <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#754BE5] to-[#6935CF] flex items-center justify-center mx-auto shadow-lg">
-                          <Loader2 className="h-6 w-6 animate-spin text-white" />
+                        <div className="w-12 h-12 rounded-xl bg-[#754BE5] flex items-center justify-center mx-auto shadow-lg">
+                          <BusyMark className="h-6 w-6 text-white" />
                         </div>
-                        <div className="absolute inset-0 w-12 h-12 rounded-xl bg-gradient-to-br from-[#754BE5] to-[#6935CF] animate-ping opacity-20 mx-auto" />
                       </div>
                       <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-2">Loading conversations</h3>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">Fetching your chat history...</p>
-                      <div className="mt-3 flex justify-center space-x-1">
-                        <div className="w-1.5 h-1.5 bg-blue-500 rounded-full animate-bounce"></div>
-                        <div className="w-1.5 h-1.5 bg-purple-500 rounded-full animate-bounce delay-100"></div>
-                        <div className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-bounce delay-200"></div>
-                      </div>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">Getting your past conversations</p>
                     </div>
                   </div>
                 ) : chatSessions.length === 0 ? (
                   <div className="text-center py-16">
-                    <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#E9E2FB] via-[#D9CCF8] to-[#D9CCF8] dark:from-[#2E1568]/30 dark:via-purple-900/30 dark:to-[#2E1568]/30 flex items-center justify-center mx-auto mb-6 shadow-lg">
+                    <div className="w-16 h-16 rounded-2xl bg-[#E9E2FB] dark:bg-[#2E1568]/30 flex items-center justify-center mx-auto mb-6 shadow-lg">
                       <MessageCircle className="h-8 w-8 text-blue-500 dark:text-blue-400" />
                     </div>
                     <h3 className="text-base font-bold text-gray-800 dark:text-gray-200 mb-2">No conversations yet</h3>
@@ -1601,7 +1580,7 @@ export default function AssistantPage() {
                     <Button
                       onClick={createNewChatSession}
                       size="sm"
-                      className="bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#5a2cb5] shadow-lg hover:shadow-xl transition-all duration-300"
+                      className="bg-[#754BE5] hover:bg-[#6935CF] shadow-lg hover:shadow-xl transition-all duration-300"
                     >
                       <Plus className="h-3 w-3 mr-2" />
                       Start Chatting
@@ -1676,7 +1655,7 @@ export default function AssistantPage() {
         {/* Enhanced Mobile-First Chat Area */}
         <div className="flex-1 flex flex-col min-w-0 relative h-full">
                     {/* Mobile-Optimized Header */}
-          <div className="lg:hidden bg-white/90 dark:bg-gray-900/90 backdrop-blur-xl border-b border-gray-200/50 dark:border-gray-700/50 p-3 relative">
+          <div className="lg:hidden bg-white dark:bg-gray-900 border-b border-gray-200/50 dark:border-gray-700/50 p-3 relative">
             <div className="flex items-center gap-3">
               <Button
                 variant="ghost"
@@ -1687,7 +1666,7 @@ export default function AssistantPage() {
                 <Menu className="h-4 w-4" />
               </Button>
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#754BE5] to-[#6935CF] flex items-center justify-center">
+                <div className="w-8 h-8 rounded-lg bg-[#754BE5] flex items-center justify-center">
                   <Bot className="h-4 w-4 text-white" />
                 </div>
                 <h1 className="text-base font-bold text-gray-900 dark:text-gray-100">
@@ -1704,7 +1683,7 @@ export default function AssistantPage() {
                 variant="ghost"
                 size="icon"
                 onClick={() => setSidebarCollapsed(false)}
-                className="h-10 w-10 bg-white/90 dark:bg-gray-900/90 backdrop-blur-xl border border-gray-200/50 dark:border-gray-700/50 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg shadow-lg"
+                className="h-10 w-10 bg-white dark:bg-gray-900 border border-gray-200/50 dark:border-gray-700/50 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg shadow-lg"
                 title="Expand Sidebar"
               >
                 <Menu className="h-5 w-5 text-gray-600 dark:text-gray-400" />
@@ -1727,14 +1706,14 @@ export default function AssistantPage() {
                   <div
                     className={`flex ${message.isJobForm ? 'w-[80%] mx-auto' : 'max-w-[95%] sm:max-w-[90%] lg:max-w-[85%]'} gap-2 sm:gap-3 lg:gap-4 rounded-2xl p-3 sm:p-4 lg:p-5 message-bubble group transition-all duration-300 hover:shadow-xl relative ${
                       message.type === "user"
-                        ? "bg-gradient-to-br from-[#754BE5] via-[#6935CF] to-[#6935CF] text-white shadow-lg"
-                        : "bg-white/90 dark:bg-gray-800/90 backdrop-blur-xl border border-gray-200/50 dark:border-gray-700/50 shadow-lg"
+                        ? "bg-[#754BE5] text-white shadow-lg"
+                        : "bg-white dark:bg-gray-800 border border-gray-200/50 dark:border-gray-700/50 shadow-lg"
                     }`}
                     style={{ pointerEvents: 'auto' }}
                   >
                     {message.type === "assistant" && (
                       <Avatar className="h-6 w-6 sm:h-7 sm:w-7 lg:h-8 lg:w-8 flex-shrink-0 ring-2 ring-gray-200 dark:ring-gray-700">
-                        <AvatarFallback className="bg-gradient-to-br from-[#754BE5] to-[#6935CF] text-white text-xs">
+                        <AvatarFallback className="bg-[#754BE5] text-white text-xs">
                           <Bot className="h-3 w-3 sm:h-3.5 sm:w-3.5 lg:h-4 lg:w-4" />
                         </AvatarFallback>
                       </Avatar>
@@ -1782,10 +1761,9 @@ export default function AssistantPage() {
                             <div className="flex items-center gap-3">
                               <div className="relative">
                                 <div className="w-4 h-4 bg-blue-500 rounded-full animate-pulse"></div>
-                                <div className="absolute inset-0 bg-blue-500 rounded-full animate-ping opacity-50"></div>
                               </div>
                               <span className="text-sm text-gray-600 dark:text-gray-400 font-medium">
-                                {isProcessing ? 'Processing your request...' : 'AI is thinking...'}
+                                {isProcessing ? 'Working on your request…' : 'Working on an answer…'}
                               </span>
                             </div>
                           )}
@@ -1848,7 +1826,7 @@ export default function AssistantPage() {
                                   variant="outline"
                                   size="sm"
                                   onClick={() => handleActionClick(action.action, action.data)}
-                                  className="action-button bg-white/50 dark:bg-gray-800/50 hover:bg-white dark:hover:bg-gray-700 border-gray-200 dark:border-gray-700 backdrop-blur-sm transition-all duration-200 hover:shadow-md rounded-lg sm:rounded-xl"
+                                  className="action-button bg-white/50 dark:bg-gray-800/50 hover:bg-white dark:hover:bg-gray-700 border-gray-200 dark:border-gray-700 transition-all duration-200 hover:shadow-md rounded-lg sm:rounded-xl"
                                 >
                                   {action.icon === "briefcase" && <Briefcase className="mr-2 h-3 w-3" />}
                                   {action.icon === "users" && <Users className="mr-2 h-3 w-3" />}
@@ -1877,7 +1855,7 @@ export default function AssistantPage() {
                                   </span>
                                   <div className="w-16 h-1 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
                                     <div 
-                                      className="h-full bg-gradient-to-r from-green-500 to-emerald-500 transition-all duration-500" 
+                                      className="h-full bg-green-500 transition-all duration-500" 
                                       style={{ width: `${message.metadata.confidence * 100}%` }}
                                     />
                                   </div>
@@ -1907,8 +1885,7 @@ export default function AssistantPage() {
           </ScrollArea>
 
           {/* Input Area */}
-          <div className="border-t bg-white/95 dark:bg-gray-900/95 backdrop-blur-xl border-gray-200/50 dark:border-gray-700/50 p-3 input-container flex-shrink-0 z-20 shadow-[0_-5px_15px_-5px_rgba(0,0,0,0.05)] dark:shadow-[0_-5px_15px_-5px_rgba(0,0,0,0.2)]">
-            {/* Gradient overlay */}
+          <div className="border-t bg-white dark:bg-gray-900 border-gray-200/50 dark:border-gray-700/50 p-3 input-container flex-shrink-0 z-20 shadow-[0_-5px_15px_-5px_rgba(0,0,0,0.05)] dark:shadow-[0_-5px_15px_-5px_rgba(0,0,0,0.2)]">
             <div className="absolute inset-0 bg-gradient-to-t from-[#F1ECFF]/10 via-transparent to-transparent dark:from-[#1E0059]/10 dark:via-transparent dark:to-transparent pointer-events-none" />
             
             <div className="max-w-4xl mx-auto relative">
@@ -1925,8 +1902,8 @@ export default function AssistantPage() {
               {false && messages.length <= 1 && (
                 <div className="mb-4">
                   <div className="flex items-center gap-3 mb-4">
-                    <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#754BE5] to-[#6935CF] flex items-center justify-center">
-                      <Sparkles className="h-4 w-4 text-white" />
+                    <div className="w-8 h-8 rounded-lg bg-[#754BE5] flex items-center justify-center">
+                      <Lightbulb className="h-4 w-4 text-white" />
                     </div>
                     <div>
                       <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">Quick Actions</h3>
@@ -1937,12 +1914,12 @@ export default function AssistantPage() {
                     {suggestedPrompts.map((prompt, index) => (
                       <Card
                         key={index}
-                        className="group cursor-pointer transition-all duration-300 hover:shadow-xl hover:shadow-blue-500/10 hover:-translate-y-1 border-0 bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm"
+                        className="group cursor-pointer transition-all duration-300 hover:shadow-xl hover:-translate-y-1 border-0 bg-white dark:bg-gray-800"
                         onClick={() => handleSuggestedPrompt(prompt)}
                       >
                         <CardContent className="p-4">
                           <div className="flex items-center gap-3">
-                            <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${prompt.gradient} flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform duration-300`}>
+                            <div className={`w-10 h-10 rounded-xl ${prompt.gradient} flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform duration-300`}>
                               {React.cloneElement(prompt.icon, { className: "text-white h-4 w-4" })}
                             </div>
                             <div className="flex-1 min-w-0">
@@ -1964,18 +1941,14 @@ export default function AssistantPage() {
               
               {/* Modern Input Interface */}
               <div className="relative">
-                <div className="flex items-center gap-3 p-3 bg-white/90 dark:bg-gray-800/90 backdrop-blur-xl border border-gray-200/50 dark:border-gray-700/50 rounded-xl shadow-lg hover:shadow-xl transition-all duration-300">
+                <div className="flex items-center gap-3 p-3 bg-white dark:bg-gray-800 border border-gray-200/50 dark:border-gray-700/50 rounded-xl shadow-lg hover:shadow-xl transition-all duration-300">
                   {/* Connection Status Indicator */}
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <div className={`relative w-2.5 h-2.5 rounded-full transition-all duration-300 ${
                       isConnected 
-                        ? 'bg-gradient-to-r from-green-400 to-emerald-500 shadow-lg shadow-green-400/50' 
-                        : 'bg-gradient-to-r from-red-400 to-[#F1ECFF]0 shadow-lg shadow-red-400/50'
-                    }`}>
-                      {isConnected && (
-                        <div className="absolute inset-0 rounded-full bg-gradient-to-r from-green-400 to-emerald-500 animate-ping opacity-75" />
-                      )}
-                    </div>
+                        ? 'bg-green-400' 
+                        : 'bg-red-400'
+                    }`} />
                     <span className={`text-xs font-medium transition-colors duration-300 hidden sm:inline ${
                       isConnected 
                         ? 'text-green-600 dark:text-green-400' 
@@ -2018,7 +1991,7 @@ export default function AssistantPage() {
                       title="Attach PDF or Word document"
                     >
                       {isFileParsing ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-blue-500" />
+                        <BusyMark className="h-4 w-4 text-blue-500" />
                       ) : (
                         <Paperclip className="h-4 w-4" />
                       )}
@@ -2029,10 +2002,10 @@ export default function AssistantPage() {
                       size="icon"
                       onClick={handleSendMessage}
                       disabled={inputValue.trim() === "" || isAssistantTyping || isProcessing || !isConnected || isFileParsing}
-                      className="h-10 w-10 bg-gradient-to-r from-[#754BE5] via-[#6935CF] to-[#1E0059] hover:from-[#6935CF] hover:via-[#5a2cb5] hover:to-[#1E0059] shadow-lg hover:shadow-xl hover:shadow-blue-500/30 transition-all duration-300 rounded-lg border-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="h-10 w-10 bg-[#754BE5] hover:bg-[#6935CF] shadow-lg hover:shadow-xl transition-all duration-300 rounded-lg border-0 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {isAssistantTyping || isProcessing ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-white" />
+                        <BusyMark className="h-4 w-4 text-white" />
                       ) : (
                         <Send className="h-4 w-4 text-white" />
                       )}

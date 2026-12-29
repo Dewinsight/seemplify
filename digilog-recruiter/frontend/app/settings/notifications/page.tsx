@@ -7,15 +7,15 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { toast } from 'sonner';
-import { 
-  Bell, 
-  Briefcase, 
+import {
+  Bell,
+  Briefcase,
   Calendar,
   User,
   Mail,
   Building2,
-  ExternalLink
-} from 'lucide-react';
+  ExternalLink,
+} from '@/components/SeemplifyIcons';
 import notificationService, { Notification } from '@/services/notificationService';
 import { useOrganization } from '@/context/OrganizationContext';
 

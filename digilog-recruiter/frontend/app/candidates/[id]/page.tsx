@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
+import { Github, Linkedin } from "lucide-react"
 import {
   ArrowLeft,
   Calendar,
@@ -24,7 +25,6 @@ import {
   FileSpreadsheet,
   Lock,
   Trash,
-  Sparkles,
   BarChart3,
   Brain,
   Users,
@@ -36,7 +36,6 @@ import {
   Briefcase,
   Clock,
   AlertCircle,
-  Loader2,
   Video,
   Award,
   Globe,
@@ -45,9 +44,8 @@ import {
   BookOpen,
   Heart,
   Link as LinkIcon,
-  Github,
-  Linkedin,
-} from "lucide-react"
+  Lightbulb,
+} from "@/components/SeemplifyIcons"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -67,6 +65,7 @@ import { embeddingService } from "@/services/embeddingService"
 import interviewService, { Interview } from "@/services/interviewService"
 import { toast } from "sonner"
 import { CandidateEmbeddingCard } from "@/components/ui/candidate-embedding-card"
+import { BusyMark } from "@/components/BusyMark"
 // Removed: import { InterviewComments } from "@/components/ui/interview-comments"
 // Tour functionality removed
 
@@ -388,9 +387,9 @@ function CandidateDetailInnerPage() {
   const matchScore = calculateMatchScore(candidate)
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-[#F1ECFF] to-[#E9E2FB]">
+    <div className="min-h-screen bg-slate-50">
       {/* Stunning Hero Header */}
-      <div className="relative overflow-hidden bg-gradient-to-r from-[#754BE5] via-[#6935CF] to-gray-800 text-white">
+      <div className="relative overflow-hidden bg-[#754BE5] text-white">
         <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGRlZnM+CjxwYXR0ZXJuIGlkPSJncmlkIiB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHBhdHRlcm5Vbml0cz0idXNlclNwYWNlT25Vc2UiPgo8cGF0aCBkPSJNIDYwIDAgTCAwIDAgMCA2MCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJyZ2JhKDI1NSwyNTUsMjU1LDAuMSkiIHN0cm9rZS13aWR0aD0iMSIvPgo8L3BhdHRlcm4+CjwvZGVmcz4KPHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsbD0idXJsKCNncmlkKSIvPgo8L3N2Zz4=')] opacity-20" />
         
         <div className="relative px-4 py-12 sm:px-6 lg:px-8">
@@ -399,13 +398,13 @@ function CandidateDetailInnerPage() {
               <Button 
                 variant="outline" 
                 size="icon" 
-                className="bg-white/10 border-white/20 text-white hover:bg-white/20 backdrop-blur-sm"
+                className="bg-white/10 border-white/20 text-white hover:bg-white/20"
                 onClick={handleBackNavigation}
               >
                 <ArrowLeft className="h-4 w-4" />
               </Button>
               <h1 className="text-4xl font-bold tracking-tight">
-                <span className="bg-gradient-to-r from-white to-[#D9CCF8] bg-clip-text text-transparent">
+                <span className="text-white">
                   Candidate Profile
                 </span>
               </h1>
@@ -413,7 +412,7 @@ function CandidateDetailInnerPage() {
             
             {/* Candidate Header Info */}
             <div className="flex flex-col md:flex-row items-start md:items-center gap-6 mb-8">
-              <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-[#754BE5] to-[#6935CF] flex items-center justify-center text-white font-bold text-3xl shadow-lg">
+              <div className="w-20 h-20 rounded-2xl bg-[#754BE5] flex items-center justify-center text-white font-bold text-3xl shadow-lg">
                 {candidate.firstName?.[0] || ""}{candidate.lastName?.[0] || ""}
               </div>
               <div className="flex-1">
@@ -424,7 +423,7 @@ function CandidateDetailInnerPage() {
                 </div>
                 <p className="text-xl text-blue-100 mb-3">{candidate.position || "Position not specified"}</p>
                 <div className="flex flex-wrap items-center gap-4">
-                  <div className="inline-flex items-center rounded-full bg-white/10 px-4 py-2 text-sm font-medium backdrop-blur-sm">
+                  <div className="inline-flex items-center rounded-full bg-white/10 px-4 py-2 text-sm font-medium">
                     <Mail className="mr-2 h-4 w-4" />
                     {candidate.email}
                   </div>
@@ -440,8 +439,8 @@ function CandidateDetailInnerPage() {
         <div className="grid gap-8 lg:grid-cols-3">
         {/* Sidebar */}
         <div className="space-y-6">
-          <Card className="border-0 bg-white/60 backdrop-blur-xl shadow-lg">
-            <CardHeader className="bg-gradient-to-r from-[#754BE5] to-[#6935CF] text-white rounded-t-lg">
+          <Card className="border-0 bg-white shadow-lg">
+            <CardHeader className="bg-[#754BE5] text-white rounded-t-lg">
               <CardTitle className="text-xl font-semibold flex items-center gap-2">
                 <User className="h-5 w-5" />
                 Candidate Details
@@ -449,7 +448,7 @@ function CandidateDetailInnerPage() {
             </CardHeader>
             <CardContent className="p-6 space-y-6">
               <div className="space-y-4">
-                <div className="p-4 rounded-xl bg-gradient-to-br from-[#F1ECFF] to-[#E9E2FB] hover:from-[#E9E2FB] hover:to-[#D9CCF8] transition-all duration-200">
+                <div className="p-4 rounded-xl bg-[#F1ECFF] hover:bg-[#E9E2FB] transition-all duration-200">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-lg bg-blue-600 flex items-center justify-center">
                       <Mail className="h-5 w-5 text-white" />
@@ -461,7 +460,7 @@ function CandidateDetailInnerPage() {
                   </div>
                 </div>
                 
-                <div className="p-4 rounded-xl bg-gradient-to-br from-gray-50 to-gray-100 hover:from-gray-100 hover:to-gray-200 transition-all duration-200">
+                <div className="p-4 rounded-xl bg-gray-50 hover:bg-gray-100 transition-all duration-200">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-lg bg-gray-600 flex items-center justify-center">
                       <Phone className="h-5 w-5 text-white" />
@@ -473,7 +472,7 @@ function CandidateDetailInnerPage() {
                   </div>
                 </div>
                 
-                <div className="p-4 rounded-xl bg-gradient-to-br from-[#F1ECFF] to-[#E9E2FB] hover:from-[#E9E2FB] hover:to-[#D9CCF8] transition-all duration-200">
+                <div className="p-4 rounded-xl bg-[#F1ECFF] hover:bg-[#E9E2FB] transition-all duration-200">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-lg bg-blue-600 flex items-center justify-center">
                       <Calendar className="h-5 w-5 text-white" />
@@ -485,7 +484,7 @@ function CandidateDetailInnerPage() {
                   </div>
                 </div>
                 
-                <div className="p-4 rounded-xl bg-gradient-to-br from-gray-50 to-gray-100 hover:from-gray-100 hover:to-gray-200 transition-all duration-200">
+                <div className="p-4 rounded-xl bg-gray-50 hover:bg-gray-100 transition-all duration-200">
                   <div className="flex items-center">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-lg bg-gray-600 flex items-center justify-center">
@@ -501,7 +500,7 @@ function CandidateDetailInnerPage() {
                   </div>
                 </div>
                 
-                <div className="p-4 rounded-xl bg-gradient-to-br from-[#F1ECFF] to-[#E9E2FB] hover:from-[#E9E2FB] hover:to-[#D9CCF8] transition-all duration-200">
+                <div className="p-4 rounded-xl bg-[#F1ECFF] hover:bg-[#E9E2FB] transition-all duration-200">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-lg bg-blue-600 flex items-center justify-center">
@@ -516,7 +515,7 @@ function CandidateDetailInnerPage() {
                 </div>
                 
                 {(candidate.skills && ((typeof candidate.skills === 'string' && candidate.skills.trim()) || (Array.isArray(candidate.skills) && candidate.skills.length > 0))) && (
-                  <div className="p-4 rounded-xl bg-gradient-to-br from-gray-50 to-gray-100 hover:from-gray-100 hover:to-gray-200 transition-all duration-200">
+                  <div className="p-4 rounded-xl bg-gray-50 hover:bg-gray-100 transition-all duration-200">
                     <div className="flex items-start gap-3">
                       <div className="w-10 h-10 rounded-lg bg-gray-600 flex items-center justify-center">
                         <Star className="h-5 w-5 text-white" />
@@ -548,8 +547,8 @@ function CandidateDetailInnerPage() {
 
 
           {/* Embedding Status Card */}
-          <Card className="border-0 bg-white/60 backdrop-blur-xl shadow-lg">
-            <CardHeader className="bg-gradient-to-r from-purple-600 to-purple-700 text-white rounded-t-lg">
+          <Card className="border-0 bg-white shadow-lg">
+            <CardHeader className="bg-purple-600 text-white rounded-t-lg">
               <CardTitle className="text-xl font-semibold flex items-center gap-2">
                 <Brain className="h-5 w-5" />
                 AI Embedding Status
@@ -570,19 +569,19 @@ function CandidateDetailInnerPage() {
 
         {/* Main content */}
         <div className="lg:col-span-2 w-full max-w-full overflow-hidden">
-          <Card className="border-0 bg-white/60 backdrop-blur-xl shadow-lg">
+          <Card className="border-0 bg-white shadow-lg">
             <CardContent className="p-3 sm:p-4 md:p-6">
               <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full max-w-full overflow-hidden" >
                 <div className="mb-8">
                   {/* Modern Tab Navigation */}
                   <div className="relative">
                     {/* Background decoration */}
-                    <div className="absolute inset-0 bg-gradient-to-r from-[#F1ECFF] via-[#E9E2FB] to-[#F3E8FF] rounded-2xl opacity-50" />
+                    <div className="absolute inset-0 bg-[#F1ECFF] rounded-2xl opacity-50" />
                     
                     {isMobile ? (
                       /* Mobile Dropdown Navigation */
                       <Select value={activeTab} onValueChange={setActiveTab}>
-                        <SelectTrigger className="w-full h-12 text-base bg-white/80 backdrop-blur-sm border-gray-100/50 rounded-2xl shadow-lg">
+                        <SelectTrigger className="w-full h-12 text-base bg-white border-gray-100/50 rounded-2xl shadow-lg">
                           <SelectValue placeholder="Select a tab" />
                         </SelectTrigger>
                         <SelectContent className="bg-white border-gray-200 rounded-xl">
@@ -593,14 +592,13 @@ function CandidateDetailInnerPage() {
                       </Select>
                     ) : (
                       /* Desktop Tab List Container */
-                      <TabsList className="relative grid w-full grid-cols-3 gap-1 sm:gap-2 bg-white/80 backdrop-blur-sm p-1 sm:p-2 rounded-2xl shadow-lg border border-gray-100/50 h-auto">
+                      <TabsList className="relative grid w-full grid-cols-3 gap-1 sm:gap-2 bg-white p-1 sm:p-2 rounded-2xl shadow-lg border border-gray-100/50 h-auto">
                       {/* Overview Tab */}
                       <TabsTrigger 
                         value="overview"
-                        className="group relative flex flex-col items-center gap-1 sm:gap-1.5 px-2 py-2 sm:px-3 sm:py-3 data-[state=active]:bg-gradient-to-br data-[state=active]:from-[#F1ECFF]0 data-[state=active]:to-[#6935CF] data-[state=active]:text-white data-[state=active]:shadow-xl rounded-lg sm:rounded-xl font-medium transition-all duration-300 hover:bg-blue-50"
+                        className="group relative flex flex-col items-center gap-1 sm:gap-1.5 px-2 py-2 sm:px-3 sm:py-3 data-[state=active]:bg-[#754BE5] data-[state=active]:text-white data-[state=active]:shadow-xl rounded-lg sm:rounded-xl font-medium transition-all duration-300 hover:bg-blue-50"
                       >
                         <div className="relative">
-                          <div className="absolute inset-0 bg-blue-400 blur-xl opacity-0 group-data-[state=active]:opacity-50 transition-opacity duration-300" />
                           <User className="relative h-4 w-4 sm:h-5 sm:w-5 mb-0.5 text-blue-600 group-data-[state=active]:text-white transition-colors" />
                         </div>
                         <span className="text-[10px] sm:text-xs font-semibold">Overview</span>
@@ -612,16 +610,14 @@ function CandidateDetailInnerPage() {
                       {/* AI Insights Tab */}
                       <TabsTrigger 
                         value="ai-insights"
-                        className="group relative flex flex-col items-center gap-1 sm:gap-1.5 px-2 py-2 sm:px-3 sm:py-3 data-[state=active]:bg-gradient-to-br data-[state=active]:from-purple-500 data-[state=active]:to-purple-600 data-[state=active]:text-white data-[state=active]:shadow-xl rounded-lg sm:rounded-xl font-medium transition-all duration-300 hover:bg-purple-50"
+                        className="group relative flex flex-col items-center gap-1 sm:gap-1.5 px-2 py-2 sm:px-3 sm:py-3 data-[state=active]:bg-purple-500 data-[state=active]:text-white data-[state=active]:shadow-xl rounded-lg sm:rounded-xl font-medium transition-all duration-300 hover:bg-purple-50"
                       >
                         <div className="relative">
-                          <div className="absolute inset-0 bg-purple-400 blur-xl opacity-0 group-data-[state=active]:opacity-50 transition-opacity duration-300" />
                           <div className="relative flex items-center justify-center">
-                            <Sparkles className="h-4 w-4 sm:h-5 sm:w-5 mb-0.5 text-purple-600 group-data-[state=active]:text-white transition-colors" />
+                            <Lightbulb className="h-4 w-4 sm:h-5 sm:w-5 mb-0.5 text-purple-600 group-data-[state=active]:text-white transition-colors" />
                             {candidate.aiAnalysis && (
                               <div className="absolute -top-1 -right-1">
                                 <span className="relative flex h-1.5 w-1.5 sm:h-2 sm:w-2">
-                                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-purple-400 opacity-75"></span>
                                   <span className="relative inline-flex rounded-full h-1.5 w-1.5 sm:h-2 sm:w-2 bg-purple-500"></span>
                                 </span>
                               </div>
@@ -634,10 +630,9 @@ function CandidateDetailInnerPage() {
                       {/* CV Tab */}
                       <TabsTrigger 
                         value="cv"
-                        className="group relative flex flex-col items-center gap-1 sm:gap-1.5 px-2 py-2 sm:px-3 sm:py-3 data-[state=active]:bg-gradient-to-br data-[state=active]:from-emerald-500 data-[state=active]:to-emerald-600 data-[state=active]:text-white data-[state=active]:shadow-xl rounded-lg sm:rounded-xl font-medium transition-all duration-300 hover:bg-emerald-50"
+                        className="group relative flex flex-col items-center gap-1 sm:gap-1.5 px-2 py-2 sm:px-3 sm:py-3 data-[state=active]:bg-emerald-500 data-[state=active]:text-white data-[state=active]:shadow-xl rounded-lg sm:rounded-xl font-medium transition-all duration-300 hover:bg-emerald-50"
                       >
                         <div className="relative">
-                          <div className="absolute inset-0 bg-emerald-400 blur-xl opacity-0 group-data-[state=active]:opacity-50 transition-opacity duration-300" />
                           <FileText className="relative h-4 w-4 sm:h-5 sm:w-5 mb-0.5 text-emerald-600 group-data-[state=active]:text-white transition-colors" />
                         </div>
                         <span className="text-[10px] sm:text-xs font-semibold">CV</span>
@@ -649,7 +644,7 @@ function CandidateDetailInnerPage() {
                     )}
                     
                     {/* Active Tab Indicator Line */}
-                    <div className="absolute bottom-0 left-0 right-0 h-1 bg-gradient-to-r from-transparent via-[#F1ECFF]0 to-transparent opacity-50 blur-sm" />
+                    <div className="absolute bottom-0 left-0 right-0 h-1 bg-gradient-to-r from-transparent to-transparent opacity-50 blur-sm" />
                   </div>
                   
                   {/* Tab Description */}
@@ -694,7 +689,7 @@ function CandidateDetailInnerPage() {
                   <CardContent className="space-y-6">
                     {/* Experience Summary */}
                     {candidate.workExperience.experienceSummary && (
-                      <div className="rounded-lg border bg-gradient-to-r from-[#F1ECFF] to-[#E9E2FB] p-4 dark:from-[#1E0059]/20 dark:to-[#1E0059]/20">
+                      <div className="rounded-lg border bg-[#F1ECFF] p-4 dark:bg-[#1E0059]/20">
                         <h3 className="font-semibold text-blue-900 dark:text-blue-100 mb-2">Career Summary</h3>
                         <p className="text-blue-800 dark:text-blue-200 leading-relaxed">
                           {candidate.workExperience.experienceSummary}
@@ -859,7 +854,7 @@ function CandidateDetailInnerPage() {
                           <GraduationCap className="h-4 w-4 text-indigo-600" />
                           Technical Expertise Assessment
                         </h3>
-                        <div className="rounded-lg border bg-gradient-to-r from-[#F1ECFF] to-purple-50 p-4 dark:from-[#1E0059]/20 dark:to-purple-950/20">
+                        <div className="rounded-lg border bg-[#F1ECFF] p-4 dark:bg-[#1E0059]/20">
                           <p className="text-indigo-800 dark:text-indigo-200 leading-relaxed">
                             {candidate.workExperience.technicalDepth}
                           </p>
@@ -870,7 +865,7 @@ function CandidateDetailInnerPage() {
                 </Card>
               )}
               <Card className="border-0 shadow-sm hover:shadow-md transition-shadow duration-300">
-                <CardHeader className="bg-gradient-to-r from-[#F1ECFF] to-[#E9E2FB] rounded-t-lg">
+                <CardHeader className="bg-[#F1ECFF] rounded-t-lg">
                   <CardTitle className="flex items-center gap-2">
                     <FileText className="h-5 w-5 text-blue-600" />
                     Professional Summary
@@ -882,7 +877,7 @@ function CandidateDetailInnerPage() {
               </Card>
 
               <Card className="border-0 shadow-sm hover:shadow-md transition-shadow duration-300">
-                <CardHeader className="bg-gradient-to-r from-purple-50 to-[#F1ECFF] rounded-t-lg">
+                <CardHeader className="bg-purple-50 rounded-t-lg">
                   <CardTitle className="flex items-center gap-2">
                     <Briefcase className="h-5 w-5 text-purple-600" />
                     Experience Overview
@@ -894,7 +889,7 @@ function CandidateDetailInnerPage() {
               </Card>
 
               <Card className="border-0 shadow-sm hover:shadow-md transition-shadow duration-300">
-                <CardHeader className="bg-gradient-to-r from-emerald-50 to-teal-50 rounded-t-lg">
+                <CardHeader className="bg-emerald-50 rounded-t-lg">
                   <CardTitle className="flex items-center gap-2">
                     <GraduationCap className="h-5 w-5 text-emerald-600" />
                     Education Background
@@ -908,7 +903,7 @@ function CandidateDetailInnerPage() {
               {/* Complete Education History */}
               {candidate.educationHistory && candidate.educationHistory.length > 0 && (
                 <Card className="border-0 shadow-sm hover:shadow-md transition-shadow duration-300">
-                  <CardHeader className="bg-gradient-to-r from-emerald-50 to-teal-50 rounded-t-lg">
+                  <CardHeader className="bg-emerald-50 rounded-t-lg">
                     <CardTitle className="flex items-center gap-2">
                       <GraduationCap className="h-5 w-5 text-emerald-600" />
                       Complete Education History ({candidate.educationHistory.length})
@@ -916,7 +911,7 @@ function CandidateDetailInnerPage() {
                   </CardHeader>
                   <CardContent className="pt-6 space-y-4">
                     {candidate.educationHistory.map((edu: any, index: number) => (
-                      <div key={index} className="border-l-4 border-emerald-500 pl-4 py-2">
+                      <div key={index} className="border-b border-border py-2 last:border-b-0">
                         <h4 className="font-semibold text-gray-900">
                           {edu.degree} {edu.fieldOfStudy && `in ${edu.fieldOfStudy}`}
                         </h4>
@@ -935,7 +930,7 @@ function CandidateDetailInnerPage() {
               {/* Professional Certifications */}
               {candidate.certifications && candidate.certifications.length > 0 && (
                 <Card className="border-0 shadow-sm hover:shadow-md transition-shadow duration-300">
-                  <CardHeader className="bg-gradient-to-r from-amber-50 to-orange-50 rounded-t-lg">
+                  <CardHeader className="bg-amber-50 rounded-t-lg">
                     <CardTitle className="flex items-center gap-2">
                       <Award className="h-5 w-5 text-amber-600" />
                       Professional Certifications ({candidate.certifications.length})
@@ -969,7 +964,7 @@ function CandidateDetailInnerPage() {
               {/* Languages */}
               {candidate.languages && candidate.languages.length > 0 && (
                 <Card className="border-0 shadow-sm hover:shadow-md transition-shadow duration-300">
-                  <CardHeader className="bg-gradient-to-r from-cyan-50 to-[#F1ECFF] rounded-t-lg">
+                  <CardHeader className="bg-cyan-50 rounded-t-lg">
                     <CardTitle className="flex items-center gap-2">
                       <Globe className="h-5 w-5 text-cyan-600" />
                       Languages ({candidate.languages.length})
@@ -992,7 +987,7 @@ function CandidateDetailInnerPage() {
               {/* Awards and Honors */}
               {candidate.awards && candidate.awards.length > 0 && (
                 <Card className="border-0 shadow-sm hover:shadow-md transition-shadow duration-300">
-                  <CardHeader className="bg-gradient-to-r from-yellow-50 to-amber-50 rounded-t-lg">
+                  <CardHeader className="bg-yellow-50 rounded-t-lg">
                     <CardTitle className="flex items-center gap-2">
                       <Trophy className="h-5 w-5 text-yellow-600" />
                       Awards & Honors ({candidate.awards.length})
@@ -1017,7 +1012,7 @@ function CandidateDetailInnerPage() {
               {/* Projects */}
               {candidate.projects && candidate.projects.length > 0 && (
                 <Card className="border-0 shadow-sm hover:shadow-md transition-shadow duration-300">
-                  <CardHeader className="bg-gradient-to-r from-[#F1ECFF] to-purple-50 rounded-t-lg">
+                  <CardHeader className="bg-[#F1ECFF] rounded-t-lg">
                     <CardTitle className="flex items-center gap-2">
                       <Code className="h-5 w-5 text-indigo-600" />
                       Projects ({candidate.projects.length})
@@ -1070,7 +1065,7 @@ function CandidateDetailInnerPage() {
               {/* Publications */}
               {candidate.publications && candidate.publications.length > 0 && (
                 <Card className="border-0 shadow-sm hover:shadow-md transition-shadow duration-300">
-                  <CardHeader className="bg-gradient-to-r from-rose-50 to-[#F1ECFF] rounded-t-lg">
+                  <CardHeader className="bg-rose-50 rounded-t-lg">
                     <CardTitle className="flex items-center gap-2">
                       <BookOpen className="h-5 w-5 text-rose-600" />
                       Publications ({candidate.publications.length})
@@ -1078,7 +1073,7 @@ function CandidateDetailInnerPage() {
                   </CardHeader>
                   <CardContent className="pt-6 space-y-4">
                     {candidate.publications.map((pub: any, index: number) => (
-                      <div key={index} className="border-l-4 border-rose-500 pl-4 py-2">
+                      <div key={index} className="border-b border-border py-2 last:border-b-0">
                         <h4 className="font-semibold text-gray-900">{pub.title}</h4>
                         {pub.publication && <p className="text-sm text-gray-700 italic">{pub.publication}</p>}
                         {pub.authors && pub.authors.length > 0 && (
@@ -1101,7 +1096,7 @@ function CandidateDetailInnerPage() {
               {/* Volunteer Work */}
               {candidate.volunteerWork && candidate.volunteerWork.length > 0 && (
                 <Card className="border-0 shadow-sm hover:shadow-md transition-shadow duration-300">
-                  <CardHeader className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-t-lg">
+                  <CardHeader className="bg-green-50 rounded-t-lg">
                     <CardTitle className="flex items-center gap-2">
                       <Heart className="h-5 w-5 text-green-600" />
                       Volunteer Experience ({candidate.volunteerWork.length})
@@ -1128,7 +1123,7 @@ function CandidateDetailInnerPage() {
               {/* Professional Memberships */}
               {candidate.professionalMemberships && candidate.professionalMemberships.length > 0 && (
                 <Card className="border-0 shadow-sm hover:shadow-md transition-shadow duration-300">
-                  <CardHeader className="bg-gradient-to-r from-slate-50 to-gray-50 rounded-t-lg">
+                  <CardHeader className="bg-slate-50 rounded-t-lg">
                     <CardTitle className="flex items-center gap-2">
                       <Users className="h-5 w-5 text-slate-600" />
                       Professional Memberships ({candidate.professionalMemberships.length})
@@ -1154,7 +1149,7 @@ function CandidateDetailInnerPage() {
               {/* Portfolio Links */}
               {candidate.portfolioLinks && Object.keys(candidate.portfolioLinks).some((key: string) => candidate.portfolioLinks[key]) && (
                 <Card className="border-0 shadow-sm hover:shadow-md transition-shadow duration-300">
-                  <CardHeader className="bg-gradient-to-r from-[#F1ECFF] to-[#E9E2FB] rounded-t-lg">
+                  <CardHeader className="bg-[#F1ECFF] rounded-t-lg">
                     <CardTitle className="flex items-center gap-2">
                       <LinkIcon className="h-5 w-5 text-blue-600" />
                       Online Presence
@@ -1212,7 +1207,7 @@ function CandidateDetailInnerPage() {
               {/* Additional Sections */}
               {candidate.additionalSections && Object.keys(candidate.additionalSections).length > 0 && (
                 <Card className="border-0 shadow-sm hover:shadow-md transition-shadow duration-300">
-                  <CardHeader className="bg-gradient-to-r from-violet-50 to-purple-50 rounded-t-lg">
+                  <CardHeader className="bg-violet-50 rounded-t-lg">
                     <CardTitle className="flex items-center gap-2">
                       <FileText className="h-5 w-5 text-violet-600" />
                       Additional Information
@@ -1220,7 +1215,7 @@ function CandidateDetailInnerPage() {
                   </CardHeader>
                   <CardContent className="pt-6 space-y-4">
                     {Object.entries(candidate.additionalSections).map(([sectionName, sectionContent]: [string, any], index: number) => (
-                      <div key={index} className="border-l-4 border-violet-500 pl-4 py-2">
+                      <div key={index} className="border-b border-border py-2 last:border-b-0">
                         <h4 className="font-semibold text-gray-900 mb-2">{sectionName}</h4>
                         <p className="text-sm text-gray-700 whitespace-pre-wrap">{sectionContent}</p>
                       </div>
@@ -1235,7 +1230,7 @@ function CandidateDetailInnerPage() {
               {candidate.aiAnalysis && (
                 <>
                   <Card className="border-0 shadow-sm hover:shadow-md transition-shadow duration-300">
-                    <CardHeader className="bg-gradient-to-r from-purple-50 to-[#F1ECFF] rounded-t-lg">
+                    <CardHeader className="bg-purple-50 rounded-t-lg">
                       <CardTitle className="flex items-center gap-2">
                         <Brain className="h-5 w-5 text-purple-600" />
                         AI Analysis Summary
@@ -1249,7 +1244,7 @@ function CandidateDetailInnerPage() {
                   </Card>
 
                   <Card className="border-0 shadow-sm hover:shadow-md transition-shadow duration-300">
-                    <CardHeader className="bg-gradient-to-r from-[#F1ECFF] to-[#E9E2FB] rounded-t-lg">
+                    <CardHeader className="bg-[#F1ECFF] rounded-t-lg">
                       <CardTitle className="flex items-center gap-2">
                         <BarChart3 className="h-5 w-5 text-blue-600" />
                         Strengths & Areas of Concern
@@ -1257,7 +1252,7 @@ function CandidateDetailInnerPage() {
                     </CardHeader>
                     <CardContent className="pt-6">
                       <div className="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2">
-                        <div className="space-y-2 sm:space-y-3 rounded-xl bg-gradient-to-br from-green-50 to-emerald-50 p-3 sm:p-5 border border-green-100">
+                        <div className="space-y-2 sm:space-y-3 rounded-xl bg-green-50 p-3 sm:p-5 border border-green-100">
                           <h3 className="font-semibold text-green-800 flex items-center gap-2">
                             <CheckCircle className="h-4 w-4 sm:h-5 sm:w-5" />
                             Key Strengths
@@ -1268,7 +1263,7 @@ function CandidateDetailInnerPage() {
                             )) || <li>No strengths identified</li>}
                           </ul>
                         </div>
-                        <div className="space-y-2 sm:space-y-3 rounded-xl bg-gradient-to-br from-amber-50 to-orange-50 p-3 sm:p-5 border border-amber-100">
+                        <div className="space-y-2 sm:space-y-3 rounded-xl bg-amber-50 p-3 sm:p-5 border border-amber-100">
                           <h3 className="font-semibold text-amber-800 flex items-center gap-2">
                             <AlertCircle className="h-4 w-4 sm:h-5 sm:w-5" />
                             Areas to Consider
@@ -1289,7 +1284,7 @@ function CandidateDetailInnerPage() {
             {/* CV Tab */}
             <TabsContent value="cv" className="space-y-6 animate-in fade-in-50 duration-500" >
               <Card className="border-0 shadow-sm hover:shadow-md transition-shadow duration-300">
-                <CardHeader className="bg-gradient-to-r from-emerald-50 to-teal-50 rounded-t-lg">
+                <CardHeader className="bg-emerald-50 rounded-t-lg">
                   <CardTitle className="flex items-center gap-2">
                     <FileText className="h-5 w-5 text-emerald-600" />
                     Curriculum Vitae
@@ -1324,7 +1319,7 @@ function CandidateDetailInnerPage() {
                               )}
                               {isLoadingPdfUrls && (
                                 <div className="flex items-center gap-1 mt-1">
-                                  <Loader2 className="h-3 w-3 animate-spin text-blue-500" />
+                                  <BusyMark className="h-3 w-3 text-blue-500" />
                                   <span className="text-xs text-blue-600">Generating accessible links...</span>
                                 </div>
                               )}

@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
-import { CheckCircle, Loader2, Mail, Save, Sparkles, Star, TestTube, Trash2, Wand2 } from 'lucide-react';
+import { CheckCircle, Mail, Save, Star, TestTube, Trash2, Lightbulb, PenLine } from '@/components/SeemplifyIcons';
 import candidateEmailService, { EmailSettings } from '../../services/candidateEmailService';
 import { EmailTemplateDesigner } from '@/components/ui/email-template-designer';
 import { useUser } from '@/context/UserContext';
@@ -18,6 +18,7 @@ import {
   CANDIDATE_EMAIL_TEMPLATE_VARIABLES,
   DEFAULT_CANDIDATE_EMAIL_TEMPLATE_PRESET_ID
 } from '@/lib/candidateEmailTemplatePresets';
+import { BusyMark } from '@/components/BusyMark';
 
 interface JobEmailSettingsProps {
   jobId: string;
@@ -432,7 +433,7 @@ export function JobEmailSettings({ jobId, jobTitle, onSettingsChange }: JobEmail
     return (
       <Card>
         <CardContent className="flex items-center justify-center py-8">
-          <Loader2 className="h-6 w-6 animate-spin mr-2" />
+          <BusyMark className="h-6 w-6 mr-2" />
           Loading email settings...
         </CardContent>
       </Card>
@@ -484,11 +485,11 @@ export function JobEmailSettings({ jobId, jobTitle, onSettingsChange }: JobEmail
 
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" variant="outline" onClick={resetCurrentTemplateToSystemDefault}>
-                    <Wand2 className="h-4 w-4 mr-2" />
+                    <PenLine className="h-4 w-4 mr-2" />
                     Use System Default
                   </Button>
                   <Button type="button" onClick={saveCurrentTemplateToJob} disabled={saving}>
-                    {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
+                    {saving ? <BusyMark className="h-4 w-4 mr-2" /> : <Save className="h-4 w-4 mr-2" />}
                     Save This Template
                   </Button>
                 </div>
@@ -508,7 +509,7 @@ export function JobEmailSettings({ jobId, jobTitle, onSettingsChange }: JobEmail
 
             <div className="rounded-lg border p-3 sm:p-4 space-y-3">
               <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-indigo-500" />
+                <Lightbulb className="h-4 w-4 text-indigo-500" />
                 <h4 className="text-sm font-semibold">Reusable Template Library</h4>
               </div>
 
@@ -601,7 +602,7 @@ export function JobEmailSettings({ jobId, jobTitle, onSettingsChange }: JobEmail
                 size="sm"
                 className="h-10 justify-start"
               >
-                {testingEmail ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <TestTube className="h-4 w-4 mr-2" />}
+                {testingEmail ? <BusyMark className="h-4 w-4 mr-2" /> : <TestTube className="h-4 w-4 mr-2" />}
                 Advancement
               </Button>
 
@@ -612,7 +613,7 @@ export function JobEmailSettings({ jobId, jobTitle, onSettingsChange }: JobEmail
                 size="sm"
                 className="h-10 justify-start"
               >
-                {testingEmail ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <TestTube className="h-4 w-4 mr-2" />}
+                {testingEmail ? <BusyMark className="h-4 w-4 mr-2" /> : <TestTube className="h-4 w-4 mr-2" />}
                 Shortlist
               </Button>
 
@@ -623,7 +624,7 @@ export function JobEmailSettings({ jobId, jobTitle, onSettingsChange }: JobEmail
                 size="sm"
                 className="h-10 justify-start"
               >
-                {testingEmail ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <TestTube className="h-4 w-4 mr-2" />}
+                {testingEmail ? <BusyMark className="h-4 w-4 mr-2" /> : <TestTube className="h-4 w-4 mr-2" />}
                 Rejection
               </Button>
 
@@ -634,7 +635,7 @@ export function JobEmailSettings({ jobId, jobTitle, onSettingsChange }: JobEmail
                 size="sm"
                 className="h-10 justify-start"
               >
-                {testingEmail ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <TestTube className="h-4 w-4 mr-2" />}
+                {testingEmail ? <BusyMark className="h-4 w-4 mr-2" /> : <TestTube className="h-4 w-4 mr-2" />}
                 Shortlist Rej.
               </Button>
             </div>
@@ -653,7 +654,7 @@ export function JobEmailSettings({ jobId, jobTitle, onSettingsChange }: JobEmail
           <Button onClick={saveAllSettings} disabled={saving}>
             {saving ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                <BusyMark className="h-4 w-4 mr-2" />
                 Saving...
               </>
             ) : (

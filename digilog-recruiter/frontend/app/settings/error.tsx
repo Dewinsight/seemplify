@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { AlertCircle, RefreshCcw, Home } from "lucide-react";
+import { AlertCircle, RefreshCcw, Home } from "@/components/SeemplifyIcons";
 import Link from 'next/link';
 
 export default function SettingsError({

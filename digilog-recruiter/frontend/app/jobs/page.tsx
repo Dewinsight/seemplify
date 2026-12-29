@@ -18,12 +18,11 @@ import {
   Edit,
   Trash,
   Download,
-  Loader2,
   X,
   AlertTriangle,
   Bot,
   Trash2,
-} from "lucide-react"
+} from "@/components/SeemplifyIcons"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
@@ -55,6 +54,7 @@ import { StatusToggle } from "@/components/ui/status-toggle"
 import { decodeObjectHtmlEntities } from "@/utils/htmlDecode"
 import { PageLoader, CardSkeleton, LoadingOverlay, ErrorState, EmptyState } from "@/components/ui/loading"
 import { TourProvider, useTour, type StepType } from "@reactour/tour"
+import { BusyMark } from "@/components/BusyMark"
 
 // Helper function to get department name
 const getDepartmentName = (department: string | { _id: string; name: string }): string => {
@@ -97,21 +97,21 @@ function JobCard({
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case 'active': return 'from-emerald-500 to-teal-600'
-      case 'draft': return 'from-amber-500 to-orange-600'
-      case 'closed': return 'from-slate-500 to-gray-600'
-      case 'paused': return 'from-[#754BE5] to-[#6935CF]'
-      default: return 'from-gray-500 to-slate-600'
+      case 'active': return 'bg-emerald-500'
+      case 'draft': return 'bg-amber-500'
+      case 'closed': return 'bg-slate-500'
+      case 'paused': return 'bg-[#754BE5]'
+      default: return 'bg-gray-500'
     }
   }
 
   const getStatusColorDark = (status: string) => {
     switch (status) {
-      case 'active': return 'from-emerald-400 to-teal-500'
-      case 'draft': return 'from-amber-400 to-orange-500'
-      case 'closed': return 'from-slate-400 to-gray-500'
-      case 'paused': return 'from-[#754BE5] to-[#6935CF]'
-      default: return 'from-gray-400 to-slate-500'
+      case 'active': return 'bg-emerald-400'
+      case 'draft': return 'bg-amber-400'
+      case 'closed': return 'bg-slate-400'
+      case 'paused': return 'bg-[#754BE5]'
+      default: return 'bg-gray-400'
     }
   }
 
@@ -128,15 +128,15 @@ function JobCard({
 
   return (
     <Link href={`/jobs/${job._id}`} className="block group">
-      <Card className="relative overflow-hidden transition-all duration-300 hover:shadow-2xl hover:shadow-blue-500/25 dark:hover:shadow-blue-400/20 hover:-translate-y-1 border border-gray-200/50 dark:border-gray-700/50 bg-white dark:bg-gray-800 shadow-md cursor-pointer active:scale-[0.98]">
+      <Card className="relative overflow-hidden transition-all duration-300 hover:shadow-2xl hover:-translate-y-1 border border-gray-200/50 dark:border-gray-700/50 bg-white dark:bg-gray-800 shadow-md cursor-pointer active:scale-[0.98]">
         {/* Status Indicator Bar */}
-        <div className={`absolute top-0 left-0 w-full h-1 bg-gradient-to-r ${getStatusColor(job.status)}`} />
+        <div className={`absolute top-0 left-0 w-full h-1 ${getStatusColor(job.status)}`} />
         
         {/* Card Content */}
         <div className="p-5 space-y-4">
           {/* Header: Icon + Title + Menu */}
           <div className="flex items-start gap-3">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#754BE5] to-[#6935CF] flex items-center justify-center text-white font-bold text-lg shadow-md flex-shrink-0">
+            <div className="w-12 h-12 rounded-xl bg-[#754BE5] flex items-center justify-center text-white font-bold text-lg shadow-md flex-shrink-0">
               {job.title.charAt(0).toUpperCase()}
             </div>
             
@@ -185,7 +185,7 @@ function JobCard({
                   disabled={isDeleting}
                   className="text-red-600 hover:text-red-700 hover:bg-red-50"
                 >
-                  {isDeleting ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Deleting...</> : <><Trash className="h-4 w-4 mr-2" />Delete</>}
+                  {isDeleting ? <><BusyMark className="h-4 w-4 mr-2" />Deleting...</> : <><Trash className="h-4 w-4 mr-2" />Delete</>}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -214,7 +214,7 @@ function JobCard({
             </div>
             <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
               <div 
-                className={`h-2 rounded-full bg-gradient-to-r ${getStatusColor(job.status)} transition-all duration-500`}
+                className={`h-2 rounded-full ${getStatusColor(job.status)} transition-all duration-500`}
                 style={{ width: job.status === 'active' ? '75%' : job.status === 'draft' ? '25%' : '100%' }}
               />
             </div>
@@ -483,12 +483,12 @@ function JobsInnerPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 via-white to-[#F1ECFF]/30 dark:from-gray-950 dark:via-gray-900 dark:to-[#1E0059]/30 p-3 sm:p-4 lg:p-8 jobs-container">
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 p-3 sm:p-4 lg:p-8 jobs-container">
       <div className="max-w-7xl mx-auto space-y-4 sm:space-y-6 lg:space-y-8">
         {/* Header - Mobile Optimized */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 lg:gap-6">
           <div>
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-900 dark:text-gray-100 bg-gradient-to-r from-[#1E0059] to-[#754BE5] bg-clip-text text-transparent job-page-title">
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-900 dark:text-gray-100 text-[#1E0059] job-page-title">
               Job Management
             </h1>
             <p className="text-sm sm:text-base lg:text-lg text-gray-600 dark:text-gray-400 mt-1 sm:mt-2 job-page-description">
@@ -499,7 +499,7 @@ function JobsInnerPage() {
             <Button variant="outline" size="sm" className="hidden sm:flex" onClick={() => { setCurrentStep(0); setIsOpen(true) }}>
               Guided Tour
             </Button>
-            <Button asChild size="sm" className="bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#5a2cb5] shadow-lg hover:shadow-xl transition-all duration-200 w-full sm:w-auto" data-tutorial="create-job-btn">
+            <Button asChild size="sm" className="bg-[#754BE5] hover:bg-[#6935CF] shadow-lg hover:shadow-xl transition-all duration-200 w-full sm:w-auto" data-tutorial="create-job-btn">
               <Link href="/jobs/new">
                 <Plus className="h-4 w-4 mr-2" />
                 <span className="hidden sm:inline">Post New Job</span>
@@ -511,7 +511,7 @@ function JobsInnerPage() {
 
         {/* Analytics Stats Cards - Mobile Optimized 2x2 Grid */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <div className="bg-gradient-to-br from-[#F1ECFF] to-[#E9E2FB] dark:from-[#2E1568]/30 dark:to-[#46208C]/30 rounded-lg sm:rounded-xl p-3 sm:p-4 border border-blue-200 dark:border-blue-700 shadow-md hover:shadow-lg transition-shadow">
+          <div className="bg-[#F1ECFF] dark:bg-[#2E1568]/30 rounded-lg sm:rounded-xl p-3 sm:p-4 border border-blue-200 dark:border-blue-700 shadow-md hover:shadow-lg transition-shadow">
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
               <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-blue-500 dark:bg-[#754BE5] flex items-center justify-center">
                 <Briefcase className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
@@ -522,7 +522,7 @@ function JobsInnerPage() {
               </div>
             </div>
           </div>
-          <div className="bg-gradient-to-br from-emerald-50 to-emerald-100 dark:from-emerald-900/30 dark:to-emerald-800/30 rounded-lg sm:rounded-xl p-3 sm:p-4 border border-emerald-200 dark:border-emerald-700 shadow-md hover:shadow-lg transition-shadow">
+          <div className="bg-emerald-50 dark:bg-emerald-900/30 rounded-lg sm:rounded-xl p-3 sm:p-4 border border-emerald-200 dark:border-emerald-700 shadow-md hover:shadow-lg transition-shadow">
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
               <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-emerald-500 dark:bg-emerald-600 flex items-center justify-center">
                 <Users className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
@@ -533,7 +533,7 @@ function JobsInnerPage() {
               </div>
             </div>
           </div>
-          <div className="bg-gradient-to-br from-amber-50 to-amber-100 dark:from-amber-900/30 dark:to-amber-800/30 rounded-lg sm:rounded-xl p-3 sm:p-4 border border-amber-200 dark:border-amber-700 shadow-md hover:shadow-lg transition-shadow">
+          <div className="bg-amber-50 dark:bg-amber-900/30 rounded-lg sm:rounded-xl p-3 sm:p-4 border border-amber-200 dark:border-amber-700 shadow-md hover:shadow-lg transition-shadow">
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
               <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-amber-500 dark:bg-amber-600 flex items-center justify-center">
                 <Clock className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
@@ -544,7 +544,7 @@ function JobsInnerPage() {
               </div>
             </div>
           </div>
-          <div className="bg-gradient-to-br from-purple-50 to-purple-100 dark:from-purple-900/30 dark:to-purple-800/30 rounded-lg sm:rounded-xl p-3 sm:p-4 border border-purple-200 dark:border-purple-700 shadow-md hover:shadow-lg transition-shadow">
+          <div className="bg-purple-50 dark:bg-purple-900/30 rounded-lg sm:rounded-xl p-3 sm:p-4 border border-purple-200 dark:border-purple-700 shadow-md hover:shadow-lg transition-shadow">
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
               <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-purple-500 dark:bg-purple-600 flex items-center justify-center">
                 <Calendar className="h-4 w-4 sm:h-5 sm:w-5 text-white" />
@@ -558,7 +558,7 @@ function JobsInnerPage() {
         </div>
 
         {/* Search and Filters Card */}
-        <Card className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-xl border-gray-200/50 dark:border-gray-700/50 shadow-lg" data-tutorial="search-filter-section">
+        <Card className="bg-white dark:bg-gray-800 border-gray-200/50 dark:border-gray-700/50 shadow-lg" data-tutorial="search-filter-section">
           <CardHeader className="p-4 sm:p-6">
             <div className="space-y-4">
               
@@ -710,7 +710,7 @@ function JobsInnerPage() {
         ) : (
           <>
             {/* Desktop Table View (hidden on small screens) */}
-          <Card className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-xl border-gray-200/50 dark:border-gray-700/50 shadow-lg">
+          <Card className="bg-white dark:bg-gray-800 border-gray-200/50 dark:border-gray-700/50 shadow-lg">
             <Table data-tutorial="jobs-table">
               <TableHeader>
                 <TableRow className="border-gray-200 dark:border-gray-700">
@@ -743,7 +743,7 @@ function JobsInnerPage() {
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#754BE5] to-[#6935CF] flex items-center justify-center text-white text-sm font-semibold">
+                        <div className="w-8 h-8 rounded-lg bg-[#754BE5] flex items-center justify-center text-white text-sm font-semibold">
                           {job.title.charAt(0).toUpperCase()}
                         </div>
                         <div>
@@ -828,9 +828,9 @@ function JobsInnerPage() {
 
         {/* Empty State */}
         {!loading && filteredJobs.length === 0 && (
-          <Card className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-xl border-gray-200/50 dark:border-gray-700/50 shadow-lg">
+          <Card className="bg-white dark:bg-gray-800 border-gray-200/50 dark:border-gray-700/50 shadow-lg">
             <CardContent className="text-center py-12">
-              <div className="w-16 h-16 rounded-full bg-gradient-to-br from-[#E9E2FB] to-[#D9CCF8] dark:from-[#2E1568]/30 dark:to-purple-900/30 flex items-center justify-center mx-auto mb-4">
+              <div className="w-16 h-16 rounded-full bg-[#E9E2FB] dark:bg-[#2E1568]/30 flex items-center justify-center mx-auto mb-4">
                 <Briefcase className="h-8 w-8 text-blue-500 dark:text-blue-400" />
               </div>
               <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">
@@ -843,7 +843,7 @@ function JobsInnerPage() {
                 }
               </p>
               {(!searchQuery && selectedTab === "all") && (
-                <Button asChild className="bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#5a2cb5]">
+                <Button asChild className="bg-[#754BE5] hover:bg-[#6935CF]">
                   <Link href="/jobs/new">
                     <Plus className="h-4 w-4 mr-2" />
                     Post Your First Job

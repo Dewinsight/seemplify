@@ -2,8 +2,9 @@
 
 import { useState, useEffect } from 'react';
 import { Badge } from '@/components/ui/badge';
-import { Calendar, RefreshCw } from 'lucide-react';
+import { Calendar } from '@/components/SeemplifyIcons';
 import { apiRequest } from '@/services/apiConfig';
+import { BusyMark } from '@/components/BusyMark';
 
 interface GrantUsageBadgeProps {
   showDetails?: boolean;
@@ -68,7 +69,7 @@ export default function GrantUsageBadge({
   if (loading) {
     return (
       <Badge variant="outline" className={className}>
-        <RefreshCw className="w-3 h-3 mr-1 animate-spin" />
+        <BusyMark className="w-3 h-3 mr-1" />
         Loading...
       </Badge>
     );

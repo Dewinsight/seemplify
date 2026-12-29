@@ -4,7 +4,7 @@ import { useAdmin } from '@/context/AdminContext';
 import AdminSidebar from '@/components/AdminSidebar';
 import AdminHeader from '@/components/AdminHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { BarChart3 } from 'lucide-react';
+import { BarChart3 } from '@/components/SeemplifyIcons';
 
 export default function AdminAnalyticsPage() {
   const { checkPermission } = useAdmin();

@@ -5,16 +5,16 @@ import { useSearchParams } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { 
-  CheckCircle, 
-  Mail, 
-  Calendar, 
-  Clock, 
+import {
+  CheckCircle,
+  Mail,
+  Calendar,
+  Clock,
   ArrowRight,
   Home,
   ExternalLink,
-  FileText
-} from 'lucide-react'
+  FileText,
+} from '@/components/SeemplifyIcons'
 import Link from 'next/link'
 
 function ApplicationSuccessContent() {
@@ -24,7 +24,7 @@ function ApplicationSuccessContent() {
   const email = searchParams.get('email') || ''
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-green-50 via-blue-50 to-indigo-100 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-green-50 flex items-center justify-center p-4">
       <div className="w-full max-w-2xl">
         {/* Success Animation */}
         <div className="text-center mb-8">
@@ -32,7 +32,6 @@ function ApplicationSuccessContent() {
             <div className="w-24 h-24 bg-green-500 rounded-full flex items-center justify-center mx-auto mb-4 animate-pulse">
               <CheckCircle className="h-12 w-12 text-white" />
             </div>
-            <div className="absolute inset-0 w-24 h-24 bg-green-500 rounded-full animate-ping opacity-20 mx-auto"></div>
           </div>
           <h1 className="text-4xl font-bold text-gray-900 mb-2">
             Application Submitted!
@@ -43,8 +42,8 @@ function ApplicationSuccessContent() {
         </div>
 
         {/* Main Card */}
-        <Card className="border-0 bg-white/80 backdrop-blur-xl shadow-2xl">
-          <CardHeader className="bg-gradient-to-r from-green-500 to-blue-600 text-white rounded-t-lg">
+        <Card className="border-0 bg-white shadow-2xl">
+          <CardHeader className="bg-green-600 text-white rounded-t-lg">
             <CardTitle className="text-2xl font-semibold">
               Application Confirmation
             </CardTitle>
@@ -54,7 +53,7 @@ function ApplicationSuccessContent() {
           </CardHeader>
           <CardContent className="p-8 space-y-6">
             {/* Application Details */}
-            <div className="bg-gradient-to-r from-green-50 to-blue-50 p-6 rounded-lg border border-green-200">
+            <div className="bg-green-50 p-6 rounded-lg border border-green-200">
               <div className="flex items-start gap-4">
                 <div className="w-12 h-12 bg-green-500 rounded-full flex items-center justify-center flex-shrink-0">
                   <FileText className="h-6 w-6 text-white" />
@@ -170,7 +169,7 @@ function ApplicationSuccessContent() {
             <div className="flex flex-col sm:flex-row gap-3 pt-4">
               <Button
                 asChild
-                className="flex-1 bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700"
+                className="flex-1 bg-blue-500 hover:bg-blue-600"
               >
                 <Link href="/">
                   <Home className="h-4 w-4 mr-2" />
@@ -204,7 +203,7 @@ function ApplicationSuccessContent() {
 
 function ApplicationSuccessLoading() {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-green-50 via-blue-50 to-indigo-100 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-green-50 flex items-center justify-center p-4">
       <div className="w-full max-w-2xl">
         <div className="text-center mb-8">
           <div className="w-24 h-24 bg-green-500 rounded-full flex items-center justify-center mx-auto mb-4 animate-pulse">
@@ -217,8 +216,8 @@ function ApplicationSuccessLoading() {
             Loading confirmation details...
           </p>
         </div>
-        <Card className="border-0 bg-white/80 backdrop-blur-xl shadow-2xl">
-          <CardHeader className="bg-gradient-to-r from-green-500 to-blue-600 text-white rounded-t-lg">
+        <Card className="border-0 bg-white shadow-2xl">
+          <CardHeader className="bg-green-600 text-white rounded-t-lg">
             <CardTitle className="text-2xl font-semibold">
               Application Confirmation
             </CardTitle>

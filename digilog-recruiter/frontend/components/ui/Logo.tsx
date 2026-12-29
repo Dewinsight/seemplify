@@ -51,7 +51,7 @@ export const Logo = ({ size = 'md', className }: LogoProps) => {
         ) : (
           <div
             className={cn(
-              `bg-gradient-to-br ${brand.gradient} rounded-lg flex items-center justify-center shadow-lg transition-all duration-300`,
+              `${brand.gradient} rounded-lg flex items-center justify-center shadow-lg transition-all duration-300`,
               selectedSize.container
             )}
           >

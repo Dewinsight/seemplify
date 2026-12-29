@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Calendar, Clock, MapPin, Video, Phone, Users, AlertCircle, AlertTriangle, CheckCircle, RefreshCw, UserCheck, ExternalLink, X, Plus, Mail, UserPlus, Trash2, Copy, ChevronUp, ChevronDown, Loader2, MessageCircle } from 'lucide-react';
+import { Calendar, Clock, MapPin, Video, Phone, Users, AlertCircle, AlertTriangle, CheckCircle, RefreshCw, UserCheck, ExternalLink, X, Plus, Mail, UserPlus, Trash2, Copy, ChevronUp, ChevronDown, MessageCircle } from '@/components/SeemplifyIcons';
 import { InterviewQuestionSelector } from './interview-question-selector';
 import { Button } from './button';
 import { Input } from './input';
@@ -27,6 +27,7 @@ import { useUser } from '@/context/UserContext';
 import { getAllCandidates } from '@/services/candidateService';
 import { getAllJobs } from '@/services/jobService';
 import { getDefaultEmailTemplate } from '@/lib/emailTemplatePresets';
+import { BusyMark } from '@/components/BusyMark';
 
 interface InterviewSchedulerProps {
   candidateId: string;
@@ -1919,7 +1920,7 @@ export function InterviewScheduler({
                     >
                       {isVerifying ? (
                         <>
-                          <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                          <BusyMark className="mr-2 h-4 w-4" />
                           Verifying...
                         </>
                       ) : (
@@ -1939,7 +1940,7 @@ export function InterviewScheduler({
                   >
                     {isConnecting ? (
                       <>
-                        <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                        <BusyMark className="mr-2 h-4 w-4" />
                         Connecting...
                       </>
                     ) : (
@@ -1989,7 +1990,7 @@ export function InterviewScheduler({
                   >
                     {isConnecting ? (
                       <>
-                        <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                        <BusyMark className="mr-2 h-4 w-4" />
                         Connecting...
                       </>
                     ) : (
@@ -2348,7 +2349,7 @@ export function InterviewScheduler({
           >
             {isScheduling ? (
               <>
-                <Clock className="mr-2 h-4 w-4 animate-spin" />
+                <BusyMark className="mr-2 h-4 w-4" />
                 Scheduling...
               </>
             ) : (
@@ -2424,7 +2425,7 @@ export function InterviewScheduler({
                       >
                         {isConnecting ? (
                           <>
-                            <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                            <BusyMark className="mr-2 h-4 w-4" />
                             Connecting...
                           </>
                         ) : (
@@ -2476,7 +2477,7 @@ export function InterviewScheduler({
                       >
                         {isConnecting ? (
                           <>
-                            <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                            <BusyMark className="mr-2 h-4 w-4" />
                             Reconnecting...
                           </>
                         ) : (
@@ -2528,7 +2529,7 @@ export function InterviewScheduler({
                       >
                         {isConnecting ? (
                           <>
-                            <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                            <BusyMark className="mr-2 h-4 w-4" />
                             Connecting...
                           </>
                         ) : (
@@ -2958,7 +2959,7 @@ export function InterviewScheduler({
                 >
                   {isScheduling ? (
                     <>
-                      <Clock className="mr-2 h-4 w-4 animate-spin" />
+                      <BusyMark className="mr-2 h-4 w-4" />
                       Scheduling Session...
                     </>
                   ) : (
@@ -3050,7 +3051,7 @@ export function InterviewScheduler({
                     <ScrollArea className="h-[30vh] sm:h-[35vh] md:h-[40vh] p-2">
                     {loadingCandidates ? (
                       <div className="flex items-center justify-center py-4">
-                        <Loader2 className="h-6 w-6 animate-spin" />
+                        <BusyMark className="h-6 w-6" />
                       </div>
                     ) : (
                       <div className="space-y-2">

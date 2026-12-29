@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { motion } from 'framer-motion';
-import { HelpCircle, Plus, Minus } from 'lucide-react';
+import { HelpCircle, Plus, Minus } from '@/components/SeemplifyIcons';
 import * as Accordion from '@radix-ui/react-accordion';
 import ScrollReveal from '@/components/animations/ScrollReveal';
 import GlassmorphicCard from '@/components/ui/glassmorphic-card';
@@ -44,14 +44,14 @@ export const FAQSection: React.FC = () => {
       <ScrollReveal>
         <div className="text-center mb-16">
           <motion.span 
-            className="inline-flex items-center px-4 py-2 rounded-full bg-gradient-to-r from-blue-500/10 to-cyan-500/10 border border-blue-500/20 text-blue-300 text-sm font-semibold mb-6"
+            className="inline-flex items-center px-4 py-2 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-300 text-sm font-semibold mb-6"
             whileHover={{ scale: 1.05 }}
           >
             <HelpCircle className="w-4 h-4 mr-2" />
             Frequently Asked Questions
           </motion.span>
           
-          <h2 className="text-4xl md:text-5xl lg:text-6xl font-black mb-6 bg-clip-text text-transparent bg-gradient-to-r from-white via-blue-100 to-cyan-100">
+          <h2 className="text-4xl md:text-5xl lg:text-6xl font-black mb-6 text-white">
             Got Questions? We've Got Answers
           </h2>
           

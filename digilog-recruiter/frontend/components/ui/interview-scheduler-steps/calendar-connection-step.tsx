@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Calendar, CheckCircle, AlertCircle, AlertTriangle, RefreshCw, ExternalLink, Loader2 } from 'lucide-react';
+import { Calendar, CheckCircle, AlertCircle, AlertTriangle, RefreshCw, ExternalLink } from '@/components/SeemplifyIcons';
 import { Button } from '../button';
 import { Alert, AlertDescription, AlertTitle } from '../alert';
 import { Badge } from '../badge';
@@ -12,6 +12,7 @@ import { grantService } from '@/services/grantService';
 import GrantLimitWarningModal from '@/components/GrantLimitWarningModal';
 import { toast } from 'sonner';
 import { useUser } from '@/context/UserContext';
+import { BusyMark } from '@/components/BusyMark';
 
 interface CalendarConnectionStepProps {
   data: InterviewSchedulerData;
@@ -457,7 +458,7 @@ export function CalendarConnectionStep({ data, updateData, onNext }: CalendarCon
                   >
                     {isDisconnecting ? (
                       <>
-                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        <BusyMark className="h-4 w-4 mr-2" />
                         Disconnecting...
                       </>
                     ) : (
@@ -544,7 +545,7 @@ export function CalendarConnectionStep({ data, updateData, onNext }: CalendarCon
             >
               {isConnecting ? (
                 <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  <BusyMark className="h-4 w-4 mr-2" />
                   Connecting...
                 </>
               ) : (
@@ -582,7 +583,7 @@ export function CalendarConnectionStep({ data, updateData, onNext }: CalendarCon
 
       {showAuthHelper && (
         <div className="fixed right-4 lg:right-8 top-1/2 -translate-y-1/2 z-[12000] w-[400px] max-w-[calc(100vw-2rem)] rounded-2xl border border-blue-200 bg-white shadow-2xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-blue-100 bg-gradient-to-r from-[#F1ECFF] via-[#E9E2FB] to-[#F1ECFF] rounded-t-2xl">
+          <div className="px-5 py-4 border-b border-blue-100 bg-[#F1ECFF] rounded-t-2xl">
             <div className="flex items-center gap-2 text-blue-900 font-semibold">
               <ExternalLink className="h-4 w-4" />
               Authentication Guide
@@ -705,7 +706,7 @@ export function CalendarConnectionStep({ data, updateData, onNext }: CalendarCon
         >
           {isVerifying ? (
             <>
-              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              <BusyMark className="h-4 w-4 mr-2" />
               Checking...
             </>
           ) : (

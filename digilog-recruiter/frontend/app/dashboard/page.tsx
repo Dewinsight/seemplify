@@ -18,7 +18,7 @@ import {
   Bot,
   ArrowRight,
   Send,
-} from "lucide-react"
+} from "@/components/SeemplifyIcons"
 import { Skeleton } from "@/components/ui/skeleton"
 import Link from "next/link"
 import { useUser } from "@/context/UserContext"
@@ -290,7 +290,7 @@ export default function Dashboard() {
             <Button
               size="sm"
               asChild
-              className="bg-gradient-to-r from-[#754BE5] to-[#6935CF] text-white shadow-sm hover:from-[#6935CF] hover:to-[#5a2cb5]"
+              className="bg-[#754BE5] text-white shadow-sm hover:bg-[#6935CF]"
             >
               <a href="/settings/organization">
                 <LayoutGrid className="h-4 w-4 mr-2" />
@@ -315,7 +315,7 @@ export default function Dashboard() {
 
         {/* Profile Completion Alert */}
         {!profileComplete && suggestions.length > 0 && (
-          <Alert className="border-amber-300 bg-gradient-to-r from-amber-50 to-yellow-50">
+          <Alert className="border-amber-300 bg-amber-50">
             <AlertCircle className="h-4 w-4 text-amber-600" />
             <AlertDescription className="flex items-center justify-between">
               <div>

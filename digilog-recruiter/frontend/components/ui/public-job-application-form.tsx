@@ -13,21 +13,21 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Progress } from '@/components/ui/progress'
 import { Badge } from '@/components/ui/badge'
-import { 
-  Upload, 
-  File, 
-  CheckCircle, 
-  AlertCircle, 
-  Loader2, 
+import {
+  Upload,
+  File,
+  CheckCircle,
+  AlertCircle,
   X,
   User,
   Mail,
   Phone,
   FileText,
-  Send
-} from 'lucide-react'
+  Send,
+} from '@/components/SeemplifyIcons'
 import { toast } from 'sonner'
 import { apiRequest } from '@/services/apiConfig'
+import { BusyMark } from '@/components/BusyMark'
 
 const applicationFormSchema = z.object({
   firstName: z.string().min(2, {
@@ -337,7 +337,7 @@ export function PublicJobApplicationForm({
                   >
                     {isUploading ? (
                       <>
-                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        <BusyMark className="h-4 w-4 mr-2" />
                         Uploading...
                       </>
                     ) : (
@@ -580,7 +580,7 @@ export function PublicJobApplicationForm({
                 >
                   {isSubmitting ? (
                     <>
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      <BusyMark className="h-4 w-4 mr-2" />
                       Submitting...
                     </>
                   ) : (

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X, Eye, EyeOff, TestTube, Check, AlertCircle } from 'lucide-react';
+import { X, Eye, EyeOff, TestTube, Check, AlertCircle } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { apiRequest } from '@/services/apiConfig';

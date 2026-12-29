@@ -4,7 +4,7 @@ import React from "react"
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogHeader, AlertDialogTitle, AlertDialogFooter, AlertDialogCancel } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
-import { CreditCard, AlertCircle, TrendingUp, ShoppingCart, X } from "lucide-react"
+import { CreditCard, AlertCircle, TrendingUp, ShoppingCart, X } from "@/components/SeemplifyIcons"
 import { CreditError, ACTION_NAMES, ACTION_ICONS } from "@/utils/creditErrorHandler"
 import { useRouter } from "next/navigation"
 
@@ -46,12 +46,12 @@ export function CreditErrorDialog({ open, onOpenChange, error }: CreditErrorDial
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent className="max-w-lg overflow-hidden p-0">
         {/* Header Section */}
-        <div className="relative bg-gradient-to-r from-red-500 to-orange-500 px-6 py-5 text-white">
+        <div className="relative bg-red-600 px-6 py-5 text-white">
           <AlertDialogCancel className="absolute right-4 top-4 border-0 bg-white/20 hover:bg-white/30 text-white">
             <X className="h-4 w-4" />
           </AlertDialogCancel>
           <div className="flex items-start gap-3">
-            <div className="rounded-full bg-white/20 p-2 backdrop-blur-sm">
+            <div className="rounded-full bg-white/20 p-2">
               <AlertCircle className="h-6 w-6" />
             </div>
             <div className="flex-1">

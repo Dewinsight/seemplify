@@ -2,12 +2,12 @@
 
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { LucideIcon, ChevronDown } from 'lucide-react';
+import { SeemplifyIcon, ChevronDown } from '@/components/SeemplifyIcons';
 import GlassmorphicCard from '@/components/ui/glassmorphic-card';
 import ScrollReveal from '@/components/animations/ScrollReveal';
 
 interface Step {
-  icon: LucideIcon;
+  icon: SeemplifyIcon;
   title: string;
   description: string;
   details: string;
@@ -31,7 +31,7 @@ export default function ProcessStep({ step, index, layout }: ProcessStepProps) {
         <div className="relative pt-32">
           {/* Step number badge - positioned above */}
           <motion.div 
-            className={`absolute top-16 left-1/2 -translate-x-1/2 w-14 h-14 rounded-full bg-gradient-to-br ${step.color} flex items-center justify-center text-white font-bold text-xl shadow-xl border-4 border-slate-950 z-10`}
+            className={`absolute top-16 left-1/2 -translate-x-1/2 w-14 h-14 rounded-full ${step.color} flex items-center justify-center text-white font-bold text-xl shadow-xl border-4 border-slate-950 z-10`}
             initial={{ scale: 0, rotate: -180 }}
             whileInView={{ scale: 1, rotate: 0 }}
             viewport={{ once: true }}
@@ -57,7 +57,7 @@ export default function ProcessStep({ step, index, layout }: ProcessStepProps) {
             >
               {/* Icon */}
               <motion.div 
-                className={`w-16 h-16 mb-4 rounded-xl flex items-center justify-center bg-gradient-to-br ${step.color} shadow-lg`}
+                className={`w-16 h-16 mb-4 rounded-xl flex items-center justify-center ${step.color} shadow-lg`}
                 whileHover={{ 
                   scale: 1.1, 
                   rotate: [0, -5, 5, -5, 0],
@@ -123,7 +123,7 @@ export default function ProcessStep({ step, index, layout }: ProcessStepProps) {
       <div className="relative flex gap-6">
         {/* Step number badge - positioned on the left */}
         <motion.div 
-          className={`flex-shrink-0 w-16 h-16 rounded-full bg-gradient-to-br ${step.color} flex items-center justify-center text-white font-bold text-2xl shadow-xl border-4 border-slate-950 z-10`}
+          className={`flex-shrink-0 w-16 h-16 rounded-full ${step.color} flex items-center justify-center text-white font-bold text-2xl shadow-xl border-4 border-slate-950 z-10`}
           initial={{ scale: 0, rotate: -180 }}
           whileInView={{ scale: 1, rotate: 0 }}
           viewport={{ once: true }}
@@ -148,7 +148,7 @@ export default function ProcessStep({ step, index, layout }: ProcessStepProps) {
               <div className="flex items-start gap-4 mb-3">
                 {/* Icon */}
                 <motion.div 
-                  className={`flex-shrink-0 w-14 h-14 rounded-xl flex items-center justify-center bg-gradient-to-br ${step.color} shadow-lg`}
+                  className={`flex-shrink-0 w-14 h-14 rounded-xl flex items-center justify-center ${step.color} shadow-lg`}
                   whileHover={{ 
                     scale: 1.1, 
                     rotate: [0, -5, 5, -5, 0],

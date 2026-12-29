@@ -5,16 +5,16 @@ import { useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 import { cva } from "class-variance-authority"
-import { ArrowUp, ArrowDown, TrendingUp, TrendingDown, Sparkles } from "lucide-react"
+import { ArrowUp, ArrowDown, TrendingUp, TrendingDown, Lightbulb } from "@/components/SeemplifyIcons"
 
 const statCardVariants = cva(
   "relative overflow-hidden transition-all duration-300 hover:scale-[1.01] group cursor-pointer rounded-xl border bg-white dark:bg-slate-900 shadow-md hover:shadow-lg", // Stronger shadows
   {
     variants: {
       variant: {
-        default: "border-gray-300 dark:border-slate-600 hover:border-indigo-400 dark:hover:border-indigo-500 hover:shadow-indigo-200/60 dark:hover:shadow-indigo-900/50",
-        secondary: "border-indigo-300 dark:border-indigo-700 bg-indigo-50/50 dark:bg-indigo-950/30 hover:border-indigo-400 dark:hover:border-indigo-500 hover:shadow-indigo-300/60 dark:hover:shadow-indigo-900/50", 
-        accent: "border-teal-300 dark:border-teal-700 bg-teal-50/50 dark:bg-teal-950/30 hover:border-teal-400 dark:hover:border-teal-500 hover:shadow-teal-300/60 dark:hover:shadow-teal-900/50",
+        default: "border-gray-300 dark:border-slate-600 hover:border-indigo-400 dark:hover:border-indigo-500 ",
+        secondary: "border-indigo-300 dark:border-indigo-700 bg-indigo-50/50 dark:bg-indigo-950/30 hover:border-indigo-400 dark:hover:border-indigo-500 ", 
+        accent: "border-teal-300 dark:border-teal-700 bg-teal-50/50 dark:bg-teal-950/30 hover:border-teal-400 dark:hover:border-teal-500 ",
       }
     },
     defaultVariants: {
@@ -41,9 +41,9 @@ export function StatCard({ title, value, icon, trend, variant = "default", class
   const [isHovered, setIsHovered] = useState(false)
 
   const iconGradientClass = {
-    default: "from-gray-500 to-gray-600 dark:from-gray-400 dark:to-gray-500",     // Primary (60%) - Gray
-    secondary: "from-[#F1ECFF]0 to-[#6935CF] dark:from-[#9B7BEC] dark:to-[#F1ECFF]0", // Secondary (30%) - Indigo  
-    accent: "from-teal-500 to-teal-600 dark:from-teal-400 dark:to-teal-500",     // Accent (10%) - Teal
+    default: "bg-gray-500 dark:bg-gray-400",     // Primary (60%) - Gray
+    secondary: "bg-[#754BE5] dark:bg-[#9B7BEC]", // Secondary (30%) - Indigo  
+    accent: "bg-teal-500 dark:bg-teal-400",     // Accent (10%) - Teal
   }
 
   const trendConfig = {
@@ -87,7 +87,7 @@ export function StatCard({ title, value, icon, trend, variant = "default", class
           {/* Simplified Icon */}
           <div className={cn(
             "relative flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-lg transition-all duration-300",
-            "bg-gradient-to-br shadow-sm group-hover:shadow-md group-hover:scale-105",
+            "shadow-sm group-hover:shadow-md group-hover:scale-105",
             iconGradientClass[variant]
           )}>
             <div className="text-white">{icon}</div>
@@ -137,7 +137,7 @@ export function StatCard({ title, value, icon, trend, variant = "default", class
         {/* Simplified Bottom Accent */}
         <div className={cn(
           "absolute bottom-0 left-0 h-1 transition-all duration-300",
-          `bg-gradient-to-r ${iconGradientClass[variant]}`,
+          `${iconGradientClass[variant]}`,
           isHovered ? "w-full" : "w-12"
         )}></div>
       </CardContent>

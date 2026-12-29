@@ -8,21 +8,21 @@ import { ScrollArea } from './scroll-area';
 import { Skeleton } from './skeleton';
 import { Alert, AlertDescription } from './alert';
 import { Progress } from './progress';
-import { 
-  Mic, 
-  MicOff, 
-  RefreshCw, 
-  Download, 
-  Clock, 
-  Users, 
+import {
+  Mic,
+  MicOff,
+  RefreshCw,
+  Download,
+  Clock,
+  Users,
   FileText,
-  Loader2,
   CheckCircle,
   AlertCircle,
-  Radio
-} from 'lucide-react';
+  Radio,
+} from '@/components/SeemplifyIcons';
 import interviewService from '@/services/interviewService';
 import { toast } from 'sonner';
+import { BusyMark } from '@/components/BusyMark';
 
 interface RealtimeTranscriptProps {
   interviewId: string;
@@ -200,7 +200,7 @@ export function RealtimeTranscript({
       case 'recording':
         return <Mic className="h-4 w-4 text-red-500 animate-pulse" />;
       case 'processing':
-        return <Loader2 className="h-4 w-4 animate-spin" />;
+        return <BusyMark className="h-4 w-4" />;
       case 'completed':
         return <CheckCircle className="h-4 w-4 text-green-500" />;
       case 'failed':
@@ -338,7 +338,7 @@ export function RealtimeTranscript({
               )}
               {notetakerStatus === 'processing' && (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <BusyMark className="h-4 w-4" />
                   Processing transcript...
                 </>
               )}
@@ -376,7 +376,7 @@ export function RealtimeTranscript({
               ))}
               {isPolling && !isTranscriptReady && (
                 <div className="flex items-center gap-2 text-muted-foreground text-sm italic">
-                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <BusyMark className="h-3 w-3" />
                   Waiting for more content...
                 </div>
               )}

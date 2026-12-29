@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
-import { Upload, FileText, Check, Loader2, X } from "lucide-react"
+import { Upload, FileText, Check, X } from "@/components/SeemplifyIcons"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
@@ -20,6 +20,7 @@ import { Progress } from "@/components/ui/progress"
 import { uploadCV, createCandidateManually, CandidateData } from "@/services/candidateService" // Import the service
 import { useCreditError } from "@/hooks/useCreditError"
 import { CreditErrorDialog } from "@/components/ui/credit-error-dialog"
+import { BusyMark } from "@/components/BusyMark"
 
 const MAX_FILE_SIZE = 5000000 // 5MB
 const ACCEPTED_FILE_TYPES = [
@@ -357,7 +358,7 @@ export default function UploadCVPage() {
 
                         {isProcessing && (
                           <div className="mt-4 flex items-center gap-2">
-                            <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                            <BusyMark className="h-4 w-4 text-primary" />
                             <p className="text-sm">Processing CV and extracting information...</p>
                           </div>
                         )}
@@ -629,7 +630,7 @@ export default function UploadCVPage() {
                     <Button type="submit" disabled={isSubmitting}>
                       {isSubmitting ? (
                         <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          <BusyMark className="mr-2 h-4 w-4" />
                           {createdCandidateId ? "Updating..." : "Creating..."}
                         </>
                       ) : (

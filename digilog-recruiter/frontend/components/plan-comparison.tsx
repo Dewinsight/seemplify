@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Check, HelpCircle, Zap } from "lucide-react"
+import { Check, HelpCircle, Zap } from "@/components/SeemplifyIcons"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"

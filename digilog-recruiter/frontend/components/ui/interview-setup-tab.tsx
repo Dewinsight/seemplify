@@ -14,22 +14,21 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { 
-  Calendar, 
-  Users, 
-  Clock, 
-  Video, 
-  CheckCircle, 
+import {
+  Calendar,
+  Users,
+  Video,
+  CheckCircle,
   ArrowLeft,
-  Sparkles,
-  Loader2,
   AlertCircle,
   Check,
   ChevronsUpDown,
   MapPin,
   Briefcase,
-  Target
-} from 'lucide-react'
+  Target,
+  Lightbulb,
+} from '@/components/SeemplifyIcons'
+import { BusyMark } from '@/components/BusyMark'
 
 interface InterviewSetupTabProps {
   jobId: string
@@ -177,7 +176,7 @@ export function InterviewSetupTab({
         
         {/* Single Interview Card */}
         <Card 
-          className="transition-all duration-300 border-2 border-blue-200 bg-gradient-to-br from-[#F1ECFF] via-[#E9E2FB] to-[#F1ECFF] dark:from-[#1E0059]/20 dark:to-[#1E0059]/20 overflow-hidden relative"
+          className="transition-all duration-300 border-2 border-blue-200 bg-[#F1ECFF] dark:bg-[#1E0059]/20 overflow-hidden relative"
         >
           {/* Decorative element - hide on mobile */}
           <div className="hidden sm:block absolute top-0 right-0 w-32 h-32 bg-blue-500/10 rounded-full -mr-16 -mt-16"></div>
@@ -186,7 +185,7 @@ export function InterviewSetupTab({
             <div className="space-y-4 sm:space-y-5 lg:space-y-6">
               {/* Icon and Title */}
               <div className="flex items-start gap-3 sm:gap-4">
-                <div className="p-3 sm:p-4 bg-gradient-to-br from-[#754BE5] to-[#6935CF] rounded-2xl shadow-lg">
+                <div className="p-3 sm:p-4 bg-[#754BE5] rounded-2xl shadow-lg">
                   <Calendar className="h-6 w-6 sm:h-7 sm:w-7 lg:h-8 lg:w-8 text-white" />
                 </div>
                 <div className="flex-1">
@@ -209,7 +208,7 @@ export function InterviewSetupTab({
                   </Label>
                   {loadingCandidates ? (
                     <div className="flex items-center gap-2 text-xs sm:text-sm text-muted-foreground">
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <BusyMark className="h-4 w-4" />
                       Loading candidates...
                     </div>
                   ) : candidates.length === 0 ? (
@@ -485,7 +484,7 @@ export function InterviewSetupTab({
                   </Label>
                   {loadingStages ? (
                     <div className="flex items-center gap-2 text-xs sm:text-sm text-muted-foreground">
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <BusyMark className="h-4 w-4" />
                       Loading stages...
                     </div>
                   ) : stages.length === 0 ? (
@@ -530,7 +529,7 @@ export function InterviewSetupTab({
               {/* CTA */}
               <div className="pt-3 sm:pt-4">
                 <Button 
-                  className="w-full h-12 sm:h-11 lg:h-10 bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#5a2cb5] text-white shadow-lg text-sm sm:text-base"
+                  className="w-full h-12 sm:h-11 lg:h-10 bg-[#754BE5] hover:bg-[#6935CF] text-white shadow-lg text-sm sm:text-base"
                   disabled={!canStartSingle}
                   onClick={() => setSchedulerMode('single')}
                 >
@@ -553,7 +552,7 @@ export function InterviewSetupTab({
 
         {/* Multi-Candidate Interview Card */}
         <Card 
-          className="transition-all duration-300 border-2 border-orange-200 bg-gradient-to-br from-orange-50 via-amber-50 to-orange-50 dark:from-orange-950/20 dark:to-amber-950/20 overflow-hidden relative"
+          className="transition-all duration-300 border-2 border-orange-200 bg-orange-50 dark:bg-orange-950/20 overflow-hidden relative"
         >
           {/* Decorative element - hide on mobile */}
           <div className="hidden sm:block absolute top-0 right-0 w-32 h-32 bg-orange-500/10 rounded-full -mr-16 -mt-16"></div>
@@ -561,9 +560,9 @@ export function InterviewSetupTab({
           {/* Badge */}
           <Badge 
             variant="secondary" 
-            className="absolute top-2 right-2 sm:top-4 sm:right-4 bg-gradient-to-r from-orange-500 to-amber-500 text-white border-0 shadow-md z-10 text-xs"
+            className="absolute top-2 right-2 sm:top-4 sm:right-4 bg-orange-600 text-white border-0 shadow-md z-10 text-xs"
           >
-            <Sparkles className="h-3 w-3 mr-1" />
+            <Lightbulb className="h-3 w-3 mr-1" />
             Efficient
           </Badge>
           
@@ -571,7 +570,7 @@ export function InterviewSetupTab({
             <div className="space-y-4 sm:space-y-5 lg:space-y-6">
               {/* Icon and Title */}
               <div className="flex items-start gap-3 sm:gap-4">
-                <div className="p-3 sm:p-4 bg-gradient-to-br from-orange-500 to-amber-600 rounded-2xl shadow-lg">
+                <div className="p-3 sm:p-4 bg-orange-500 rounded-2xl shadow-lg">
                   <Users className="h-6 w-6 sm:h-7 sm:w-7 lg:h-8 lg:w-8 text-white" />
                 </div>
                 <div className="flex-1">
@@ -593,7 +592,7 @@ export function InterviewSetupTab({
                   </Label>
                   {loadingStages ? (
                     <div className="flex items-center gap-2 text-xs sm:text-sm text-muted-foreground">
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <BusyMark className="h-4 w-4" />
                       Loading stages...
                     </div>
                   ) : stages.length === 0 ? (
@@ -644,7 +643,7 @@ export function InterviewSetupTab({
               {/* CTA */}
               <div className="pt-3 sm:pt-4">
                 <Button 
-                  className="w-full h-12 sm:h-11 lg:h-10 bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-700 hover:to-amber-700 text-white shadow-lg text-sm sm:text-base"
+                  className="w-full h-12 sm:h-11 lg:h-10 bg-orange-600 hover:bg-orange-700 text-white shadow-lg text-sm sm:text-base"
                   disabled={!canStartMulti}
                   onClick={() => setSchedulerMode('multi')}
                 >

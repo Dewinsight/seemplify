@@ -1,13 +1,14 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { BarChart3, Clock, Database, Loader2, RefreshCw, TrendingUp, Zap } from "lucide-react"
+import { BarChart3, Clock, Database, RefreshCw, TrendingUp, Zap } from "@/components/SeemplifyIcons"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
 import { toast } from "@/components/ui/use-toast"
+import { BusyMark } from "@/components/BusyMark"
 
 interface CacheStats {
   hitRate: number
@@ -66,7 +67,7 @@ export function GPTCacheMonitor() {
 
   if (loading) {
     return (
-      <Card className="border-0 bg-white/60 shadow-lg backdrop-blur-xl">
+      <Card className="border-0 bg-white shadow-lg">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <BarChart3 className="h-5 w-5" />
@@ -75,7 +76,7 @@ export function GPTCacheMonitor() {
         </CardHeader>
         <CardContent>
           <div className="flex items-center justify-center py-8">
-            <Loader2 className="h-6 w-6 animate-spin text-primary" />
+            <BusyMark className="h-6 w-6 text-primary" />
           </div>
         </CardContent>
       </Card>
@@ -83,8 +84,8 @@ export function GPTCacheMonitor() {
   }
 
   return (
-    <Card className="border-0 bg-white/60 shadow-lg backdrop-blur-xl">
-      <CardHeader className="rounded-t-lg bg-gradient-to-r from-[#754BE5] to-[#6935CF] text-white">
+    <Card className="border-0 bg-white shadow-lg">
+      <CardHeader className="rounded-t-lg bg-[#754BE5] text-white">
         <CardTitle className="flex items-center justify-between text-xl font-semibold">
           <div className="flex items-center gap-2">
             <BarChart3 className="h-5 w-5" />
@@ -98,7 +99,7 @@ export function GPTCacheMonitor() {
             className="border-white/30 bg-white/20 text-white hover:bg-white/30"
           >
             {refreshing ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <BusyMark className="h-4 w-4" />
             ) : (
               <RefreshCw className="h-4 w-4" />
             )}
@@ -221,7 +222,7 @@ export function GPTCacheMonitor() {
               </div>
             </div>
 
-            <div className="rounded-lg border bg-gradient-to-r from-gray-50 to-gray-100 p-4">
+            <div className="rounded-lg border bg-gray-50 p-4">
               <h3 className="mb-3 text-sm font-semibold">Performance Targets</h3>
               <div className="grid grid-cols-1 gap-3 text-sm md:grid-cols-3">
                 <div className="flex items-center gap-2">

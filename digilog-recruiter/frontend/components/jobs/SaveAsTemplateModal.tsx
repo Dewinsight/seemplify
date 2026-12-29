@@ -7,9 +7,10 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Loader2, CheckCircle, AlertCircle } from 'lucide-react';
+import { CheckCircle, AlertCircle } from '@/components/SeemplifyIcons';
 import { saveJobStagesAsTemplate } from '@/services/stageTemplateService';
 import { toast } from 'sonner';
+import { BusyMark } from '@/components/BusyMark';
 
 interface SaveAsTemplateModalProps {
   isOpen: boolean;
@@ -171,7 +172,7 @@ export function SaveAsTemplateModal({
             >
               {loading ? (
                 <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  <BusyMark className="mr-2 h-4 w-4" />
                   Saving...
                 </>
               ) : (

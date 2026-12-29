@@ -94,13 +94,13 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	background: linear-gradient(to right, #f1f5f9, #f8fafc); /* slate-100 to slate-50 - more pronounced */
+	background: #f1f5f9; /* slate-100 to slate-50 - more pronounced */
 }
 
 /* Dark theme support for chart header */
 :root.dark .metro-chart-header {
 	border-bottom: 1px solid rgb(71,85,105); /* slate-500 */
-	background: linear-gradient(to right, rgb(51,65,85), rgb(30,41,59)); /* slate-600 to slate-800 */
+	background: rgb(51,65,85); /* slate-600 to slate-800 */
 }
 
 /* Enhanced dark theme card styling */

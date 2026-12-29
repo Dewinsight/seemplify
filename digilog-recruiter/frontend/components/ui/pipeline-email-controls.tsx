@@ -18,8 +18,9 @@ import {
   Search,
   Send,
   Users,
-} from 'lucide-react'
+} from '@/components/SeemplifyIcons'
 import candidateEmailService, { CandidateEmailData } from '@/services/candidateEmailService'
+import { BusyMark } from '@/components/BusyMark'
 
 interface PipelineCandidate {
   _id: string
@@ -221,7 +222,7 @@ export function PipelineEmailControls({
 
   return (
     <>
-      <Card className="border border-orange-200/70 bg-gradient-to-r from-orange-50 via-red-50 to-rose-50 shadow-sm dark:border-orange-800/40 dark:from-orange-950/50 dark:via-red-950/40 dark:to-rose-950/40">
+      <Card className="border border-orange-200/70 bg-orange-50 shadow-sm dark:border-orange-800/40 dark:bg-orange-950/50">
         <CardContent className="p-4 sm:p-6">
           <div className="space-y-5">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -308,7 +309,7 @@ export function PipelineEmailControls({
                 type="button"
                 onClick={() => openBulkDialog('all')}
                 disabled={filteredCandidates.length === 0}
-                className="justify-start bg-gradient-to-r from-orange-600 to-red-600 text-white hover:from-orange-700 hover:to-red-700"
+                className="justify-start bg-orange-600 text-white hover:bg-orange-700"
               >
                 <Send className="h-4 w-4 mr-2" />
                 Reject All In Scope ({filteredCandidates.length})
@@ -490,11 +491,11 @@ export function PipelineEmailControls({
             <Button
               onClick={sendBulkEmails}
               disabled={sending || selectedCandidates.length === 0}
-              className="bg-gradient-to-r from-orange-600 to-red-600 hover:from-orange-700 hover:to-red-700 text-white"
+              className="bg-orange-600 hover:bg-orange-700 text-white"
             >
               {sending ? (
                 <>
-                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                  <BusyMark className="h-4 w-4 mr-2 text-primary" />
                   Sending {selectedCandidates.length} email{selectedCandidates.length !== 1 ? 's' : ''}...
                 </>
               ) : (

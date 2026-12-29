@@ -1,4 +1,4 @@
-import { CheckCircle, Circle } from "lucide-react"
+import { CheckCircle, Circle } from "@/components/SeemplifyIcons"
 
 interface Stage {
   name: string

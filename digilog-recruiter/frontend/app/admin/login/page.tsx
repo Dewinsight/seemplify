@@ -8,9 +8,10 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Shield, Lock, Mail, AlertCircle, Check } from 'lucide-react';
+import { Shield, Lock, Mail, AlertCircle, Check } from '@/components/SeemplifyIcons';
 import { apiRequest } from '@/services/apiConfig';
 import { useAdmin } from '@/context/AdminContext';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -74,13 +75,12 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900">
-      <div className="absolute inset-0 bg-[url('/grid.svg')] bg-center [mask-image:linear-gradient(180deg,white,rgba(255,255,255,0))]" />
+    <div className="min-h-screen flex items-center justify-center bg-gray-900">
       
-      <Card className="w-full max-w-md mx-4 relative z-10 border-gray-700 bg-gray-800/50 backdrop-blur-xl">
+      <Card className="w-full max-w-md mx-4 relative z-10 border-gray-700 bg-gray-800/50">
         <CardHeader className="space-y-1">
           <div className="flex items-center justify-center mb-4">
-            <div className="p-3 bg-gradient-to-br from-[#754BE5] to-[#6935CF] rounded-full">
+            <div className="p-3 bg-[#754BE5] rounded-full">
               <Shield className="h-8 w-8 text-white" />
             </div>
           </div>
@@ -145,11 +145,11 @@ export default function AdminLoginPage() {
             <Button
               type="submit"
               disabled={loading}
-              className="w-full bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#5a2cb5] text-white font-semibold"
+              className="w-full bg-[#754BE5] hover:bg-[#6935CF] text-white font-semibold"
             >
               {loading ? (
                 <div className="flex items-center space-x-2">
-                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  <BusyMark className="w-4 h-4 text-white" />
                   <span>Signing in...</span>
                 </div>
               ) : (

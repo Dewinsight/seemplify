@@ -197,12 +197,12 @@
   }
   
   /* Icon size adjustments */
-  .lucide {
+  .seemplify-icon {
     width: 1rem !important;
     height: 1rem !important;
   }
   
-  .lucide-lg {
+  .seemplify-icon-lg {
     width: 1.25rem !important;
     height: 1.25rem !important;
   }

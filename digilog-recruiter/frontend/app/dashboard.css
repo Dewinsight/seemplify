@@ -1,11 +1,8 @@
 /* Gradient text effects */
 .gradient-text {
-  background: linear-gradient(135deg, hsl(var(--primary)), #a855f7, #ec4899);
+  color: hsl(var(--primary));
   background-size: 300% 300%;
   animation: gradient-shift 8s ease infinite;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
   font-weight: 700;
 }
 
@@ -15,47 +12,35 @@
 }
 
 .gradient-text-blue {
-  background: linear-gradient(135deg, #754BE5, #6935CF, #5a2bb8);
+  color: #754BE5;
   background-size: 300% 300%;
   animation: gradient-shift 6s ease infinite;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+  }
 
 .gradient-text-purple {
-  background: linear-gradient(135deg, #8b5cf6, #7c3aed, #6d28d9);
+  color: #8b5cf6;
   background-size: 300% 300%;
   animation: gradient-shift 7s ease infinite;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+  }
 
 .gradient-text-green {
-  background: linear-gradient(135deg, #10b981, #059669, #047857);
+  color: #10b981;
   background-size: 300% 300%;
   animation: gradient-shift 5s ease infinite;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+  }
 
 .gradient-text-amber {
-  background: linear-gradient(135deg, #f59e0b, #d97706, #b45309);
+  color: #f59e0b;
   background-size: 300% 300%;
   animation: gradient-shift 6s ease infinite;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+  }
 
 /* Card effects */
 .gradient-border {
   position: relative;
   border-radius: var(--radius);
   padding: 2px;
-  background: linear-gradient(45deg, #754BE5, #8b5cf6, #ec4899, #f59e0b);
+  background: #754BE5;
   background-size: 400% 400%;
   animation: gradient-border-rotate 8s ease infinite;
   transition: all 0.3s ease;
@@ -89,7 +74,7 @@
 
 /* Badge styles */
 .gradient-badge-blue {
-  background: linear-gradient(135deg, #754BE5, #6935CF);
+  background: #754BE5;
   color: white;
   border: none;
   box-shadow: 0 4px 15px rgba(117, 75, 229, 0.4);
@@ -102,7 +87,7 @@
 }
 
 .gradient-badge-purple {
-  background: linear-gradient(135deg, #8b5cf6, #7c3aed);
+  background: #7c3aed;
   color: white;
   border: none;
   box-shadow: 0 4px 15px rgba(139, 92, 246, 0.4);
@@ -115,7 +100,7 @@
 }
 
 .gradient-badge-green {
-  background: linear-gradient(135deg, #10b981, #059669);
+  background: #059669;
   color: white;
   border: none;
   box-shadow: 0 4px 15px rgba(16, 185, 129, 0.4);
@@ -129,7 +114,7 @@
 
 /* Progress bars */
 .gradient-progress-green {
-  background: linear-gradient(90deg, #10b981, #059669);
+  background: #10b981;
   box-shadow: 0 0 20px rgba(16, 185, 129, 0.5);
   position: relative;
   overflow: hidden;
@@ -152,7 +137,7 @@
 }
 
 .gradient-progress-blue {
-  background: linear-gradient(90deg, #754BE5, #6935CF);
+  background: #754BE5;
   box-shadow: 0 0 20px rgba(117, 75, 229, 0.5);
   position: relative;
   overflow: hidden;
@@ -170,7 +155,7 @@
 }
 
 .gradient-progress-purple {
-  background: linear-gradient(90deg, #8b5cf6, #7c3aed);
+  background: #8b5cf6;
   box-shadow: 0 0 20px rgba(139, 92, 246, 0.5);
   position: relative;
   overflow: hidden;
@@ -188,7 +173,7 @@
 }
 
 .gradient-progress-amber {
-  background: linear-gradient(90deg, #f59e0b, #d97706);
+  background: #f59e0b;
   box-shadow: 0 0 20px rgba(245, 158, 11, 0.5);
   position: relative;
   overflow: hidden;
@@ -218,7 +203,7 @@
 }
 
 .fade-in {
-  animation: fadeInUp 0.8s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  animation: fadeInUp 0.8s var(--suite-ease) forwards;
 }
 
 .delay-1 { animation-delay: 0.1s; }
@@ -252,7 +237,7 @@
 }
 
 .hover-scale {
-  transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: all 0.3s var(--suite-ease);
 }
 
 .hover-scale:hover {
@@ -261,7 +246,7 @@
 }
 
 .hover-scale-icon {
-  transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: all 0.3s var(--suite-ease);
 }
 
 .hover-scale-icon:hover {
@@ -269,7 +254,7 @@
 }
 
 .hover-rotate {
-  transition: all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: all 0.4s var(--suite-ease);
 }
 
 .hover-rotate:hover {
@@ -402,7 +387,7 @@
 
 /* New: Morphing background patterns */
 .morphing-bg {
-  background: linear-gradient(-45deg, #ee7752, #e73c7e, #23a6d5, #23d5ab);
+  background: #ee7752;
   background-size: 400% 400%;
   animation: gradient-morph 15s ease infinite;
 }

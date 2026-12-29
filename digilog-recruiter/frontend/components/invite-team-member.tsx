@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/hooks/use-toast"
-import { PlusCircle, Send, Copy, Check } from "lucide-react"
+import { PlusCircle, Send, Copy, Check } from "@/components/SeemplifyIcons"
 
 export function InviteTeamMember() {
   const { toast } = useToast()

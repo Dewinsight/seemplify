@@ -1,6 +1,7 @@
 import { cn } from "@/lib/utils"
-import { Loader2, Users, Briefcase, Settings, Upload } from "lucide-react"
+import { Users, Briefcase, Settings, Upload } from "@/components/SeemplifyIcons"
 import { Skeleton } from "./skeleton"
+import { BusyMark } from "@/components/BusyMark"
 
 // Basic spinner component
 export function Spinner({ className, size = "default" }: { 
@@ -14,7 +15,7 @@ export function Spinner({ className, size = "default" }: {
   }
   
   return (
-    <Loader2 className={cn("animate-spin", sizeClasses[size], className)} />
+    <BusyMark className={cn("", sizeClasses[size], className)} />
   )
 }
 
@@ -58,21 +59,21 @@ export function PageLoader({
       case "jobs": return <Briefcase className="h-12 w-12 text-blue-500 dark:text-blue-400" />
       case "settings": return <Settings className="h-12 w-12 text-blue-500 dark:text-blue-400" />
       case "upload": return <Upload className="h-12 w-12 text-blue-500 dark:text-blue-400" />
-      default: return <Loader2 className="h-12 w-12 text-blue-500 dark:text-blue-400 animate-spin" />
+      default: return <BusyMark className="h-12 w-12 text-blue-500 dark:text-blue-400" />
     }
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 via-white to-[#F1ECFF]/30 dark:from-gray-950 dark:via-gray-900 dark:to-[#1E0059]/30 flex items-center justify-center">
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 flex items-center justify-center">
       <div className="text-center">
-        <div className="w-24 h-24 rounded-full bg-gradient-to-br from-[#E9E2FB] to-[#D9CCF8] dark:from-[#2E1568]/30 dark:to-purple-900/30 flex items-center justify-center mx-auto mb-6 shadow-lg">
+        <div className="w-24 h-24 rounded-full bg-[#E9E2FB] dark:bg-[#2E1568]/30 flex items-center justify-center mx-auto mb-6 shadow-lg">
           {getIcon()}
         </div>
         <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100 mb-2">{message}</h2>
         <p className="text-gray-600 dark:text-gray-400">Please wait while we load your content</p>
         <div className="mt-4">
           <div className="w-48 h-1 bg-gray-200 dark:bg-gray-700 rounded-full mx-auto overflow-hidden">
-            <div className="h-full bg-gradient-to-r from-[#754BE5] to-[#6935CF] rounded-full animate-pulse"></div>
+            <div className="h-full bg-[#754BE5] rounded-full animate-pulse"></div>
           </div>
         </div>
       </div>
@@ -213,7 +214,7 @@ export function LoadingOverlay({
     <div className="relative">
       {children}
       {isLoading && (
-        <div className="absolute inset-0 bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm flex items-center justify-center z-10 rounded-lg">
+        <div className="absolute inset-0 bg-white dark:bg-gray-900 flex items-center justify-center z-10 rounded-lg">
           <div className="text-center">
             <Spinner size="lg" className="mb-2" />
             <p className="text-sm text-gray-600 dark:text-gray-400">{message}</p>
@@ -254,7 +255,7 @@ export function EmptyState({
 }) {
   return (
     <div className="text-center py-12">
-      <div className="w-16 h-16 rounded-full bg-gradient-to-br from-[#E9E2FB] to-[#D9CCF8] dark:from-[#2E1568]/30 dark:to-purple-900/30 flex items-center justify-center mx-auto mb-4">
+      <div className="w-16 h-16 rounded-full bg-[#E9E2FB] dark:bg-[#2E1568]/30 flex items-center justify-center mx-auto mb-4">
         <Icon className="h-8 w-8 text-blue-500 dark:text-blue-400" />
       </div>
       <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">

@@ -23,26 +23,26 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
-import { 
-  Plus, 
-  Trash2, 
-  Edit, 
-  Star, 
-  Type, 
-  List, 
-  CheckSquare, 
+import {
+  Plus,
+  Trash2,
+  Edit,
+  Star,
+  Type,
+  List,
+  CheckSquare,
   Hash,
   FileText,
   X,
   Save,
-  Loader2
-} from 'lucide-react';
+} from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import feedbackFormService, { 
   CustomField, 
   CustomFieldOption,
   CreateCustomFieldRequest 
 } from '@/services/feedbackFormService';
+import { BusyMark } from '@/components/BusyMark';
 
 interface CustomFieldBuilderProps {
   onFieldCreated?: (field: CustomField) => void;
@@ -246,7 +246,7 @@ export function CustomFieldBuilder({
   if (loading) {
     return (
       <div className="flex items-center justify-center p-8">
-        <Loader2 className="h-6 w-6 animate-spin" />
+        <BusyMark className="h-6 w-6" />
       </div>
     );
   }
@@ -533,7 +533,7 @@ export function CustomFieldBuilder({
             <Button onClick={handleSaveField} disabled={saving}>
               {saving ? (
                 <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  <BusyMark className="h-4 w-4 mr-2" />
                   Saving...
                 </>
               ) : (

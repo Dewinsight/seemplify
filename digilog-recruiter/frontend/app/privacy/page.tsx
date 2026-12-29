@@ -2,17 +2,17 @@
 
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { ChevronLeft, Lock, Shield, FileCheck, AlertCircle } from 'lucide-react';
+import { ChevronLeft, Lock, Shield, FileCheck, AlertCircle } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 
 export default function PrivacyPolicy() {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800 text-white">
+    <div className="min-h-screen bg-slate-900 text-white">
       {/* Header */}
       <header className="container mx-auto px-4 py-6">
         <div className="flex justify-between items-center">
           <Link href="/" className="flex items-center group">
-            <div className="w-8 h-8 bg-gradient-to-br from-blue-400 to-purple-500 rounded-lg flex items-center justify-center shadow-lg group-hover:shadow-blue-500/20 transition-all duration-300">
+            <div className="w-8 h-8 bg-blue-400 rounded-lg flex items-center justify-center shadow-lg transition-all duration-300">
               <span className="font-extrabold text-white text-xs">AI</span>
             </div>
             <span className="ml-3 text-lg font-bold text-white">AI in Nigeria</span>

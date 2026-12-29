@@ -6,13 +6,13 @@ import { Badge } from '@/components/ui/badge'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { 
-  Calendar, 
-  Clock, 
-  Star, 
-  Phone, 
-  Mail, 
-  MapPin, 
+import {
+  Calendar,
+  Clock,
+  Star,
+  Phone,
+  Mail,
+  MapPin,
   TrendingUp,
   AlertTriangle,
   CheckCircle,
@@ -23,10 +23,11 @@ import {
   ArrowRight,
   Eye,
   X,
-  XCircle
-} from 'lucide-react'
+  XCircle,
+} from '@/components/SeemplifyIcons'
 import { cn } from '@/lib/utils'
 import { CandidateRejectionButton } from '@/components/ui/candidate-rejection-email-controls'
+import { BusyMark } from '@/components/BusyMark'
 
 interface EnhancedCandidateCardProps {
   candidate: {
@@ -86,21 +87,21 @@ const getPriorityConfig = (priority: string) => {
     case 'high':
       return {
         borderClass: 'border-l-red-500',
-        bgClass: 'bg-gradient-to-r from-red-50 via-white to-white dark:from-red-950/30 dark:via-slate-800 dark:to-slate-800',
+        bgClass: 'bg-red-50 dark:bg-red-950/30',
         badgeClass: 'bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-300',
         icon: <AlertTriangle className="h-3 w-3" />
       }
     case 'medium':
       return {
         borderClass: 'border-l-yellow-500',
-        bgClass: 'bg-gradient-to-r from-yellow-50 via-white to-white dark:from-yellow-950/30 dark:via-slate-800 dark:to-slate-800',
+        bgClass: 'bg-yellow-50 dark:bg-yellow-950/30',
         badgeClass: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/50 dark:text-yellow-300',
         icon: <Timer className="h-3 w-3" />
       }
     case 'low':
       return {
         borderClass: 'border-l-green-500',
-        bgClass: 'bg-gradient-to-r from-green-50 via-white to-white dark:from-green-950/30 dark:via-slate-800 dark:to-slate-800',
+        bgClass: 'bg-green-50 dark:bg-green-950/30',
         badgeClass: 'bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300',
         icon: <CheckCircle className="h-3 w-3" />
       }
@@ -161,9 +162,9 @@ export function EnhancedCandidateCard({
       className={cn(
         "cursor-pointer transition-all duration-300 group relative border-l-4 transform-gpu",
         isRejected 
-          ? "bg-red-50/60 dark:bg-red-950/20 border-l-red-400 border-red-200 dark:border-red-700 opacity-80 hover:shadow-md hover:shadow-red-500/10"
+          ? "bg-red-50/60 dark:bg-red-950/20 border-l-red-400 border-red-200 dark:border-red-700 opacity-80 hover:shadow-md "
           : isKeepInView
-            ? "bg-amber-50/70 dark:bg-amber-950/20 border-l-amber-400 border-amber-200 dark:border-amber-700 hover:shadow-md hover:shadow-amber-500/10"
+            ? "bg-amber-50/70 dark:bg-amber-950/20 border-l-amber-400 border-amber-200 dark:border-amber-700 hover:shadow-md "
           : "hover:shadow-xl hover:scale-[1.02] " + priorityConfig.borderClass + " " + priorityConfig.bgClass,
         isMoving && "opacity-50 scale-95"
       )}
@@ -173,14 +174,14 @@ export function EnhancedCandidateCard({
         {/* Rejected Status Indicator */}
         {isRejected && (
           <div className="absolute top-2 right-2 z-10">
-            <div className="bg-red-500/20 backdrop-blur-sm rounded-full p-1.5 border border-red-300 dark:border-red-600">
+            <div className="bg-red-500/20 rounded-full p-1.5 border border-red-300 dark:border-red-600">
               <X className="h-3 w-3 text-red-600 dark:text-red-400" />
             </div>
           </div>
         )}
         {isKeepInView && !isRejected && (
           <div className="absolute top-2 right-2 z-10">
-            <div className="bg-amber-500/20 backdrop-blur-sm rounded-full p-1.5 border border-amber-300 dark:border-amber-600">
+            <div className="bg-amber-500/20 rounded-full p-1.5 border border-amber-300 dark:border-amber-600">
               <Eye className="h-3 w-3 text-amber-700 dark:text-amber-300" />
             </div>
           </div>
@@ -191,7 +192,7 @@ export function EnhancedCandidateCard({
             <div className="relative">
               <Avatar className="h-12 w-12 ring-2 ring-white shadow-md dark:ring-slate-700">
                 <AvatarImage src={candidate.avatar} alt={`${candidate.firstName} ${candidate.lastName}`} />
-                <AvatarFallback className="bg-gradient-to-br from-[#754BE5] to-[#6935CF] text-white font-semibold">
+                <AvatarFallback className="bg-[#754BE5] text-white font-semibold">
                   {getInitials(candidate)}
                 </AvatarFallback>
               </Avatar>
@@ -518,7 +519,7 @@ export function EnhancedCandidateCard({
         {isMoving && (
           <div className="absolute inset-0 bg-white/80 dark:bg-slate-800/80 rounded-lg flex items-center justify-center">
             <div className="flex flex-col items-center space-y-2">
-              <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600"></div>
+              <BusyMark className="h-6 w-6 text-primary" />
               <span className="text-xs text-muted-foreground">Moving...</span>
             </div>
           </div>

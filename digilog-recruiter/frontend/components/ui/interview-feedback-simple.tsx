@@ -8,9 +8,9 @@ import { Alert, AlertDescription } from './alert';
 import { Avatar, AvatarFallback } from './avatar';
 import { Progress } from './progress';
 import { Separator } from './separator';
-import { 
-  MessageSquare, 
-  User, 
+import {
+  MessageSquare,
+  User,
   Globe,
   Star,
   RefreshCw,
@@ -18,7 +18,6 @@ import {
   Calendar,
   Clock,
   Mail,
-  Loader2,
   TrendingUp,
   BarChart3,
   Target,
@@ -31,9 +30,9 @@ import {
   Zap,
   PieChart,
   Activity,
-  Sparkles,
-  FileDown
-} from 'lucide-react';
+  FileDown,
+  Lightbulb,
+} from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { apiRequest } from '@/services/apiConfig';
 import { 
@@ -45,6 +44,7 @@ import {
   ScoreBreakdown
 } from '@/utils/interview-scoring-utils';
 import pdfService, { PDFReportData } from '@/services/pdfService';
+import { BusyMark } from '@/components/BusyMark';
 
 interface Question {
   _id: string;
@@ -544,7 +544,7 @@ export function InterviewFeedbackSimple({ interviewId }: InterviewFeedbackProps)
   if (loading) {
     return (
       <div className="flex items-center justify-center py-8">
-        <Loader2 className="h-6 w-6 animate-spin mr-2" />
+        <BusyMark className="h-6 w-6 mr-2" />
         Loading feedback...
       </div>
     );
@@ -582,7 +582,7 @@ export function InterviewFeedbackSimple({ interviewId }: InterviewFeedbackProps)
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         <div>
           <div className="flex items-center gap-3 mb-2">
-            <div className="p-2 bg-gradient-to-r from-[#754BE5] to-[#6935CF] rounded-lg">
+            <div className="p-2 bg-[#754BE5] rounded-lg">
               <BarChart3 className="h-6 w-6 text-white" />
             </div>
             <div>
@@ -630,7 +630,7 @@ export function InterviewFeedbackSimple({ interviewId }: InterviewFeedbackProps)
                 onClick={() => saveAnalyticsScore(analytics)}
                 className="hover:bg-green-50 border-green-200 text-green-700"
               >
-                <Sparkles className="h-4 w-4 mr-2" />
+                <Lightbulb className="h-4 w-4 mr-2" />
                 Save Analytics
               </Button>
               <Button
@@ -642,7 +642,7 @@ export function InterviewFeedbackSimple({ interviewId }: InterviewFeedbackProps)
               >
                 {isGeneratingPDF ? (
                   <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    <BusyMark className="h-4 w-4 mr-2" />
                     Generating...
                   </>
                 ) : (
@@ -657,7 +657,7 @@ export function InterviewFeedbackSimple({ interviewId }: InterviewFeedbackProps)
           <Button
             size="sm"
             onClick={() => window.open(getPublicFeedbackUrl(), '_blank')}
-            className="bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#5a2cb5]"
+            className="bg-[#754BE5] hover:bg-[#6935CF]"
           >
             <ExternalLink className="h-4 w-4 mr-2" />
             Submit Feedback
@@ -671,7 +671,7 @@ export function InterviewFeedbackSimple({ interviewId }: InterviewFeedbackProps)
           {/* Key Metrics Overview */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {/* Overall Score */}
-            <Card className="bg-gradient-to-br from-[#F1ECFF] to-[#E9E2FB] border-blue-200">
+            <Card className="bg-[#F1ECFF] border-blue-200">
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
                   <div>
@@ -719,7 +719,7 @@ export function InterviewFeedbackSimple({ interviewId }: InterviewFeedbackProps)
             </Card>
 
             {/* Assessors */}
-            <Card className="bg-gradient-to-br from-emerald-50 to-green-50 border-emerald-200">
+            <Card className="bg-emerald-50 border-emerald-200">
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
                   <div>
@@ -779,7 +779,7 @@ export function InterviewFeedbackSimple({ interviewId }: InterviewFeedbackProps)
                   {comprehensiveAnalytics.breakdown.customFields && Object.keys(comprehensiveAnalytics.breakdown.customFields).length > 0 && (
                     <div>
                       <h3 className="font-semibold text-sm text-muted-foreground mb-3 flex items-center gap-2">
-                        <Sparkles className="h-4 w-4" />
+                        <Lightbulb className="h-4 w-4" />
                         Custom Criteria
                       </h3>
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -945,7 +945,7 @@ export function InterviewFeedbackSimple({ interviewId }: InterviewFeedbackProps)
       {/* Individual Assessor Feedback */}
       <div className="space-y-6">
         <div className="flex items-center gap-2 mb-4">
-          <Sparkles className="h-5 w-5 text-blue-600" />
+          <Lightbulb className="h-5 w-5 text-blue-600" />
           <h2 className="text-xl font-semibold">Individual Assessor Feedback</h2>
         </div>
         
@@ -961,9 +961,9 @@ export function InterviewFeedbackSimple({ interviewId }: InterviewFeedbackProps)
           const userAverage = userRatings.length > 0 ? userRatings.reduce((a, b) => a + b, 0) / userRatings.length : 0;
           
           return (
-            <Card key={userKey} className="overflow-hidden border-l-4 border-l-blue-500">
+            <Card key={userKey} className="overflow-hidden">
               {/* Enhanced User Header */}
-              <CardHeader className="bg-gradient-to-r from-[#F1ECFF] to-[#E9E2FB]">
+              <CardHeader className="bg-[#F1ECFF]">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-4">
                     <Avatar className="h-12 w-12 border-2 border-white shadow-md">
@@ -1051,7 +1051,7 @@ export function InterviewFeedbackSimple({ interviewId }: InterviewFeedbackProps)
                         if (!question) return null;
                         
                         return (
-                          <div key={questionId} className="border-2 border-dashed border-gray-200 rounded-lg p-4 bg-gradient-to-r from-gray-50 to-gray-100">
+                          <div key={questionId} className="border-2 border-dashed border-gray-200 rounded-lg p-4 bg-gray-50">
                             {/* Enhanced Question Header */}
                             <div className="mb-4">
                               <div className="flex items-start justify-between mb-2">
@@ -1076,7 +1076,7 @@ export function InterviewFeedbackSimple({ interviewId }: InterviewFeedbackProps)
                                   </div>
                                 )}
                               </div>
-                              <div className="text-sm font-medium text-gray-700 bg-white rounded p-3 border-l-4 border-l-blue-400">
+                              <div className="text-sm font-medium text-gray-700 bg-white rounded p-3 border border-border">
                                 {question.question}
                               </div>
                             </div>
@@ -1147,7 +1147,7 @@ export function InterviewFeedbackSimple({ interviewId }: InterviewFeedbackProps)
             <Button 
               onClick={() => window.open(getPublicFeedbackUrl(), '_blank')}
               size="lg"
-              className="bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#5a2cb5]"
+              className="bg-[#754BE5] hover:bg-[#6935CF]"
             >
               <ExternalLink className="h-5 w-5 mr-2" />
               Submit Detailed Feedback

@@ -36,7 +36,7 @@ const MarkdownComponents = {
   ol: ({ children }: any) => <ol className="list-decimal list-inside mb-3 space-y-1 text-gray-700 dark:text-gray-300">{children}</ol>,
   li: ({ children }: any) => <li className="ml-2">{children}</li>,
   blockquote: ({ children }: any) => (
-    <blockquote className="border-l-4 border-blue-500 pl-4 py-2 my-3 bg-blue-50 dark:bg-blue-900/20 italic text-gray-700 dark:text-gray-300">
+    <blockquote className="border-l-2 border-border pl-4 py-1 my-3 text-gray-700 dark:text-gray-300">
       {children}
     </blockquote>
   ),

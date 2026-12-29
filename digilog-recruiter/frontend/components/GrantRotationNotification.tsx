@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, Info, X } from 'lucide-react';
+import { AlertCircle, Info, X } from '@/components/SeemplifyIcons';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
 interface GrantRotationInfo {

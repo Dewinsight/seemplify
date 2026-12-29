@@ -7,18 +7,18 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { 
-  ClipboardList, 
-  Users, 
-  Target, 
-  GitBranch, 
-  BarChart3, 
+import {
+  ClipboardList,
+  Users,
+  Target,
+  GitBranch,
+  BarChart3,
   HelpCircle,
   AlertTriangle,
   CheckCircle,
   Clock,
-  TrendingUp
-} from 'lucide-react'
+  TrendingUp,
+} from '@/components/SeemplifyIcons'
 import { cn } from '@/lib/utils'
 import { useSwipeNavigation } from '@/hooks/useSwipeNavigation'
 
@@ -173,11 +173,11 @@ const EnhancedTabTrigger: React.FC<EnhancedTabTriggerProps> = ({
           <button
             className={cn(
               "relative group p-4 rounded-xl transition-all duration-200 w-full",
-              "border-2 bg-white/80 backdrop-blur-sm shadow-sm",
+              "border-2 bg-white shadow-sm",
               "hover:shadow-md hover:-translate-y-0.5 focus-ring",
               "focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2",
               isActive
-                ? "border-blue-500 bg-gradient-to-br from-[#754BE5] to-[#6935CF] text-white shadow-lg scale-105"
+                ? "border-blue-500 bg-[#754BE5] text-white shadow-lg scale-105"
                 : "border-transparent hover:border-blue-200 hover:bg-blue-50 text-slate-700"
             )}
             onClick={onClick}
@@ -357,7 +357,7 @@ const MobileTabNavigation: React.FC<{
   return (
     <div className="lg:hidden">
       {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b bg-white/50 backdrop-blur-sm rounded-t-xl">
+      <div className="flex items-center justify-between p-4 border-b bg-white/50 rounded-t-xl">
         <div className="flex flex-col">
           <h2 className="font-semibold text-slate-900">Job Management</h2>
           <div className="flex items-center space-x-1 text-xs text-slate-500 mt-1">
@@ -388,14 +388,14 @@ const MobileTabNavigation: React.FC<{
       <div 
         ref={elementRef as React.RefObject<HTMLDivElement>}
         className={cn(
-          "relative overflow-hidden bg-white/80 backdrop-blur-sm",
+          "relative overflow-hidden bg-white",
           isSwipeInProgress && "bg-blue-50/50"
         )}
       >
         {/* Current Tab Display with Touch-Friendly UI */}
         <div className="p-4 space-y-4">
           {/* Large Tab Indicator */}
-          <div className="flex items-center justify-center space-x-2 py-4 bg-gradient-to-r from-[#F1ECFF] to-[#E9E2FB] rounded-xl">
+          <div className="flex items-center justify-center space-x-2 py-4 bg-[#F1ECFF] rounded-xl">
             <div className="text-2xl">{activeTabData?.icon}</div>
             <div className="flex flex-col">
               <div className="font-medium text-slate-900">{activeTabData?.label}</div>
@@ -462,7 +462,7 @@ const MobileTabNavigation: React.FC<{
       </div>
       
       {/* Alternative Dropdown (Collapsed by default) */}
-      <details className="bg-white/60 backdrop-blur-sm">
+      <details className="bg-white">
         <summary className="p-3 cursor-pointer text-sm text-slate-600 hover:text-slate-900 border-t">
           View All Tabs
         </summary>
@@ -648,7 +648,7 @@ export const EnhancedTabNavigation: React.FC<EnhancedTabNavigationProps> = ({
 
   if (isMobile) {
     return (
-      <Card className="border-0 bg-white/60 backdrop-blur-xl shadow-lg mb-6">
+      <Card className="border-0 bg-white shadow-lg mb-6">
         <MobileTabNavigation
           tabs={tabStatuses}
           activeTab={activeTab}
@@ -660,7 +660,7 @@ export const EnhancedTabNavigation: React.FC<EnhancedTabNavigationProps> = ({
   }
 
   return (
-    <Card className="border-0 bg-white/60 backdrop-blur-xl shadow-lg mb-6">
+    <Card className="border-0 bg-white shadow-lg mb-6">
       <CardContent className="p-6">
         {/* Screen Reader Instructions */}
         <div className="sr-only">
@@ -701,7 +701,7 @@ export const EnhancedTabNavigation: React.FC<EnhancedTabNavigationProps> = ({
                aria-valuemax={100}
                aria-label="Job setup completion progress">
             <div
-              className="bg-gradient-to-r from-[#F1ECFF]0 to-green-500 h-2 rounded-full transition-all duration-500 progress-animated"
+              className="bg-[#754BE5] h-2 rounded-full transition-all duration-500 progress-animated"
               style={{ 
                 width: `${Math.round(tabStatuses.reduce((acc, tab) => acc + (tab.progress || 0), 0) / tabStatuses.length)}%` 
               }}

@@ -12,11 +12,24 @@ import { Checkbox } from '@/components/ui/checkbox'
 import StickyHeader from '@/components/StickyHeader'
 import { useBrandConfig } from '@/context/BrandContext'
 import { apiRequest } from '@/services/apiConfig'
-import { 
-  Search, MapPin, Briefcase, Building2, DollarSign, Clock, 
-  ChevronLeft, ChevronRight, X, Filter, Loader2, Menu,
-  Shield, Sparkles, TrendingUp, Users
-} from 'lucide-react'
+import {
+  Search,
+  MapPin,
+  Briefcase,
+  Building2,
+  DollarSign,
+  Clock,
+  ChevronLeft,
+  ChevronRight,
+  X,
+  Filter,
+  Menu,
+  Shield,
+  TrendingUp,
+  Users,
+  Lightbulb,
+} from '@/components/SeemplifyIcons'
+import { BusyMark } from '@/components/BusyMark'
 
 interface Job {
   _id: string
@@ -66,8 +79,8 @@ export default function PublicJobsPage() {
   const brand = useBrandConfig()
   const rootBase =
     brand.id === 'digilog'
-      ? 'min-h-screen bg-gradient-to-b from-[#F1ECFF] via-[#FAF9FE] to-white text-[#1E0059] digilog-light-theme'
-      : 'min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 text-white'
+      ? 'min-h-screen bg-[#F1ECFF] text-[#1E0059] digilog-light-theme'
+      : 'min-h-screen bg-slate-900 text-white'
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [jobs, setJobs] = useState<Job[]>([])
   const [filterOptions, setFilterOptions] = useState<FilterOptions>({
@@ -178,7 +191,7 @@ export default function PublicJobsPage() {
         whileHover={{ y: -5, scale: 1.01 }}
         transition={{ duration: 0.2 }}
       >
-        <Card className="group hover:shadow-2xl transition-all duration-300 cursor-pointer border-l-4 border-l-transparent hover:border-l-blue-500 bg-white/5 backdrop-blur-sm border-white/10 h-full hover:bg-white/10">
+        <Card className="group hover:shadow-2xl transition-all duration-300 cursor-pointer bg-white/5 border-white/10 h-full hover:bg-white/10">
           <CardContent className="p-4 sm:p-6">
             {/* Company Logo & Title */}
             <div className="flex items-start gap-3 sm:gap-4 mb-4">
@@ -189,7 +202,7 @@ export default function PublicJobsPage() {
                   className="w-12 h-12 sm:w-16 sm:h-16 rounded-lg object-cover border border-white/20 group-hover:scale-110 transition-transform duration-300"
                 />
               ) : (
-                <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-lg bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center flex-shrink-0 group-hover:scale-110 transition-transform duration-300 shadow-lg">
+                <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-lg bg-blue-500 flex items-center justify-center flex-shrink-0 group-hover:scale-110 transition-transform duration-300 shadow-lg">
                   <Building2 className="h-6 w-6 sm:h-8 sm:w-8 text-white" />
                 </div>
               )}
@@ -256,7 +269,7 @@ export default function PublicJobsPage() {
               </div>
               <Button 
                 size="sm" 
-                className="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white border-0 shrink-0"
+                className="bg-blue-600 hover:bg-blue-700 text-white border-0 shrink-0"
                 onClick={(e) => {
                   e.preventDefault()
                   window.location.href = `/public/jobs/${job._id}`
@@ -273,10 +286,6 @@ export default function PublicJobsPage() {
   
   return (
     <div className={`${rootBase} overflow-x-hidden`}>
-      {/* Background Effects */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none"></div>
-      <div className="absolute top-1/4 left-1/4 w-full max-w-[24rem] aspect-square bg-blue-500/20 rounded-full blur-3xl animate-pulse pointer-events-none"></div>
-      <div className="absolute bottom-1/4 right-1/4 w-full max-w-[24rem] aspect-square bg-purple-500/20 rounded-full blur-3xl animate-pulse delay-1000 pointer-events-none"></div>
       
       {/* Sticky Header */}
       <StickyHeader>
@@ -284,7 +293,7 @@ export default function PublicJobsPage() {
           {/* Logo */}
           <Link href="/" className="flex items-center">
             <div className="relative">
-              <div className="w-10 h-10 bg-gradient-to-br from-blue-400 to-purple-500 rounded-xl flex items-center justify-center shadow-xl">
+              <div className="w-10 h-10 bg-blue-400 rounded-xl flex items-center justify-center shadow-xl">
                 <span className="font-extrabold text-white tracking-tighter">HR</span>
               </div>
               <div className="absolute -top-1 -right-1 w-3 h-3 bg-green-400 rounded-full border-2 border-slate-900 animate-pulse"></div>
@@ -315,7 +324,7 @@ export default function PublicJobsPage() {
             </Button>
             <Button 
               size="sm"
-              className="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white border-0"
+              className="bg-blue-600 hover:bg-blue-700 text-white border-0"
               onClick={() => router.push('/signup')}
             >
               Sign Up
@@ -341,7 +350,7 @@ export default function PublicJobsPage() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.2 }}
-                className="fixed inset-0 bg-slate-900/95 backdrop-blur-md z-40 xl:hidden"
+                className="fixed inset-0 bg-slate-900 z-40 xl:hidden"
                 onClick={() => setIsMobileMenuOpen(false)}
               />
               
@@ -350,7 +359,7 @@ export default function PublicJobsPage() {
                 animate={{ x: 0 }}
                 exit={{ x: '100%' }}
                 transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-                className="fixed top-0 right-0 bottom-0 w-80 max-w-[85vw] bg-slate-900/98 backdrop-blur-lg border-l border-white/10 z-50 xl:hidden overflow-y-auto"
+                className="fixed top-0 right-0 bottom-0 w-80 max-w-[85vw] bg-slate-900 border-l border-white/10 z-50 xl:hidden overflow-y-auto"
               >
                 <div className="flex justify-end p-4">
                   <button
@@ -396,7 +405,7 @@ export default function PublicJobsPage() {
                       Login
                     </Button>
                     <Button 
-                      className="w-full bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white border-0"
+                      className="w-full bg-blue-600 hover:bg-blue-700 text-white border-0"
                       onClick={() => {
                         setIsMobileMenuOpen(false)
                         router.push('/signup')
@@ -424,12 +433,12 @@ export default function PublicJobsPage() {
           transition={{ duration: 0.6 }}
         >
           <span className="inline-flex items-center px-3 py-1 rounded-full bg-blue-500/10 text-blue-400 text-sm font-medium mb-4">
-            <Sparkles className="w-4 h-4 mr-2" />
+            <Lightbulb className="w-4 h-4 mr-2" />
             {!loading && `${pagination.total} Open Positions`}
           </span>
           <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold mb-4 leading-tight">
             Find Your Next
-            <span className="block bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
+            <span className="block text-blue-400">
               Career Opportunity
             </span>
           </h1>
@@ -478,7 +487,7 @@ export default function PublicJobsPage() {
               placeholder="Search by job title, skills, or keywords..."
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              className="pl-12 pr-4 h-14 text-base sm:text-lg border-2 border-white/10 bg-white/5 backdrop-blur-sm focus:border-blue-500 shadow-lg text-white placeholder:text-slate-400"
+              className="pl-12 pr-4 h-14 text-base sm:text-lg border-2 border-white/10 bg-white/5 focus:border-blue-500 shadow-lg text-white placeholder:text-slate-400"
             />
           </div>
         </motion.div>
@@ -487,7 +496,7 @@ export default function PublicJobsPage() {
           {/* Filters Sidebar - Desktop */}
           <div className="hidden lg:block lg:col-span-1">
             <div className="sticky top-24">
-              <Card className="border-2 border-white/10 bg-white/5 backdrop-blur-sm">
+              <Card className="border-2 border-white/10 bg-white/5">
                 <CardContent className="p-4">
                   <div className="flex items-center justify-between mb-4">
                     <h2 className="text-lg font-bold text-white flex items-center gap-2">
@@ -665,7 +674,7 @@ export default function PublicJobsPage() {
             
             {/* Mobile Filters Drawer */}
             {showMobileFilters && (
-              <Card className="mt-4 border-2 border-white/10 bg-white/5 backdrop-blur-sm">
+              <Card className="mt-4 border-2 border-white/10 bg-white/5">
                 <CardContent className="p-4 max-h-96 overflow-y-auto">
                   <div className="flex items-center justify-between mb-4">
                     <h2 className="text-lg font-bold text-white">Filters</h2>
@@ -758,11 +767,10 @@ export default function PublicJobsPage() {
             {/* Loading State */}
             {loading && (
               <div className="flex items-center justify-center py-20">
-                <Loader2 className="h-12 w-12 animate-spin text-blue-400" />
+                <BusyMark className="h-12 w-12 text-blue-400" />
               </div>
             )}
             
-            {/* Job Grid */}
             {!loading && jobs.length > 0 && (
               <div className="grid grid-cols-1 gap-4 sm:gap-6">
                 {jobs.map((job, index) => (
@@ -780,7 +788,7 @@ export default function PublicJobsPage() {
             
             {/* Empty State */}
             {!loading && jobs.length === 0 && (
-              <Card className="border-2 border-dashed border-white/20 bg-white/5 backdrop-blur-sm">
+              <Card className="border-2 border-dashed border-white/20 bg-white/5">
                 <CardContent className="p-12 text-center">
                   <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-white/10 flex items-center justify-center">
                     <Briefcase className="h-8 w-8 text-slate-400" />
@@ -835,7 +843,7 @@ export default function PublicJobsPage() {
                         size="sm"
                         onClick={() => setPagination(prev => ({ ...prev, page: pageNum }))}
                         className={pagination.page === pageNum 
-                          ? 'w-10 h-10 bg-gradient-to-r from-blue-500 to-purple-600 text-white'
+                          ? 'w-10 h-10 bg-blue-600 text-white'
                           : 'w-10 h-10 bg-white/5 border-white/10 text-white hover:bg-white/10'
                         }
                       >
@@ -866,7 +874,7 @@ export default function PublicJobsPage() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-12">
           <div className="space-y-4">
             <div className="flex items-center">
-              <div className="w-10 h-10 bg-gradient-to-br from-blue-400 to-purple-500 rounded-lg flex items-center justify-center shadow-lg">
+              <div className="w-10 h-10 bg-blue-400 rounded-lg flex items-center justify-center shadow-lg">
                 <span className="font-extrabold text-white text-sm">HR</span>
               </div>
               <h3 className="ml-3 text-white text-xl font-bold">SmartHR</h3>

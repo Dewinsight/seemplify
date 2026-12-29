@@ -1,11 +1,11 @@
 "use client";
 
-import { PlayCircle, BookOpen, CheckCircle2 } from "lucide-react";
+import { PlayCircle, BookOpen, CheckCircle2 } from "@/components/SeemplifyIcons";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 export default function TutorialPage() {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-900 dark:to-slate-800">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-900">
       <div className="container mx-auto px-4 py-8">
         {/* Header Section */}
         <div className="text-center mb-8">

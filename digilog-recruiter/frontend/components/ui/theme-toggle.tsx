@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { Check, Moon, Sun, Monitor } from "lucide-react"
+import { Check, Moon, Sun, Monitor } from "@/components/SeemplifyIcons"
 import { useTheme } from "next-themes"
 
 import { Button } from "@/components/ui/button"

@@ -20,13 +20,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuLabel
 } from '@/components/ui/dropdown-menu'
-import { 
-  Plus, 
-  Trash2, 
-  Settings, 
-  Wand2, 
-  Users, 
-  Clock, 
+import {
+  Plus,
+  Trash2,
+  Settings,
+  Users,
+  Clock,
   Edit,
   Eye,
   EyeOff,
@@ -37,8 +36,9 @@ import {
   ChevronUp,
   ChevronDown,
   Search,
-  MoreHorizontal
-} from 'lucide-react'
+  MoreHorizontal,
+  PenLine,
+} from '@/components/SeemplifyIcons'
 import { toast } from 'sonner'
 import interviewStageService, { 
   InterviewStage, 
@@ -46,8 +46,9 @@ import interviewStageService, {
 } from '@/services/interviewStageService'
 import * as stageTemplateService from '@/services/stageTemplateService'
 import { SaveAsTemplateModal } from '@/components/jobs/SaveAsTemplateModal'
-import { Bookmark } from 'lucide-react'
+import { Bookmark } from '@/components/SeemplifyIcons'
 import { useUser } from '@/context/UserContext'
+import { BusyMark } from '@/components/BusyMark'
 
 interface InterviewStageConfigurationProps {
   jobId: string
@@ -382,7 +383,7 @@ export function InterviewStageConfiguration({
     return (
       <div className="flex items-center justify-center p-8">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
+          <BusyMark className="h-8 w-8 mx-auto mb-4 text-primary" />
           <p className="text-muted-foreground">Loading interview stages...</p>
         </div>
       </div>
@@ -401,7 +402,7 @@ export function InterviewStageConfiguration({
         <CardContent>
           <div className="text-center py-8">
             <div className="mb-6">
-              <Wand2 className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+              <PenLine className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
               <h3 className="text-lg font-semibold mb-2">No Interview Stages Configured</h3>
               <p className="text-muted-foreground mb-6">
                 Get started by choosing a template for your hiring process. Templates provide a structured interview pipeline with predefined stages.
@@ -412,7 +413,7 @@ export function InterviewStageConfiguration({
               <Dialog open={showTemplateDialog} onOpenChange={setShowTemplateDialog}>
                 <DialogTrigger asChild>
                   <Button>
-                    <Wand2 className="h-4 w-4 mr-2" />
+                    <PenLine className="h-4 w-4 mr-2" />
                     Use Template
                   </Button>
                 </DialogTrigger>
@@ -515,7 +516,7 @@ export function InterviewStageConfiguration({
                         </h3>
                         {customTemplatesLoading ? (
                           <div className="text-center py-12 text-muted-foreground">
-                            <div className="animate-spin h-8 w-8 border-3 border-purple-600 border-t-transparent rounded-full mx-auto mb-3"></div>
+                            <BusyMark className="h-8 w-8 mx-auto mb-3 text-purple-600" />
                             <p className="text-sm font-medium">Loading custom templates...</p>
                           </div>
                         ) : customTemplates.length > 0 ? (
@@ -614,7 +615,7 @@ export function InterviewStageConfiguration({
                             handleCreateDefaultStages()
                           }
                         }}
-                        className="bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#5a2cb5]"
+                        className="bg-[#754BE5] hover:bg-[#6935CF]"
                       >
                         {customTemplates.find(t => t._id === selectedTemplate)
                           ? `Apply ${customTemplates.find(t => t._id === selectedTemplate)?.name}`
@@ -657,7 +658,7 @@ export function InterviewStageConfiguration({
               <Dialog open={showTemplateDialog} onOpenChange={setShowTemplateDialog}>
                 <DialogTrigger asChild>
                   <Button variant="outline" size="sm" className="flex-1 sm:flex-none">
-                    <Wand2 className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
+                    <PenLine className="h-3 w-3 sm:h-4 sm:w-4 mr-2" />
                     <span className="hidden sm:inline">Templates</span>
                     <span className="sm:hidden">Templates</span>
                   </Button>
@@ -770,7 +771,7 @@ export function InterviewStageConfiguration({
                         </h3>
                         {customTemplatesLoading ? (
                           <div className="text-center py-12 text-muted-foreground">
-                            <div className="animate-spin h-8 w-8 border-3 border-purple-600 border-t-transparent rounded-full mx-auto mb-3"></div>
+                            <BusyMark className="h-8 w-8 mx-auto mb-3 text-purple-600" />
                             <p className="text-sm font-medium">Loading custom templates...</p>
                           </div>
                         ) : customTemplates.length > 0 ? (
@@ -870,7 +871,7 @@ export function InterviewStageConfiguration({
                           }
                         }}
                         disabled={stages.length > 0}
-                        className="bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#5a2cb5]"
+                        className="bg-[#754BE5] hover:bg-[#6935CF]"
                       >
                         {customTemplates.find(t => t._id === selectedTemplate)
                           ? `Apply ${customTemplates.find(t => t._id === selectedTemplate)?.name}`
@@ -897,7 +898,7 @@ export function InterviewStageConfiguration({
         <CardContent>
           <div className="space-y-4">
             {stages.map((stage, index) => (
-              <Card key={stage._id} className="transition-all duration-200 hover:shadow-md border-l-4 border-l-blue-500 hover:border-l-blue-600">
+              <Card key={stage._id} className="transition-all duration-200 hover:shadow-md">
                 <CardContent className="p-3 sm:p-4">
                   <div className="flex flex-col gap-3">
                     {/* Mobile Header Row */}
@@ -917,7 +918,7 @@ export function InterviewStageConfiguration({
                             className="h-8 w-8 p-0 hover:bg-slate-100 dark:hover:bg-slate-800 flex-shrink-0"
                           >
                             {movingStage === stage._id ? (
-                              <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                              <BusyMark className="h-4 w-4 text-primary" />
                             ) : (
                               <MoreHorizontal className="h-4 w-4" />
                             )}
@@ -998,7 +999,7 @@ export function InterviewStageConfiguration({
                         </span>
                         {stage.aiQuestionGeneration?.enabled && (
                           <span className="flex items-center gap-1 col-span-2 sm:col-span-1">
-                            <Wand2 className="h-3 w-3" />
+                            <PenLine className="h-3 w-3" />
                             AI Questions
                           </span>
                         )}
@@ -1149,7 +1150,7 @@ export function InterviewStageConfiguration({
             <Button onClick={handleSaveStage} disabled={saving}>
               {saving ? (
                 <>
-                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                  <BusyMark className="h-4 w-4 mr-2 text-primary" />
                   Saving...
                 </>
               ) : (
@@ -1226,7 +1227,7 @@ export function InterviewStageConfiguration({
                 >
                   {isDeletingTemplate ? (
                     <>
-                      <div className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full mr-2"></div>
+                      <BusyMark className="h-4 w-4 mr-2 text-white" />
                       Deleting...
                     </>
                   ) : (

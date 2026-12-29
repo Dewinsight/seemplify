@@ -4,13 +4,14 @@ import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './card';
 import { Button } from './button';
 import { Badge } from './badge';
-import { AlertCircle, CheckCircle, MessageCircle, Send, RefreshCw } from 'lucide-react';
+import { AlertCircle, CheckCircle, MessageCircle, Send } from '@/components/SeemplifyIcons';
 import { Alert, AlertDescription } from './alert';
 import { Separator } from './separator';
 import { toast } from 'sonner';
 import { ScrollArea } from './scroll-area';
 import interviewService from '@/services/interviewService';
 import { InterviewQuestion } from '@/services/interviewService';
+import { BusyMark } from '@/components/BusyMark';
 
 interface InterviewQuestionsDisplayProps {
   interviewId: string;
@@ -112,7 +113,7 @@ export function InterviewQuestionsDisplay({ interviewId }: InterviewQuestionsDis
           </CardTitle>
         </CardHeader>
         <CardContent className="text-center py-8">
-          <RefreshCw className="h-8 w-8 mx-auto mb-2 animate-spin text-muted-foreground" />
+          <BusyMark className="h-8 w-8 mx-auto mb-2 text-muted-foreground" />
           <p className="text-muted-foreground">Loading interview questions...</p>
         </CardContent>
       </Card>
@@ -184,7 +185,7 @@ export function InterviewQuestionsDisplay({ interviewId }: InterviewQuestionsDis
               >
                 {sending ? (
                   <>
-                    <RefreshCw className="mr-1 h-3 w-3 animate-spin" />
+                    <BusyMark className="mr-1 h-3 w-3" />
                     Sending...
                   </>
                 ) : (

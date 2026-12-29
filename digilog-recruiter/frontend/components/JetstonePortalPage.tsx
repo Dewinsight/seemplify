@@ -5,10 +5,25 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  ArrowRight, Shield, Users, Award, LogIn, ChevronRight,
-  Menu, X, MapPin, Phone, Mail, Star, Briefcase, GraduationCap,
-  FileCheck, Building2, ClipboardList, CheckCircle
-} from 'lucide-react';
+  ArrowRight,
+  Shield,
+  Users,
+  Award,
+  LogIn,
+  ChevronRight,
+  Menu,
+  X,
+  MapPin,
+  Phone,
+  Mail,
+  Star,
+  Briefcase,
+  GraduationCap,
+  FileCheck,
+  Building2,
+  ClipboardList,
+  CheckCircle,
+} from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import ScrollReveal from '@/components/animations/ScrollReveal';
 import StickyHeader from '@/components/StickyHeader';
@@ -178,7 +193,7 @@ export default function JetstonePortalPage() {
 
           {/* LEFT PANEL — deep government green */}
           <div className="relative lg:w-[58%] flex flex-col justify-center px-6 sm:px-10 lg:px-16 xl:px-20 py-14 lg:py-20 bg-green-950"
-            style={{ background: 'linear-gradient(135deg, #052e16 0%, #14532d 55%, #166534 100%)' }}>
+           >
 
             {/* Subtle diagonal watermark stripes */}
             <div
@@ -297,7 +312,7 @@ export default function JetstonePortalPage() {
 
             {/* Floating quote — desktop only */}
             <motion.div
-              className="hidden lg:block absolute top-8 right-6 bg-white/95 backdrop-blur-sm border border-green-100 rounded-2xl shadow-xl p-4 max-w-[200px]"
+              className="hidden lg:block absolute top-8 right-6 bg-white border border-green-100 rounded-2xl shadow-xl p-4 max-w-[200px]"
               initial={{ opacity: 0, y: -12, rotate: 2 }} animate={{ opacity: 1, y: 0, rotate: 2 }}
               transition={{ delay: 1.1, duration: 0.5 }}
             >
@@ -329,7 +344,7 @@ export default function JetstonePortalPage() {
               </span>
               <h2 className="text-3xl md:text-4xl lg:text-5xl font-black text-slate-900 mb-4 leading-tight">
                 End-to-end Human Resource{' '}
-                <span className="bg-clip-text text-transparent bg-gradient-to-r from-green-700 to-amber-600">Management</span>
+                <span className="text-green-700">Management</span>
               </h2>
               <p className="text-slate-500 text-base md:text-lg max-w-2xl mx-auto">
                 From job posting to offer letter — every step is transparent, documented, and auditable
@@ -496,7 +511,7 @@ export default function JetstonePortalPage() {
               </span>
               <h2 className="text-3xl md:text-4xl font-black text-slate-900 mb-3">
                 Built on{' '}
-                <span className="bg-clip-text text-transparent bg-gradient-to-r from-green-700 to-amber-600">Integrity</span>
+                <span className="text-green-700">Integrity</span>
               </h2>
               <p className="text-slate-500 text-base max-w-xl mx-auto">
                 Principles that govern every recruitment decision made through this portal.

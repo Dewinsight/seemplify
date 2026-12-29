@@ -13,7 +13,8 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { toast } from "@/components/ui/use-toast"
 import { deleteCurrency, getCurrencyUsage, type Currency } from "@/services/currencyService"
-import { AlertTriangle, Loader2, FileText } from "lucide-react"
+import { AlertTriangle, FileText } from "@/components/SeemplifyIcons"
+import { BusyMark } from "@/components/BusyMark"
 
 interface DeleteCurrencyModalProps {
   open: boolean
@@ -109,7 +110,7 @@ export function DeleteCurrencyModal({
 
           {loadingUsage ? (
             <div className="flex items-center justify-center py-4">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              <BusyMark className="h-6 w-6 text-muted-foreground" />
               <span className="ml-2 text-sm text-muted-foreground">Checking usage...</span>
             </div>
           ) : usage && (
@@ -161,7 +162,7 @@ export function DeleteCurrencyModal({
             onClick={handleDelete}
             disabled={loading || loadingUsage || (usage && usage.active > 0)}
           >
-            {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {loading && <BusyMark className="mr-2 h-4 w-4" />}
             Delete Anyway
           </Button>
         </DialogFooter>

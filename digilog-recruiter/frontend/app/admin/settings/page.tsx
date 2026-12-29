@@ -11,17 +11,17 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { toast } from '@/hooks/use-toast';
-import { 
-  Settings, 
-  Palette, 
-  Sun, 
-  Moon, 
-  Monitor, 
+import {
+  Settings,
+  Palette,
+  Sun,
+  Moon,
+  Monitor,
   AlertCircle,
   Info,
   Code,
-  Cog
-} from 'lucide-react';
+  Cog,
+} from '@/components/SeemplifyIcons';
 import { getThemeConfig } from '@/utils/themeConfig';
 
 export default function AdminSettingsPage() {

@@ -6,9 +6,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { AlertCircle, Loader2, CreditCard, TrendingUp, TrendingDown } from 'lucide-react'
+import { AlertCircle, CreditCard, TrendingUp, TrendingDown } from '@/components/SeemplifyIcons'
 import Link from 'next/link'
 import type { JobData as ServiceJobData } from '@/services/jobService'
+import { BusyMark } from '@/components/BusyMark'
 
 interface CreditInfo {
   remainingCredits: number
@@ -272,7 +273,7 @@ export function PublicJobDialog({
             >
               {isLoading ? (
                 <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  <BusyMark className="mr-2 h-4 w-4" />
                   Processing...
                 </>
               ) : (
@@ -366,7 +367,7 @@ export function PublicJobDialog({
             >
               {isLoading ? (
                 <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  <BusyMark className="mr-2 h-4 w-4" />
                   Processing...
                 </>
               ) : (
@@ -517,7 +518,7 @@ export function PublicJobDialog({
           >
             {isLoading ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <BusyMark className="mr-2 h-4 w-4" />
                 Processing...
               </>
             ) : (

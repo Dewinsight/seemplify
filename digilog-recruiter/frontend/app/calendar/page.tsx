@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import { Calendar, Clock, Video, Phone, MapPin, Users, Plus, Settings, RefreshCw, Eye, X, AlertTriangle, FileText, Loader2, Mic } from 'lucide-react';
+import { Calendar, Clock, Video, Phone, MapPin, Users, Plus, Settings, RefreshCw, Eye, X, AlertTriangle, FileText, Mic } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -22,6 +22,7 @@ import interviewService, { Interview } from '@/services/interviewService';
 import { toast } from 'sonner';
 import { useUser } from '@/context/UserContext';
 import { useSearchParams } from 'next/navigation';
+import { BusyMark } from '@/components/BusyMark';
 
 interface CalendarPageProps {}
 
@@ -507,7 +508,7 @@ export default function CalendarPage({}: CalendarPageProps) {
     return (
       <div className="container mx-auto p-6">
         <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+          <BusyMark className="h-8 w-8 text-primary" />
         </div>
       </div>
     );
@@ -533,7 +534,7 @@ export default function CalendarPage({}: CalendarPageProps) {
     return (
       <div className="container mx-auto p-6">
         <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+          <BusyMark className="h-8 w-8 text-primary" />
         </div>
       </div>
     );
@@ -972,7 +973,7 @@ export default function CalendarPage({}: CalendarPageProps) {
                           >
                             {joiningMeeting ? (
                               <>
-                                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                                <BusyMark className="h-4 w-4 mr-2" />
                                 Joining...
                               </>
                             ) : (
@@ -1089,7 +1090,7 @@ export default function CalendarPage({}: CalendarPageProps) {
             >
               {enablingNotetaker ? (
                 <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  <BusyMark className="h-4 w-4 mr-2" />
                   Enabling...
                 </>
               ) : (

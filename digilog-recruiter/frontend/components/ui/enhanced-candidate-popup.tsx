@@ -11,13 +11,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { 
-  Calendar, 
-  Clock, 
-  Star, 
-  Phone, 
-  Mail, 
-  MapPin, 
+import {
+  Calendar,
+  Clock,
+  Star,
+  Phone,
+  Mail,
+  MapPin,
   TrendingUp,
   AlertTriangle,
   CheckCircle,
@@ -33,10 +33,11 @@ import {
   ArrowLeft,
   FileText,
   Download,
-  Eye
-} from 'lucide-react'
+  Eye,
+} from '@/components/SeemplifyIcons'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import { BusyMark } from '@/components/BusyMark'
 
 interface EnhancedCandidatePopupProps {
   candidate: {
@@ -205,7 +206,7 @@ export function EnhancedCandidatePopup({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="w-full max-w-full h-[100vh] sm:max-w-[95vw] sm:h-[95vh] md:max-w-[90vw] md:h-[90vh] lg:max-w-6xl xl:max-w-7xl lg:max-h-[85vh] overflow-hidden p-0 gap-0 bg-gradient-to-br from-white via-slate-50/50 to-[#F1ECFF]/30 dark:from-slate-900 dark:via-slate-800/50 dark:to-slate-700/30 border-0 sm:border shadow-2xl animate-in fade-in-0 zoom-in-95 duration-300 flex flex-col rounded-none sm:rounded-lg md:rounded-xl">
+      <DialogContent className="w-full max-w-full h-[100vh] sm:max-w-[95vw] sm:h-[95vh] md:max-w-[90vw] md:h-[90vh] lg:max-w-6xl xl:max-w-7xl lg:max-h-[85vh] overflow-hidden p-0 gap-0 bg-white dark:bg-slate-900 border-0 sm:border shadow-2xl animate-in fade-in-0 zoom-in-95 duration-300 flex flex-col rounded-none sm:rounded-lg md:rounded-xl">
         
         {/* Hidden DialogTitle for accessibility */}
         <DialogHeader className="sr-only">
@@ -219,11 +220,8 @@ export function EnhancedCandidatePopup({
         
         {/* Modern Header Section */}
         <div className="relative overflow-hidden border-b border-slate-200/60 dark:border-slate-700/60 flex-shrink-0">
-          {/* Animated Background Pattern */}
-          <div className="absolute inset-0 bg-gradient-to-r from-[#754BE5]/5 via-[#6935CF]/5 to-[#1E0059]/5 animate-gradient-x" />
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_120%,rgba(120,119,198,0.3),rgba(255,255,255,0))] opacity-30" />
           
-          <div className="relative px-3 sm:px-4 md:px-6 py-3 sm:py-4 backdrop-blur-sm">
+          <div className="relative px-3 sm:px-4 md:px-6 py-3 sm:py-4">
             <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 sm:gap-4">
               
               {/* Profile Section */}
@@ -235,7 +233,7 @@ export function EnhancedCandidatePopup({
                       alt={`${candidate.firstName} ${candidate.lastName}`} 
                       className="object-cover transition-all duration-300 group-hover:scale-105"
                     />
-                    <AvatarFallback className="bg-gradient-to-br from-[#754BE5] via-[#6935CF] to-[#1E0059] text-white text-lg sm:text-xl font-bold">
+                    <AvatarFallback className="bg-[#754BE5] text-white text-lg sm:text-xl font-bold">
                   {getInitials(candidate)}
                 </AvatarFallback>
               </Avatar>
@@ -248,7 +246,7 @@ export function EnhancedCandidatePopup({
                 <div className="flex-1 min-w-0 space-y-2 sm:space-y-3">
                   {/* Name and Priority */}
                   <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-                    <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold bg-gradient-to-r from-slate-900 via-slate-800 to-slate-700 dark:from-white dark:via-slate-200 dark:to-slate-300 bg-clip-text text-transparent">
+                    <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold text-slate-900 dark:text-white">
                   {candidate.firstName} {candidate.lastName}
                     </h1>
                     <Badge className={cn(
@@ -283,18 +281,18 @@ export function EnhancedCandidatePopup({
                   
                   {/* Contact Information */}
                   <div className="flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center gap-2">
-                    <div className="flex items-center gap-1.5 bg-white/80 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-full backdrop-blur-sm shadow-sm border border-white/40 w-full sm:w-auto">
+                    <div className="flex items-center gap-1.5 bg-white dark:bg-slate-800 px-2.5 py-1.5 rounded-full shadow-sm border border-white/40 w-full sm:w-auto">
                       <Mail className="h-3.5 w-3.5 sm:h-3 sm:w-3 text-blue-600" />
                       <span className="font-medium text-xs text-slate-700 dark:text-slate-300 truncate">{candidate.email}</span>
                   </div>
                   {candidate.phone && (
-                      <div className="flex items-center gap-1.5 bg-white/80 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-full backdrop-blur-sm shadow-sm border border-white/40 w-full sm:w-auto">
+                      <div className="flex items-center gap-1.5 bg-white dark:bg-slate-800 px-2.5 py-1.5 rounded-full shadow-sm border border-white/40 w-full sm:w-auto">
                         <Phone className="h-3.5 w-3.5 sm:h-3 sm:w-3 text-emerald-600" />
                         <span className="font-medium text-xs text-slate-700 dark:text-slate-300">{candidate.phone}</span>
                     </div>
                   )}
                   {candidate.location && (
-                      <div className="flex items-center gap-1.5 bg-white/80 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-full backdrop-blur-sm shadow-sm border border-white/40 w-full sm:w-auto">
+                      <div className="flex items-center gap-1.5 bg-white dark:bg-slate-800 px-2.5 py-1.5 rounded-full shadow-sm border border-white/40 w-full sm:w-auto">
                         <MapPin className="h-3.5 w-3.5 sm:h-3 sm:w-3 text-purple-600" />
                         <span className="font-medium text-xs text-slate-700 dark:text-slate-300">{candidate.location}</span>
                       </div>
@@ -305,7 +303,7 @@ export function EnhancedCandidatePopup({
 
               {/* Current Stage Card (simplified) */}
               <div className="hidden lg:block lg:min-w-[280px] xl:min-w-[320px]">
-                <div className="bg-gradient-to-r from-white/95 to-[#F1ECFF]/95 dark:from-slate-800/95 dark:to-slate-700/95 backdrop-blur-sm rounded-xl p-4 shadow-lg border border-white/50 dark:border-slate-600/50 transition-all duration-300">
+                <div className="bg-white dark:bg-slate-800 rounded-xl p-4 shadow-lg border border-white/50 dark:border-slate-600/50 transition-all duration-300">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">Current Stage</span>
                     <div className="flex items-center gap-1.5">
@@ -335,7 +333,7 @@ export function EnhancedCandidatePopup({
             {/* Left Panel - Content */}
             <div className="flex-1 flex flex-col overflow-hidden min-h-0 p-2 sm:p-3 md:p-4">
               <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full h-full flex flex-col">
-                <TabsList className="flex-shrink-0 grid w-full grid-cols-2 sm:grid-cols-4 mb-3 bg-white/60 dark:bg-slate-800/60 backdrop-blur-sm p-1 rounded-xl shadow-lg border border-white/20">
+                <TabsList className="flex-shrink-0 grid w-full grid-cols-2 sm:grid-cols-4 mb-3 bg-white dark:bg-slate-800 p-1 rounded-xl shadow-lg border border-white/20">
                   <TabsTrigger 
                     value="overview" 
                     className="data-[state=active]:bg-white data-[state=active]:shadow-md data-[state=active]:text-slate-900 dark:data-[state=active]:bg-slate-700 dark:data-[state=active]:text-white transition-all duration-200 rounded-lg font-semibold text-sm min-h-[44px] px-2 sm:px-4 py-2"
@@ -370,7 +368,7 @@ export function EnhancedCandidatePopup({
                 
                 {/* Quick Stats Overview */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-                  <div className="bg-gradient-to-br from-white/90 to-[#F1ECFF]/90 dark:from-slate-800/90 dark:to-slate-700/90 backdrop-blur-sm rounded-lg p-2 sm:p-3 shadow-md border border-white/20">
+                  <div className="bg-white dark:bg-slate-800 rounded-lg p-2 sm:p-3 shadow-md border border-white/20">
                     <div className="flex items-center gap-2">
                       <div className="p-1.5 sm:p-2 bg-blue-500/10 rounded-lg">
                         <Target className="h-4 w-4 sm:h-5 sm:w-5 text-blue-600" />
@@ -382,7 +380,7 @@ export function EnhancedCandidatePopup({
                     </div>
                   </div>
                   
-                  <div className="bg-gradient-to-br from-white/90 to-emerald-50/90 dark:from-slate-800/90 dark:to-slate-700/90 backdrop-blur-sm rounded-lg p-2 sm:p-3 shadow-md border border-white/20">
+                  <div className="bg-white dark:bg-slate-800 rounded-lg p-2 sm:p-3 shadow-md border border-white/20">
                     <div className="flex items-center gap-2">
                       <div className="p-1.5 sm:p-2 bg-emerald-500/10 rounded-lg">
                         <Timer className="h-4 w-4 sm:h-5 sm:w-5 text-emerald-600" />
@@ -394,7 +392,7 @@ export function EnhancedCandidatePopup({
                     </div>
                   </div>
                   
-                  <div className="bg-gradient-to-br from-white/90 to-purple-50/90 dark:from-slate-800/90 dark:to-slate-700/90 backdrop-blur-sm rounded-lg p-2 sm:p-3 shadow-md border border-white/20">
+                  <div className="bg-white dark:bg-slate-800 rounded-lg p-2 sm:p-3 shadow-md border border-white/20">
                     <div className="flex items-center gap-2">
                       <div className="p-1.5 sm:p-2 bg-purple-500/10 rounded-lg">
                         <MessageSquare className="h-4 w-4 sm:h-5 sm:w-5 text-purple-600" />
@@ -406,7 +404,7 @@ export function EnhancedCandidatePopup({
                     </div>
                   </div>
                   
-                  <div className="bg-gradient-to-br from-white/90 to-orange-50/90 dark:from-slate-800/90 dark:to-slate-700/90 backdrop-blur-sm rounded-lg p-2 sm:p-3 shadow-md border border-white/20">
+                  <div className="bg-white dark:bg-slate-800 rounded-lg p-2 sm:p-3 shadow-md border border-white/20">
                     <div className="flex items-center gap-2">
                       <div className="p-1.5 sm:p-2 bg-orange-500/10 rounded-lg">
                         <Star className="h-4 w-4 sm:h-5 sm:w-5 text-orange-600" />
@@ -423,7 +421,7 @@ export function EnhancedCandidatePopup({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
                   {/* Skills Card */}
                 {candidate.skills && (
-                    <div className="bg-gradient-to-br from-white/90 to-[#F1ECFF]/90 dark:from-slate-800/90 dark:to-slate-700/90 backdrop-blur-sm rounded-xl p-3 sm:p-4 shadow-lg border border-white/20">
+                    <div className="bg-white dark:bg-slate-800 rounded-xl p-3 sm:p-4 shadow-lg border border-white/20">
                       <div className="flex items-center gap-2 mb-2 sm:mb-3">
                         <div className="p-1.5 sm:p-2 bg-indigo-500/10 rounded-lg">
                           <Target className="h-4 w-4 sm:h-5 sm:w-5 text-indigo-600" />
@@ -450,7 +448,7 @@ export function EnhancedCandidatePopup({
                   )}
 
                   {/* Professional Summary */}
-                  <div className="bg-gradient-to-br from-white/90 to-emerald-50/90 dark:from-slate-800/90 dark:to-slate-700/90 backdrop-blur-sm rounded-xl p-3 sm:p-4 shadow-lg border border-white/20">
+                  <div className="bg-white dark:bg-slate-800 rounded-xl p-3 sm:p-4 shadow-lg border border-white/20">
                     <div className="flex items-center gap-2 mb-2 sm:mb-3">
                       <div className="p-1.5 bg-emerald-500/10 rounded-lg">
                         <Briefcase className="h-4 w-4 text-emerald-600" />
@@ -480,7 +478,7 @@ export function EnhancedCandidatePopup({
 
                 {/* Tags Section */}
                 {candidate.tags.length > 0 && (
-                  <div className="bg-gradient-to-br from-white/90 to-slate-50/90 dark:from-slate-800/90 dark:to-slate-700/90 backdrop-blur-sm rounded-2xl p-4 sm:p-6 shadow-xl border border-white/20">
+                  <div className="bg-white dark:bg-slate-800 rounded-2xl p-4 sm:p-6 shadow-xl border border-white/20">
                     <div className="flex items-center gap-2 sm:gap-3 mb-3 sm:mb-4">
                       <div className="p-1.5 sm:p-2 bg-slate-500/10 rounded-lg">
                         <Star className="h-4 w-4 sm:h-5 sm:w-5 text-slate-600" />
@@ -838,11 +836,11 @@ export function EnhancedCandidatePopup({
           </div>
 
             {/* Right Panel - Modern Actions Sidebar */}
-            <div className="lg:w-72 xl:w-80 border-t lg:border-t-0 lg:border-l border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-b from-slate-50/80 to-white/90 dark:from-slate-800/80 dark:to-slate-900/90 backdrop-blur-sm flex-shrink-0">
+            <div className="lg:w-72 xl:w-80 border-t lg:border-t-0 lg:border-l border-slate-200/60 dark:border-slate-700/60 bg-slate-50 dark:bg-slate-800 flex-shrink-0">
               <div className="h-full overflow-y-scroll p-2 sm:p-3 md:p-4 space-y-2 sm:space-y-3" style={{scrollbarWidth: 'thin', scrollbarColor: '#cbd5e1 transparent'}}>
                 
                 {/* Candidate Stats */}
-                <div className="bg-gradient-to-br from-white/95 to-slate-50/95 dark:from-slate-800/95 dark:to-slate-700/95 backdrop-blur-sm rounded-xl p-3 sm:p-4 shadow-lg border border-white/50 dark:border-slate-600/50">
+                <div className="bg-white dark:bg-slate-800 rounded-xl p-3 sm:p-4 shadow-lg border border-white/50 dark:border-slate-600/50">
                   <div className="flex items-center gap-2 mb-3">
                     <div className="p-1.5 bg-purple-500/10 rounded-lg">
                       <TrendingUp className="h-4 w-4 text-purple-600" />
@@ -851,20 +849,20 @@ export function EnhancedCandidatePopup({
                   </div>
                   
                   <div className="grid grid-cols-1 gap-2">
-                    <div className="bg-gradient-to-br from-white/90 to-[#F1ECFF]/90 dark:from-slate-800/90 dark:to-slate-700/90 backdrop-blur-sm rounded-lg p-3 text-center shadow-md border border-white/30">
+                    <div className="bg-white dark:bg-slate-800 rounded-lg p-3 text-center shadow-md border border-white/30">
                       <div className="text-xl font-bold text-blue-600 dark:text-blue-400">
                         {Math.floor((new Date().getTime() - new Date(candidate.applicationDate).getTime()) / (1000 * 60 * 60 * 24))}
                       </div>
                       <div className="text-xs font-medium text-slate-600 dark:text-slate-400">Days Active</div>
                     </div>
-                    <div className="bg-gradient-to-br from-white/90 to-emerald-50/90 dark:from-slate-800/90 dark:to-slate-700/90 backdrop-blur-sm rounded-lg p-3 text-center shadow-md border border-white/30">
+                    <div className="bg-white dark:bg-slate-800 rounded-lg p-3 text-center shadow-md border border-white/30">
                       <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400">
                         {candidate.interviews?.length || 0}
                       </div>
                       <div className="text-xs font-medium text-slate-600 dark:text-slate-400">Interviews</div>
                     </div>
                     {candidate.aiInsights && (
-                      <div className="bg-gradient-to-br from-purple-50/90 to-[#F1ECFF]/90 dark:from-purple-900/30 dark:to-[#2E1568]/30 backdrop-blur-sm rounded-lg p-3 text-center shadow-md border border-purple-200/30">
+                      <div className="bg-purple-50 dark:bg-purple-900/30 rounded-lg p-3 text-center shadow-md border border-purple-200/30">
                         <div className="text-xl font-bold text-purple-600 dark:text-purple-400">
                           {Math.round(candidate.aiInsights.overallScore || 0)}%
                         </div>
@@ -875,7 +873,7 @@ export function EnhancedCandidatePopup({
                 </div>
                 
                 {/* Enhanced Move to Stage Section */}
-                <div className="bg-gradient-to-br from-white/95 to-[#F1ECFF]/95 dark:from-slate-800/95 dark:to-slate-700/95 backdrop-blur-sm rounded-xl p-3 sm:p-4 shadow-lg border border-white/50 dark:border-slate-600/50">
+                <div className="bg-white dark:bg-slate-800 rounded-xl p-3 sm:p-4 shadow-lg border border-white/50 dark:border-slate-600/50">
                   <div className="flex items-center gap-2 mb-4">
                     <div className="p-1.5 bg-blue-500/10 rounded-lg">
                       <ArrowRight className="h-4 w-4 text-blue-600" />
@@ -884,7 +882,7 @@ export function EnhancedCandidatePopup({
                   </div>
 
                   {/* Current Stage Highlight */}
-                  <div className="bg-white/80 dark:bg-slate-700/80 backdrop-blur-sm rounded-lg p-3 mb-4 border border-blue-200/50 dark:border-blue-700/50">
+                  <div className="bg-white dark:bg-slate-700 rounded-lg p-3 mb-4 border border-blue-200/50 dark:border-blue-700/50">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">Currently In</span>
                       <div className="w-1.5 h-1.5 bg-blue-500 rounded-full animate-pulse" />
@@ -906,10 +904,10 @@ export function EnhancedCandidatePopup({
                   <div className="space-y-4">
                     <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">Move to Stage</label>
                 <Select value={selectedStage} onValueChange={setSelectedStage}>
-                      <SelectTrigger className="w-full min-h-[44px] bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm border-slate-300/50 dark:border-slate-600/50 hover:border-blue-400 dark:hover:border-blue-500 transition-colors">
+                      <SelectTrigger className="w-full min-h-[44px] bg-white dark:bg-slate-800 border-slate-300/50 dark:border-slate-600/50 hover:border-blue-400 dark:hover:border-blue-500 transition-colors">
                         <SelectValue placeholder="Choose destination stage..." />
                   </SelectTrigger>
-                      <SelectContent className="bg-white/95 dark:bg-slate-800/95 backdrop-blur-sm border-slate-200 dark:border-slate-700 max-h-[60vh]">
+                      <SelectContent className="bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 max-h-[60vh]">
                         {availableStages.map((stage) => (
                           <SelectItem 
                             key={stage._id} 
@@ -943,18 +941,18 @@ export function EnhancedCandidatePopup({
                   value={moveNotes}
                   onChange={(e) => setMoveNotes(e.target.value)}
                   rows={3}
-                      className="resize-none bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm border-slate-300/50 dark:border-slate-600/50 focus:border-blue-400 dark:focus:border-blue-500 text-sm sm:text-base min-h-[80px]"
+                      className="resize-none bg-white dark:bg-slate-800 border-slate-300/50 dark:border-slate-600/50 focus:border-blue-400 dark:focus:border-blue-500 text-sm sm:text-base min-h-[80px]"
                 />
 
                 <Button 
                   onClick={handleMoveToStage} 
                   disabled={!selectedStage || isMoving}
-                      className="w-full h-12 sm:h-auto bg-gradient-to-r from-[#754BE5] to-[#6935CF] hover:from-[#6935CF] hover:to-[#5a2cb5] shadow-lg hover:shadow-xl transition-all duration-200"
+                      className="w-full h-12 sm:h-auto bg-[#754BE5] hover:bg-[#6935CF] shadow-lg hover:shadow-xl transition-all duration-200"
                       size="lg"
                 >
                   {isMoving ? (
                     <div className="flex items-center space-x-2">
-                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" />
+                      <BusyMark className="h-4 w-4 text-primary" />
                           <span>Moving candidate...</span>
                         </div>
                       ) : selectedStage ? (
@@ -979,7 +977,7 @@ export function EnhancedCandidatePopup({
                       >
                         {isKeepingInView ? (
                           <div className="flex items-center space-x-2">
-                            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-amber-700 dark:border-amber-300" />
+                            <BusyMark className="h-4 w-4 text-primary" />
                             <span>Updating...</span>
                           </div>
                         ) : (
@@ -994,7 +992,7 @@ export function EnhancedCandidatePopup({
                 </div>
 
                 {/* Enhanced Quick Actions */}
-                <div className="bg-gradient-to-br from-white/95 to-emerald-50/95 dark:from-slate-800/95 dark:to-slate-700/95 backdrop-blur-sm rounded-xl p-4 shadow-lg border border-white/50 dark:border-slate-600/50">
+                <div className="bg-white dark:bg-slate-800 rounded-xl p-4 shadow-lg border border-white/50 dark:border-slate-600/50">
                   <div className="flex items-center gap-2 mb-4">
                     <div className="p-1.5 bg-emerald-500/10 rounded-lg">
                       <Calendar className="h-4 w-4 text-emerald-600" />
@@ -1014,13 +1012,13 @@ export function EnhancedCandidatePopup({
                         return (
                           <div className="space-y-3">
                             <Button 
-                              className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 shadow-lg hover:shadow-xl transition-all duration-200" 
+                              className="w-full bg-emerald-600 hover:bg-emerald-700 shadow-lg hover:shadow-xl transition-all duration-200" 
                               onClick={() => openInterview(nextInterview)}
                             >
                               <Calendar className="h-4 w-4 mr-2" />
                               View Scheduled Interview
                             </Button>
-                            <div className="bg-white/60 dark:bg-slate-800/60 backdrop-blur-sm p-3 rounded-lg border border-emerald-200/50 dark:border-emerald-700/50">
+                            <div className="bg-white dark:bg-slate-800 p-3 rounded-lg border border-emerald-200/50 dark:border-emerald-700/50">
                               <div className="flex items-center justify-between">
                                 <div>
                                   <p className="text-sm font-semibold text-emerald-900 dark:text-emerald-100">
@@ -1059,7 +1057,7 @@ export function EnhancedCandidatePopup({
                       {candidate.resumeUrl && (
                         <Button 
                           variant="outline" 
-                          className="w-full justify-start bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-all duration-200" 
+                          className="w-full justify-start bg-white dark:bg-slate-800 hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-all duration-200" 
                           onClick={() => window.open(candidate.resumeUrl, '_blank')}
                         >
                           <FileText className="h-4 w-4 mr-2 text-purple-600" />
@@ -1069,7 +1067,7 @@ export function EnhancedCandidatePopup({
 
                       <Button 
                         variant="outline" 
-                        className="w-full justify-start bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition-all duration-200" 
+                        className="w-full justify-start bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition-all duration-200" 
                         onClick={() => window.open(`/candidates/${candidate._id}?from=job-pipeline&jobId=${window.location.pathname.split('/')[2]}`, '_blank')}
                       >
                         <ExternalLink className="h-4 w-4 mr-2 text-indigo-600" />

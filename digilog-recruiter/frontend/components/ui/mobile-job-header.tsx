@@ -4,12 +4,12 @@ import React, { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
-import { 
-  ArrowLeft, 
-  MapPin, 
-  Building, 
-  Clock, 
-  Users, 
+import {
+  ArrowLeft,
+  MapPin,
+  Building,
+  Clock,
+  Users,
   MoreHorizontal,
   Edit,
   Globe,
@@ -18,10 +18,9 @@ import {
   XCircle,
   Briefcase,
   Mail,
-  Wand2,
   FileSpreadsheet,
-  Loader2
-} from 'lucide-react'
+  PenLine,
+} from '@/components/SeemplifyIcons'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
+import { BusyMark } from '@/components/BusyMark'
 
 interface MobileJobHeaderProps {
   jobData: {
@@ -77,7 +77,7 @@ export function MobileJobHeader({
     return (
       <>
         {/* Mobile Header */}
-        <div className="sticky top-0 z-50 bg-gradient-to-r from-[#754BE5] via-[#6935CF] to-gray-800 text-white" data-tutorial="job-header">
+        <div className="sticky top-0 z-50 bg-[#754BE5] text-white" data-tutorial="job-header">
           <div className="px-4 py-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center space-x-3">
@@ -114,7 +114,7 @@ export function MobileJobHeader({
 
           {/* Mobile Details Panel */}
           {showMobileDetails && (
-            <div className="border-t border-white/20 bg-white/10 backdrop-blur-sm">
+            <div className="border-t border-white/20 bg-white/10">
               <div className="px-4 py-4 space-y-4">
                 {/* Job Stats */}
                 <div className="grid grid-cols-3 gap-3">
@@ -147,7 +147,7 @@ export function MobileJobHeader({
                     variant="outline"
                     size="sm"
                     onClick={onEdit}
-                    className="w-full border-white/30 text-white hover:bg-white/10 backdrop-blur-sm bg-blue-700/50"
+                    className="w-full border-white/30 text-white hover:bg-white/10 bg-blue-700/50"
                   >
                     <Edit className="h-4 w-4 mr-2" />
                     Edit Job
@@ -160,10 +160,10 @@ export function MobileJobHeader({
                     size="sm"
                     onClick={onExportReport}
                     disabled={isExportingReport}
-                    className="w-full border-white/30 text-white hover:bg-white/10 backdrop-blur-sm bg-blue-700/50"
+                    className="w-full border-white/30 text-white hover:bg-white/10 bg-blue-700/50"
                   >
                     {isExportingReport ? (
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      <BusyMark className="h-4 w-4 mr-2" />
                     ) : (
                       <FileSpreadsheet className="h-4 w-4 mr-2" />
                     )}
@@ -191,7 +191,7 @@ export function MobileJobHeader({
                     className="text-white hover:bg-white/10"
                   >
                     {isUpdatingPublicStatus ? (
-                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" />
+                      <BusyMark className="h-4 w-4 text-primary" />
                     ) : (
                       jobData.publiclyVisible ? 'Make Private' : 'Make Public'
                     )}
@@ -207,7 +207,7 @@ export function MobileJobHeader({
 
   // Desktop header
   return (
-    <div className="relative overflow-hidden bg-gradient-to-r from-[#754BE5] via-[#6935CF] to-gray-800 text-white dark:from-slate-800 dark:via-slate-800 dark:to-gray-800" data-tutorial="job-header">
+    <div className="relative overflow-hidden bg-[#754BE5] text-white dark:bg-slate-800" data-tutorial="job-header">
       <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGRlZnM+CjxwYXR0ZXJuIGlkPSJncmlkIiB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHBhdHRlcm5Vbml0cz0idXNlclNwYWNlT25Vc2UiPgo8cGF0aCBkPSJNIDYwIDAgTCAwIDAgMCA2MCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJyZ2JhKDI1NSwyNTUsMjU1LDAuMSkiIHN0cm9rZS13aWR0aD0iMSIvPgo8L3BhdHRlcm4+CjwvZGVmcz4KPHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsbD0idXJsKCNncmlkKSIvPgo8L3N2Zz4=')] opacity-20" />
       
       <div className="relative px-4 py-12 sm:px-6 lg:px-8">
@@ -215,7 +215,7 @@ export function MobileJobHeader({
           <Button 
             variant="ghost" 
             onClick={onBack} 
-            className="mb-6 text-white hover:bg-white/10 backdrop-blur-sm border border-white/20"
+            className="mb-6 text-white hover:bg-white/10 border border-white/20"
           >
             <ArrowLeft className="mr-2 h-4 w-4" />
             Back to Jobs
@@ -224,7 +224,7 @@ export function MobileJobHeader({
           <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-6 lg:gap-8">
             <div className="flex-1 min-w-0">
               <div className="flex flex-col sm:flex-row sm:items-start gap-4 mb-6">
-                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-[#754BE5] to-[#6935CF] flex items-center justify-center text-white font-bold text-xl sm:text-2xl shadow-lg flex-shrink-0">
+                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-[#754BE5] flex items-center justify-center text-white font-bold text-xl sm:text-2xl shadow-lg flex-shrink-0">
                   {jobData.title.charAt(0).toUpperCase()}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -243,15 +243,15 @@ export function MobileJobHeader({
               </div>
               
               <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                <div className="inline-flex items-center rounded-full bg-white/10 px-3 py-2 text-xs sm:text-sm font-medium backdrop-blur-sm min-h-[36px]">
+                <div className="inline-flex items-center rounded-full bg-white/10 px-3 py-2 text-xs sm:text-sm font-medium min-h-[36px]">
                   <Clock className="mr-2 h-4 w-4 flex-shrink-0" />
                   <span className="truncate">{jobData.type}</span>
                 </div>
-                <div className="inline-flex items-center rounded-full bg-white/10 px-3 py-2 text-xs sm:text-sm font-medium backdrop-blur-sm min-h-[36px]">
+                <div className="inline-flex items-center rounded-full bg-white/10 px-3 py-2 text-xs sm:text-sm font-medium min-h-[36px]">
                   <Briefcase className="mr-2 h-4 w-4 flex-shrink-0" />
                   <span className="truncate">{formatSalaryDisplay(jobData.salary)}</span>
                 </div>
-                <div className="inline-flex items-center rounded-full bg-white/10 px-3 py-2 text-xs sm:text-sm font-medium backdrop-blur-sm min-h-[36px]">
+                <div className="inline-flex items-center rounded-full bg-white/10 px-3 py-2 text-xs sm:text-sm font-medium min-h-[36px]">
                   <Users className="mr-2 h-4 w-4 flex-shrink-0" />
                   <span className="truncate">{jobData.applicantCount || 0} Applicants</span>
                 </div>
@@ -287,7 +287,7 @@ export function MobileJobHeader({
                 className="bg-white text-slate-900 hover:bg-slate-100 border border-white shadow-sm"
               >
                 {isExportingReport ? (
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  <BusyMark className="h-4 w-4 mr-2" />
                 ) : (
                   <FileSpreadsheet className="h-4 w-4 mr-2" />
                 )}
@@ -298,7 +298,7 @@ export function MobileJobHeader({
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="outline"
-                    className="bg-white/10 border-white/30 text-white hover:bg-white/20 backdrop-blur-sm"
+                    className="bg-white/10 border-white/30 text-white hover:bg-white/20"
                   >
                     <MoreHorizontal className="h-4 w-4 mr-2" />
                     More Actions
@@ -336,7 +336,7 @@ export function MobileJobHeader({
                     Email Settings
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={onSetupWizard}>
-                    <Wand2 className="mr-2 h-4 w-4" />
+                    <PenLine className="mr-2 h-4 w-4" />
                     Setup Wizard
                   </DropdownMenuItem>
                   

@@ -6,11 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { 
-  Coins, 
-  TrendingUp, 
+import {
+  Coins,
+  TrendingUp,
   TrendingDown,
-  Calendar, 
+  Calendar,
   AlertTriangle,
   ShoppingCart,
   History,
@@ -20,13 +20,13 @@ import {
   Info,
   Clock,
   Zap,
-  Loader2
-} from 'lucide-react';
+} from '@/components/SeemplifyIcons';
 import { useOrganization } from '@/context/OrganizationContext';
 import { getCreditStatus, getCreditTransactions, getCreditPacks, purchaseCredits, CreditStatus, CreditTransaction, CreditPack } from '@/services/creditsService';
 import { toast } from '@/components/ui/use-toast';
 import { useRouter } from 'next/navigation';
 import { PurchaseResultModal } from '@/components/ui/purchase-result-modal';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function CreditsSettingsPage() {
   const { currentOrganization } = useOrganization();
@@ -206,7 +206,7 @@ export default function CreditsSettingsPage() {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
         <div className="text-center">
-          <div className="w-12 h-12 border-4 border-blue-600 dark:border-blue-400 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+          <BusyMark className="w-12 h-12 mx-auto mb-4 text-blue-600 dark:text-blue-400" />
           <p className="text-gray-500 dark:text-gray-400">Loading credits information...</p>
         </div>
       </div>
@@ -560,7 +560,7 @@ export default function CreditsSettingsPage() {
                       >
                         {purchasingPackId === pack.id ? (
                           <>
-                            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                            <BusyMark className="w-4 h-4 mr-2" />
                             Submitting...
                           </>
                         ) : (
@@ -593,7 +593,7 @@ export default function CreditsSettingsPage() {
       </Tabs>
 
       {/* Full Analytics Link */}
-      <Card className="bg-gradient-to-r from-[#F1ECFF] to-[#E9E2FB] dark:from-[#1E0059] dark:to-purple-950 border-blue-200 dark:border-blue-800">
+      <Card className="bg-[#F1ECFF] dark:bg-[#1E0059] border-blue-200 dark:border-blue-800">
         <CardContent className="pt-6">
           <div className="flex items-center justify-between">
             <div>

@@ -4,13 +4,28 @@ import { useRef } from 'react';
 import { motion, useInView } from 'framer-motion';
 import Image from 'next/image';
 import { useBrandConfig } from '@/context/BrandContext';
-import { 
-  BrainCircuit, Files, Globe, Search, 
-  ListChecks, Syringe, PanelLeft, CalendarCheck, 
-  Users, ArrowUpRight, FileText, HelpCircle, 
-  BarChart, ClipboardCheck, FileStack, AreaChart, 
-  ArrowDownToLine, Chrome, MessageSquare, Video
-} from 'lucide-react';
+import { Chrome } from 'lucide-react';
+import {
+  BrainCircuit,
+  Files,
+  Globe,
+  Search,
+  ListChecks,
+  Syringe,
+  PanelLeft,
+  CalendarCheck,
+  Users,
+  ArrowUpRight,
+  FileText,
+  HelpCircle,
+  BarChart,
+  ClipboardCheck,
+  FileStack,
+  AreaChart,
+  ArrowDownToLine,
+  MessageSquare,
+  Video,
+} from '@/components/SeemplifyIcons';
 
 interface WorkflowStep {
   id: number;
@@ -136,7 +151,7 @@ export default function WorkflowStepCard({ step, alignment, index }: WorkflowSte
       className={
         jet
           ? 'bg-white rounded-xl border border-slate-200 shadow-md overflow-hidden'
-          : `bg-white/5 backdrop-blur-sm rounded-xl border ${getColorClass(step.color, 'border')} overflow-hidden`
+          : `bg-white/5 rounded-xl border ${getColorClass(step.color, 'border')} overflow-hidden`
       }
       variants={cardVariants}
       initial="hidden"
@@ -200,8 +215,8 @@ export default function WorkflowStepCard({ step, alignment, index }: WorkflowSte
           <div
             className={
               jet
-                ? 'absolute inset-0 bg-gradient-to-br from-white via-slate-50 to-slate-100 p-3'
-                : 'absolute inset-0 bg-gradient-to-br from-gray-900/70 to-gray-900/50 p-3'
+                ? 'absolute inset-0 bg-white p-3'
+                : 'absolute inset-0 bg-gray-900/70 p-3'
             }
           >
             {/* Step-specific UI previews */}

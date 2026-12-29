@@ -5,9 +5,10 @@ import { useAdmin } from '@/context/AdminContext';
 import AdminSidebar from '@/components/AdminSidebar';
 import AdminHeader from '@/components/AdminHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Users, Building2, CreditCard, TrendingUp, AlertCircle, CheckCircle } from 'lucide-react';
+import { Users, Building2, CreditCard, TrendingUp, AlertCircle, CheckCircle } from '@/components/SeemplifyIcons';
 import { apiRequest } from '@/services/apiConfig';
 import { Progress } from '@/components/ui/progress';
+import { BusyMark } from '@/components/BusyMark';
 
 interface DashboardStats {
   totalUsers: number;
@@ -54,7 +55,7 @@ export default function AdminDashboard() {
       case 'free': return 'bg-gray-500';
       case 'basic': return 'bg-blue-500';
       case 'pro': return 'bg-purple-500';
-      case 'enterprise': return 'bg-gradient-to-r from-yellow-500 to-orange-500';
+      case 'enterprise': return 'bg-yellow-500';
       default: return 'bg-gray-400';
     }
   };
@@ -75,7 +76,7 @@ export default function AdminDashboard() {
 
             {loading ? (
               <div className="flex items-center justify-center h-64">
-                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-white"></div>
+                <BusyMark className="h-12 w-12 text-primary" />
               </div>
             ) : stats ? (
               <>

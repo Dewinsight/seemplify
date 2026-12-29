@@ -33,19 +33,19 @@ import {
 } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { apiRequest } from '@/services/apiConfig';
-import { 
-  Search, 
-  Building2, 
-  Users, 
-  Key, 
+import {
+  Search,
+  Building2,
+  Users,
+  Key,
   TrendingUp,
   Edit,
   Ban,
   CheckCircle,
   AlertCircle,
   Calendar,
-  Coins
-} from 'lucide-react';
+  Coins,
+} from '@/components/SeemplifyIcons';
 import { format } from 'date-fns';
 import OrganizationCreditsModal from '@/components/admin/OrganizationCreditsModal';
 
@@ -311,12 +311,12 @@ export default function AdminOrganizationsPage() {
   const getPlanBadgeColor = (plan: string) => {
     switch (plan) {
       case 'org-starter': return 'bg-blue-500';
-      case 'org-enterprise': return 'bg-gradient-to-r from-yellow-500 to-orange-500';
+      case 'org-enterprise': return 'bg-yellow-500';
       // Legacy plan support
       case 'free': return 'bg-gray-500';
       case 'basic': return 'bg-blue-500';
       case 'pro': return 'bg-purple-500';
-      case 'enterprise': return 'bg-gradient-to-r from-yellow-500 to-orange-500';
+      case 'enterprise': return 'bg-yellow-500';
       default: return 'bg-gray-400';
     }
   };

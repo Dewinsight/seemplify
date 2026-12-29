@@ -8,19 +8,19 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useOrganization } from '@/context/OrganizationContext';
 import { toast } from 'sonner';
-import { 
-  Building2, 
-  Loader2, 
-  Mail, 
-  Users, 
-  Check, 
+import {
+  Building2,
+  Mail,
+  Users,
+  Check,
   X,
   Clock,
   UserCheck,
   Shield,
   Crown,
-  Eye
-} from 'lucide-react';
+  Eye,
+} from '@/components/SeemplifyIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 interface PendingInvite {
   _id: string;
@@ -231,7 +231,7 @@ const InvitationAcceptanceModal: React.FC<InvitationAcceptanceModalProps> = ({
           >
             {isRejecting ? (
               <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                <BusyMark className="w-4 h-4 mr-2" />
                 Declining...
               </>
             ) : (
@@ -248,7 +248,7 @@ const InvitationAcceptanceModal: React.FC<InvitationAcceptanceModalProps> = ({
           >
             {isAccepting ? (
               <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                <BusyMark className="w-4 h-4 mr-2" />
                 Accepting...
               </>
             ) : (
