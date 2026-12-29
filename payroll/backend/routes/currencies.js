@@ -5,6 +5,9 @@ const exchangeRateSyncService = require('../services/ExchangeRateSyncService');
 const ExchangeRate = require('../models/ExchangeRate');
 const organizationCurrencyService = require('../services/OrganizationCurrencyService');
 const { requireAuth, requirePayrollSettings } = require('../middleware/rbac');
+const { payrollSettingsLimiter } = require('../middleware/rateLimiter');
+// Before the permission checks, which read the database too.
+router.use(payrollSettingsLimiter);
 const {
     assertExchangeRatesReady,
     getExchangeRateRuntimeState,

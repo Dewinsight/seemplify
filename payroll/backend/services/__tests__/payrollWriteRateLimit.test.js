@@ -32,6 +32,7 @@ const {
   createPayrollWriteLimiter,
   payrollProfileWriteLimiter,
   payrollRateLimitKey,
+  payrollSettingsLimiter,
   payrollWriteLimiter,
 } = require('../../middleware/rateLimiter');
 const payrollRouter = require('../../routes/payroll');
@@ -119,6 +120,19 @@ describe('payroll write rate limiting', () => {
       expect(layer.route.stack[0].handle).toBe(payrollProfileWriteLimiter);
     }
   );
+
+  test.each(['compensation', 'currencies', 'employer-entities', 'salary-grades', 'tax'])(
+    'every %s route runs the settings limiter first',
+    (name) => {
+      const router = require(`../../routes/${name}`);
+      expect(router.stack[0].route).toBeUndefined();
+      expect(router.stack[0].handle).toBe(payrollSettingsLimiter);
+    }
+  );
+
+  test.each(['/approval-policies', '/accounting-contacts'])('GET %s runs the settings limiter first', (path) => {
+    expect(routeLayer(payrollCyclesRouter, 'get', path).route.stack[0].handle).toBe(payrollSettingsLimiter);
+  });
 
   test('every write route in both routers is either limited first or a known exception', () => {
     const covered = new Set([...FLAGGED_ROUTES, ...PROFILE_ROUTES, ...UNLIMITED_WRITES]

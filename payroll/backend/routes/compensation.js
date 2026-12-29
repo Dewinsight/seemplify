@@ -14,6 +14,9 @@ const salaryRevisions = require('../services/salaryRevisionService');
 
 // RBAC
 const { requireAuth, requirePayrollSettings } = require('../middleware/rbac');
+const { payrollSettingsLimiter } = require('../middleware/rateLimiter');
+// Before the permission checks, which read the database too.
+router.use(payrollSettingsLimiter);
 
 // Email notifications (best-effort)
 const { emailService } = require('../services/emailService');

@@ -48,12 +48,20 @@ const payrollWriteLimiter = createPayrollWriteLimiter();
 const PAYROLL_PROFILE_WRITE_MAX = 1200;
 const payrollProfileWriteLimiter = createPayrollWriteLimiter({ max: PAYROLL_PROFILE_WRITE_MAX });
 
+// Settings, currencies, tax, salary grades and compensation requests, for reads and
+// writes. Those pages load several of these at once, so the budget is its own and
+// larger than the one for runs.
+const PAYROLL_SETTINGS_MAX = 300;
+const payrollSettingsLimiter = createPayrollWriteLimiter({ max: PAYROLL_SETTINGS_MAX });
+
 module.exports = {
+  PAYROLL_SETTINGS_MAX,
   PAYROLL_WRITE_WINDOW_MS,
   PAYROLL_WRITE_MAX,
   PAYROLL_PROFILE_WRITE_MAX,
   createPayrollWriteLimiter,
   payrollRateLimitKey,
   payrollProfileWriteLimiter,
+  payrollSettingsLimiter,
   payrollWriteLimiter,
 };
