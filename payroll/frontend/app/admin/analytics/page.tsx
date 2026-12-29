@@ -7,7 +7,6 @@ import { formatPayrollMoney } from '@/lib/payrollMoney';
 import Link from 'next/link';
 import {
   ArrowLeft,
-  Loader2,
   TrendingUp,
   TrendingDown,
   Users,
@@ -29,13 +28,15 @@ import {
   FileText,
   CheckCircle,
   AlertCircle,
-  RefreshCw
-} from 'lucide-react';
+  RefreshCw,
+} from '@/components/SeemplifyIcons';
 import analyticsService, {
   ComprehensiveAnalytics,
   CurrencyBreakdown,
   HeadcountAnalytics
 } from '@/services/analyticsService';
+import { BusyMark } from '@/components/BusyMark';
+import { canManagePayroll } from '@/lib/payrollAccess';
 
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const fullMonthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -101,10 +102,10 @@ export default function AnalyticsPage() {
       const user = response.user;
       const currentOrgId = response.currentOrganizationId;
       const currentOrg = user.organizations?.find((o: any) => o.id === currentOrgId);
-      const hasAccess = currentOrg && ['owner', 'admin', 'hr_manager'].includes(currentOrg.role);
+      const hasAccess = canManagePayroll(currentOrg);
 
       if (!hasAccess) {
-        alert('Access denied. Only administrators can view analytics.');
+        alert('Access denied. Payroll analytics are for people who run payroll.');
         router.push('/dashboard');
         return;
       }
@@ -174,9 +175,8 @@ export default function AnalyticsPage() {
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
           <div className="relative w-16 h-16 mx-auto mb-6">
-            <div className="absolute inset-0 bg-gradient-to-tr from-amber-500 to-orange-400 rounded-2xl opacity-20 blur-xl animate-pulse" />
             <div className="absolute inset-0 flex items-center justify-center">
-              <Loader2 className="w-10 h-10 text-amber-500 animate-spin" />
+              <BusyMark className="w-10 h-10 text-amber-500" />
             </div>
           </div>
           <p className="text-zinc-400 font-medium">Loading analytics...</p>
@@ -200,7 +200,7 @@ export default function AnalyticsPage() {
           >
             <ArrowLeft className="w-4 h-4 mr-1" /> Back to Dashboard
           </Link>
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-white via-zinc-100 to-zinc-300 bg-clip-text text-transparent">
+          <h1 className="text-3xl font-bold text-white">
             Payroll Analytics
           </h1>
           <p className="text-zinc-500 mt-1">Comprehensive insights into your organization&apos;s payroll</p>
@@ -273,11 +273,11 @@ export default function AnalyticsPage() {
           {/* KPI Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {/* Total Gross Payroll */}
-            <div className="relative overflow-hidden bg-gradient-to-br from-zinc-900/90 to-zinc-800/90 rounded-2xl border border-amber-500/20 p-5">
+            <div className="relative overflow-hidden bg-zinc-900/90 rounded-2xl border border-amber-500/20 p-5">
               <div className="absolute top-0 right-0 w-32 h-32 bg-amber-500/5 rounded-full -translate-y-1/2 translate-x-1/2" />
               <div className="relative">
                 <div className="flex items-center gap-2 mb-3">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 flex items-center justify-center shadow-lg shadow-amber-500/20">
+                  <div className="w-10 h-10 rounded-xl bg-amber-500 flex items-center justify-center shadow-lg ">
                     <DollarSign className="w-5 h-5 text-white" />
                   </div>
                   <span className="text-sm text-zinc-400">Gross Payroll</span>
@@ -301,11 +301,11 @@ export default function AnalyticsPage() {
             </div>
 
             {/* Total Net Payroll */}
-            <div className="relative overflow-hidden bg-gradient-to-br from-zinc-900/90 to-zinc-800/90 rounded-2xl border border-emerald-500/20 p-5">
+            <div className="relative overflow-hidden bg-zinc-900/90 rounded-2xl border border-emerald-500/20 p-5">
               <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/5 rounded-full -translate-y-1/2 translate-x-1/2" />
               <div className="relative">
                 <div className="flex items-center gap-2 mb-3">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-green-500 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-500 flex items-center justify-center shadow-lg ">
                     <CreditCard className="w-5 h-5 text-white" />
                   </div>
                   <span className="text-sm text-zinc-400">Net Payroll</span>
@@ -329,11 +329,11 @@ export default function AnalyticsPage() {
             </div>
 
             {/* Total Tax */}
-            <div className="relative overflow-hidden bg-gradient-to-br from-zinc-900/90 to-zinc-800/90 rounded-2xl border border-blue-500/20 p-5">
+            <div className="relative overflow-hidden bg-zinc-900/90 rounded-2xl border border-blue-500/20 p-5">
               <div className="absolute top-0 right-0 w-32 h-32 bg-blue-500/5 rounded-full -translate-y-1/2 translate-x-1/2" />
               <div className="relative">
                 <div className="flex items-center gap-2 mb-3">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-500 flex items-center justify-center shadow-lg shadow-blue-500/20">
+                  <div className="w-10 h-10 rounded-xl bg-blue-500 flex items-center justify-center shadow-lg ">
                     <Percent className="w-5 h-5 text-white" />
                   </div>
                   <span className="text-sm text-zinc-400">Tax Withheld</span>
@@ -350,11 +350,11 @@ export default function AnalyticsPage() {
             </div>
 
             {/* Active Employees */}
-            <div className="relative overflow-hidden bg-gradient-to-br from-zinc-900/90 to-zinc-800/90 rounded-2xl border border-purple-500/20 p-5">
+            <div className="relative overflow-hidden bg-zinc-900/90 rounded-2xl border border-purple-500/20 p-5">
               <div className="absolute top-0 right-0 w-32 h-32 bg-purple-500/5 rounded-full -translate-y-1/2 translate-x-1/2" />
               <div className="relative">
                 <div className="flex items-center gap-2 mb-3">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-violet-500 flex items-center justify-center shadow-lg shadow-purple-500/20">
+                  <div className="w-10 h-10 rounded-xl bg-purple-500 flex items-center justify-center shadow-lg ">
                     <Users className="w-5 h-5 text-white" />
                   </div>
                   <span className="text-sm text-zinc-400">Employees</span>
@@ -469,7 +469,7 @@ export default function AnalyticsPage() {
                         />
                         {/* Current year bar */}
                         <div
-                          className="w-3 bg-gradient-to-t from-amber-600 to-amber-400 rounded-t transition-all group-hover:from-amber-500 group-hover:to-amber-300"
+                          className="w-3 bg-amber-600 rounded-t transition-all group-hover:bg-amber-500"
                           style={{ height: `${Math.max(height, 1)}%`, alignSelf: 'flex-end' }}
                         />
                         
@@ -597,7 +597,7 @@ export default function AnalyticsPage() {
               return (
                 <div
                   key={dept.department}
-                  className="bg-gradient-to-br from-zinc-900/90 to-zinc-800/90 border border-zinc-700/50 rounded-2xl p-5 hover:border-zinc-600/50 transition-all"
+                  className="bg-zinc-900/90 border border-zinc-700/50 rounded-2xl p-5 hover:border-zinc-600/50 transition-all"
                 >
                   <div className="flex items-start justify-between mb-4">
                     <div>
@@ -706,7 +706,7 @@ export default function AnalyticsPage() {
           </div>
           {/* Headcount Overview */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="bg-gradient-to-br from-zinc-900/90 to-zinc-800/90 border border-emerald-500/20 rounded-2xl p-5">
+            <div className="bg-zinc-900/90 border border-emerald-500/20 rounded-2xl p-5">
               <div className="flex items-center gap-2 mb-3">
                 <div className="w-10 h-10 rounded-xl bg-emerald-500/10 flex items-center justify-center">
                   <CheckCircle className="w-5 h-5 text-emerald-400" />
@@ -716,7 +716,7 @@ export default function AnalyticsPage() {
               <p className="text-3xl font-bold text-emerald-400">{headcount.statusBreakdown.active}</p>
             </div>
 
-            <div className="bg-gradient-to-br from-zinc-900/90 to-zinc-800/90 border border-amber-500/20 rounded-2xl p-5">
+            <div className="bg-zinc-900/90 border border-amber-500/20 rounded-2xl p-5">
               <div className="flex items-center gap-2 mb-3">
                 <div className="w-10 h-10 rounded-xl bg-amber-500/10 flex items-center justify-center">
                   <Clock className="w-5 h-5 text-amber-400" />
@@ -726,7 +726,7 @@ export default function AnalyticsPage() {
               <p className="text-3xl font-bold text-amber-400">{headcount.statusBreakdown.on_notice}</p>
             </div>
 
-            <div className="bg-gradient-to-br from-zinc-900/90 to-zinc-800/90 border border-blue-500/20 rounded-2xl p-5">
+            <div className="bg-zinc-900/90 border border-blue-500/20 rounded-2xl p-5">
               <div className="flex items-center gap-2 mb-3">
                 <div className="w-10 h-10 rounded-xl bg-blue-500/10 flex items-center justify-center">
                   <Calendar className="w-5 h-5 text-blue-400" />
@@ -736,7 +736,7 @@ export default function AnalyticsPage() {
               <p className="text-3xl font-bold text-blue-400">{headcount.statusBreakdown.on_leave}</p>
             </div>
 
-            <div className="bg-gradient-to-br from-zinc-900/90 to-zinc-800/90 border border-red-500/20 rounded-2xl p-5">
+            <div className="bg-zinc-900/90 border border-red-500/20 rounded-2xl p-5">
               <div className="flex items-center gap-2 mb-3">
                 <div className="w-10 h-10 rounded-xl bg-red-500/10 flex items-center justify-center">
                   <AlertCircle className="w-5 h-5 text-red-400" />

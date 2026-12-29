@@ -39,6 +39,7 @@ const BankAccountChangeRequest = require('./models/BankAccountChangeRequest');
 const Payslip = require('./models/Payslip');
 const PayrollSequence = require('./models/PayrollSequence');
 const CompensationApprovalPolicy = require('./models/CompensationApprovalPolicy');
+const CompensationRequest = require('./models/CompensationRequest');
 const ExchangeRate = require('./models/ExchangeRate');
 const { consolidateExactInstantDuplicates } = require('./services/ExchangeRateIndexMigrationService');
 const {
@@ -52,6 +53,7 @@ const MonthlyPayrollScheduler = require('./jobs/MonthlyPayrollScheduler');
 const ExchangeRateScheduler = require('./jobs/ExchangeRateScheduler');
 const taxJurisdictionService = require('./services/TaxJurisdictionService');
 const payrollEmployerEntityService = require('./services/PayrollEmployerEntityService');
+const { applyDue } = require('./services/salaryRevisionService');
 const payrollSequenceMigrationService = require('./services/PayrollSequenceMigrationService');
 const { getPayrollLeaveSigningReadiness } = require('./services/PayrollLeaveRequestSigner');
 
@@ -156,6 +158,7 @@ app.use('/api/payroll/tax', require('./routes/tax'));
 app.use('/api/webhooks', webhooksRouter);
 app.use('/api/presence', require('./routes/presenceReporter'));
 app.use('/api/integrations/v1/time-attendance', require('./routes/timeAttendanceIntegration'));
+app.use('/api/integrations/v1/people-transitions', require('./routes/peopleTransitionsIntegration'));
 app.use('/api/automation/actions', (_req, res) => res.status(410).json({ code: 'AUTOMATIONS_REMOVED' }));
 
 // Health Check
@@ -184,6 +187,7 @@ async function migratePayrollIndexes() {
     PayrollDelivery.createIndexes(),
     BankAccountChangeRequest.createIndexes(),
     CompensationApprovalPolicy.createIndexes(),
+    CompensationRequest.createIndexes(),
   ]);
   const migrations = [
     { model: PayrollRun, legacy: 'runNumber_1', compound: { organizationId: 1, runNumber: 1 }, name: 'organizationId_1_runNumber_1' },
@@ -272,6 +276,11 @@ async function startServer() {
     if (upgradedEmployerBindings > 0) {
       console.log(`Upgraded ${upgradedEmployerBindings} legal employer tax-pack binding(s)`);
     }
+
+    // Approved salary changes take effect on their own date.
+    const applySalaryChanges = () => applyDue().catch((error) => console.error('Due salary changes were not checked:', error.message));
+    applySalaryChanges();
+    setInterval(applySalaryChanges, 60 * 60 * 1000).unref();
 
     const payrollScheduler = new MonthlyPayrollScheduler();
     payrollScheduler.initializeScheduler();

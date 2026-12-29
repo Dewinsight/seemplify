@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft } from '@/components/SeemplifyIcons';
 import api, { handleAuthCallback, isAuthenticated } from '@/lib/api';
+import { BusyMark } from '@/components/BusyMark';
 
 type Run = { _id: string; runNumber: string; status: string; summary?: { processedCount?: number; totalGrossPayroll?: number; totalDeductions?: number; totalNetPayroll?: number; totalEmployerCost?: number; currency?: string } };
 type Child = { employerEntityId: string; legalName?: string; countryCode?: string; currency?: string; status: string; errorMessage?: string; payrollRunId?: Run };
@@ -51,7 +52,7 @@ export default function PayrollCyclePage() {
     finally { setBusy(''); }
   };
 
-  if (loading) return <main className="min-h-screen bg-zinc-950 grid place-items-center"><Loader2 className="h-7 w-7 animate-spin text-amber-400" /></main>;
+  if (loading) return <main className="min-h-screen bg-zinc-950 grid place-items-center"><BusyMark className="h-7 w-7 text-amber-400" /></main>;
   if (!cycle) return <main className="min-h-screen bg-zinc-950 p-8 text-zinc-200"><p>{error || 'Payroll cycle not found.'}</p></main>;
   const canSubmit = cycle.status === 'calculated';
   const canApprove = cycle.status === 'pending_approval';

@@ -3,7 +3,7 @@
 import { FormEvent, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { AlertTriangle, ArrowLeft, Calculator, Loader2, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Calculator, RefreshCw, Send, Trash2 } from '@/components/SeemplifyIcons';
 
 import ConfirmDialog from '@/components/payTemplates/ConfirmDialog';
 import { fieldClass } from '@/components/payTemplates/draft';
@@ -16,6 +16,7 @@ import { useUserContext } from '@/lib/hooks';
 import { useLeaveGuard } from '@/lib/leaveGuard';
 import { formatPayrollMoney } from '@/lib/payrollMoney';
 import { STATUS_LABELS, STATUS_TONES } from '@/lib/payRuns';
+import { BusyMark } from '@/components/BusyMark';
 
 /** After approval the run has files to download and can be marked paid (phase 5). */
 const OUTPUT_STATUSES = ['approved', 'exported', 'paid'];
@@ -40,7 +41,7 @@ export default function PayRunPage() {
   if (loadError?.code === 'PAY_RUN_LEGACY') return <LegacyRunDetail params={params} />;
 
   if (isLoading || (!run && !loadError)) {
-    return <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading the payroll run</p>;
+    return <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><BusyMark className="h-4 w-4" aria-hidden="true" /> Loading the payroll run</p>;
   }
   if (!run) {
     return (
@@ -72,7 +73,7 @@ export default function PayRunPage() {
             <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-zinc-400">
               <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_TONES[run.status]}`} data-testid="run-status">{STATUS_LABELS[run.status]}</span>
               <span>{run.templates.map((template) => `${template.name} v${template.version}`).join(', ')}</span>
-              <span>· Paid on {new Date(run.period.paymentDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
+              <span>· Pay date {new Date(run.period.paymentDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
               {dirty ? <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300">Not recalculated</span> : null}
             </p>
           </div>
@@ -92,7 +93,7 @@ export default function PayRunPage() {
                     run.status === 'draft' || dirty ? 'bg-amber-500 text-zinc-950 hover:bg-amber-400' : 'border border-zinc-600 text-zinc-200 hover:border-zinc-400'
                   }`}
                 >
-                  {busy === 'calculate' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Calculator className="h-4 w-4" aria-hidden="true" />}
+                  {busy === 'calculate' ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <Calculator className="h-4 w-4" aria-hidden="true" />}
                   {run.status === 'draft' ? 'Calculate' : 'Recalculate'}
                 </button>
               ) : null}
@@ -170,7 +171,7 @@ export default function PayRunPage() {
                 disabled={dirty || blockedIncluded.length > 0}
                 className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg bg-amber-500 px-5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-progress"
               >
-                {busy === 'submit' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />} Submit for approval
+                {busy === 'submit' ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />} Submit for approval
               </button>
             </form>
           ) : null}

@@ -7,16 +7,16 @@ import { formatPayrollMoney } from '@/lib/payrollMoney';
 import { usePayrollCurrencies } from '@/lib/usePayrollCurrencies';
 import Link from 'next/link';
 import {
-    ArrowLeft,
-    Plus,
-    Edit2,
-    Trash2,
-    Loader2,
-    DollarSign,
-    Layers,
-    X,
-    Save
-} from 'lucide-react';
+  ArrowLeft,
+  Plus,
+  Edit2,
+  Trash2,
+  DollarSign,
+  Layers,
+  X,
+  Save,
+} from '@/components/SeemplifyIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 interface SalaryGrade {
     _id: string;
@@ -132,7 +132,7 @@ export default function SalaryGradesPage() {
     if (loading) {
         return (
             <div className="min-h-screen bg-zinc-950 flex items-center justify-center">
-                <Loader2 className="w-8 h-8 text-amber-500 animate-spin" />
+                <BusyMark className="w-8 h-8 text-amber-500" />
             </div>
         );
     }
@@ -146,7 +146,7 @@ export default function SalaryGradesPage() {
                         <Link href="/dashboard" className="inline-flex items-center text-sm text-zinc-400 hover:text-amber-400 mb-2 transition-colors">
                             <ArrowLeft className="w-4 h-4 mr-1" /> Back to Dashboard
                         </Link>
-                        <h1 className="text-3xl font-bold bg-gradient-to-r from-white to-zinc-400 bg-clip-text text-transparent">
+                        <h1 className="text-3xl font-bold text-white">
                             Salary Grades
                         </h1>
                         <p className="text-zinc-500">Define pay bands and compensation structures</p>

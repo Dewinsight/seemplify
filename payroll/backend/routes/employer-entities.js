@@ -1,5 +1,5 @@
 const express = require('express');
-const { requireHRAdmin } = require('../middleware/rbac');
+const { requirePayrollSettings } = require('../middleware/rbac');
 const PayrollEmployerEntity = require('../models/PayrollEmployerEntity');
 const employerEntityService = require('../services/PayrollEmployerEntityService');
 
@@ -25,11 +25,11 @@ function respondError(res, error) {
   });
 }
 
-router.get('/adapter-candidates', requireHRAdmin, (req, res) => {
+router.get('/adapter-candidates', requirePayrollSettings, (req, res) => {
   res.json({ candidates: employerEntityService.listAdapterCandidates() });
 });
 
-router.get('/', requireHRAdmin, async (req, res) => {
+router.get('/', requirePayrollSettings, async (req, res) => {
   try {
     const current = actor(req);
     await employerEntityService.ensurePlatformDefaults(current.organizationId, current);
@@ -40,7 +40,7 @@ router.get('/', requireHRAdmin, async (req, res) => {
   }
 });
 
-router.post('/', requireHRAdmin, async (req, res) => {
+router.post('/', requirePayrollSettings, async (req, res) => {
   try {
     const current = actor(req);
     const entity = await employerEntityService.create(current.organizationId, req.body || {}, current);
@@ -50,7 +50,7 @@ router.post('/', requireHRAdmin, async (req, res) => {
   }
 });
 
-router.get('/:id', requireHRAdmin, async (req, res) => {
+router.get('/:id', requirePayrollSettings, async (req, res) => {
   try {
     const current = actor(req);
     const entity = await employerEntityService.get(req.params.id, current.organizationId);
@@ -61,7 +61,7 @@ router.get('/:id', requireHRAdmin, async (req, res) => {
   }
 });
 
-router.put('/:id', requireHRAdmin, async (req, res) => {
+router.put('/:id', requirePayrollSettings, async (req, res) => {
   try {
     const current = actor(req);
     const entity = await employerEntityService.update(req.params.id, current.organizationId, req.body || {}, current);
@@ -71,7 +71,7 @@ router.put('/:id', requireHRAdmin, async (req, res) => {
   }
 });
 
-router.post('/:id/preview', requireHRAdmin, async (req, res) => {
+router.post('/:id/preview', requirePayrollSettings, async (req, res) => {
   try {
     const current = actor(req);
     const entity = await PayrollEmployerEntity.findOne({ _id: req.params.id, organizationId: current.organizationId });

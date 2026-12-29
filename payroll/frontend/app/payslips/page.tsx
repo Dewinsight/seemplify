@@ -5,7 +5,9 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import api, { authApi, handleAuthCallback, isAuthenticated } from '@/lib/api';
 import { formatPayrollMoney } from '@/lib/payrollMoney';
-import { ArrowLeft, Download, FileText, Loader2 } from 'lucide-react';
+import { ArrowLeft, Download, FileText } from '@/components/SeemplifyIcons';
+import { BusyMark } from '@/components/BusyMark';
+import { canManagePayroll } from '@/lib/payrollAccess';
 
 type Money = number;
 
@@ -51,7 +53,7 @@ export default function MyPayslipsPage() {
         const currentOrg =
           meRes.user?.organizations?.find((o: any) => o.id === currentOrgId) ||
           meRes.user?.organizations?.[0];
-        setIsHRAdmin(!!currentOrg && ['owner', 'admin', 'hr_manager'].includes(currentOrg.role));
+        setIsHRAdmin(canManagePayroll(currentOrg));
 
         const data = payslipRes.data;
         setPayslips(Array.isArray(data) ? data : data?.payslips || []);
@@ -93,7 +95,7 @@ export default function MyPayslipsPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-zinc-950 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 text-amber-500 animate-spin" />
+        <BusyMark className="w-8 h-8 text-amber-500" />
       </div>
     );
   }
@@ -110,7 +112,7 @@ export default function MyPayslipsPage() {
               <ArrowLeft className="w-4 h-4 mr-1" />
               Back to Dashboard
             </Link>
-            <h1 className="text-3xl font-bold bg-gradient-to-r from-white to-zinc-400 bg-clip-text text-transparent">
+            <h1 className="text-3xl font-bold text-white">
               My Payslips
             </h1>
             <p className="text-zinc-500 mt-1">View and download your approved payroll statements</p>

@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronRight, UserMinus } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, UserMinus } from '@/components/SeemplifyIcons';
 
 import { fieldClass } from '@/components/payTemplates/draft';
 import { formatPayrollNumber } from '@/lib/payrollMoney';

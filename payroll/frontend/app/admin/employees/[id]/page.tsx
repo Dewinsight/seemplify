@@ -24,16 +24,17 @@ import { usePayrollCurrencies } from '@/lib/usePayrollCurrencies';
 import { listPayrollEmployerEntities, PayrollEmployerEntity } from '@/lib/payrollEmployerEntities';
 import Link from 'next/link';
 import {
-    ArrowLeft,
-    Save,
-    DollarSign,
-    FileText,
-    CreditCard,
-    Loader2,
-    Plus,
-    Trash2,
-    PiggyBank
-} from 'lucide-react';
+  ArrowLeft,
+  Save,
+  DollarSign,
+  FileText,
+  CreditCard,
+  Plus,
+  Trash2,
+  PiggyBank,
+} from '@/components/SeemplifyIcons';
+import { BusyMark } from '@/components/BusyMark';
+import { canManagePayroll } from '@/lib/payrollAccess';
 
 function toDateInputValue(value: any): string {
     if (!value) return '';
@@ -804,7 +805,7 @@ export default function EmployeeEditPage() {
                     me.user?.organizations?.find((organization: any) => organization.id === me.currentOrganizationId)
                     || me.user?.organizations?.[0];
 
-                if (!currentOrg || !['owner', 'admin', 'hr_manager'].includes(currentOrg.role)) {
+                if (!canManagePayroll(currentOrg)) {
                     router.push('/dashboard');
                     return;
                 }
@@ -1504,7 +1505,7 @@ export default function EmployeeEditPage() {
     if (loading) {
         return (
             <div className="min-h-screen bg-zinc-950 flex items-center justify-center">
-                <Loader2 className="w-8 h-8 text-amber-500 animate-spin" />
+                <BusyMark className="w-8 h-8 text-amber-500" />
             </div>
         );
     }
@@ -1535,7 +1536,7 @@ export default function EmployeeEditPage() {
                         disabled={saving}
                         className="flex items-center gap-2 bg-amber-600 text-white px-6 py-2.5 rounded-lg font-medium hover:bg-amber-500 transition-all disabled:opacity-50"
                     >
-                        {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                        {saving ? <BusyMark className="w-4 h-4" /> : <Save className="w-4 h-4" />}
                         Save Changes
                     </button>
                 </div>
@@ -2986,7 +2987,7 @@ export default function EmployeeEditPage() {
 
                                 {taxPreviewLoading ? (
                                     <div className="mt-4 flex items-center gap-2 text-sm text-zinc-400">
-                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                        <BusyMark className="w-4 h-4" />
                                         Calculating preview...
                                     </div>
                                 ) : taxPreviewError ? (

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, ArrowLeft, CheckCircle2, Download, FileUp, Loader2, RefreshCw, Upload } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, Download, FileUp, RefreshCw, Upload } from '@/components/SeemplifyIcons';
 
 import { fieldClass } from '@/components/payTemplates/draft';
 import { useLeaveGuard } from '@/lib/leaveGuard';
@@ -23,6 +23,7 @@ import {
   TemplateFileScope,
   toPaySetupError,
 } from '@/lib/paySetup';
+import { BusyMark } from '@/components/BusyMark';
 
 const LEAVE_WARNING = 'This file is checked but not imported yet. Leave without importing it?';
 
@@ -357,7 +358,7 @@ export default function PayImportPage() {
                     </select>
                   </div>
                   <button type="button" onClick={() => void download()} aria-disabled={!templateId || downloading} className={`${secondaryClass} aria-disabled:cursor-not-allowed aria-disabled:opacity-60`}>
-                    {downloading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
+                    {downloading ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
                     Download CSV
                   </button>
                   <p className="text-xs text-zinc-400">Sensitive inputs, like tax IDs, are left blank in the file. A blank cell keeps what is saved.</p>
@@ -382,7 +383,7 @@ export default function PayImportPage() {
                 htmlFor="import-file"
                 className="mt-4 flex min-h-32 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-600 px-4 py-6 text-center text-sm text-zinc-300 transition-colors hover:border-amber-400/70 hover:text-amber-200 [input:focus-visible+&]:ring-2 [input:focus-visible+&]:ring-amber-400"
               >
-                {busy === 'checking' ? <Loader2 className="h-6 w-6 animate-spin text-amber-400" aria-hidden="true" /> : <Upload className="h-6 w-6 text-zinc-400" aria-hidden="true" />}
+                {busy === 'checking' ? <BusyMark className="h-6 w-6 text-amber-400" aria-hidden="true" /> : <Upload className="h-6 w-6 text-zinc-400" aria-hidden="true" />}
                 <span className="font-medium">{busy === 'checking' ? 'Checking the file…' : 'Choose a CSV file'}</span>
               </label>
               <p id="import-file-hint" className="mt-2 text-xs text-zinc-400">Up to 1 MB and {IMPORT_MAX_ROWS} employees. Employees are matched by employee ID, or by email when the ID is blank.</p>
@@ -407,12 +408,12 @@ export default function PayImportPage() {
                 </button>
                 {step.preview.summary.invalid > 0 ? (
                   <button type="button" onClick={() => void downloadReport()} aria-disabled={busy !== ''} className={secondaryClass}>
-                    {busy === 'report' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
+                    {busy === 'report' ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
                     Download problems
                   </button>
                 ) : null}
                 <button type="button" onClick={() => void importAll()} aria-disabled={!step.preview.canCommit || busy !== ''} className={primaryClass}>
-                  {busy === 'importing' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
+                  {busy === 'importing' ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
                   {step.preview.canCommit ? `Import ${plural(step.preview.summary.assign + step.preview.summary.update, 'change')}` : 'Import'}
                 </button>
               </div>

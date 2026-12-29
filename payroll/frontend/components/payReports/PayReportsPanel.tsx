@@ -1,10 +1,11 @@
 'use client';
 
-import { Download, Loader2 } from 'lucide-react';
+import { Download } from '@/components/SeemplifyIcons';
 
 import { fieldClass } from '@/components/payTemplates/draft';
 import { PayReportColumn, PayReportKey, REPORT_DESCRIPTIONS } from '@/lib/payReports';
 import { PayReportsController, usePayReports } from './usePayReports';
+import { BusyMark } from '@/components/BusyMark';
 
 /**
  * Spec 9 reports on the Reports page. Pickers come from the API (locked runs
@@ -142,7 +143,7 @@ export default function PayReportsPanel() {
             aria-disabled={Boolean(downloading) || Boolean(missing)}
             className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-zinc-600 px-4 text-sm font-medium text-zinc-200 hover:border-zinc-400 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-progress"
           >
-            {downloading === format ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
+            {downloading === format ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
             Download {format.toUpperCase()}
           </button>
         ))}
@@ -155,7 +156,7 @@ export default function PayReportsPanel() {
       {missing ? (
         <p className="rounded-lg border border-dashed border-zinc-700 px-4 py-6 text-center text-sm text-zinc-400">{missing}</p>
       ) : loading && !report ? (
-        <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading the report</p>
+        <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><BusyMark className="h-4 w-4" aria-hidden="true" /> Loading the report</p>
       ) : loadError ? (
         <p role="alert" className="rounded-lg border border-red-500/40 pt-tone-error bg-red-950/30 px-4 py-3 text-sm text-red-100">{loadError.message}</p>
       ) : report ? (

@@ -3,14 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { AlertTriangle, ArrowLeft, Copy, Loader2, RefreshCw, Save } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Copy, RefreshCw, Save } from '@/components/SeemplifyIcons';
 
 import ComponentsTable from '@/components/payTemplates/ComponentsTable';
 import InputsTable from '@/components/payTemplates/InputsTable';
 import PreviewPanel from '@/components/payTemplates/PreviewPanel';
 import { clientProblems, Draft, draftFromTemplate, draftToPayload, fieldClass, groupErrors, hasInvalidBandText } from '@/components/payTemplates/draft';
+import { orderInputsByLines, payUnusedAmount, plainMessage, unusedAmounts } from '@/components/payTemplates/editing';
 import { useLeaveGuard } from '@/lib/leaveGuard';
 import { clonePayTemplate, FieldError, getPayTemplate, PayTemplate, toApiError, updatePayTemplate } from '@/lib/payTemplates';
+import { BusyMark } from '@/components/BusyMark';
 
 const TEMPLATE_GONE_MESSAGE = 'This pay template was deleted while you were editing it, so your changes were not saved.';
 const LEAVE_WARNING = 'You have unsaved changes to this pay template. Leave without saving?';
@@ -51,12 +53,12 @@ function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate
   const payload = useMemo(() => draftToPayload(draft), [draft]);
   const dirty = JSON.stringify(payload) !== baseline || hasInvalidBandText(draft);
   const grouped = useMemo(() => groupErrors(fieldErrors), [fieldErrors]);
-  const inputKeys = useMemo(() => draft.inputs.map((input) => input.key), [draft.inputs]);
+  const unused = useMemo(() => unusedAmounts(draft), [draft]);
   const archived = template.status === 'archived';
   const nameError = grouped.general.find((error) => error.path === 'name');
   const currencyError = grouped.general.find((error) => error.path === 'currency');
 
-  // Tab close, in-app links, Back and the header's Personal View switch all ask first.
+  // Tab close, in-app links and Back all ask first.
   // Not once the template is gone: there is nothing left to save to.
   useLeaveGuard(dirty && !archived && saveState.kind !== 'gone', LEAVE_WARNING);
 
@@ -172,7 +174,7 @@ function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate
             aria-disabled={saving}
             className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-amber-500 px-5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-60 aria-disabled:cursor-progress aria-disabled:opacity-80"
           >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
+            {saving ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
             Save template
           </button>
         </div>
@@ -185,7 +187,7 @@ function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate
         <div className="mb-5 flex flex-col gap-3 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm text-zinc-300 sm:flex-row sm:items-center sm:justify-between">
           <p>This template is archived because approved payslips used it, so it can’t be edited. To make changes, make a copy and edit that.</p>
           <button type="button" onClick={() => void makeCopy()} aria-disabled={copying} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-zinc-500 px-3 font-medium text-zinc-100 hover:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 aria-disabled:opacity-60">
-            {copying ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />} Make an editable copy
+            {copying ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />} Make an editable copy
           </button>
         </div>
       ) : null}
@@ -212,7 +214,7 @@ function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate
         <div ref={summaryRef} tabIndex={-1} role="alert" aria-labelledby="error-summary-title" className="mb-5 rounded-lg border border-red-500/50 pt-tone-error bg-red-950/30 px-4 py-3 text-sm text-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300">
           <p id="error-summary-title" className="font-medium">{saveState.message}</p>
           <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs">
-            {fieldErrors.map((error) => <li key={`${error.path}-${error.message}`}><span className="font-medium">{errorLabel(error)}</span>: {error.message}</li>)}
+            {fieldErrors.map((error) => <li key={`${error.path}-${error.message}`}><span className="font-medium">{errorLabel(error)}</span>: {plainMessage(error, draft.components)}</li>)}
           </ul>
         </div>
       ) : null}
@@ -222,11 +224,30 @@ function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate
           <legend className="sr-only">Template details</legend>
           <ComponentsTable
             components={draft.components}
-            inputKeys={inputKeys}
+            inputs={draft.inputs}
             errorsByComponent={grouped.byComponent}
-            onChange={(components) => setDraft((current) => ({ ...current, components }))}
+            onChange={(components) => setDraft((current) => ({ ...current, components, inputs: orderInputsByLines(current.inputs, components) }))}
+            onRowsChange={(rows) => setDraft((current) => ({ ...current, ...rows }))}
             readOnly={archived}
           />
+          {unused.length && !archived ? (
+            <section aria-labelledby="unused-amounts-heading" className="rounded-xl border border-amber-500/40 pt-tone-warning bg-amber-950/20 px-5 py-4 text-sm text-amber-100">
+              <h2 id="unused-amounts-heading" className="font-semibold">Not counted in anyone’s pay</h2>
+              <p className="mt-1">HR can fill these in, but no pay line uses them, so they don’t reach gross pay.</p>
+              <ul className="mt-3 space-y-2">
+                {unused.map((input) => (
+                  <li key={input._key} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium">{input.label || input.key}</span>
+                    {draft.components.some((component) => component.code === input.key) ? (
+                      <span className="text-xs">Use <code className="font-mono">{input.key}</code> in its pay line’s formula.</span>
+                    ) : (
+                      <button type="button" onClick={() => setDraft((current) => ({ ...current, ...payUnusedAmount(current, input._key) }))} aria-label={`Add ${input.label || input.key} to pay`} className="inline-flex min-h-9 items-center rounded-md border border-amber-400/60 px-3 text-xs font-medium hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300">Add to pay</button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           <InputsTable
             inputs={draft.inputs}
             errorsByInput={grouped.byInput}
@@ -281,7 +302,7 @@ export default function PayTemplateEditorPage() {
           </div>
         ) : !template ? (
           <div className="flex min-h-64 items-center justify-center" role="status">
-            <Loader2 className="h-6 w-6 animate-spin text-amber-400" aria-hidden="true" />
+            <BusyMark className="h-6 w-6 text-amber-400" aria-hidden="true" />
             <span className="sr-only">Loading pay template</span>
           </div>
         ) : (

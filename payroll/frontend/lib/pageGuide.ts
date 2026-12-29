@@ -51,7 +51,7 @@ const guides: RouteGuideMatcher[] = [
       summary: 'This is the payroll home page. It is the fastest place to see what needs action and jump into the next workflow.',
       steps: [
         'Review the top summary cards first to see payroll health, payslip totals, and open work.',
-        'If you are an HR admin, switch between Admin View and Personal View depending on whether you are operating payroll or checking your own records.',
+        'What you see follows your role. HR sees payroll operations first and their own pay below. Everyone else sees their own pay.',
         'Use the large shortcut cards to move into employees, approvals, run payroll, or run history.',
       ],
       checks: [
@@ -63,7 +63,7 @@ const guides: RouteGuideMatcher[] = [
         'Use this page as the hub, not the place to make detailed edits.',
       ],
       related: [
-        { href: '/admin/employees', label: 'Employee Management' },
+        { href: '/admin/employees', label: 'Employees' },
         { href: '/admin/run', label: 'Run Payroll' },
         { href: '/payslips', label: 'My Payslips' },
       ],
@@ -147,14 +147,14 @@ const guides: RouteGuideMatcher[] = [
     pattern: /^\/admin\/employees$/,
     guide: {
       id: 'admin-employees',
-      title: 'Employee Management Guide',
+      title: 'Employees guide',
       audience: 'HR admins',
-      summary: 'This page is the payroll readiness queue for employees synchronized from the Identity Provider. Use it to find people blocked by onboarding or missing payroll configuration.',
+      summary: 'This page is the payroll readiness queue for employees in your organisation. Use it to find people who need onboarding or pay details before they can be paid.',
       steps: [
         'Search or filter by setup status, team, or department to narrow the list.',
-        'Resolve onboarding blockers from the employee card when someone is not fully onboarded.',
+        'Press Set up beside anyone who has not finished onboarding.',
         'Open payroll setup for employees who need salary, tax, allowance, bank, or deduction details.',
-        'Use the payroll exclusion checkbox to confirm who should stay out of the next run.',
+        'Untick Included beside anyone who should stay out of the next payroll.',
       ],
       checks: [
         'Every employee included in payroll is fully onboarded.',
@@ -236,13 +236,13 @@ const guides: RouteGuideMatcher[] = [
       steps: [
         'Wait for Identity Provider verification and payroll configuration sync to complete.',
         'If the import succeeds, continue in the employee setup screen that opens next.',
-        'If it fails, go back to Employee Management and confirm the employee exists in the organization and IDP sync is available.',
+        'If it fails, go back to Employees and confirm the employee exists in the organization and IDP sync is available.',
       ],
       checks: [
         'The employee lands in payroll setup without an import error.',
       ],
       related: [
-        { href: '/admin/employees', label: 'Employee Management' },
+        { href: '/admin/employees', label: 'Employees' },
       ],
     },
   },
@@ -590,14 +590,14 @@ const guides: RouteGuideMatcher[] = [
       summary: 'This page now redirects you into the current payroll workspace that replaces the older team view.',
       steps: [
         'Let the redirect finish automatically.',
-        'HR admins will be taken to Employee Management.',
+        'HR admins will be taken to Employees.',
         'Regular employees will be taken to My Requests.',
       ],
       checks: [
         'You land in the page that matches your role.',
       ],
       related: [
-        { href: '/admin/employees', label: 'Employee Management' },
+        { href: '/admin/employees', label: 'Employees' },
         { href: '/requests', label: 'My Requests' },
       ],
     },

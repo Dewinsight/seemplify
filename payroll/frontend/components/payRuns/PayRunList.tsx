@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import useSWR from 'swr';
-import { ChevronRight, Loader2 } from 'lucide-react';
+import { ChevronRight } from '@/components/SeemplifyIcons';
 
 import { formatPayrollMoney } from '@/lib/payrollMoney';
 import { listPayRuns, PayRunHeader, STATUS_LABELS, STATUS_TONES, toPayRunError } from '@/lib/payRuns';
+import { BusyMark } from '@/components/BusyMark';
 
 /**
  * Pay template runs as a list of links: payroll history, and the approvals
@@ -18,7 +19,7 @@ export default function PayRunList({ status, emptyText, title, titleId }: { stat
     <section aria-labelledby={titleId} className="space-y-3">
       <h2 id={titleId} className="text-base font-semibold text-zinc-100">{title}</h2>
       {isLoading ? (
-        <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading payroll runs</p>
+        <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><BusyMark className="h-4 w-4" aria-hidden="true" /> Loading payroll runs</p>
       ) : error ? (
         <div role="alert" className="rounded-lg border border-red-500/40 pt-tone-error bg-red-950/30 px-4 py-3 text-sm text-red-100">
           {toPayRunError(error, 'Payroll runs could not be loaded.').message}{' '}

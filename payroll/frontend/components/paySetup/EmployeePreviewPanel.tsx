@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Calculator, Loader2 } from 'lucide-react';
+import { AlertTriangle, Calculator } from '@/components/SeemplifyIcons';
 
 import { fieldClass } from '@/components/payTemplates/draft';
 import { formatMoneyString, KIND_LABELS } from '@/lib/payTemplates';
 import { EmployeePreview, OpeningYtdDraft, previewPaySetupEmployee, toPaySetupError } from '@/lib/paySetup';
+import { BusyMark } from '@/components/BusyMark';
 
 type EmployeePreviewPanelProps = {
   userId: string;
@@ -77,7 +78,7 @@ export default function EmployeePreviewPanel({ userId, templateId, payInputs, op
         <h2 id="pay-preview-title" className="flex items-center gap-2 text-base font-semibold text-zinc-100">
           <Calculator className="h-4 w-4 text-amber-300" aria-hidden="true" /> Pay preview
         </h2>
-        {busy ? <Loader2 className="h-4 w-4 animate-spin text-zinc-400" aria-label="Calculating" /> : null}
+        {busy ? <BusyMark className="h-4 w-4 text-zinc-400" aria-label="Calculating" /> : null}
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
         <label className="text-xs text-zinc-400">

@@ -2,12 +2,13 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Loader2, Wallet, X } from 'lucide-react';
+import { CheckCircle2, Wallet, X } from '@/components/SeemplifyIcons';
 
 import ConfirmDialog from '@/components/payTemplates/ConfirmDialog';
 import { fieldClass } from '@/components/payTemplates/draft';
 import { listPayTemplates, PayTemplateSummary } from '@/lib/payTemplates';
 import { BulkAssignEmployee, bulkAssignPaySetup, toPaySetupError } from '@/lib/paySetup';
+import { BusyMark } from '@/components/BusyMark';
 
 type BulkAssignBarProps = {
   /** userId -> display name, for the employees currently selected. */
@@ -167,7 +168,7 @@ export default function BulkAssignBar({ selected, hiddenCount = 0, onClear, onAs
       >
         <p>Their pay inputs are kept, including any this template does not use.</p>
         <p>If anyone is missing a required input, nobody is moved and you’ll see who needs fixing.</p>
-        {busy ? <p className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Moving employees…</p> : null}
+        {busy ? <p className="flex items-center gap-2"><BusyMark className="h-4 w-4" aria-hidden="true" /> Moving employees…</p> : null}
       </ConfirmDialog>
     </section>
   );

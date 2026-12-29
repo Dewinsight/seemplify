@@ -6,7 +6,7 @@ const cycleService = require('../services/PayrollCycleService');
 const deliveryService = require('../services/PayrollAccountingDeliveryService');
 const employerEntityService = require('../services/PayrollEmployerEntityService');
 const { emailService } = require('../services/emailService');
-const { requireHRAdmin } = require('../middleware/rbac');
+const { requireHRAdmin, requirePayrollSettings, requirePermission } = require('../middleware/rbac');
 // Cycle writes read the database in their guards and handlers (CodeQL js/missing-rate-limiting).
 const { payrollWriteLimiter } = require('../middleware/rateLimiter');
 // SS-16 phase 6: no new legacy cycle work once the organization is on Pay Templates.
@@ -130,7 +130,7 @@ router.post('/cycles/:id/submit', payrollWriteLimiter, requireHRAdmin, ownCycle,
   catch (error) { errorResponse(res, error); }
 });
 
-router.post('/cycles/:id/approve-and-release', payrollWriteLimiter, requireHRAdmin, ownCycle, requireLegacyEngine, async (req, res) => {
+router.post('/cycles/:id/approve-and-release', payrollWriteLimiter, requireHRAdmin, requirePermission('payrollrun:approve'), ownCycle, requireLegacyEngine, async (req, res) => {
   try {
     const currentActor = actor(req);
     const result = await cycleService.approveAndRelease(
@@ -186,13 +186,13 @@ router.post('/accounting-deliveries/:id/revoke', payrollWriteLimiter, requireHRA
   } catch (error) { errorResponse(res, error); }
 });
 
-router.get('/approval-policies', requireHRAdmin, async (req, res) => {
+router.get('/approval-policies', requirePayrollSettings, async (req, res) => {
   // The pay template run policy (appliesTo 'template_runs') is managed by /pay-runs/approval-policy.
   try { res.json(await PayrollApprovalPolicy.find({ organizationId: actor(req).organizationId, appliesTo: { $ne: 'template_runs' } }).sort({ isDefault: -1, name: 1 }).lean()); }
   catch (error) { errorResponse(res, error); }
 });
 
-router.post('/approval-policies', payrollWriteLimiter, requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
+router.post('/approval-policies', payrollWriteLimiter, requirePayrollSettings, requireOrganizationAdmin, async (req, res) => {
   try {
     const currentActor = actor(req);
     if (req.body?.isDefault) await PayrollApprovalPolicy.updateMany({ organizationId: currentActor.organizationId, appliesTo: { $ne: 'template_runs' } }, { $set: { isDefault: false } });
@@ -201,7 +201,7 @@ router.post('/approval-policies', payrollWriteLimiter, requireHRAdmin, requireOr
   } catch (error) { errorResponse(res, error); }
 });
 
-router.put('/approval-policies/:id', payrollWriteLimiter, requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
+router.put('/approval-policies/:id', payrollWriteLimiter, requirePayrollSettings, requireOrganizationAdmin, async (req, res) => {
   try {
     const currentActor = actor(req);
     if (req.body?.isDefault) await PayrollApprovalPolicy.updateMany({ organizationId: currentActor.organizationId, _id: { $ne: req.params.id }, appliesTo: { $ne: 'template_runs' } }, { $set: { isDefault: false } });
@@ -215,7 +215,7 @@ router.put('/approval-policies/:id', payrollWriteLimiter, requireHRAdmin, requir
   } catch (error) { errorResponse(res, error); }
 });
 
-router.delete('/approval-policies/:id', payrollWriteLimiter, requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
+router.delete('/approval-policies/:id', payrollWriteLimiter, requirePayrollSettings, requireOrganizationAdmin, async (req, res) => {
   try {
     const policy = await PayrollApprovalPolicy.findOneAndUpdate(
       { _id: req.params.id, organizationId: actor(req).organizationId, isDefault: false, appliesTo: { $ne: 'template_runs' } },
@@ -226,19 +226,19 @@ router.delete('/approval-policies/:id', payrollWriteLimiter, requireHRAdmin, req
   } catch (error) { errorResponse(res, error); }
 });
 
-router.get('/accounting-contacts', requireHRAdmin, async (req, res) => {
+router.get('/accounting-contacts', requirePayrollSettings, async (req, res) => {
   try { res.json(await PayrollAccountingContact.find({ organizationId: actor(req).organizationId }).sort({ name: 1 }).lean()); }
   catch (error) { errorResponse(res, error); }
 });
 
-router.post('/accounting-contacts', payrollWriteLimiter, requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
+router.post('/accounting-contacts', payrollWriteLimiter, requirePayrollSettings, requireOrganizationAdmin, async (req, res) => {
   try {
     const currentActor = actor(req);
     res.status(201).json(await PayrollAccountingContact.create({ ...req.body, organizationId: currentActor.organizationId, createdBy: currentActor.userId, updatedBy: currentActor.userId }));
   } catch (error) { errorResponse(res, error); }
 });
 
-router.put('/accounting-contacts/:id', payrollWriteLimiter, requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
+router.put('/accounting-contacts/:id', payrollWriteLimiter, requirePayrollSettings, requireOrganizationAdmin, async (req, res) => {
   try {
     const currentActor = actor(req);
     const contact = await PayrollAccountingContact.findOneAndUpdate(
@@ -251,7 +251,7 @@ router.put('/accounting-contacts/:id', payrollWriteLimiter, requireHRAdmin, requ
   } catch (error) { errorResponse(res, error); }
 });
 
-router.delete('/accounting-contacts/:id', payrollWriteLimiter, requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
+router.delete('/accounting-contacts/:id', payrollWriteLimiter, requirePayrollSettings, requireOrganizationAdmin, async (req, res) => {
   try {
     const contact = await PayrollAccountingContact.findOneAndUpdate(
       { _id: req.params.id, organizationId: actor(req).organizationId }, { $set: { active: false } }, { new: true }
@@ -261,7 +261,7 @@ router.delete('/accounting-contacts/:id', payrollWriteLimiter, requireHRAdmin, r
   } catch (error) { errorResponse(res, error); }
 });
 
-router.post('/accounting-contacts/:id/test', payrollWriteLimiter, requireHRAdmin, requireOrganizationAdmin, async (req, res) => {
+router.post('/accounting-contacts/:id/test', payrollWriteLimiter, requirePayrollSettings, requireOrganizationAdmin, async (req, res) => {
   try {
     const contact = await PayrollAccountingContact.findOne({ _id: req.params.id, organizationId: actor(req).organizationId, active: true });
     if (!contact) return res.status(404).json({ error: 'Active accounting contact not found.' });

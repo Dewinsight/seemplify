@@ -2,8 +2,9 @@
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CheckCircle, Loader2, Pencil, Trash2, Users } from 'lucide-react';
+import { CheckCircle, Pencil, Trash2, Users } from '@/components/SeemplifyIcons';
 import api, { handleAuthCallback, isAuthenticated } from '@/lib/api';
+import { BusyMark } from '@/components/BusyMark';
 
 type Dependent = {
   _id: string; name: string; relationship: string; dateOfBirth: string;
@@ -75,7 +76,7 @@ export default function DependentsPage() {
   };
   const field = (key: string) => fieldErrors[key] ? <span className="mt-1 block text-xs text-red-300">{fieldErrors[key]}</span> : null;
 
-  if (loading) return <div className="flex h-64 items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-amber-400" /></div>;
+  if (loading) return <div className="flex h-64 items-center justify-center"><BusyMark className="h-7 w-7 text-amber-400" /></div>;
   return <div className="mx-auto max-w-4xl space-y-6">
     <header>
       <p className="text-xs font-medium uppercase tracking-wider text-amber-400">Employee setup · Step 2 of 3</p>

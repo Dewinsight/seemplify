@@ -10,8 +10,7 @@ import { useEffect } from 'react';
  * - closing or reloading the tab (beforeunload, the browser's own prompt),
  * - following an in-app link (caught in the capture phase, before Next's Link),
  * - pressing Back (a guard history entry; see below),
- * - any code that navigates by itself, which calls confirmLeave() first
- *   (for example the header's "Personal View" switch in app/layout.tsx).
+ * - any code that navigates by itself, which calls confirmLeave() first.
  *
  * Next's App Router (14.0) has no route-change event to cancel, so Back is
  * handled with a guard entry: while the page is dirty, one extra history entry

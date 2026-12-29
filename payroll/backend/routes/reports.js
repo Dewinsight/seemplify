@@ -8,7 +8,7 @@ const { buildPayrollRegisterCsv, buildPayrollRegisterWorkbook } = require('../se
 const payrollReportingService = require('../services/PayrollReportingService');
 
 // RBAC
-const { requireAuth, requireHRAdmin } = require('../middleware/rbac');
+const { requireAuth, requireHRAdmin, canManagePayroll } = require('../middleware/rbac');
 
 function getUserInfo(req) {
   const user = req.session?.user || {};
@@ -264,13 +264,12 @@ router.get('/department', requireHRAdmin, async (req, res) => {
  */
 router.get('/ytd/:userId', requireAuth, async (req, res) => {
   try {
-    const { organizationId, userId: requesterId, role } = getUserInfo(req);
+    const { organizationId, userId: requesterId } = getUserInfo(req);
     const { userId } = req.params;
     const { year = new Date().getFullYear() } = req.query;
     const y = parseInt(year);
 
-    const isHRAdmin = role === 'hr_admin';
-    if (userId !== requesterId && !isHRAdmin) {
+    if (userId !== requesterId && !canManagePayroll(req.session?.user)) {
       return res.status(403).json({ error: 'Access denied' });
     }
 

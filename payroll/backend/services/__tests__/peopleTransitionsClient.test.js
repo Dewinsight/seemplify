@@ -47,6 +47,16 @@ describe('peopleTransitionsClient', () => {
     );
   });
 
+  test('explains a connection failure without network codes', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    axios.post.mockRejectedValueOnce(Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5001'), { code: 'ECONNREFUSED' }));
+
+    await expect(peopleTransitionsClient.getTransitionSummaries({ idpOrganizationId: 'org-idp', subjectIds: ['member-1'] }))
+      .rejects.toMatchObject({ message: 'People Transitions cannot be reached right now. Try again in a few minutes.', statusCode: 502 });
+    expect(log).toHaveBeenCalledWith('People Transitions unreachable:', 'ECONNREFUSED');
+    log.mockRestore();
+  });
+
   test('refuses unsigned production requests', async () => {
     delete process.env.PEOPLE_TRANSITIONS_SERVICE_SECRET;
 

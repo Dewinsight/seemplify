@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft } from '@/components/SeemplifyIcons';
 import api, { authApi, handleAuthCallback, isAuthenticated } from '@/lib/api';
 import { listPayrollEmployerEntities, PayrollEmployerEntity } from '@/lib/payrollEmployerEntities';
 import LegacyEngineNotice, { useOnPayTemplates } from '@/components/payrollEngine/LegacyEngineNotice';
+import { BusyMark } from '@/components/BusyMark';
+import { canManagePayroll } from '@/lib/payrollAccess';
 
 const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 type PreflightAction = 'employer' | 'tax' | 'cycles' | 'work_inputs' | 'period';
@@ -61,7 +63,7 @@ export default function AdminPayrollRunPage() {
       try {
         const me = await authApi.getMe();
         const current = me.user?.organizations?.find((org: any) => org.id === me.currentOrganizationId) || me.user?.organizations?.[0];
-        if (!current || !['owner', 'admin', 'hr_manager'].includes(current.role)) throw new Error('HR administrator access is required.');
+        if (!canManagePayroll(current)) throw new Error('Payroll administrator access is required.');
         const rows = await listPayrollEmployerEntities();
         setEntities(rows);
         const runnable = rows.filter(entity => entity.status === 'active' && entity.payrollReadiness.payrollRunnable);
@@ -123,7 +125,7 @@ export default function AdminPayrollRunPage() {
 
   const toggle = (id: string) => setSelected(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]);
   const selectedWorkers = variableProfiles.filter(profile => profile.employerEntityId && selected.includes(profile.employerEntityId));
-  if (loading) return <main className="min-h-screen bg-zinc-950 grid place-items-center"><Loader2 className="h-7 w-7 animate-spin text-amber-400" /></main>;
+  if (loading) return <main className="min-h-screen bg-zinc-950 grid place-items-center"><BusyMark className="h-7 w-7 text-amber-400" /></main>;
 
   return <main className="min-h-screen bg-zinc-950 px-6 py-8 text-zinc-200"><div className="mx-auto max-w-5xl">
     <Link href="/admin/cycles" className="inline-flex items-center gap-1 text-sm text-zinc-400 hover:text-zinc-100"><ArrowLeft className="h-4 w-4" /> Payroll cycles</Link>
@@ -147,6 +149,13 @@ export default function AdminPayrollRunPage() {
         </div>
         <Link href={employerSettings} className="text-sm text-amber-400 underline-offset-4 hover:underline">Manage employers</Link>
       </div>
+      {entities.some(entity => entity.status === 'active' && !entity.payrollReadiness.payrollRunnable && entity.payrollReadiness.mode === 'preview_only') && (
+        <p role="note" className="border-b border-zinc-800 px-5 py-4 text-sm text-zinc-200">
+          “Preview only” means the built-in tax rules for that country are not released for payroll, so this older flow stops after the preview. To pay people now, put them on a pay template and use{' '}
+          <Link href="/admin/run" className="text-amber-300 underline underline-offset-4">Run payroll</Link>. It goes all the way to approval, payslips and bank files.{' '}
+          <Link href="/admin/settings/payroll-engine" className="text-amber-300 underline underline-offset-4">Move salary profiles to pay templates</Link>
+        </p>
+      )}
       <div className="divide-y divide-zinc-800">
         {entities.map(entity => {
           const readiness = entity.payrollReadiness;

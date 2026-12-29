@@ -61,6 +61,9 @@ const viewer = allow((actor) => actor.canView, 'view');
 const hr = allow((actor) => actor.isHRAdmin, 'hr');
 const approver = allow((actor) => actor.canView && actor.canApprove, 'approve');
 const orgAdmin = allow((actor) => actor.isOrganizationAdmin, 'admin');
+// Settings: an admin changes them without seeing anyone's pay.
+const configurer = allow((actor) => actor.canConfigure, 'admin');
+const settingsReader = allow((actor) => actor.canView || actor.canConfigure, 'view');
 const downloader = allow((actor) => actor.canView && actor.canExport, 'download');
 
 function respondError(res, error) {
@@ -121,26 +124,26 @@ function policyWriter(req) {
 
 // --- approval settings -------------------------------------------------------
 
-router.get('/approval-policy', hr, handle(async (_req, res, actor) => {
+router.get('/approval-policy', allow((actor) => actor.isHRAdmin || actor.canConfigure, 'hr'), handle(async (_req, res, actor) => {
   res.json({
     policy: await policyService.getPolicy(actor.organizationId),
     presets: Object.values(policyService.PRESETS),
     roles: Object.entries(policyService.ROLE_LABELS).map(([value, label]) => ({ value, label })),
-    canEdit: actor.isOrganizationAdmin,
+    canEdit: actor.canConfigure,
   });
 }));
 
-router.put('/approval-policy', hr, orgAdmin, handle(async (req, res, actor) => {
+router.put('/approval-policy', configurer, handle(async (req, res, actor) => {
   res.json({ policy: await policyService.savePolicy(actor.organizationId, req.body || {}, actor, policyWriter(req)) });
 }));
 
 // --- output settings (phase 5) -------------------------------------------------
 
-router.get('/output-settings', viewer, handle(async (_req, res, actor) => {
-  res.json({ settings: await outputService.getSettings(actor.organizationId), canEdit: actor.isOrganizationAdmin });
+router.get('/output-settings', settingsReader, handle(async (_req, res, actor) => {
+  res.json({ settings: await outputService.getSettings(actor.organizationId), canEdit: actor.canConfigure });
 }));
 
-router.put('/output-settings', hr, orgAdmin, handle(async (req, res, actor) => {
+router.put('/output-settings', configurer, handle(async (req, res, actor) => {
   res.json({ settings: await outputService.saveSettings(actor.organizationId, req.body || {}, actor, writeOptions(req)) });
 }));
 

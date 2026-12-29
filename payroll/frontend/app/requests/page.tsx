@@ -6,16 +6,16 @@ import api, { authApi, isAuthenticated } from '@/lib/api';
 import { usePayrollCurrencies } from '@/lib/usePayrollCurrencies';
 import Link from 'next/link';
 import {
-    FileText,
-    Plus,
-    Clock,
-    CheckCircle,
-    XCircle,
-    Loader2,
-    Calendar,
-    DollarSign,
-    ArrowLeft
-} from 'lucide-react';
+  FileText,
+  Plus,
+  Clock,
+  CheckCircle,
+  XCircle,
+  Calendar,
+  DollarSign,
+  ArrowLeft,
+} from '@/components/SeemplifyIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 const overtimeActivityLabels: Record<string, string> = {
     external_meeting: 'External meeting',
@@ -191,7 +191,7 @@ export default function MyRequestsPage() {
     if (loading) {
         return (
             <div className="min-h-screen bg-zinc-950 flex items-center justify-center">
-                <Loader2 className="w-8 h-8 text-amber-500 animate-spin" />
+                <BusyMark className="w-8 h-8 text-amber-500" />
             </div>
         );
     }
@@ -208,7 +208,7 @@ export default function MyRequestsPage() {
                         <ArrowLeft className="w-4 h-4 mr-1" />
                         Back to Dashboard
                     </Link>
-                    <h1 className="text-3xl font-bold bg-gradient-to-r from-white to-zinc-400 bg-clip-text text-transparent">
+                    <h1 className="text-3xl font-bold text-white">
                         My Requests
                     </h1>
                     <p className="text-zinc-500 mt-1">Manage your overtime and reimbursement claims</p>
@@ -216,7 +216,7 @@ export default function MyRequestsPage() {
 
                 <button
                     onClick={() => setShowNewModal(true)}
-                    className="flex items-center gap-2 bg-gradient-to-r from-amber-500 to-orange-500 text-white px-4 py-2.5 rounded-lg font-medium shadow-lg shadow-amber-500/20 hover:scale-105 transition-all"
+                    className="flex items-center gap-2 bg-amber-600 text-white px-4 py-2.5 rounded-lg font-medium shadow-lg hover:scale-105 transition-all"
                 >
                     <Plus className="w-4 h-4" />
                     New Request
@@ -452,7 +452,7 @@ export default function MyRequestsPage() {
                                     disabled={submitting || (formData.type === 'overtime' && !formData.confirmedNotInTimesheet)}
                                     className="payroll-button-primary flex-1"
                                 >
-                                    {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : formData.type === 'overtime' ? 'Submit overtime' : 'Submit request'}
+                                    {submitting ? <BusyMark className="w-4 h-4" /> : formData.type === 'overtime' ? 'Submit overtime' : 'Submit request'}
                                 </button>
                             </div>
                         </form>

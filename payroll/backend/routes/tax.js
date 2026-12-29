@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 
 const taxJurisdictionService = require('../services/TaxJurisdictionService');
-const { requireHRAdmin } = require('../middleware/rbac');
+const { requirePayrollSettings } = require('../middleware/rbac');
 
 const getUserInfo = (req) => ({
   userId: req.session?.user?.sub || req.session?.user?.id,
@@ -11,7 +11,7 @@ const getUserInfo = (req) => ({
   role: req.currentOrganization?.role || req.session?.user?.currentOrganization?.role || req.session?.user?.organizationRole,
 });
 
-router.get('/jurisdictions', requireHRAdmin, async (req, res) => {
+router.get('/jurisdictions', requirePayrollSettings, async (req, res) => {
   try {
     const { organizationId } = getUserInfo(req);
     const jurisdictions = await taxJurisdictionService.listJurisdictions(organizationId, {
@@ -25,7 +25,7 @@ router.get('/jurisdictions', requireHRAdmin, async (req, res) => {
   }
 });
 
-router.get('/jurisdiction-backlog', requireHRAdmin, async (req, res) => {
+router.get('/jurisdiction-backlog', requirePayrollSettings, async (req, res) => {
   try {
     const { organizationId } = getUserInfo(req);
     const groups = await taxJurisdictionService.listRolloutBacklog(organizationId);
@@ -43,7 +43,7 @@ router.get('/jurisdiction-backlog', requireHRAdmin, async (req, res) => {
 // SS-16 phase 6 (delta review NN4): POST /jurisdictions and
 // POST /jurisdictions/:id/versions are retired with publishing: a new tax
 // pack draft could never be published, so nothing makes one (404).
-router.get('/jurisdictions/:id', requireHRAdmin, async (req, res) => {
+router.get('/jurisdictions/:id', requirePayrollSettings, async (req, res) => {
   try {
     const { organizationId } = getUserInfo(req);
     const jurisdiction = await taxJurisdictionService.getJurisdictionById(req.params.id, organizationId);
@@ -65,7 +65,7 @@ router.get('/jurisdictions/:id', requireHRAdmin, async (req, res) => {
   }
 });
 
-router.put('/jurisdictions/:id', requireHRAdmin, async (req, res) => {
+router.put('/jurisdictions/:id', requirePayrollSettings, async (req, res) => {
   try {
     const actor = getUserInfo(req);
     const jurisdiction = await taxJurisdictionService.updateJurisdiction(req.params.id, actor.organizationId, req.body || {}, actor);
@@ -88,7 +88,7 @@ router.put('/jurisdictions/:id', requireHRAdmin, async (req, res) => {
  * calculating legacy runs until each organization switches engine).
  */
 
-router.post('/preview', requireHRAdmin, async (req, res) => {
+router.post('/preview', requirePayrollSettings, async (req, res) => {
   try {
     const actor = getUserInfo(req);
     const result = await taxJurisdictionService.calculate({

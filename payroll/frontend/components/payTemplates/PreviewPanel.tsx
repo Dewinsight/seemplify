@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Calculator, Loader2, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Calculator, RotateCcw } from '@/components/SeemplifyIcons';
 
 import {
   EditablePayTemplate,
@@ -15,6 +15,8 @@ import {
 } from '@/lib/payTemplates';
 import { KIND_MARKER } from './ComponentsTable';
 import { fieldClass } from './draft';
+import { orderInputsByLines, plainMessage } from './editing';
+import { BusyMark } from '@/components/BusyMark';
 
 type PreviewPanelProps = {
   templateId: string;
@@ -83,7 +85,7 @@ export default function PreviewPanel({ templateId, payload }: PreviewPanelProps)
   }, [templateId, templateKey, inputKey]);
 
   const currency = result?.totals?.currency || payload.currency;
-  const visibleInputs = payload.inputs.filter((input) => input.type !== 'date');
+  const visibleInputs = orderInputsByLines(payload.inputs, payload.components).filter((input) => input.type !== 'date');
 
   return (
     <aside aria-labelledby="preview-heading" className="rounded-xl border border-amber-500/30 bg-zinc-900/70 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
@@ -94,7 +96,7 @@ export default function PreviewPanel({ templateId, payload }: PreviewPanelProps)
           </h2>
           <p className="mt-1 text-xs text-zinc-400">Try sample figures, including unsaved edits. Nothing is saved.</p>
         </div>
-        {loading ? <Loader2 className="mt-1 h-4 w-4 animate-spin text-amber-400" aria-hidden="true" /> : null}
+        {loading ? <BusyMark className="mt-1 h-4 w-4 text-amber-400" aria-hidden="true" /> : null}
       </div>
 
 
@@ -131,7 +133,7 @@ export default function PreviewPanel({ templateId, payload }: PreviewPanelProps)
             {result.errors.length ? (
               <div className="rounded-md border border-red-500/40 pt-tone-error bg-red-950/30 px-3 py-2 text-sm text-red-200">
                 <p className="flex items-center gap-1.5 font-medium"><AlertTriangle className="h-4 w-4" aria-hidden="true" /> This pay can’t be run yet</p>
-                <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">{result.errors.map((error) => <li key={`${error.code}-${error.message}`}>{error.message}</li>)}</ul>
+                <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">{result.errors.map((error) => <li key={`${error.code}-${error.message}`}>{plainMessage(error, payload.components)}</li>)}</ul>
               </div>
             ) : null}
             {result.warnings.length ? (

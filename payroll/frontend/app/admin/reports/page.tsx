@@ -1,21 +1,22 @@
 'use client';
+import { BusyMark } from '@/components/BusyMark';
 
 import { useCallback, useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { BarChart3, Download, FileText, DollarSign, Users, Calendar, TrendingUp } from 'lucide-react';
+import { BarChart3, Download, FileText, DollarSign, Users, Calendar, TrendingUp } from '@/components/SeemplifyIcons';
 import api, { isAuthenticated } from '@/lib/api';
 import { formatPayrollMoney } from '@/lib/payrollMoney';
 import PayReportsPanel from '@/components/payReports/PayReportsPanel';
 import { useUserContext } from '@/lib/hooks';
 
 interface ReportSummary {
-    totalPayroll: number;
+    totalPayroll: number | null;
     totalEmployees: number;
-    avgSalary: number;
+    avgSalary: number | null;
     currency: string;
-    byDepartment: Array<{ department: string; currency: string; total: number; count: number }>;
-    byMonth: Array<{ month: string; currency: string; gross: number; net: number; deductions: number }>;
-    byEmploymentType: Array<{ employmentType: string; currency: string; count: number; gross: number; net: number }>;
+    byDepartment: Array<{ department: string; currency: string; total: number | null; count: number }>;
+    byMonth: Array<{ month: string; currency: string; gross: number | null; net: number | null; deductions: number | null }>;
+    byEmploymentType: Array<{ employmentType: string; currency: string; count: number; gross: number | null; net: number | null }>;
     currencyBreakdown: Array<{ currency: string; gross: number; deductions: number; net: number; payslips: number }>;
 }
 
@@ -72,7 +73,9 @@ export default function ReportsPage() {
         }
     };
 
-    const formatCurrency = (amount: number, currency?: string) => {
+    // No total means a currency has no exchange rate yet: never show that as zero.
+    const formatCurrency = (amount: number | null, currency?: string) => {
+        if (amount === null) return 'No exchange rate';
         return formatPayrollMoney(amount, currency || summary?.currency || 'USD');
     };
 
@@ -91,7 +94,7 @@ export default function ReportsPage() {
     if (loading || contextLoading) {
         return (
             <div className="flex items-center justify-center h-64">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-amber-500"></div>
+                <BusyMark className="h-10 w-10 text-amber-500" />
             </div>
         );
     }
@@ -113,7 +116,7 @@ export default function ReportsPage() {
                         onChange={(e) => setYear(Number(e.target.value))}
                         className="px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-sm text-white"
                     >
-                        {[2026, 2025, 2024, 2023].map(y => (
+                        {Array.from({ length: 4 }, (_, index) => new Date().getFullYear() - index).map(y => (
                             <option key={y} value={y}>{y}</option>
                         ))}
                     </select>
@@ -141,7 +144,7 @@ export default function ReportsPage() {
                         </div>
                         <span className="text-zinc-400 text-sm">Net payroll · selected period</span>
                     </div>
-                    <div className="text-3xl font-bold text-white">{summary?.currency === 'MIXED' ? `${summary.currencyBreakdown.length} currencies` : formatCurrency(summary?.totalPayroll || 0)}</div>
+                    <div className="text-3xl font-bold text-white">{summary?.totalPayroll === null ? 'By currency below' : formatCurrency(summary?.totalPayroll ?? 0)}</div>
                 </div>
 
                 <div className="bg-zinc-900/50 border border-zinc-800 rounded-xl p-6">
@@ -161,11 +164,11 @@ export default function ReportsPage() {
                         </div>
                         <span className="text-zinc-400 text-sm">Average net payment</span>
                     </div>
-                    <div className="text-3xl font-bold text-white">{summary?.currency === 'MIXED' ? 'By currency below' : formatCurrency(summary?.avgSalary || 0)}</div>
+                    <div className="text-3xl font-bold text-white">{summary?.avgSalary === null ? 'By currency below' : formatCurrency(summary?.avgSalary ?? 0)}</div>
                 </div>
             </div>
 
-            {(summary?.currencyBreakdown?.length || 0) > 1 && <div className="border border-zinc-800 rounded-xl overflow-hidden">
+            {((summary?.currencyBreakdown?.length || 0) > 1 || summary?.totalPayroll === null) && <div className="border border-zinc-800 rounded-xl overflow-hidden">
                 <div className="px-5 py-3 bg-zinc-900/50 text-sm font-medium text-zinc-200">Currency controls</div>
                 <div className="divide-y divide-zinc-800">{summary!.currencyBreakdown.map(item => <div key={item.currency} className="grid grid-cols-2 md:grid-cols-4 gap-3 px-5 py-3 text-sm">
                     <span className="font-medium text-zinc-200">{item.currency} · {item.payslips} payslips</span><span className="text-zinc-400">Gross {formatCurrency(item.gross, item.currency)}</span><span className="text-zinc-400">Deductions {formatCurrency(item.deductions, item.currency)}</span><span className="text-zinc-200 md:text-right">Net {formatCurrency(item.net, item.currency)}</span>
@@ -204,7 +207,7 @@ export default function ReportsPage() {
                                 <div className="text-right">
                                     <div className="font-semibold text-white">{formatCurrency(dept.total, dept.currency)}</div>
                                     <div className="text-sm text-zinc-500">
-                                        Avg: {formatCurrency(dept.total / dept.count, dept.currency)}
+                                        Avg: {formatCurrency(dept.total === null ? null : dept.total / dept.count, dept.currency)}
                                     </div>
                                 </div>
                             </div>

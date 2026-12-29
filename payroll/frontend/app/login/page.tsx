@@ -1,30 +1,22 @@
 'use client';
 
+import { ProductMark } from '@/components/ProductMark';
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { handleAuthCallback, isAuthenticated, authApi } from '@/lib/api';
 import PageGuide from '@/components/PageGuide';
 import { resolveIdpUrl } from '@/lib/runtimeConfig';
+import { BusyMark } from '@/components/BusyMark';
 
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const hubUrl = resolveIdpUrl();
-  const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 });
   const [isProcessing, setIsProcessing] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [signInTimedOut, setSignInTimedOut] = useState(false);
 
   const error = searchParams.get('error');
-
-  // Mouse tracking for interactive background
-  useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
-      setMousePosition({ x: e.clientX, y: e.clientY });
-    };
-    window.addEventListener('mousemove', handleMouseMove);
-    return () => window.removeEventListener('mousemove', handleMouseMove);
-  }, []);
 
   // Check for auth callback (access token in URL hash) or existing session
   useEffect(() => {
@@ -67,12 +59,6 @@ function LoginContent() {
   if (signInPending) {
     return (
       <div className="min-h-screen relative overflow-hidden flex items-center justify-center" style={{ background: '#0a0a0f' }}>
-        {/* Deep background layers */}
-        <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse 80% 50% at 50% -20%, rgba(251, 146, 60, 0.15), transparent)' }} />
-        <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse 60% 40% at 50% 120%, rgba(245, 158, 11, 0.1), transparent)' }} />
-        
-        {/* Noise texture */}
-        <div className="absolute inset-0 opacity-[0.015]" style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg viewBox=\'0 0 256 256\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cfilter id=\'noise\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.9\' numOctaves=\'4\' stitchTiles=\'stitch\'/%3E%3C/filter%3E%3Crect width=\'100%25\' height=\'100%25\' filter=\'url(%23noise)\'/%3E%3C/svg%3E")' }} />
 
         <div className="relative z-10 text-center">
           <div className="w-[min(92vw,420px)] rounded-2xl border border-white/[0.08] bg-[#111114] p-8 shadow-2xl sm:p-10">
@@ -95,32 +81,12 @@ function LoginContent() {
                 </div>
               </div>
             ) : (
-              <>
-                <div className="relative mx-auto mb-8 h-20 w-20">
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <div className="h-16 w-16 animate-spin rounded-full border-[3px] border-amber-500/20 border-t-amber-500" />
-                  </div>
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <svg className="h-8 w-8 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                  </div>
-                </div>
-
-                <h2 className="mb-3 text-2xl font-semibold tracking-tight text-white">
-                  {isProcessing ? 'Redirecting...' : 'Signing In'}
-                </h2>
-
-                <p className="text-sm font-medium text-white/50">
-                  {isProcessing
-                    ? 'Connecting to Identity Provider'
-                    : 'Completing secure authentication'}
+              <div role="status">
+                <BusyMark className="mx-auto mb-5 h-14 w-14 text-amber-500" />
+                <p className="text-lg font-semibold text-white">
+                  {isProcessing ? 'Opening the sign-in page' : 'Signing you in to Payroll'}
                 </p>
-
-                <div className="mx-auto mt-8 h-1 w-48 overflow-hidden rounded-full bg-white/[0.06]">
-                  <div className="h-full w-2/5 animate-[shimmer_1.5s_ease-in-out_infinite] rounded-full bg-amber-500" />
-                </div>
-              </>
+              </div>
             )}
           </div>
         </div>
@@ -141,38 +107,12 @@ function LoginContent() {
     <div className="min-h-screen relative overflow-hidden" style={{ background: '#0a0a0f' }}>
       {/* ===== BACKGROUND LAYERS ===== */}
       
-      {/* Base gradient */}
-      <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse 100% 80% at 50% -30%, rgba(251, 146, 60, 0.12), transparent 70%)' }} />
-      <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse 80% 50% at 0% 50%, rgba(234, 88, 12, 0.08), transparent 50%)' }} />
-      <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse 60% 40% at 100% 80%, rgba(245, 158, 11, 0.06), transparent 50%)' }} />
       
       {/* Interactive spotlight following mouse */}
-      <div
-        className="absolute inset-0 pointer-events-none transition-opacity duration-300"
-        style={{
-          background: `radial-gradient(800px circle at ${mousePosition.x}px ${mousePosition.y}px, rgba(251, 146, 60, 0.06), transparent 40%)`
-        }}
-      />
       
       {/* Floating ambient orbs */}
-      <div className="absolute top-20 left-[15%] w-[500px] h-[500px] rounded-full pointer-events-none" style={{ background: 'radial-gradient(circle, rgba(251, 146, 60, 0.08) 0%, transparent 70%)', filter: 'blur(60px)', animation: 'float1 20s ease-in-out infinite' }} />
-      <div className="absolute bottom-20 right-[10%] w-[400px] h-[400px] rounded-full pointer-events-none" style={{ background: 'radial-gradient(circle, rgba(234, 88, 12, 0.06) 0%, transparent 70%)', filter: 'blur(50px)', animation: 'float2 25s ease-in-out infinite' }} />
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] rounded-full pointer-events-none" style={{ background: 'radial-gradient(circle, rgba(245, 158, 11, 0.04) 0%, transparent 60%)', filter: 'blur(80px)', animation: 'float3 30s ease-in-out infinite' }} />
       
-      {/* Subtle grid pattern */}
-      <div 
-        className="absolute inset-0 pointer-events-none opacity-[0.03]"
-        style={{
-          backgroundImage: `
-            linear-gradient(rgba(255, 255, 255, 0.5) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(255, 255, 255, 0.5) 1px, transparent 1px)
-          `,
-          backgroundSize: '60px 60px'
-        }}
-      />
       
-      {/* Noise texture for depth */}
-      <div className="absolute inset-0 opacity-[0.02]" style={{ backgroundImage: 'url("data:image/svg+xml,%3Csvg viewBox=\'0 0 256 256\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cfilter id=\'noise\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.8\' numOctaves=\'4\' stitchTiles=\'stitch\'/%3E%3C/filter%3E%3Crect width=\'100%25\' height=\'100%25\' filter=\'url(%23noise)\'/%3E%3C/svg%3E")' }} />
 
       {/* ===== MAIN CONTENT ===== */}
       <div className="relative z-10 flex min-h-screen">
@@ -184,12 +124,7 @@ function LoginContent() {
           <div className="mb-12">
             <div className="flex items-center gap-4 mb-10">
               <div className="relative group">
-                <div className="absolute inset-0 bg-gradient-to-br from-amber-500 to-orange-500 rounded-2xl blur-xl opacity-40 group-hover:opacity-60 transition-opacity" />
-                <div className="relative w-14 h-14 bg-gradient-to-br from-amber-500 to-orange-600 rounded-2xl flex items-center justify-center shadow-lg">
-                  <svg className="w-8 h-8 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                </div>
+                <ProductMark size={52} tone="dark" />
               </div>
               <div>
                 <h1 className="text-2xl font-bold text-white tracking-tight">SmartHR Payroll</h1>
@@ -200,7 +135,7 @@ function LoginContent() {
             <h2 className="text-4xl xl:text-5xl 2xl:text-6xl font-bold text-white leading-[1.1] tracking-tight mb-6">
               Effortless payroll,
               <br />
-              <span className="bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500 bg-clip-text text-transparent">
+              <span className="text-amber-400">
                 accurate results.
               </span>
             </h2>
@@ -214,27 +149,21 @@ function LoginContent() {
             {[
               {
                 icon: (
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                  </svg>
+                  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M8.55 1.8L15.45 1.8C18.77 1.8 20.2 3.23 20.2 6.55L20.2 17.45C20.2 20.77 18.77 22.2 15.45 22.2L8.55 22.2C5.22 22.2 3.8 20.77 3.8 17.45L3.8 6.55C3.8 3.23 5.22 1.8 8.55 1.8ZM8 5.65L16 5.65A1.15 1.15 0 0 1 17.15 6.8A1.15 1.15 0 0 1 16 7.95L8 7.95A1.15 1.15 0 0 1 6.85 6.8A1.15 1.15 0 0 1 8 5.65ZM14.92 12.88A1.25 1.25 0 0 1 14.55 12A1.25 1.25 0 0 1 14.92 11.12A1.25 1.25 0 0 1 15.8 10.75A1.25 1.25 0 0 1 16.68 11.12A1.25 1.25 0 0 1 17.05 12A1.25 1.25 0 0 1 16.68 12.88A1.25 1.25 0 0 1 15.8 13.25A1.25 1.25 0 0 1 14.92 12.88ZM8.2 13.25A1.25 1.25 0 0 1 6.95 12A1.25 1.25 0 0 1 8.2 10.75A1.25 1.25 0 0 1 9.45 12A1.25 1.25 0 0 1 8.2 13.25ZM10.75 12A1.25 1.25 0 0 0 12 13.25A1.25 1.25 0 0 0 13.25 12A1.25 1.25 0 0 0 12 10.75A1.25 1.25 0 0 0 10.75 12ZM14.55 16.8A1.25 1.25 0 0 0 14.92 17.68A1.25 1.25 0 0 0 15.8 18.05A1.25 1.25 0 0 0 16.68 17.68A1.25 1.25 0 0 0 17.05 16.8A1.25 1.25 0 0 0 16.68 15.92A1.25 1.25 0 0 0 15.8 15.55A1.25 1.25 0 0 0 14.92 15.92A1.25 1.25 0 0 0 14.55 16.8ZM6.95 16.8A1.25 1.25 0 0 0 8.2 18.05A1.25 1.25 0 0 0 9.45 16.8A1.25 1.25 0 0 0 8.2 15.55A1.25 1.25 0 0 0 6.95 16.8ZM12 18.05A1.25 1.25 0 0 1 10.75 16.8A1.25 1.25 0 0 1 12 15.55A1.25 1.25 0 0 1 13.25 16.8A1.25 1.25 0 0 1 12 18.05Z" /></svg>
                 ),
                 title: "Automated Payroll",
                 description: "Process salaries with automatic tax calculations"
               },
               {
                 icon: (
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                  </svg>
+                  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M8.5 2L15.5 2C18.65 2 20 3.35 20 6.5L20 17.5C20 20.65 18.65 22 15.5 22L8.5 22C5.35 22 4 20.65 4 17.5L4 6.5C4 3.35 5.35 2 8.5 2ZM15.6 6.45L8.4 6.45A.95 .95 0 0 0 7.45 7.4A.95 .95 0 0 0 8.4 8.35L15.6 8.35A.95 .95 0 0 0 16.55 7.4A.95 .95 0 0 0 15.6 6.45ZM15.6 11.05L8.4 11.05A.95 .95 0 0 0 7.45 12A.95 .95 0 0 0 8.4 12.95L15.6 12.95A.95 .95 0 0 0 16.55 12A.95 .95 0 0 0 15.6 11.05ZM12.2 15.65L8.4 15.65A.95 .95 0 0 0 7.45 16.6A.95 .95 0 0 0 8.4 17.55L12.2 17.55A.95 .95 0 0 0 13.15 16.6A.95 .95 0 0 0 12.2 15.65Z" /></svg>
                 ),
                 title: "Digital Payslips",
                 description: "Detailed breakdowns of earnings & deductions"
               },
               {
                 icon: (
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                  </svg>
+                  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M19.42 4.48L12.42 1.88A1.2 1.2 0 0 0 11.58 1.88L4.58 4.48A1.2 1.2 0 0 0 3.8 5.6L3.8 11.4Q3.8 18.43 11.51 21.89A1.2 1.2 0 0 0 12.49 21.89Q20.2 18.43 20.2 11.4L20.2 5.6A1.2 1.2 0 0 0 19.42 4.48ZM10.96 12.87L9.14 11.06A1.05 1.05 0 0 0 7.66 11.06A1.05 1.05 0 0 0 7.66 12.54L10.26 15.14A1.05 1.05 0 0 0 11.74 15.14A1.05 1.05 0 0 0 11.78 15.1L16.58 9.7A1.05 1.05 0 0 0 16.85 8.94A1.05 1.05 0 0 0 16.5 8.22A1.05 1.05 0 0 0 15.74 7.95A1.05 1.05 0 0 0 15.02 8.3L10.96 12.87Z" /></svg>
                 ),
                 title: "Role-Based Access",
                 description: "Secure permissions for HR, managers & employees"
@@ -244,7 +173,7 @@ function LoginContent() {
                 key={index}
                 className="group flex items-center gap-5 p-5 rounded-2xl bg-white/[0.02] border border-white/[0.05] hover:bg-white/[0.04] hover:border-white/[0.1] transition-all duration-300"
               >
-                <div className="flex-shrink-0 w-12 h-12 rounded-xl bg-gradient-to-br from-amber-500/20 to-orange-500/20 border border-amber-500/20 flex items-center justify-center text-amber-500 group-hover:scale-105 transition-transform duration-300">
+                <div className="flex-shrink-0 w-12 h-12 rounded-xl bg-amber-500/20 border border-amber-500/20 flex items-center justify-center text-amber-500 group-hover:scale-105 transition-transform duration-300">
                   {feature.icon}
                 </div>
                 <div>
@@ -262,12 +191,7 @@ function LoginContent() {
           {/* Mobile Logo */}
           <div className="lg:hidden flex flex-col items-center mb-10">
             <div className="relative mb-4">
-              <div className="absolute inset-0 bg-gradient-to-br from-amber-500 to-orange-500 rounded-2xl blur-xl opacity-40" />
-              <div className="relative w-16 h-16 bg-gradient-to-br from-amber-500 to-orange-600 rounded-2xl flex items-center justify-center shadow-lg">
-                <svg className="w-9 h-9 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-              </div>
+              <ProductMark size={60} tone="dark" />
             </div>
             <h1 className="text-xl font-bold text-white">SmartHR Payroll</h1>
           </div>
@@ -276,10 +200,9 @@ function LoginContent() {
             
             {/* Login Card */}
             <div className="relative">
-              {/* Card glow */}
               <div className="absolute -inset-px bg-gradient-to-b from-amber-500/20 via-transparent to-transparent rounded-3xl blur-sm" />
               
-              <div className="relative bg-white/[0.03] backdrop-blur-xl border border-white/[0.08] rounded-3xl p-8 shadow-2xl">
+              <div className="relative bg-white/[0.03] border border-white/[0.08] rounded-3xl p-8 shadow-2xl">
                 
                 {/* Header */}
                 <div className="text-center mb-8">
@@ -302,9 +225,7 @@ function LoginContent() {
                 <div className="mb-6 p-4 rounded-xl bg-white/[0.02] border border-white/[0.05]">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center">
-                      <svg className="w-5 h-5 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
-                      </svg>
+                      <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5 text-amber-500"><path fillRule="evenodd" d="M11.01 10.36L18.69 2.87A1.3 1.3 0 0 1 19.62 2.5A1.3 1.3 0 0 1 20.53 2.89A1.3 1.3 0 0 1 20.51 4.73L17.8 7.37L20.32 9.88A1.3 1.3 0 0 1 20.32 11.72A1.3 1.3 0 0 1 18.48 11.72L15.94 9.18L12.8 12.25A5.8 5.8 0 0 1 13.6 15.2A5.8 5.8 0 0 1 11.9 19.3A5.8 5.8 0 0 1 7.8 21A5.8 5.8 0 0 1 3.7 19.3A5.8 5.8 0 0 1 2 15.2A5.8 5.8 0 0 1 3.7 11.1A5.8 5.8 0 0 1 7.8 9.4A5.8 5.8 0 0 1 11.01 10.36ZM5.3 15.8A1.9 1.9 0 0 0 7.2 17.7A1.9 1.9 0 0 0 9.1 15.8A1.9 1.9 0 0 0 7.2 13.9A1.9 1.9 0 0 0 5.3 15.8Z" /></svg>
                     </div>
                     <div>
                       <p className="text-white/70 text-sm font-medium">Single Sign-On</p>
@@ -316,21 +237,15 @@ function LoginContent() {
                 {/* Login Button */}
                 <button
                   onClick={handleLogin}
-                  className="group relative w-full overflow-hidden rounded-xl py-4 px-6 font-semibold text-white transition-all duration-300 hover:scale-[1.02] active:scale-[0.98]"
+                  className="group relative w-full overflow-hidden rounded-xl py-4 px-6 font-semibold text-white transition-all duration-300"
                 >
-                  {/* Button gradient background */}
-                  <div className="absolute inset-0 bg-gradient-to-r from-amber-500 to-orange-500" />
-                  <div className="absolute inset-0 bg-gradient-to-r from-amber-600 to-orange-600 opacity-0 group-hover:opacity-100 transition-opacity" />
-                  
-                  {/* Button shine effect */}
-                  <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity" style={{ background: 'linear-gradient(105deg, transparent 40%, rgba(255,255,255,0.1) 45%, transparent 50%)' }} />
+                  <div className="absolute inset-0 bg-amber-700" />
+                  <div className="absolute inset-0 bg-amber-800 opacity-0 group-hover:opacity-100 transition-opacity" />
                   
                   {/* Button content */}
                   <span className="relative flex items-center justify-center gap-3">
                     <span>Continue with Identity Provider</span>
-                    <svg className="w-5 h-5 group-hover:translate-x-1 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M17 8l4 4m0 0l-4 4m4-4H3" />
-                    </svg>
+                    <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5 group-hover:translate-x-1 transition-transform"><path fillRule="evenodd" d="M20.61 11.19L14.21 4.79A1.15 1.15 0 0 0 12.59 4.79A1.15 1.15 0 0 0 12.59 6.41L17.02 10.85L4 10.85A1.15 1.15 0 0 0 2.85 12A1.15 1.15 0 0 0 4 13.15L17.02 13.15L12.59 17.59A1.15 1.15 0 0 0 12.59 19.21A1.15 1.15 0 0 0 13.4 19.55A1.15 1.15 0 0 0 14.21 19.21L20.61 12.81A1.15 1.15 0 0 0 20.95 12A1.15 1.15 0 0 0 20.61 11.19Z" /></svg>
                   </span>
                 </button>
               </div>
@@ -344,24 +259,18 @@ function LoginContent() {
               className="group mt-6 flex items-center gap-4 w-full rounded-2xl border border-white/[0.06] bg-white/[0.02] px-5 py-4 transition-all hover:bg-white/[0.04] hover:border-white/[0.1]"
             >
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/[0.05]">
-                <svg className="h-5 w-5 text-white/60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
-                </svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph h-5 w-5 text-white/60"><path fillRule="evenodd" d="M6.1 2.6L7.7 2.6C10.15 2.6 11.2 3.65 11.2 6.1L11.2 7.7C11.2 10.15 10.15 11.2 7.7 11.2L6.1 11.2C3.65 11.2 2.6 10.15 2.6 7.7L2.6 6.1C2.6 3.65 3.65 2.6 6.1 2.6ZM17.9 2.6L16.3 2.6C13.85 2.6 12.8 3.65 12.8 6.1L12.8 7.7C12.8 10.15 13.85 11.2 16.3 11.2L17.9 11.2C20.35 11.2 21.4 10.15 21.4 7.7L21.4 6.1C21.4 3.65 20.35 2.6 17.9 2.6ZM6.1 12.8L7.7 12.8C10.15 12.8 11.2 13.85 11.2 16.3L11.2 17.9C11.2 20.35 10.15 21.4 7.7 21.4L6.1 21.4C3.65 21.4 2.6 20.35 2.6 17.9L2.6 16.3C2.6 13.85 3.65 12.8 6.1 12.8ZM16.3 12.8L17.9 12.8C20.35 12.8 21.4 13.85 21.4 16.3L21.4 17.9C21.4 20.35 20.35 21.4 17.9 21.4L16.3 21.4C13.85 21.4 12.8 20.35 12.8 17.9L12.8 16.3C12.8 13.85 13.85 12.8 16.3 12.8Z" /></svg>
               </span>
               <span className="flex-1 min-w-0">
                 <span className="block text-sm font-semibold text-white/80">SmartHR Hub</span>
                 <span className="block text-xs text-white/40">Access all applications</span>
               </span>
-              <svg className="h-4 w-4 text-white/30 group-hover:text-white/60 group-hover:translate-x-0.5 transition-all" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-              </svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph h-4 w-4 text-white/30 group-hover:text-white/60 group-hover:translate-x-0.5 transition-all"><path fillRule="evenodd" d="M16.21 11.19L10.01 4.99A1.15 1.15 0 0 0 9.2 4.65A1.15 1.15 0 0 0 8.39 4.99A1.15 1.15 0 0 0 8.39 6.61L13.77 12L8.39 17.39A1.15 1.15 0 0 0 8.39 19.01A1.15 1.15 0 0 0 9.2 19.35A1.15 1.15 0 0 0 10.01 19.01L16.21 12.81A1.15 1.15 0 0 0 16.21 11.19Z" /></svg>
             </a>
 
             {/* Security Badge */}
             <div className="mt-8 flex items-center justify-center gap-2 text-white/30 text-xs">
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-              </svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-4 h-4"><path fillRule="evenodd" d="M19.42 4.48L12.42 1.88A1.2 1.2 0 0 0 11.58 1.88L4.58 4.48A1.2 1.2 0 0 0 3.8 5.6L3.8 11.4Q3.8 18.43 11.51 21.89A1.2 1.2 0 0 0 12.49 21.89Q20.2 18.43 20.2 11.4L20.2 5.6A1.2 1.2 0 0 0 19.42 4.48ZM10.96 12.87L9.14 11.06A1.05 1.05 0 0 0 7.66 11.06A1.05 1.05 0 0 0 7.66 12.54L10.26 15.14A1.05 1.05 0 0 0 11.74 15.14A1.05 1.05 0 0 0 11.78 15.1L16.58 9.7A1.05 1.05 0 0 0 16.85 8.94A1.05 1.05 0 0 0 16.5 8.22A1.05 1.05 0 0 0 15.74 7.95A1.05 1.05 0 0 0 15.02 8.3L10.96 12.87Z" /></svg>
               <span>Enterprise-grade security & encryption</span>
             </div>
           </div>

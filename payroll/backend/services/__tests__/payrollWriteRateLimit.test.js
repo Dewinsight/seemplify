@@ -21,6 +21,8 @@ jest.mock('../../middleware/rbac', () => {
   return {
     requireAuth: deny,
     requireHRAdmin: deny,
+    requirePayrollSettings: deny,
+    requireAnyPermission: () => deny,
     requireManager: deny,
     requirePermission: () => deny,
   };

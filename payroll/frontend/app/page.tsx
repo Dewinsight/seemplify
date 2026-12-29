@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { handleAuthCallback, isAuthenticated } from '@/lib/api';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function Home() {
   const router = useRouter();
@@ -33,12 +34,11 @@ export default function Home() {
 
   // Show loading while processing
   return (
-    <div className="min-h-screen flex items-center justify-center" style={{ background: '#0a0a0f' }}>
+    <div className="min-h-screen flex items-center justify-center bg-[var(--suite-canvas)]">
       <div className="text-center">
         <div className="relative mx-auto mb-6 w-16 h-16">
-          <div className="absolute inset-0 bg-gradient-to-tr from-amber-500 to-orange-400 rounded-2xl opacity-20 blur-xl animate-pulse" />
           <div className="absolute inset-0 flex items-center justify-center">
-            <div className="w-12 h-12 rounded-full border-[3px] border-amber-500/20 border-t-amber-500 animate-spin" />
+            <BusyMark className="w-12 h-12 text-amber-500" />
           </div>
         </div>
         <p className="text-white/50 text-sm">Loading...</p>

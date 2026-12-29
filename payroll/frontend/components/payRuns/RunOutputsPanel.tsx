@@ -2,14 +2,25 @@
 
 import { FormEvent, useId, useState } from 'react';
 import {
-  AlertTriangle, Banknote, Check, CheckCircle2, Download, FileSpreadsheet, FileText, Landmark, Loader2, Mail, RefreshCw, ShieldAlert,
-} from 'lucide-react';
+  AlertTriangle,
+  Banknote,
+  Check,
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Landmark,
+  Mail,
+  RefreshCw,
+  ShieldAlert,
+} from '@/components/SeemplifyIcons';
 
 import ConfirmDialog from '@/components/payTemplates/ConfirmDialog';
 import { fieldClass } from '@/components/payTemplates/draft';
 import { formatPayrollMoney } from '@/lib/payrollMoney';
 import { FileType, PayRun } from '@/lib/payRuns';
 import { RunOutputsController, useRunOutputs } from './useRunOutputs';
+import { BusyMark } from '@/components/BusyMark';
 
 /**
  * What happens after approval (SS-16 phase 5, spec 7.2-7.5 and 10 item 5):
@@ -44,7 +55,7 @@ function day(value: string | null | undefined) {
 }
 
 function Spinner({ on, icon: Icon }: { on: boolean; icon: typeof Download }) {
-  return on ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Icon className="h-4 w-4" aria-hidden="true" />;
+  return on ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <Icon className="h-4 w-4" aria-hidden="true" />;
 }
 
 /** CSV or XLSX, as a radio group so the choice is one tab stop and arrow keys move it. */
@@ -550,7 +561,7 @@ export default function RunOutputsPanel({ run }: { run: PayRun }) {
 
       {canDownload ? (
         isLoading && !outputs ? (
-          <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Preparing the run’s files</p>
+          <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><BusyMark className="h-4 w-4" aria-hidden="true" /> Preparing the run’s files</p>
         ) : loadError && !outputs ? (
           <p role="alert" className="rounded-lg border border-red-500/40 pt-tone-error bg-red-950/30 px-4 py-3 text-sm text-red-100">{loadError.message}</p>
         ) : (

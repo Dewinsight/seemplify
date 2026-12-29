@@ -24,9 +24,13 @@ const central = (permissions, roleKeys = []) => ({ authorization: { roleKeys, pe
 
 const USERS = {
   owner: { sub: 'u-owner', name: 'Owner', ...org('owner') },
+  // System administration does not include pay: with or without central claims.
   admin: { sub: 'u-admin', name: 'Admin', ...org('admin') },
+  central_admin: { sub: 'u-admin-c', name: 'Admin', ...org('admin', central([...STAFF_BASELINE, 'tax:configure', 'admin:settings'], ['organization_admin'])) },
+  // An admin the owner made payroll administrator: prepares and pays, does not approve.
+  payroll_admin: { sub: 'u-admin-p', name: 'Payroll admin', ...org('admin', central([...STAFF_BASELINE, 'admin:settings', 'compensation:manage:all', 'payrollrun:view', 'payrollrun:manage', 'payrollrun:execute', 'payslip:view:all'], ['organization_admin', 'payroll_administrator'])) },
   hr_manager: { sub: 'u-hr', name: 'HR', ...org('hr_manager') },
-  central_hr: { sub: 'u-central-hr', ...org('staff', central(['admin:settings', 'compensation:manage:all'])) },
+  central_hr: { sub: 'u-central-hr', ...org('staff', central(['admin:settings', 'compensation:manage:all', 'payrollrun:manage'])) },
   // The Identity preset "Payroll finance approver" on a staff member.
   finance_approver: { sub: 'u-finance', name: 'Finance', ...org('staff', central([...STAFF_BASELINE, ...FINANCE_PERMISSIONS], ['employee', 'payroll_finance'])) },
   // Finance permissions without the preset role key: may view and approve levels open to their org role only.
@@ -38,10 +42,10 @@ const USERS = {
   employee_central: { sub: 'u-emp-c', ...org('staff', central(STAFF_BASELINE, ['employee'])) },
 };
 
-const HR = ['owner', 'admin', 'hr_manager', 'central_hr'];
+const HR = ['owner', 'payroll_admin', 'hr_manager', 'central_hr'];
 const VIEWERS = [...HR, 'finance_approver', 'finance_permissions_only'];
-const APPROVERS = ['owner', 'admin', 'hr_manager', 'finance_approver', 'finance_permissions_only'];
-const ORG_ADMINS = ['owner', 'admin'];
+const APPROVERS = ['owner', 'hr_manager', 'finance_approver', 'finance_permissions_only'];
+const ORG_ADMINS = ['owner', 'admin', 'central_admin', 'payroll_admin'];
 const ALL = Object.keys(USERS);
 
 const ENDPOINTS = [
@@ -53,7 +57,7 @@ const ENDPOINTS = [
   { method: 'POST', path: '/run-1/cancel', service: 'cancelRun', allowed: HR, code: 'HR_ADMIN_REQUIRED', body: { expectedRevision: 1 }, result: {} },
   { method: 'POST', path: '/run-1/approve', service: 'approveRun', allowed: APPROVERS, code: 'PAY_RUN_APPROVER_REQUIRED', body: { expectedRevision: 2 }, result: {} },
   { method: 'POST', path: '/run-1/reject', service: 'rejectRun', allowed: APPROVERS, code: 'PAY_RUN_APPROVER_REQUIRED', body: { expectedRevision: 2, comment: 'x' }, result: {} },
-  { method: 'POST', path: '/run-1/retract', service: 'retractRun', allowed: ORG_ADMINS, code: null, body: { comment: 'x' }, result: {} },
+  { method: 'POST', path: '/run-1/retract', service: 'retractRun', allowed: ['owner', 'payroll_admin'], code: null, body: { comment: 'x' }, result: {} },
 ];
 
 let server;
@@ -122,7 +126,7 @@ describe.each(ENDPOINTS)('$method $path', (endpoint) => {
 });
 
 describe('approval settings', () => {
-  test.each(HR)('%s can read the policy', async (user) => {
+  test.each([...new Set([...HR, ...ORG_ADMINS])])('%s can read the policy', async (user) => {
     const response = await call('GET', '/approval-policy', user);
     expect(response.status).toBe(200);
     expect(response.body.policy).toMatchObject({ preset: 'hr_approves', stored: false });
@@ -130,7 +134,7 @@ describe('approval settings', () => {
     expect(response.body.canEdit).toBe(ORG_ADMINS.includes(user));
   });
 
-  test.each(ALL.filter((user) => !HR.includes(user)))('%s cannot read the policy', async (user) => {
+  test.each(ALL.filter((user) => !HR.includes(user) && !ORG_ADMINS.includes(user)))('%s cannot read the policy', async (user) => {
     expect((await call('GET', '/approval-policy', user)).status).toBe(403);
   });
 
@@ -157,7 +161,9 @@ describe('actor roles come from Identity claims only', () => {
   test('HR roles: hr_manager for every HR admin; admin and owner add their org role', () => {
     expect(actorOf('hr_manager').roles).toEqual(['hr_manager']);
     expect(actorOf('central_hr').roles).toEqual(['hr_manager']);
-    expect(actorOf('admin').roles).toEqual(['hr_manager', 'admin']);
+    expect(actorOf('admin')).toMatchObject({ roles: [], isHRAdmin: false, canView: false, canConfigure: true });
+    expect(actorOf('central_admin')).toMatchObject({ roles: [], isHRAdmin: false, canView: false, canConfigure: true });
+    expect(actorOf('payroll_admin')).toMatchObject({ roles: ['hr_manager', 'admin'], canApprove: false, canExecute: true });
     expect(actorOf('owner')).toMatchObject({ roles: ['hr_manager', 'owner'], isOrganizationAdmin: true });
   });
   test('the role key of another organization does not count', () => {

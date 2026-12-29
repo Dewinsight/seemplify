@@ -2,14 +2,19 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { CheckCircle, XCircle, Clock, DollarSign, TrendingUp, AlertTriangle } from 'lucide-react';
+import { CheckCircle, XCircle, Clock, DollarSign, TrendingUp, AlertTriangle } from '@/components/SeemplifyIcons';
+import { ActionIcon } from '@/components/ActionIcon';
 import api, { isAuthenticated } from '@/lib/api';
 import { formatPayrollMoney } from '@/lib/payrollMoney';
+import { BusyMark } from '@/components/BusyMark';
 
 interface ApprovalRequest {
     _id: string;
     userId: string;
     userName: string;
+    requesterName?: string;
+    effectiveDate?: string;
+    processingError?: string;
     type: string;
     amount?: number;
     currency?: string;
@@ -100,6 +105,8 @@ export default function ApprovalsPage() {
     const [error, setError] = useState<string | null>(null);
     const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('pending');
     const [processingId, setProcessingId] = useState<string | null>(null);
+    const [rejecting, setRejecting] = useState<{ id: string; reason: string } | null>(null);
+    const [problem, setProblem] = useState('');
 
     useEffect(() => {
         if (!isAuthenticated()) {
@@ -122,34 +129,15 @@ export default function ApprovalsPage() {
         }
     };
 
-    const handleApprove = async (requestId: string) => {
+    const decide = async (requestId: string, action: 'approve' | 'reject', comment = '') => {
         setProcessingId(requestId);
+        setProblem('');
         try {
-            await api.post(`/compensation/${requestId}/action`, {
-                action: 'approve',
-                comment: 'Approved by HR Admin'
-            });
+            await api.post(`/compensation/${requestId}/action`, { action, comment });
+            setRejecting(null);
             await fetchApprovals();
         } catch (err: any) {
-            alert(err.message);
-        } finally {
-            setProcessingId(null);
-        }
-    };
-
-    const handleReject = async (requestId: string) => {
-        const notes = prompt('Reason for rejection:');
-        if (!notes) return;
-
-        setProcessingId(requestId);
-        try {
-            await api.post(`/compensation/${requestId}/action`, {
-                action: 'reject',
-                comment: notes
-            });
-            await fetchApprovals();
-        } catch (err: any) {
-            alert(err.message);
+            setProblem(err.response?.data?.error || err.message || 'The decision was not saved. Please try again.');
         } finally {
             setProcessingId(null);
         }
@@ -168,7 +156,7 @@ export default function ApprovalsPage() {
     if (loading) {
         return (
             <div className="flex items-center justify-center h-64">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-amber-500"></div>
+                <BusyMark className="h-8 w-8 text-primary" />
             </div>
         );
     }
@@ -210,12 +198,14 @@ export default function ApprovalsPage() {
                 ))}
             </div>
 
+            {problem && <p role="alert" className="rounded-lg border border-red-500/40 pt-tone-error bg-red-950/30 px-4 py-3 text-sm text-red-100">{problem}</p>}
+
             {/* Requests List */}
             {error ? (
                 <div className="text-center py-12 text-red-400">{error}</div>
             ) : filteredRequests.length === 0 ? (
                 <div className="text-center py-12 text-zinc-500">
-                    <CheckCircle className="h-12 w-12 mx-auto mb-4 opacity-50" />
+                    <ActionIcon name="approvals" size={56} className="mx-auto mb-4" />
                     <p>No {filter === 'all' ? '' : filter} requests found</p>
                 </div>
             ) : (
@@ -238,8 +228,16 @@ export default function ApprovalsPage() {
                                                 {getStatusBadge(request.status)}
                                             </div>
                                             <p className="text-zinc-400 text-sm mt-1">
-                                                Requested by <span className="text-zinc-300">{request.userName || 'Unknown'}</span>
+                                                For <span className="text-zinc-300">{request.userName || 'an employee'}</span>
+                                                {request.requesterName && request.requesterName !== request.userName ? <>, requested by <span className="text-zinc-300">{request.requesterName}</span></> : null}
                                             </p>
+                                            {request.type === 'salary_revision' && request.effectiveDate && (
+                                                <p className="mt-1 text-sm text-zinc-300">
+                                                    {request.status === 'approved' ? 'Approved. Pay changes on ' : request.status === 'processed' ? 'In pay from ' : 'New monthly basic salary from '}
+                                                    {new Date(request.effectiveDate).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}
+                                                </p>
+                                            )}
+                                            {request.processingError && <p className="mt-1 text-sm text-red-300">Not in their pay yet: {request.processingError}</p>}
                                             <p className="text-zinc-500 text-sm mt-1">{request.reason}</p>
                                             {request.type === 'overtime' && request.overtimeContext?.captureMethod === 'manual_external_work' && (
                                                 <dl className="mt-3 grid gap-x-6 gap-y-2 border-t border-zinc-800 pt-3 text-xs sm:grid-cols-2">
@@ -270,13 +268,13 @@ export default function ApprovalsPage() {
                                                     ? `${request.overtimeHours}h @ ${request.overtimeMultiplier || 1.5}x`
                                                     : formatPayrollMoney(request.amount || 0, request.currency || 'USD')}
                                             </div>
-                                            <div className="text-xs text-zinc-500">Requested Amount</div>
+                                            <div className="text-xs text-zinc-500">{request.type === 'salary_revision' ? 'New basic salary' : 'Requested amount'}</div>
                                         </div>
 
                                         {request.status === 'pending' && (
                                             <div className="flex gap-2">
                                                 <button
-                                                    onClick={() => handleApprove(request._id)}
+                                                    onClick={() => decide(request._id, 'approve')}
                                                     disabled={processingId === request._id}
                                                     className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-500 text-white rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
                                                 >
@@ -284,7 +282,7 @@ export default function ApprovalsPage() {
                                                     Approve
                                                 </button>
                                                 <button
-                                                    onClick={() => handleReject(request._id)}
+                                                    onClick={() => setRejecting({ id: request._id, reason: '' })}
                                                     disabled={processingId === request._id}
                                                     className="flex items-center gap-2 px-4 py-2 bg-zinc-700 hover:bg-zinc-600 text-white rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
                                                 >
@@ -295,6 +293,27 @@ export default function ApprovalsPage() {
                                         )}
                                     </div>
                                 </div>
+                                {rejecting?.id === request._id && (
+                                    <form
+                                        className="mt-5 border-t border-zinc-800 pt-4"
+                                        onSubmit={(event) => { event.preventDefault(); decide(request._id, 'reject', rejecting.reason.trim()); }}
+                                    >
+                                        <label htmlFor={`reason-${request._id}`} className="text-sm font-medium text-zinc-200">Why are you rejecting this?</label>
+                                        <textarea
+                                            id={`reason-${request._id}`}
+                                            required
+                                            autoFocus
+                                            maxLength={2000}
+                                            value={rejecting.reason}
+                                            onChange={(event) => setRejecting({ id: request._id, reason: event.target.value })}
+                                            className="mt-1.5 min-h-20 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
+                                        />
+                                        <div className="mt-3 flex justify-end gap-2">
+                                            <button type="button" onClick={() => setRejecting(null)} className="min-h-11 rounded-lg border border-zinc-600 px-4 text-sm font-medium text-zinc-200">Keep it</button>
+                                            <button type="submit" disabled={processingId === request._id || !rejecting.reason.trim()} className="min-h-11 rounded-lg bg-red-600 px-4 text-sm font-medium text-white disabled:opacity-50">Reject request</button>
+                                        </div>
+                                    </form>
+                                )}
                             </div>
                         );
                     })}

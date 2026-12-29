@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, ArrowLeft, Building2, CheckCircle2, Loader2, Pencil, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Building2, CheckCircle2, Pencil, Plus, RotateCcw, Save, Trash2, X } from '@/components/SeemplifyIcons';
 
 import { useUserContext } from '@/lib/hooks';
 import { PAYROLL_BANK_JURISDICTIONS } from '@/lib/payrollBankJurisdictions.mjs';
@@ -17,6 +17,7 @@ import {
   TaxAdapterCandidate,
   updatePayrollEmployerEntity,
 } from '@/lib/payrollEmployerEntities';
+import { BusyMark } from '@/components/BusyMark';
 
 type EmployerForm = {
   code: string;
@@ -403,13 +404,13 @@ export default function EmployerEntitiesPage() {
             <div className="mt-5 flex justify-end gap-3">
               {entities.length ? <button type="button" onClick={closeForm} className="min-h-11 rounded-lg border border-zinc-700 px-4 text-sm">Cancel</button> : null}
               <button disabled={saving} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-amber-500 px-4 text-sm font-medium text-zinc-950 disabled:opacity-60">
-                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} {editingId ? 'Save changes' : 'Save employer setup'}
+                {saving ? <BusyMark className="h-4 w-4" /> : <Save className="h-4 w-4" />} {editingId ? 'Save changes' : 'Save employer setup'}
               </button>
             </div>
           </form>
         ) : null}
 
-        {loading ? <div className="flex min-h-48 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-amber-400" /></div> : (
+        {loading ? <div className="flex min-h-48 items-center justify-center"><BusyMark className="h-6 w-6 text-amber-400" /></div> : (
           <div className="overflow-x-auto border border-zinc-800">
             <table className="w-full min-w-[780px] text-left text-sm">
               <thead className="bg-zinc-900 text-zinc-400"><tr><th className="px-4 py-3 font-medium">Legal employer</th><th className="px-4 py-3 font-medium">Jurisdiction</th><th className="px-4 py-3 font-medium">Automatic tax setup</th><th className="px-4 py-3 font-medium">Readiness</th><th className="px-4 py-3 font-medium">Action</th></tr></thead>

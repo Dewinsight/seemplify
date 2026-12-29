@@ -1,5 +1,6 @@
 import useSWR, { SWRConfiguration } from 'swr';
 import api from './api';
+import { canConfigurePayroll as configuresPayroll, canManagePayroll as managesPayroll } from './payrollAccess';
 
 // Default SWR config to prevent too frequent revalidation
 const defaultConfig: SWRConfiguration = {
@@ -39,8 +40,6 @@ export function useUserContext() {
 
   // Determine role from organization role
   const orgRole = currentOrg?.role || 'member';
-  const isHRAdmin = ['owner', 'admin', 'hr_manager'].includes(orgRole);
-
   // SS-16 phase 4: the Identity "Payroll finance approver" preset (role key
   // payroll_finance with payrollrun:approve). Navigation only: the API decides
   // what they may do on each run.
@@ -50,11 +49,18 @@ export function useUserContext() {
   const isPayrollFinance = Array.isArray(authorization?.roleKeys)
     && authorization.roleKeys.includes('payroll_finance')
     && payrollPermissions.includes('payrollrun:approve');
-  // Mirrors the API's requireHRAdmin (payRunAccess.isHRAdmin): with central
-  // payroll permissions in the claim, HR means `admin:settings`; without
-  // them, the organization role decides (review N-2).
-  const centralPayroll = authorization?.permissionsByApp?.['payroll-management'];
-  const canManagePayroll = Array.isArray(centralPayroll) ? centralPayroll.includes('admin:settings') : isHRAdmin;
+  // Runs payroll and sees everyone's pay, as the API's requireHRAdmin decides it.
+  const claim = { role: orgRole, authorization };
+  const canManagePayroll = managesPayroll(claim);
+  const canConfigurePayroll = configuresPayroll(claim);
+  const isHRAdmin = canManagePayroll;
+
+  // Any permission employees and line managers do not hold, including one granted to a
+  // single person. Used only to decide between an admin page and an explanation.
+  const canOpenPayrollAdmin = canManagePayroll || payrollPermissions.some((id) => (
+    /^(payrollrun:(manage|execute|approve)|salarygrade:(manage|delete)|report:(view:all|export))/.test(id)
+    || ['payslip:view:all', 'compensation:manage:all', 'bonus:view:all', 'salary:view:all', 'salary:approve:team', 'overtime:approve:team'].includes(id)
+  ));
 
   // Check team roles
   const teams = user?.teams || [];
@@ -73,7 +79,7 @@ export function useUserContext() {
   let roleDisplay = 'Employee';
   if (isHRAdmin) {
     role = 'hr_admin';
-    roleDisplay = orgRole === 'owner' ? 'Owner' : orgRole === 'admin' ? 'Admin' : 'HR Manager';
+    roleDisplay = orgRole === 'owner' ? 'Owner' : orgRole === 'hr_manager' ? 'HR Manager' : 'Payroll administrator';
   } else if (isManager) {
     role = 'line_manager';
     roleDisplay = 'Line Manager';
@@ -109,6 +115,8 @@ export function useUserContext() {
     isTeamLead,
     isPayrollFinance,
     canManagePayroll,
+    canConfigurePayroll,
+    canOpenPayrollAdmin,
 
     // Organization
     organization: currentOrg ? {

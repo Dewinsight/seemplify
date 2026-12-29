@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CheckCircle, Clock, Landmark, Loader2, XCircle } from 'lucide-react';
+import { CheckCircle, Clock, Landmark, XCircle } from '@/components/SeemplifyIcons';
 import api, { handleAuthCallback, isAuthenticated } from '@/lib/api';
+import { BusyMark } from '@/components/BusyMark';
 
 type BankAccount = {
   accountName?: string;
@@ -92,7 +93,7 @@ export default function BankingApprovalsPage() {
 
       {error && <div role="alert" className="border border-red-800 bg-red-950/40 px-4 py-3 text-sm text-red-300">{error}</div>}
       {loading ? (
-        <div className="flex h-48 items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-amber-400" /></div>
+        <div className="flex h-48 items-center justify-center"><BusyMark className="h-7 w-7 text-amber-400" /></div>
       ) : requests.length === 0 ? (
         <div className="rounded-lg border border-zinc-800 px-6 py-12 text-center"><Landmark className="mx-auto h-8 w-8 text-zinc-600" /><p className="mt-3 text-sm text-zinc-500">No {filter === 'all' ? '' : filter} bank account requests.</p></div>
       ) : (

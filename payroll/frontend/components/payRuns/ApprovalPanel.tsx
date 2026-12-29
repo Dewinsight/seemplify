@@ -1,11 +1,12 @@
 'use client';
 
 import { FormEvent, useId, useState } from 'react';
-import { Check, CircleDot, Circle, Loader2, RotateCcw, Undo2 } from 'lucide-react';
+import { Check, CircleDot, Circle, RotateCcw, Undo2 } from '@/components/SeemplifyIcons';
 
 import { fieldClass } from '@/components/payTemplates/draft';
 import { PayRun } from '@/lib/payRuns';
 import type { PayRunController } from './usePayRun';
+import { BusyMark } from '@/components/BusyMark';
 
 /**
  * Approval levels, the decision form and the run's history (spec 8). What a
@@ -154,7 +155,7 @@ export default function ApprovalPanel({ run, controller }: { run: PayRun; contro
           {retracting ? (
             <div className="flex flex-wrap gap-2">
               <button type="submit" aria-disabled={Boolean(controller.busy)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-red-500/60 px-4 text-sm font-semibold text-red-200 hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300">
-                {controller.busy === 'retract' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Undo2 className="h-4 w-4" aria-hidden="true" />} Retract run
+                {controller.busy === 'retract' ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <Undo2 className="h-4 w-4" aria-hidden="true" />} Retract run
               </button>
               <button type="button" onClick={() => { setRetracting(false); setMissingComment(false); setMissingNotUploaded(false); setNotUploaded(false); }} className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm text-zinc-300 hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">Keep it</button>
             </div>
@@ -162,13 +163,13 @@ export default function ApprovalPanel({ run, controller }: { run: PayRun; contro
             <div className="flex flex-wrap gap-2">
               {actions.canApprove ? (
                 <button type="submit" aria-disabled={Boolean(controller.busy)} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-amber-500 px-5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 aria-disabled:cursor-progress aria-disabled:opacity-80">
-                  {controller.busy === 'approve' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Check className="h-4 w-4" aria-hidden="true" />}
+                  {controller.busy === 'approve' ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <Check className="h-4 w-4" aria-hidden="true" />}
                   Approve {levels[run.approval?.currentLevel ?? 0]?.name ? `“${levels[run.approval?.currentLevel ?? 0].name}”` : ''}
                 </button>
               ) : null}
               {actions.canReject ? (
                 <button type="button" onClick={() => void decide('reject')} aria-disabled={Boolean(controller.busy)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-zinc-600 px-4 text-sm font-medium text-zinc-200 hover:border-red-400 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
-                  {controller.busy === 'reject' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RotateCcw className="h-4 w-4" aria-hidden="true" />} Send back to HR
+                  {controller.busy === 'reject' ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <RotateCcw className="h-4 w-4" aria-hidden="true" />} Send back to HR
                 </button>
               ) : null}
             </div>
