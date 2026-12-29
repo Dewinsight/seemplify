@@ -35,6 +35,7 @@
     const showEmployeeId = directory.people.some(person => person.access === 'full' && !person.isSelf);
     const pageUrl = (page) => {
       const query = new URLSearchParams();
+      if (directory.myTeam) query.set('team', 'mine');
       if (directory.query) query.set('q', directory.query);
       if (directory.filters.department) query.set('department', directory.filters.department);
       if (directory.filters.designation) query.set('designation', directory.filters.designation);
@@ -46,13 +47,19 @@
   <div class="container">
     <div class="header">
       <div>
-        <h1>People</h1>
+        <h1><%= directory.myTeam ? 'My team' : 'People' %></h1>
         <div class="header-subtitle"><%= organization.name %> · <span data-people-scope="<%= directory.scope %>"><%= scopeNote %></span></div>
       </div>
+      <% if (directory.myTeam) { %>
+        <a class="btn btn-secondary" href="<%= peopleUrl %>">Everyone</a>
+      <% } else if (directory.managesPeople) { %>
+        <a class="btn btn-secondary" href="<%= peopleUrl %>?team=mine">My team</a>
+      <% } %>
     </div>
 
     <div class="card">
       <form class="people-search" method="get" action="<%= peopleUrl %>" role="search">
+        <% if (directory.myTeam) { %><input type="hidden" name="team" value="mine"><% } %>
         <input type="search" name="q" value="<%= directory.query %>" placeholder="Search by name, email or team" aria-label="Search people" autocomplete="off">
         <select name="department" aria-label="Department">
           <option value="">All departments</option>
@@ -63,7 +70,7 @@
           <% directory.filterOptions.designations.forEach(name => { %><option value="<%= name %>"<%= directory.filters.designation.toLowerCase() === name.toLowerCase() ? ' selected' : '' %>><%= name %></option><% }) %>
         </select>
         <button class="btn btn-primary" type="submit">Search</button>
-        <% if (filtered) { %><a class="btn btn-secondary" href="<%= peopleUrl %>">Clear</a><% } %>
+        <% if (filtered) { %><a class="btn btn-secondary" href="<%= peopleUrl %><%= directory.myTeam ? '?team=mine' : '' %>">Clear</a><% } %>
       </form>
       <div class="people-hint" role="status">
         <% if (filtered) { %>
@@ -74,7 +81,7 @@
       </div>
 
       <% if (directory.people.length === 0) { %>
-        <p class="people-empty">No one matches. Try another name, or clear the filters.</p>
+        <p class="people-empty"><%= directory.myTeam && !filtered ? 'You do not manage anyone yet. HR sets this on the team you lead.' : 'No one matches. Try another name, or clear the filters.' %></p>
       <% } else { %>
         <table class="people-table">
           <thead>

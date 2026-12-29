@@ -58,22 +58,23 @@ export function resolvePeopleScope({ organization, teams, actorId, isHr = false 
   if (!actor) throw peopleError(403, 'Active organization membership required', 'ORGANIZATION_MEMBERSHIP_REQUIRED')
 
   const nodes = organizationTeams(organization, teams)
-  if (isHr) return { scope: 'organization', actor, members, nodes, canSeeFully: () => true }
-
   const managed = managedTeamIds({ organization, nodes, accountId: toId(actorId) })
-  const visible = new Set([toId(actorId)])
+  const managedPeople = new Set()
   for (const team of nodes) {
     if (!managed.has(toId(team))) continue
     for (const membership of team.members || []) {
-      if (membership.status !== 'inactive') visible.add(toId(membership.account))
+      if (membership.status !== 'inactive') managedPeople.add(toId(membership.account))
     }
   }
+  managedPeople.delete(toId(actorId))
+  if (isHr) return { scope: 'organization', actor, members, nodes, managedPeople, canSeeFully: () => true }
   return {
     scope: managed.size ? 'managed_teams' : 'self',
     actor,
     members,
     nodes,
-    canSeeFully: accountId => visible.has(toId(accountId))
+    managedPeople,
+    canSeeFully: accountId => toId(accountId) === toId(actorId) || managedPeople.has(toId(accountId))
   }
 }
 
@@ -132,11 +133,13 @@ const sameText = (left, right) => String(left || '').trim().toLowerCase() === St
 const pageNumber = (value) => Math.max(1, Math.floor(Number(value)) || 1)
 export const PEOPLE_PAGE_SIZE = 50
 
-export function buildPeopleDirectory({ organization, teams = [], actorId, isHr = false, q = '', department = '', designation = '', page = 1, pageSize = PEOPLE_PAGE_SIZE }) {
+export function buildPeopleDirectory({ organization, teams = [], actorId, isHr = false, q = '', department = '', designation = '', team = '', page = 1, pageSize = PEOPLE_PAGE_SIZE }) {
   const context = resolvePeopleScope({ organization, teams, actorId, isHr })
   const query = String(q || '').trim().slice(0, 200)
   const filters = { department: String(department || '').trim().slice(0, 120), designation: String(designation || '').trim().slice(0, 120) }
+  const myTeam = team === 'mine'
   const visible = context.members
+    .filter(member => !myTeam || context.managedPeople.has(toId(member.account)))
     .map(member => forViewer(describeMember({ organization, nodes: context.nodes, member, actorId }), context.canSeeFully))
   const matching = visible
     .filter(person => !filters.department || person.departmentId === filters.department || sameText(person.departmentName, filters.department))
@@ -156,6 +159,8 @@ export function buildPeopleDirectory({ organization, teams = [], actorId, isHr =
     query,
     searchFields: PEOPLE_SEARCH_FIELDS,
     filters,
+    myTeam,
+    managesPeople: context.managedPeople.size > 0,
     filterOptions: {
       departments: options(visible.map(person => person.departmentName)),
       designations: options(visible.map(person => person.jobTitle))
