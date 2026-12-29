@@ -1,6 +1,7 @@
 import { Account } from '../models/Account.js'
 import { Organization } from '../models/Organization.js'
 import { AccessControlPolicy } from '../models/AccessControlPolicy.js'
+import { AccessControlPolicyBackup } from '../models/AccessControlPolicyBackup.js'
 import { AccessControlAuditEvent } from '../models/AccessControlAuditEvent.js'
 import {
   ACCESS_CONTROL_SCHEMA_VERSION,
@@ -470,7 +471,7 @@ const MIGRATION_INVALIDATION_ATTEMPTS = 3
 // Follow-up work for the single writer that won a schema migration. The policy
 // is already saved, so each step is isolated: a failure is retried or logged
 // at error level and never turns the caller's request into an error.
-async function completeSchemaMigration(policy, { fromVersion, leaveRemovals, timeRemovals, payrollRemovals, v10Removals }) {
+async function completeSchemaMigration(policy, { fromVersion, backupId, leaveRemovals, timeRemovals, payrollRemovals, v10Removals }) {
   let invalidated = false
   for (let attempt = 1; attempt <= MIGRATION_INVALIDATION_ATTEMPTS && !invalidated; attempt += 1) {
     try {
@@ -498,6 +499,7 @@ async function completeSchemaMigration(policy, { fromVersion, leaveRemovals, tim
       metadata: {
         fromVersion,
         toVersion: policy.schemaVersion,
+        policyBackupId: backupId,
         claimsInvalidated: invalidated,
         ...(leaveRemovals ? { leaveMemberRestrictions: leaveRemovals } : {}),
         ...(timeRemovals ? { timeMemberRestrictions: timeRemovals } : {}),
@@ -658,6 +660,14 @@ export async function getOrCreateGlobalAccessPolicy() {
     }
     if (mergedRoles.length !== policy.roles.length || schemaUpgrade) {
       const fromVersion = persistedVersion
+      // An upgrade removes grants that a code rollback cannot bring back, so
+      // keep a full copy first. If it cannot be saved, nothing is changed and
+      // the next request tries again.
+      let backupId = null
+      if (schemaUpgrade) {
+        backupId = await AccessControlPolicyBackup.capture(policy, ACCESS_CONTROL_SCHEMA_VERSION)
+        if (!backupId) continue
+      }
       policy.roles = mergedRoles
       policy.schemaVersion = Math.max(persistedVersion, ACCESS_CONTROL_SCHEMA_VERSION)
       policy.revision += 1
@@ -668,7 +678,7 @@ export async function getOrCreateGlobalAccessPolicy() {
         throw error
       }
       // Only the successful migration writer runs the follow-up steps.
-      if (schemaUpgrade) await completeSchemaMigration(policy, { fromVersion, leaveRemovals, timeRemovals, payrollRemovals, v10Removals })
+      if (schemaUpgrade) await completeSchemaMigration(policy, { fromVersion, backupId, leaveRemovals, timeRemovals, payrollRemovals, v10Removals })
     }
     return policy
   }
