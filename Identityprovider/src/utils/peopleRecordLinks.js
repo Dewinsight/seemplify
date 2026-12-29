@@ -9,10 +9,15 @@ function joinUrl(base, path) {
 }
 
 // person.isSelf / scope describe the viewer relative to the profile being viewed.
-export function buildPeopleRecordLinks({ person, scope, appUrl }) {
+// `permissionsByApp` is the viewer's own permission matrix. An HR scope in
+// Identity does not include pay, so the payroll link follows payroll's rule.
+export function buildPeopleRecordLinks({ person, scope, appUrl, permissionsByApp = null }) {
   const sub = encodeURIComponent(person.sub || '')
   const self = Boolean(person.isSelf)
-  const hr = scope === 'organization'
+  const payroll = permissionsByApp?.['payroll-management']
+  const managesPayroll = permissionsByApp
+    ? (payroll || []).includes('compensation:manage:all') && payroll.includes('payrollrun:manage')
+    : scope === 'organization'
   const links = [
     {
       appId: 'leave-management',
@@ -31,12 +36,12 @@ export function buildPeopleRecordLinks({ person, scope, appUrl }) {
     {
       appId: 'payroll-management',
       label: 'Payroll',
-      // Per-employee payroll is HR-only in Payroll; others see their own payslips.
-      href: hr && !self
+      // Per-employee payroll is for people who run payroll; others see their own payslips.
+      href: managesPayroll && !self
         ? joinUrl(appUrl('payroll-management'), `/admin/employees/${sub}`)
         : self ? joinUrl(appUrl('payroll-management'), '/payslips') : '',
       precision: 'employee',
-      unavailableReason: !hr && !self ? 'Payroll records are visible to HR only' : ''
+      unavailableReason: !managesPayroll && !self ? 'Payroll records are visible to people who run payroll' : ''
     },
     {
       appId: 'performance-management',

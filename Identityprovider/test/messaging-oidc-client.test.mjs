@@ -113,7 +113,7 @@ test('Hub launch keeps legacy organization gates and explicitly bypasses them fo
   assert.match(launchRoute, /const organizationRequired = appRequiresOrganization\(app\)/)
   assert.match(launchRoute, /if \(organizationRequired && !currentOrgId\)/)
   assert.match(launchRoute, /if \(organizationRequired && !currentMember\)/)
-  assert.match(launchRoute, /if \(organizationRequired && !memberCanAccessApp/)
+  assert.match(launchRoute, /!authorizationOpensApp\(launchAuthorization/)
   assert.match(homeTemplate, /Available to your account/)
   assert.match(homeTemplate, /apps && apps\.length > 0/)
   assert.doesNotMatch(homeTemplate, /before you can use any apps/)

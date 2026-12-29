@@ -571,7 +571,7 @@
               <span class="role-badge role-<%= invite.role %>"><%= invite.role %></span>
               <span>Designation: <%= invite.designation || 'Not set' %></span>
               <span>Employee ID: <%= invite.employeeId || 'Not set' %></span>
-              <span class="access-badge"><%= invite.appAccessLabel || 'All apps' %></span>
+              <span class="access-badge"><%= invite.appAccessLabel || 'Apps for their role' %></span>
               <span class="status-pending">Pending</span>
               <span>Department: <%= invite.departmentName || 'General' %></span>
               <span>Team: <%= invite.teamName || 'Not assigned' %></span>
@@ -809,7 +809,7 @@
       return `
         <div class="recipient-app-access">
           <div class="recipient-app-modes">
-            <label><input type="radio" name="recipient-app-mode-${recipient.id}" data-recipient-app-mode value="all"${selectedMode ? '' : ' checked'}> All apps</label>
+            <label><input type="radio" name="recipient-app-mode-${recipient.id}" data-recipient-app-mode value="all"${selectedMode ? '' : ' checked'}> Apps for their role</label>
             <label><input type="radio" name="recipient-app-mode-${recipient.id}" data-recipient-app-mode value="selected"${selectedMode ? ' checked' : ''}> Selected apps only</label>
           </div>
           ${selectedMode ? appOptions : ''}
@@ -1053,7 +1053,7 @@
           configurationMessages.push('The selected team does not belong to this department.');
         }
         if (canAssignAppsClient && recipient.appAccess.mode === 'selected' && recipient.appAccess.appIds.length === 0) {
-          configurationMessages.push('Select at least one app or choose All apps.');
+          configurationMessages.push('Select at least one app or choose Apps for their role.');
         }
 
         emailError.textContent = emailMessage;

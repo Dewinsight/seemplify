@@ -100,3 +100,22 @@ export function externalProductAccessDecision({ clientId, claims, env = process.
   }
 }
 import { RETIRED_AUTOMATION_CLIENT_IDS } from '../middleware/retiredAutomations.js'
+import { authorizationOpensApp } from '../services/accessControlService.js'
+
+/**
+ * Seemplify's own products. Someone who belongs to an organization signs in
+ * only to apps that one of their organizations opens for them. Products keep
+ * the organizations that do not open the app out of reach through the signed
+ * permission matrix.
+ */
+export function firstPartyAppAccessDecision({ clientId, claims, apps = [] }) {
+  const app = apps.find((entry) => entry.clientId && entry.clientId === String(clientId || '').trim())
+  const organizations = Array.isArray(claims?.organizations) ? claims.organizations : []
+  if (!app || organizations.length === 0) return { applicable: false, allowed: true }
+  const matrices = organizations.map((organization) => organization?.authorization).filter(Boolean)
+  if (!matrices.some((authorization) => Object.hasOwn(authorization.permissionsByApp || {}, app.appId))) {
+    return { applicable: false, allowed: true }
+  }
+  const allowed = matrices.some((authorization) => authorizationOpensApp(authorization, app.appId))
+  return { applicable: true, allowed, appId: app.appId, appName: app.name, code: allowed ? 'PRODUCT_ACCESS_GRANTED' : 'PRODUCT_NOT_ASSIGNED' }
+}

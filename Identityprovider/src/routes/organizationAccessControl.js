@@ -1,6 +1,8 @@
 import express from 'express'
 import { Account } from '../models/Account.js'
 import { Organization } from '../models/Organization.js'
+import { getHubApps } from '../config/hubApps.js'
+import { OPEN_APP_PERMISSION, OPEN_PEOPLE_TRANSITIONS_PERMISSION, getProductPermissionCatalog } from '../config/accessControlCatalog.js'
 import { requireAuth, rateLimit } from '../middleware/permissions.js'
 import { requireSameOriginMutation } from '../middleware/sameOriginMutation.js'
 import {
@@ -16,6 +18,18 @@ import {
 
 export const organizationAccessControlViews = express.Router()
 export const organizationAccessControlApi = express.Router()
+
+// The apps an administrator can open for a role, in home page order.
+export function getOpenableApps() {
+  return getHubApps()
+    .filter((app) => app.appId !== 'lms' && getProductPermissionCatalog(app.appId))
+    .flatMap((app) => {
+      const row = { appId: app.appId, permission: OPEN_APP_PERMISSION, name: app.name }
+      return app.appId === 'smarthr'
+        ? [row, { appId: 'smarthr', permission: OPEN_PEOPLE_TRANSITIONS_PERMISSION, name: 'People Transitions' }]
+        : [row]
+    })
+}
 
 async function loadOrganization(req, res, next) {
   try {
@@ -74,6 +88,7 @@ organizationAccessControlViews.get('/:orgId/access-control',
         authorizationHasPermission(authorization, 'identity', permission)
       return res.render('organization-access-control', {
         accessControl,
+        openableApps: getOpenableApps(),
         organization: req.organization,
         yourRole: member?.role || (req.user.hasAdminAccess() ? 'system_admin' : 'staff'),
         canManage: await canManageOrganizationAccess(req.user, req.organization),

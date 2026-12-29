@@ -10,39 +10,18 @@ import { normalizeAppAccess } from '../utils/appAccess.js'
 import { serializeReconciliationTeams } from '../utils/reconciliationTeams.js'
 import { subscriptionService } from '../services/subscriptionService.js'
 import { emailService } from '../services/emailService.js'
-import { resolveInternalMembershipSecret } from '../services/internalMembershipAuthService.js'
+import { serviceAuth } from '../services/internalServiceRequestAuth.js'
+import { recordEmploymentEvent } from '../services/employeeRecordService.js'
 import { forceUserLogout, sendWebhook } from '../services/webhookService.js'
 import { invalidateClaimsCache } from '../index.js'
 
 const router = express.Router()
-const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000
 const VALID_ROLES = new Set(['owner', 'admin', 'hr_manager', 'recruiter', 'interviewer', 'staff'])
 
 function requestHash(body) {
-  return crypto.createHash('sha256').update(JSON.stringify(body || {})).digest('hex')
-}
-
-function serviceAuth(req, res, next) {
-  const serviceId = String(req.get('x-service-id') || 'unknown-service')
-  const secret = resolveInternalMembershipSecret(serviceId)
-  if (!secret) {
-    if (process.env.NODE_ENV === 'production') return res.status(503).json({ error: 'Internal service authentication is not configured' })
-    return next()
-  }
-  const timestamp = String(req.get('x-service-timestamp') || '')
-  const received = String(req.get('x-service-signature') || '').replace(/^sha256=/, '')
-  const timestampMs = Date.parse(timestamp)
-  if (!Number.isFinite(timestampMs) || Math.abs(Date.now() - timestampMs) > MAX_CLOCK_SKEW_MS) {
-    return res.status(401).json({ error: 'Expired or invalid service timestamp' })
-  }
-  const expected = crypto.createHmac('sha256', secret)
-    .update(`${timestamp}.${JSON.stringify(req.body || {})}`)
-    .digest('hex')
-  if (!/^[a-f0-9]{64}$/i.test(received) || !crypto.timingSafeEqual(Buffer.from(received, 'hex'), Buffer.from(expected, 'hex'))) {
-    return res.status(401).json({ error: 'Invalid service signature' })
-  }
-  req.serviceId = serviceId
-  next()
+  // `occurredAt` is when the call was sent, so it differs on every retry.
+  const { occurredAt, ...request } = body || {}
+  return crypto.createHash('sha256').update(JSON.stringify(request)).digest('hex')
 }
 
 router.use(serviceAuth)
@@ -177,6 +156,20 @@ async function revokeProviderSessions(account) {
   await forceUserLogout(account._id.toString(), 'organization_membership_deactivated')
 }
 
+// People Transitions sends reasons such as `retirement_scheduled`.
+function recordLeaving(organization, account, effectiveAt, body = {}, idempotencyKey) {
+  const reason = String(body?.reason || '')
+  return recordEmploymentEvent({
+    organizationId: organization._id,
+    accountId: account._id,
+    type: body?.processType === 'retirement' || reason.startsWith('retirement') ? 'retirement' : 'exit',
+    effectiveAt,
+    reason,
+    source: { service: body?.requestedBy || 'recruiter', transitionId: body?.transitionId },
+    idempotencyKey
+  })
+}
+
 async function executeScheduledDeactivation(action) {
   const [organization, account] = await Promise.all([
     Organization.findById(action.organizationId),
@@ -197,6 +190,7 @@ async function executeScheduledDeactivation(action) {
   })
   await sendWebhook('organization.member.deactivated', data)
   invalidateClaimsCache(account.sub)
+  await recordLeaving(organization, account, action.effectiveAt, action.payload, action.idempotencyKey)
   return data
 }
 
@@ -271,7 +265,9 @@ async function executeIdempotently(operation, req, res, handler) {
   if (String(req.body.idempotencyKey) !== key) return res.status(400).json({ error: 'Body and header idempotency keys must match' })
   const hash = requestHash(req.body)
   let record = await MembershipOperation.findOne({ idempotencyKey: key })
-  if (record && (record.requestHash !== hash || record.operation !== operation)) {
+  // A failed attempt may be corrected and sent again; anything else must match.
+  const corrected = record?.status === 'failed' && record.operation === operation
+  if (record && !corrected && (record.requestHash !== hash || record.operation !== operation)) {
     return res.status(409).json({ error: 'Idempotency key was already used for a different request' })
   }
   if (record?.status === 'completed') return res.json({ ...record.response, idempotentReplay: true })
@@ -294,6 +290,7 @@ async function executeIdempotently(operation, req, res, handler) {
     }
   } else {
     record.status = 'processing'
+    record.requestHash = hash
     record.error = ''
     record.attempts += 1
     await record.save()
@@ -341,12 +338,12 @@ router.post('/provision', (req, res) => executeIdempotently('provision', req, re
     })
   }
   if (applyPayrollSync(account, body.payrollSync)) await account.save()
+  let activationToken = ''
   if (account.requiresPasswordReset && !account.emailVerified) {
-    const activationToken = crypto.randomBytes(32).toString('hex')
+    activationToken = crypto.randomBytes(32).toString('hex')
     account.resetPasswordToken = activationToken
     account.resetPasswordExpires = new Date(Date.now() + 24 * 60 * 60 * 1000)
     await account.save()
-    await emailService.sendAccountActivationEmail(account.email, activationToken, account.profile?.name)
   }
   const currentMember = organization.members.find(member => member.account.toString() === account._id.toString())
   const wasActive = currentMember?.status === 'active'
@@ -394,7 +391,24 @@ router.post('/provision', (req, res) => executeIdempotently('provision', req, re
   })
   await sendWebhook(event, data)
   invalidateClaimsCache(account.sub)
-  return { status: 'completed', operation: 'provision', account: data, event }
+  if (!wasActive) {
+    await recordEmploymentEvent({
+      organizationId: organization._id, accountId: account._id,
+      type: currentMember ? 'reactivated' : 'joined',
+      effectiveAt: body.startAt, reason: body.reason,
+      source: { service: req.serviceId, transitionId: body.transitionId },
+      idempotencyKey: body.idempotencyKey
+    })
+  }
+  // Sent last: a mail outage must not leave someone with an account but no company.
+  // They can still get in with "Forgot password".
+  const activationEmailSent = activationToken
+    ? await emailService.sendAccountActivationEmail(account.email, activationToken, account.profile?.name).then(() => true, (error) => {
+      console.error('Activation email was not sent:', error.message)
+      return false
+    })
+    : null
+  return { status: 'completed', operation: 'provision', account: data, event, activationEmailSent }
 }))
 
 router.post('/deactivate', (req, res) => executeIdempotently('deactivate', req, res, async () => {
@@ -415,7 +429,7 @@ router.post('/deactivate', (req, res) => executeIdempotently('deactivate', req, 
         organizationId: organization._id,
         accountId: account._id,
         effectiveAt,
-        payload: { reason: body.reason, requestedBy: req.serviceId, transitionId: body.transitionId, correlationId: body.correlationId },
+        payload: { reason: body.reason, processType: body.processType, requestedBy: req.serviceId, transitionId: body.transitionId, correlationId: body.correlationId },
       } },
       { upsert: true, new: true }
     )
@@ -440,6 +454,7 @@ router.post('/deactivate', (req, res) => executeIdempotently('deactivate', req, 
   })
   await sendWebhook('organization.member.deactivated', data)
   invalidateClaimsCache(account.sub)
+  await recordLeaving(organization, account, effectiveAt, body, body.idempotencyKey)
   return { status: 'completed', operation: 'deactivate', account: data }
 }))
 

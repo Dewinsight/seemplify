@@ -57,14 +57,14 @@
 
     .plan-card.featured {
       border-color: rgba(99, 102, 241, 0.5);
-      background: linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(45, 212, 191, 0.08), rgba(99, 102, 241, 0.08));
+      background: rgba(16, 185, 129, 0.08);
     }
 
     .plan-badge {
       position: absolute;
       top: -12px;
       right: 24px;
-      background: linear-gradient(135deg, #f59e0b, #ef4444);
+      background: #ef4444;
       color: white;
       padding: 6px 16px;
       border-radius: 20px;
@@ -292,9 +292,7 @@
 
   <div class="container">
     <a href="/" class="back-link">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M19 12H5M12 19l-7-7 7-7" />
-      </svg>
+      <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="16" height="16"><path fill-rule="evenodd" d="M6.98 10.85L11.41 6.41A1.15 1.15 0 0 0 11.41 4.79A1.15 1.15 0 0 0 9.79 4.79L3.39 11.19A1.15 1.15 0 0 0 3.39 12.81L9.79 19.21A1.15 1.15 0 0 0 10.6 19.55A1.15 1.15 0 0 0 11.41 19.21A1.15 1.15 0 0 0 11.41 17.59L6.98 13.15L20 13.15A1.15 1.15 0 0 0 21.15 12A1.15 1.15 0 0 0 20 10.85L6.98 10.85Z"/></svg>
       Back to Home
     </a>
 
@@ -310,9 +308,7 @@
     <% if (typeof currentSubscription !== 'undefined' && currentSubscription) { %>
       <div style="text-align: center; margin-bottom: 32px;">
         <div class="current-plan-badge">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M20 6L9 17l-5-5" />
-          </svg>
+          <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="14" height="14"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
           Current Plan: <%= currentSubscription.plan.name %> (expires <%= new Date(currentSubscription.endDate).toLocaleDateString() %>)
         </div>
       </div>
@@ -328,9 +324,7 @@
 
             <% if (currentSubscription && currentSubscription.plan._id.toString() === plan._id.toString()) { %>
               <div class="current-plan-badge" style="margin-bottom: 16px;">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M20 6L9 17l-5-5" />
-                </svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="14" height="14"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
                 Current Plan
               </div>
             <% } %>
@@ -364,71 +358,71 @@
 
             <ul class="plan-features">
               <li class="<%= plan.features.recruiter ? 'included' : 'not-included' %>">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor">
                   <% if (plan.features.recruiter) { %>
-                    <path d="M20 6L9 17l-5-5" />
+                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
                   <% } else { %>
-                    <path d="M18 6L6 18M6 6l12 12" />
+                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
                   <% } %>
                 </svg>
                 Recruiter (SmartHR)
               </li>
               <li class="<%= plan.features.leaveManagement ? 'included' : 'not-included' %>">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor">
                   <% if (plan.features.leaveManagement) { %>
-                    <path d="M20 6L9 17l-5-5" />
+                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
                   <% } else { %>
-                    <path d="M18 6L6 18M6 6l12 12" />
+                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
                   <% } %>
                 </svg>
                 Leave Management
               </li>
               <li class="<%= plan.features.payrollManagement ? 'included' : 'not-included' %>">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor">
                   <% if (plan.features.payrollManagement) { %>
-                    <path d="M20 6L9 17l-5-5" />
+                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
                   <% } else { %>
-                    <path d="M18 6L6 18M6 6l12 12" />
+                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
                   <% } %>
                 </svg>
                 Payroll Management
               </li>
               <li class="<%= plan.features.performanceManagement ? 'included' : 'not-included' %>">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor">
                   <% if (plan.features.performanceManagement) { %>
-                    <path d="M20 6L9 17l-5-5" />
+                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
                   <% } else { %>
-                    <path d="M18 6L6 18M6 6l12 12" />
+                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
                   <% } %>
                 </svg>
                 Performance Management
               </li>
               <li class="<%= plan.features.outlineDocs ? 'included' : 'not-included' %>">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor">
                   <% if (plan.features.outlineDocs) { %>
-                    <path d="M20 6L9 17l-5-5" />
+                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
                   <% } else { %>
-                    <path d="M18 6L6 18M6 6l12 12" />
+                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
                   <% } %>
                 </svg>
                 Outline Docs
               </li>
               <li class="<%= plan.features.aiChat ? 'included' : 'not-included' %>">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor">
                   <% if (plan.features.aiChat) { %>
-                    <path d="M20 6L9 17l-5-5" />
+                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
                   <% } else { %>
-                    <path d="M18 6L6 18M6 6l12 12" />
+                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
                   <% } %>
                 </svg>
                 AI Chat Assistant
               </li>
               <li class="<%= plan.features.lms ? 'included' : 'not-included' %>">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor">
                   <% if (plan.features.lms) { %>
-                    <path d="M20 6L9 17l-5-5" />
+                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
                   <% } else { %>
-                    <path d="M18 6L6 18M6 6l12 12" />
+                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
                   <% } %>
                 </svg>
                 Learning Management System

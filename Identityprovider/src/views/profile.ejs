@@ -35,7 +35,7 @@
             <!-- Personal Info Summary -->
             <div class="card personal-summary">
                 <div class="avatar-section">
-                    <div class="avatar">
+                    <div class="avatar user-mark user-mark--large">
                         <%= (user.profile?.name || user.email)[0].toUpperCase() %>
                     </div>
                     <div class="avatar-info">
@@ -70,9 +70,7 @@
                     <div class="widget-footer">
                         <a href="<%= process.env.LEAVE_MANAGEMENT_URL %>/request" target="_blank">
                             Request Time Off
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <path d="M5 12h14M12 5l7 7-7 7" />
-                            </svg>
+                            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M20.61 11.19L14.21 4.79A1.15 1.15 0 0 0 12.59 4.79A1.15 1.15 0 0 0 12.59 6.41L17.02 10.85L4 10.85A1.15 1.15 0 0 0 2.85 12A1.15 1.15 0 0 0 4 13.15L17.02 13.15L12.59 17.59A1.15 1.15 0 0 0 12.59 19.21A1.15 1.15 0 0 0 13.4 19.55A1.15 1.15 0 0 0 14.21 19.21L20.61 12.81A1.15 1.15 0 0 0 20.95 12A1.15 1.15 0 0 0 20.61 11.19Z"/></svg>
                         </a>
                     </div>
                 </div>
@@ -89,9 +87,7 @@
                     <div class="widget-footer">
                         <a href="<%= process.env.PAYROLL_MANAGEMENT_URL %>/payslips" target="_blank">
                             View All Payslips
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <path d="M5 12h14M12 5l7 7-7 7" />
-                            </svg>
+                            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M20.61 11.19L14.21 4.79A1.15 1.15 0 0 0 12.59 4.79A1.15 1.15 0 0 0 12.59 6.41L17.02 10.85L4 10.85A1.15 1.15 0 0 0 2.85 12A1.15 1.15 0 0 0 4 13.15L17.02 13.15L12.59 17.59A1.15 1.15 0 0 0 12.59 19.21A1.15 1.15 0 0 0 13.4 19.55A1.15 1.15 0 0 0 14.21 19.21L20.61 12.81A1.15 1.15 0 0 0 20.95 12A1.15 1.15 0 0 0 20.61 11.19Z"/></svg>
                         </a>
                     </div>
                 </div>
@@ -108,9 +104,7 @@
                     <div class="widget-footer">
                         <a href="<%= process.env.PERFORMANCE_MANAGEMENT_URL %>/goals" target="_blank">
                             Manage Goals
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <path d="M5 12h14M12 5l7 7-7 7" />
-                            </svg>
+                            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M20.61 11.19L14.21 4.79A1.15 1.15 0 0 0 12.59 4.79A1.15 1.15 0 0 0 12.59 6.41L17.02 10.85L4 10.85A1.15 1.15 0 0 0 2.85 12A1.15 1.15 0 0 0 4 13.15L17.02 13.15L12.59 17.59A1.15 1.15 0 0 0 12.59 19.21A1.15 1.15 0 0 0 13.4 19.55A1.15 1.15 0 0 0 14.21 19.21L20.61 12.81A1.15 1.15 0 0 0 20.95 12A1.15 1.15 0 0 0 20.61 11.19Z"/></svg>
                         </a>
                     </div>
                 </div>
@@ -127,9 +121,7 @@
                     <div class="widget-footer">
                         <a href="<%= process.env.TIME_ATTENDANCE_URL || 'https://time.seemplifyai.com' %>/timesheets" target="_blank">
                             View Timesheets
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <path d="M5 12h14M12 5l7 7-7 7" />
-                            </svg>
+                            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M20.61 11.19L14.21 4.79A1.15 1.15 0 0 0 12.59 4.79A1.15 1.15 0 0 0 12.59 6.41L17.02 10.85L4 10.85A1.15 1.15 0 0 0 2.85 12A1.15 1.15 0 0 0 4 13.15L17.02 13.15L12.59 17.59A1.15 1.15 0 0 0 12.59 19.21A1.15 1.15 0 0 0 13.4 19.55A1.15 1.15 0 0 0 14.21 19.21L20.61 12.81A1.15 1.15 0 0 0 20.95 12A1.15 1.15 0 0 0 20.61 11.19Z"/></svg>
                         </a>
                     </div>
                 </div>
@@ -146,9 +138,7 @@
                     <div class="widget-footer">
                         <a href="<%= process.env.SIMPLE_LMS_URL || '/simple-lms' %>">
                             Open Simple LMS
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <path d="M5 12h14M12 5l7 7-7 7" />
-                            </svg>
+                            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M20.61 11.19L14.21 4.79A1.15 1.15 0 0 0 12.59 4.79A1.15 1.15 0 0 0 12.59 6.41L17.02 10.85L4 10.85A1.15 1.15 0 0 0 2.85 12A1.15 1.15 0 0 0 4 13.15L17.02 13.15L12.59 17.59A1.15 1.15 0 0 0 12.59 19.21A1.15 1.15 0 0 0 13.4 19.55A1.15 1.15 0 0 0 14.21 19.21L20.61 12.81A1.15 1.15 0 0 0 20.95 12A1.15 1.15 0 0 0 20.61 11.19Z"/></svg>
                         </a>
                     </div>
                 </div>

@@ -268,7 +268,7 @@ body.profile-wizard-open {
 .profile-wizard-progress-bar {
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, #0f766e, #14b8a6);
+    background: #0f766e;
 }
 
 .profile-wizard-progress-label {

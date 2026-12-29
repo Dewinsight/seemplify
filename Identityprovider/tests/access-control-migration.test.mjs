@@ -3,9 +3,13 @@ import test, { mock } from 'node:test'
 import { AccessControlAuditEvent } from '../src/models/AccessControlAuditEvent.js'
 import { Organization } from '../src/models/Organization.js'
 import { AccessControlPolicy } from '../src/models/AccessControlPolicy.js'
+import { AccessControlPolicyBackup } from '../src/models/AccessControlPolicyBackup.js'
 import { Account } from '../src/models/Account.js'
 import { ACCESS_CONTROL_SCHEMA_VERSION, DEFAULT_ACCESS_ROLES } from '../src/config/accessControlCatalog.js'
 import { getOrCreateGlobalAccessPolicy } from '../src/services/accessControlService.js'
+
+// The copy taken before an upgrade is covered in access-control-policy-backup.test.mjs.
+mock.method(AccessControlPolicyBackup, 'capture', async () => 'test-backup')
 
 // Schema migrations now write a system audit event and notify products.
 // Keep these tests at the model boundary: no live database is used.
@@ -27,8 +31,11 @@ test('schema five upgrade adds only manager cycle setup and preserves deliberate
   const updated = result.roles.find(role => role.key === 'line_manager')
   assert.equal(result.schemaVersion, ACCESS_CONTROL_SCHEMA_VERSION)
   assert.equal(result.revision, 13)
-  assert.deepEqual(updated.grants[0].permissions, ['review:conduct:direct_reports', 'competency.cycle.manage'])
-  assert.deepEqual(updated.grants[1], manager.grants[1])
+  assert.deepEqual(updated.grants[0].permissions, ['app.open', 'review:conduct:direct_reports', 'competency.cycle.manage',
+    // Permissions that did not exist before v9.
+    'scorecard:view:own', 'scorecard:update:own', 'scorecard:view:team', 'scorecard:manage:team'])
+  // Only opening the app is added; the deliberate edit stays.
+  assert.deepEqual(updated.grants[1], { appId: 'messaging', permissions: ['app.open', 'deliberate.custom'] })
   assert.deepEqual(updated.denies, manager.denies)
   assert.equal(invalidations, 1)
 })
@@ -55,10 +62,10 @@ test('concurrent schema migration reloads winner instead of exposing VersionErro
 test('migration conflict reload preserves the concurrently changed custom role', async (t) => {
   const custom = { key: 'custom_assessor', name: 'Concurrent custom assessor', description: '', grants: [{ appId: 'performance-management', permissions: ['competency.assessment.edit'] }], denies: [], locked: false }
   let reads = 0, saves = 0
-  // A genuine pre-v7 policy (staff still hold a Leave admin permission), so the
+  // A genuine pre-current policy (staff still hold a management permission), so the
   // reload exercises a real migration rather than a no-op re-mark.
   const preV7Roles = () => structuredClone(DEFAULT_ACCESS_ROLES).map(role => role.key === 'employee'
-    ? { ...role, grants: [...role.grants, { appId: 'leave-management', permissions: ['manage_policies'] }] }
+    ? { ...role, grants: [...role.grants, { appId: 'approver', permissions: ['projects.review.executive'] }] }
     : role)
   const fresh = { schemaVersion: ACCESS_CONTROL_SCHEMA_VERSION - 1, revision: 15, roles: [...preV7Roles(), custom], async save() { saves += 1; return this } }
   t.mock.method(AccessControlPolicy, 'findOne', async () => ++reads === 1 ? { schemaVersion: ACCESS_CONTROL_SCHEMA_VERSION - 1, revision: 14, roles: preV7Roles(), async save() { const error = new Error('Concurrent role edit'); error.name = 'VersionError'; throw error } } : fresh)

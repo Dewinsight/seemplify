@@ -1,12 +1,24 @@
 import { Account } from '../models/Account.js'
 import { Organization } from '../models/Organization.js'
 import { AccessControlPolicy } from '../models/AccessControlPolicy.js'
+import { AccessControlPolicyBackup } from '../models/AccessControlPolicyBackup.js'
 import { AccessControlAuditEvent } from '../models/AccessControlAuditEvent.js'
 import {
   ACCESS_CONTROL_SCHEMA_VERSION,
+  PAYROLL_CONFIDENTIAL_PERMISSIONS,
+  V9_ADDED_PERMISSIONS,
+  V10_MANAGER_PERMISSIONS,
+  V10_MEMBER_RESTRICTED_PERMISSIONS,
+  INTERVIEWER_RESTRICTED_PERMISSIONS,
+  OPEN_APP_PERMISSION,
+  OPEN_PEOPLE_TRANSITIONS_PERMISSION,
+  RECRUITING_PERMISSIONS,
   DEFAULT_ACCESS_ROLES,
   LEAVE_MEMBER_RESTRICTED_PERMISSIONS,
+  TIME_MANAGER_PERMISSIONS,
+  TIME_MEMBER_RESTRICTED_PERMISSIONS,
   PRODUCT_PERMISSION_CATALOG,
+  getAppAreas,
   getKnownAppIds,
   getKnownPermissionIds,
   getPermissionDefinition
@@ -290,56 +302,176 @@ const LEAVE_MANAGER_ROLE_KEYS = new Set(['line_manager', 'team_lead', 'departmen
 // every other Leave id, every deny, custom roles, organization overrides and
 // member grants are left as persisted. A manager role gets approve_leaves back
 // only if it held it before, so a deliberate global removal stays removed.
-export function upgradeLeaveMemberRestrictions(roles) {
-  const restricted = new Set(LEAVE_MEMBER_RESTRICTED_PERMISSIONS)
+// Removes only `restrictedIds` of one product from the member-based locked
+// roles. A manager role keeps the ids in `managerIds` that it already held, so
+// an id someone removed deliberately does not come back.
+function restrictMemberRoles(roles, { appId, restrictedIds, managerIds }) {
+  const restricted = new Set(restrictedIds)
   return roles.map(role => {
     const result = cloneRole(role)
     if (!result.locked || !LEAVE_MEMBER_ROLE_KEYS.includes(result.key)) return result
-    const leaveRows = result.grants.filter(row => row.appId === 'leave-management')
-    if (!leaveRows.length) return result
-    const heldApprove = leaveRows.some(row => (row.permissions || []).includes('approve_leaves'))
+    const productRows = result.grants.filter(row => row.appId === appId)
+    if (!productRows.length) return result
+    const keptByManager = LEAVE_MANAGER_ROLE_KEYS.has(result.key)
+      ? managerIds.filter(id => productRows.some(row => (row.permissions || []).includes(id)))
+      : []
     const grants = []
     for (const row of result.grants) {
-      if (row.appId !== 'leave-management') { grants.push(row); continue }
+      if (row.appId !== appId) { grants.push(row); continue }
       const permissions = (row.permissions || []).filter(id => !restricted.has(id))
       if (permissions.length) grants.push({ ...row, permissions })
     }
-    if (heldApprove && LEAVE_MANAGER_ROLE_KEYS.has(result.key)) {
-      const row = grants.find(entry => entry.appId === 'leave-management')
-      if (row) row.permissions = uniqueStrings([...row.permissions, 'approve_leaves'])
-      else grants.push({ appId: 'leave-management', permissions: ['approve_leaves'] })
+    if (keptByManager.length) {
+      const row = grants.find(entry => entry.appId === appId)
+      if (row) row.permissions = uniqueStrings([...row.permissions, ...keptByManager])
+      else grants.push({ appId, permissions: keptByManager })
     }
     result.grants = grants
     return result
   })
 }
 
-// What v7 removed, per role, with the role's previous Leave grant rows, so the
-// audit trail can explain (and if needed restore) the exact prior state.
-export function describeLeaveMemberRestrictionRemovals(before = [], after = []) {
+export function upgradeLeaveMemberRestrictions(roles) {
+  return restrictMemberRoles(roles, {
+    appId: 'leave-management',
+    restrictedIds: LEAVE_MEMBER_RESTRICTED_PERMISSIONS,
+    managerIds: ['approve_leaves']
+  })
+}
+
+export function upgradeTimeMemberRestrictions(roles) {
+  return restrictMemberRoles(roles, {
+    appId: 'time-attendance',
+    restrictedIds: TIME_MEMBER_RESTRICTED_PERMISSIONS,
+    managerIds: TIME_MANAGER_PERMISSIONS
+  })
+}
+
+// What a member restriction removed, per role, with the role's previous rows
+// for that product, so the audit trail can explain (and if needed restore)
+// the exact prior state.
+function describeMemberRestrictionRemovals(before, after, appId, previousKey) {
   const afterByKey = new Map(after.map(role => [role.key, role]))
   const removals = {}
   for (const role of before) {
     const next = afterByKey.get(role.key)
     if (!next) continue
-    const leaveIds = (rows) => new Set((rows || []).filter(row => row.appId === 'leave-management').flatMap(row => row.permissions || []))
-    const kept = leaveIds(next.grants)
-    const removed = Array.from(leaveIds(role.grants)).filter(id => !kept.has(id)).sort()
+    const productIds = (rows) => new Set((rows || []).filter(row => row.appId === appId).flatMap(row => row.permissions || []))
+    const kept = productIds(next.grants)
+    const removed = Array.from(productIds(role.grants)).filter(id => !kept.has(id)).sort()
     if (!removed.length) continue
     removals[role.key] = {
       removed,
-      previousLeaveGrants: clonePermissionRows((role.grants || []).filter(row => row.appId === 'leave-management'))
+      [previousKey]: clonePermissionRows((role.grants || []).filter(row => row.appId === appId))
     }
   }
   return removals
 }
+
+export function describeLeaveMemberRestrictionRemovals(before = [], after = []) {
+  return describeMemberRestrictionRemovals(before, after, 'leave-management', 'previousLeaveGrants')
+}
+
+export function describeTimeMemberRestrictionRemovals(before = [], after = []) {
+  return describeMemberRestrictionRemovals(before, after, 'time-attendance', 'previousTimeGrants')
+}
+
+// v9 takes salaries, payslips and payroll runs out of the built-in admin role.
+// Everything else that role holds, every deny, every custom role, organization
+// override and member grant is left as stored.
+export function upgradeAdminPayrollRestriction(roles) {
+  const confidential = new Set(PAYROLL_CONFIDENTIAL_PERMISSIONS)
+  return roles.map(role => {
+    const result = cloneRole(role)
+    if (!result.locked || result.key !== 'organization_admin') return result
+    result.grants = result.grants
+      .map(row => row.appId === 'payroll-management'
+        ? { ...row, permissions: (row.permissions || []).filter(id => !confidential.has(id)) }
+        : row)
+      .filter(row => row.appId !== 'payroll-management' || row.permissions.length)
+    return result
+  })
+}
+
+export function describeAdminPayrollRemovals(before = [], after = []) {
+  return describeMemberRestrictionRemovals(before, after, 'payroll-management', 'previousPayrollGrants')
+}
+
+// Gives built-in roles the permissions that did not exist before v9.
+export function addV9Permissions(roles) {
+  const defaults = new Map(DEFAULT_ACCESS_ROLES.map(role => [role.key, role]))
+  return roles.map(role => {
+    const result = cloneRole(role)
+    const canonical = defaults.get(result.key)
+    if (!result.locked || !canonical) return result
+    for (const [appId, ids] of Object.entries(V9_ADDED_PERMISSIONS)) {
+      const wanted = ids.filter(id => canonical.grants.some(row => row.appId === appId && row.permissions.includes(id)))
+      if (!wanted.length) continue
+      const row = result.grants.find(entry => entry.appId === appId)
+      if (row) row.permissions = uniqueStrings([...row.permissions, ...wanted])
+      else result.grants.push({ appId, permissions: wanted })
+    }
+    return result
+  })
+}
+
+// v10: opening an app becomes a permission, and ordinary members lose the
+// management permissions they held by default in six products.
+export function upgradeV10MemberRestrictions(roles) {
+  let result = roles
+  for (const [appId, restrictedIds] of Object.entries(V10_MEMBER_RESTRICTED_PERMISSIONS)) {
+    result = restrictMemberRoles(result, {
+      appId, restrictedIds, managerIds: V10_MANAGER_PERMISSIONS[appId] || []
+    })
+  }
+  return result.map(role => {
+    const removed = role.key === 'interviewer'
+      ? INTERVIEWER_RESTRICTED_PERMISSIONS
+      : (LEAVE_MANAGER_ROLE_KEYS.has(role.key) ? RECRUITING_PERMISSIONS : null)
+    if (!role.locked || !removed) return role
+    const next = cloneRole(role)
+    next.grants = next.grants
+      .map(row => row.appId === 'smarthr'
+        ? { ...row, permissions: row.permissions.filter(id => !removed.includes(id)) }
+        : row)
+      .filter(row => row.permissions.length)
+    return next
+  })
+}
+
+// A built-in role whose permissions for an app were all removed on purpose
+// does not start opening that app.
+export function addOpenPermissions(roles) {
+  const defaults = new Map(DEFAULT_ACCESS_ROLES.map(role => [role.key, role]))
+  return roles.map(role => {
+    const result = cloneRole(role)
+    const canonical = defaults.get(result.key)
+    if (!result.locked || !canonical) return result
+    for (const appId of getKnownAppIds()) {
+      const wanted = [OPEN_APP_PERMISSION, OPEN_PEOPLE_TRANSITIONS_PERMISSION].filter(id =>
+        canonical.grants.some(row => row.appId === appId && row.permissions.includes(id)))
+      const row = result.grants.find(entry => entry.appId === appId)
+      if (wanted.length && row?.permissions.length) row.permissions = uniqueStrings([...wanted, ...row.permissions])
+    }
+    return result
+  })
+}
+
+export function describeV10Removals(before = [], after = []) {
+  return Object.fromEntries([...Object.keys(V10_MEMBER_RESTRICTED_PERMISSIONS), 'smarthr']
+    .map(appId => [appId, describeMemberRestrictionRemovals(before, after, appId, 'previousGrants')])
+    .filter(([, removals]) => Object.keys(removals).length))
+}
+
+const permissionCount = (roles = []) => roles.reduce((total, role) =>
+  total + (role.grants || []).reduce((sum, row) => sum + (row.permissions || []).length, 0), 0)
 
 const MIGRATION_INVALIDATION_ATTEMPTS = 3
 
 // Follow-up work for the single writer that won a schema migration. The policy
 // is already saved, so each step is isolated: a failure is retried or logged
 // at error level and never turns the caller's request into an error.
-async function completeSchemaMigration(policy, { fromVersion, leaveRemovals }) {
+async function completeSchemaMigration(policy, { fromVersion, backupId, leaveRemovals, timeRemovals, payrollRemovals, v10Removals }) {
   let invalidated = false
   for (let attempt = 1; attempt <= MIGRATION_INVALIDATION_ATTEMPTS && !invalidated; attempt += 1) {
     try {
@@ -367,8 +499,12 @@ async function completeSchemaMigration(policy, { fromVersion, leaveRemovals }) {
       metadata: {
         fromVersion,
         toVersion: policy.schemaVersion,
+        policyBackupId: backupId,
         claimsInvalidated: invalidated,
-        ...(leaveRemovals ? { leaveMemberRestrictions: leaveRemovals } : {})
+        ...(leaveRemovals ? { leaveMemberRestrictions: leaveRemovals } : {}),
+        ...(timeRemovals ? { timeMemberRestrictions: timeRemovals } : {}),
+        ...(payrollRemovals ? { adminPayrollRestriction: payrollRemovals } : {}),
+        ...(v10Removals ? { openAppRestrictions: v10Removals } : {})
       }
     })
   } catch (error) {
@@ -472,14 +608,45 @@ export async function getOrCreateGlobalAccessPolicy() {
       mergedRoles = upgradeLeaveMemberRestrictions(mergedRoles)
       leaveRemovals = describeLeaveMemberRestrictionRemovals(beforeLeave, mergedRoles)
     }
+    // v8 does the same for Time & Attendance management.
+    let timeRemovals = null
+    if (schemaUpgrade && policy.schemaVersion < 8) {
+      const beforeTime = mergedRoles
+      mergedRoles = upgradeTimeMemberRestrictions(mergedRoles)
+      timeRemovals = describeTimeMemberRestrictionRemovals(beforeTime, mergedRoles)
+    }
+    // v9 separates system administration from payroll, and adds the hiring
+    // request, people transition and balanced scorecard permissions.
+    let payrollRemovals = null
+    let permissionsAdded = false
+    if (schemaUpgrade && policy.schemaVersion < 9) {
+      const beforePayroll = mergedRoles
+      const restricted = upgradeAdminPayrollRestriction(mergedRoles)
+      payrollRemovals = describeAdminPayrollRemovals(beforePayroll, restricted)
+      mergedRoles = addV9Permissions(restricted)
+      permissionsAdded = permissionCount(mergedRoles) > permissionCount(restricted)
+    }
+    // v10 makes opening an app assignable and trims the member defaults.
+    let v10Removals = null
+    if (schemaUpgrade && policy.schemaVersion < 10) {
+      const beforeOpen = mergedRoles
+      const restricted = upgradeV10MemberRestrictions(mergedRoles)
+      v10Removals = describeV10Removals(beforeOpen, restricted)
+      mergedRoles = addOpenPermissions(restricted)
+      permissionsAdded = permissionsAdded || permissionCount(mergedRoles) > permissionCount(restricted)
+    }
     // A pre-v7 build that shares this database rewrites the version to 6
-    // while leaving the roles restricted. Re-marking that policy as v7 removes
+    // while leaving the roles restricted. Re-marking that policy as current removes
     // nothing, so it must not bump claims, write an audit event or send a
     // sign-out wave: otherwise two builds on one database would sign every
     // organization out of Leave on every flip.
     const nothingToMigrate = schemaUpgrade && persistedVersion >= 6 &&
       mergedRoles.length === policy.roles.length &&
-      Object.keys(leaveRemovals || {}).length === 0
+      Object.keys(leaveRemovals || {}).length === 0 &&
+      Object.keys(timeRemovals || {}).length === 0 &&
+      Object.keys(payrollRemovals || {}).length === 0 &&
+      Object.keys(v10Removals || {}).length === 0 &&
+      !permissionsAdded
     if (nothingToMigrate) {
       policy.schemaVersion = ACCESS_CONTROL_SCHEMA_VERSION
       try {
@@ -493,6 +660,14 @@ export async function getOrCreateGlobalAccessPolicy() {
     }
     if (mergedRoles.length !== policy.roles.length || schemaUpgrade) {
       const fromVersion = persistedVersion
+      // An upgrade removes grants that a code rollback cannot bring back, so
+      // keep a full copy first. If it cannot be saved, nothing is changed and
+      // the next request tries again.
+      let backupId = null
+      if (schemaUpgrade) {
+        backupId = await AccessControlPolicyBackup.capture(policy, ACCESS_CONTROL_SCHEMA_VERSION)
+        if (!backupId) continue
+      }
       policy.roles = mergedRoles
       policy.schemaVersion = Math.max(persistedVersion, ACCESS_CONTROL_SCHEMA_VERSION)
       policy.revision += 1
@@ -503,7 +678,7 @@ export async function getOrCreateGlobalAccessPolicy() {
         throw error
       }
       // Only the successful migration writer runs the follow-up steps.
-      if (schemaUpgrade) await completeSchemaMigration(policy, { fromVersion, leaveRemovals })
+      if (schemaUpgrade) await completeSchemaMigration(policy, { fromVersion, backupId, leaveRemovals, timeRemovals, payrollRemovals, v10Removals })
     }
     return policy
   }
@@ -530,7 +705,10 @@ function buildRoleCatalog(policy, organization) {
   const roles = new Map()
   for (const globalRole of policy.roles || []) {
     if (globalRole.isActive === false) continue
-    roles.set(globalRole.key, cloneRole(globalRole.toObject ? globalRole.toObject() : globalRole))
+    const role = cloneRole(globalRole.toObject ? globalRole.toObject() : globalRole)
+    // What an administrator added on purpose, as opposed to a built-in default.
+    role.assignedGrants = role.locked ? [] : clonePermissionRows(role.grants)
+    roles.set(role.key, role)
   }
 
   for (const override of organization?.accessControl?.roleOverrides || []) {
@@ -554,17 +732,109 @@ function buildRoleCatalog(policy, organization) {
       name: override.name || current.name,
       description: override.description || current.description,
       grants: [...clonePermissionRows(current.grants), ...clonePermissionRows(override.grants)],
-      denies: [...clonePermissionRows(current.denies), ...clonePermissionRows(override.denies)]
+      denies: [...clonePermissionRows(current.denies), ...clonePermissionRows(override.denies)],
+      assignedGrants: [...(current.assignedGrants || []), ...clonePermissionRows(override.grants)]
     })
   }
   return roles
 }
 
-function accessibleAppIds(member) {
-  const access = normalizeAppAccess(member?.appAccess)
-  if (access.mode !== 'selected') return new Set(getKnownAppIds())
-  const knownApps = new Set(getKnownAppIds())
-  return new Set(['identity', ...access.appIds.filter((appId) => knownApps.has(appId))])
+// Community belongs to the account rather than to an organization's app list,
+// so picking apps for someone never removed it. Roles and exceptions still can.
+const pickedAppsApply = (member, appId) =>
+  appId !== 'community' && normalizeAppAccess(member?.appAccess).mode === 'selected'
+
+/**
+ * Whether one part of an app is open to a member. The most specific decision
+ * wins: a personal block, a personal grant, the apps picked for that person,
+ * then their roles.
+ */
+function isAreaOpen({ appId, area, member, grants, denies, assigned }) {
+  const personal = (rows) => permissionRowsToMap(rows).get(appId) || new Set()
+  if (personal(member?.accessControl?.denies).has(area.open)) return false
+  if (personal(member?.accessControl?.grants).has(area.open)) return true
+  if (pickedAppsApply(member, appId)) return normalizeAppAccess(member.appAccess).appIds.includes(appId)
+  if (denies.get(appId)?.has(area.open)) return false
+  if (grants.get(appId)?.has(area.open)) return true
+  // Someone given a permission inside the app needs to be able to reach it.
+  return area.controls.some((id) => assigned.get(appId)?.has(id) && grants.get(appId)?.has(id))
+}
+
+function applyAppAreas({ member, grants, denies, assigned }) {
+  for (const appId of getKnownAppIds()) {
+    if (appId === 'identity') continue
+    const held = grants.get(appId) || new Set()
+    let anyOpen = false
+    const areas = getAppAreas(appId).map((area) => ({
+      ...area,
+      // An app with every permission inside it taken away has nothing to open.
+      isOpen: isAreaOpen({ appId, area, member, grants, denies, assigned }) &&
+        (area.open !== OPEN_APP_PERMISSION || area.controls.some((id) => held.has(id)))
+    }))
+    for (const area of areas) {
+      if (area.isOpen) {
+        anyOpen = true
+        held.add(area.open)
+      } else {
+        held.delete(area.open)
+        area.controls.forEach((id) => held.delete(id))
+      }
+    }
+    if (!anyOpen && pickedAppsApply(member, appId)) held.clear()
+    // Every product stays in the signed matrix. An empty list is a refusal; a
+    // missing one makes some products fall back to their old role defaults.
+    grants.set(appId, held)
+  }
+}
+
+// A role can keep permissions in an app it does not open, so that opening the
+// app for one person gives them something to work with. They count only when it
+// was opened for that person, never because another of their roles opens it:
+// staff who are also interviewers must not gain every candidate. An
+// administrator opening the app for a role that holds nothing in it counts too.
+function activeRoleGrants(role, member, openedForRole) {
+  const personal = permissionRowsToMap(member?.accessControl?.grants)
+  const opens = permissionRowsToMap(role.grants)
+  const assigned = permissionRowsToMap(role.assignedGrants)
+  return clonePermissionRows(role.grants).map((row) => {
+    const picked = pickedAppsApply(member, row.appId) && normalizeAppAccess(member.appAccess).appIds.includes(row.appId)
+    const dormant = new Set(getAppAreas(row.appId)
+      .filter((area) => !picked && !opens.get(row.appId)?.has(area.open) && !personal.get(row.appId)?.has(area.open) &&
+        !openedForRole.get(row.appId)?.has(area.open))
+      .flatMap((area) => area.controls.filter((id) => !assigned.get(row.appId)?.has(id))))
+    return { ...row, permissions: row.permissions.filter((id) => !dormant.has(id)) }
+  })
+}
+
+function appsOpenedForEmptyRoles(roles) {
+  const opened = new Map()
+  for (const role of roles) {
+    const grants = permissionRowsToMap(role.grants)
+    for (const [appId, permissions] of permissionRowsToMap(role.assignedGrants)) {
+      const areas = getAppAreas(appId).filter((area) =>
+        permissions.has(area.open) && !area.controls.some((id) => grants.get(appId)?.has(id)))
+      if (areas.length) opened.set(appId, new Set([...(opened.get(appId) || []), ...areas.map((area) => area.open)]))
+    }
+  }
+  return opened
+}
+
+/** Whether this person can enter an app at all. */
+export function authorizationOpensApp(authorization, appId) {
+  const held = authorization?.permissionsByApp?.[appId] || []
+  // Recruiter also carries People Transitions and hiring requests.
+  if (appId === 'smarthr') return held.length > 0
+  if (appId === 'people-transitions') {
+    return (authorization?.permissionsByApp?.smarthr || []).includes(OPEN_PEOPLE_TRANSITIONS_PERMISSION)
+  }
+  return held.includes(OPEN_APP_PERMISSION)
+}
+
+/** The app list products read, worked out from the resolved permissions. */
+export function effectiveAppAccess(authorization) {
+  const appIds = getKnownAppIds().filter((appId) => appId !== 'identity')
+  const open = appIds.filter((appId) => authorizationOpensApp(authorization, appId))
+  return open.length === appIds.length ? { mode: 'all', appIds: [] } : { mode: 'selected', appIds: open }
 }
 
 function contextualRoles(account, organization) {
@@ -596,10 +866,14 @@ export async function resolveOrganizationAuthorization({ account, organization, 
   const matchedRoles = Array.from(roleCatalog.values()).filter((role) => roleMatchesContext(role, context))
   const grants = new Map()
   const denies = new Map()
+  const assigned = new Map()
+  const openedForRole = appsOpenedForEmptyRoles(matchedRoles)
   for (const role of matchedRoles) {
-    addPermissionRows(grants, role.grants)
+    addPermissionRows(assigned, role.assignedGrants)
+    addPermissionRows(grants, activeRoleGrants(role, canonicalMember, openedForRole))
     addPermissionRows(denies, role.denies)
   }
+  addPermissionRows(assigned, canonicalMember.accessControl?.grants)
   addPermissionRows(grants, canonicalMember.accessControl?.grants)
   addPermissionRows(denies, canonicalMember.accessControl?.denies)
   removePermissionRows(grants, Array.from(denies.entries()).map(([appId, permissions]) => ({
@@ -617,16 +891,7 @@ export async function resolveOrganizationAuthorization({ account, organization, 
     }
   }
 
-  const allowedApps = accessibleAppIds(canonicalMember)
-  for (const appId of Array.from(grants.keys())) {
-    if (!allowedApps.has(appId)) grants.delete(appId)
-  }
-  // Keep explicitly assigned products in the signed matrix even when every
-  // permission was denied. Consumers use the presence of an empty array to
-  // distinguish an authoritative denial from a pre-matrix legacy token.
-  for (const appId of allowedApps) {
-    if (!grants.has(appId)) grants.set(appId, new Set())
-  }
+  applyAppAreas({ member: canonicalMember, grants, denies, assigned })
 
   const permissionsByApp = permissionMapToObject(grants)
   const permissionScopesByApp = Object.fromEntries(Object.entries(permissionsByApp).map(([appId, permissions]) => [
@@ -790,6 +1055,33 @@ export async function deleteGlobalRole(key, actor, expectedRevisionInput = undef
   return policy
 }
 
+function confidentialPayrollIds(rows) {
+  const confidential = new Set(PAYROLL_CONFIDENTIAL_PERMISSIONS)
+  return new Set((rows || [])
+    .filter((row) => row.appId === 'payroll-management')
+    .flatMap((row) => (row.permissions || []).includes('*') ? [...confidential] : row.permissions || [])
+    .filter((id) => confidential.has(id)))
+}
+
+// Someone who may manage access but does not handle payroll must not hand
+// payroll access out, to themselves or to anyone else. Lifting a payroll deny
+// counts as granting it. Platform administrators are outside this rule.
+async function assertMayGrantPayroll({ organization, actor, granted, previouslyGranted = [], denied = [], previouslyDenied = [], policy }) {
+  if (actor?.hasAdminAccess?.()) return
+  const before = confidentialPayrollIds(previouslyGranted)
+  const stillDenied = confidentialPayrollIds(denied)
+  const added = new Set([...confidentialPayrollIds(granted)].filter((id) => !before.has(id)))
+  for (const id of confidentialPayrollIds(previouslyDenied)) if (!stillDenied.has(id)) added.add(id)
+  if (!added.size) return
+  const authorization = await resolveOrganizationAuthorization({ account: actor, organization, policy })
+  const held = new Set(authorization?.permissionsByApp?.['payroll-management'] || [])
+  if ([...added].every((id) => held.has(id))) return
+  const error = new Error('Only someone who already has this payroll access, such as the organization owner, can give it to others.')
+  error.code = 'PAYROLL_ACCESS_NOT_HELD'
+  error.statusCode = 403
+  throw error
+}
+
 export async function saveOrganizationRoleOverride({ organization, input, actor, auditMetadata = {} }) {
   const policy = await getOrCreateGlobalAccessPolicy()
   const expectedRevision = Number(input.expectedRevision)
@@ -817,6 +1109,13 @@ export async function saveOrganizationRoleOverride({ organization, input, actor,
   const previousOverride = index >= 0
     ? (overrides[index].toObject ? overrides[index].toObject() : { ...overrides[index] })
     : null
+  await assertMayGrantPayroll({
+    organization, actor, policy,
+    granted: sanitized.isActive ? sanitized.grants : [],
+    previouslyGranted: previousOverride?.isActive === false ? [] : previousOverride?.grants,
+    denied: sanitized.denies,
+    previouslyDenied: previousOverride?.denies
+  })
   if (index >= 0) overrides.splice(index, 1, sanitized)
   else overrides.push(sanitized)
   organization.accessControl = organization.accessControl || {}
@@ -861,6 +1160,8 @@ export async function deleteOrganizationRoleOverride({ organization, key, actor,
     .find((override) => override.roleKey === normalizedKey) || null
   const memberHeldRole = (organization.members || [])
     .some((member) => (member.accessControl?.roleKeys || []).includes(normalizedKey))
+  // Removing an override also lifts its payroll denies.
+  await assertMayGrantPayroll({ organization, actor, granted: [], previouslyDenied: removedOverride?.denies })
   organization.accessControl.roleOverrides = (organization.accessControl.roleOverrides || [])
     .filter((override) => override.roleKey !== normalizedKey)
   for (const member of organization.members || []) {
@@ -933,10 +1234,21 @@ export async function saveMemberAccessControl({ organization, accountId, input, 
     grants: clonePermissionRows(member.accessControl?.grants),
     denies: clonePermissionRows(member.accessControl?.denies)
   }
+  const nextGrants = sanitizePermissionRows(input.grants, { delegableOnly: true })
+  const nextDenies = sanitizePermissionRows(input.denies)
+  const roleCatalog = buildRoleCatalog(policy, organization)
+  const roleRows = (keys) => keys.flatMap((key) => roleCatalog.get(key)?.grants || [])
+  await assertMayGrantPayroll({
+    organization, actor, policy,
+    granted: [...nextGrants, ...roleRows(requestedRoleKeys)],
+    previouslyGranted: [...previousMemberAccess.grants, ...roleRows(previousMemberAccess.roleKeys)],
+    denied: nextDenies,
+    previouslyDenied: previousMemberAccess.denies
+  })
   member.accessControl = {
     roleKeys: requestedRoleKeys,
-    grants: sanitizePermissionRows(input.grants, { delegableOnly: true }),
-    denies: sanitizePermissionRows(input.denies),
+    grants: nextGrants,
+    denies: nextDenies,
     updatedAt: new Date(),
     updatedBy: actor._id
   }

@@ -5,9 +5,6 @@
   <meta charset="UTF-8">
   <title><%= brand.name %> - Your Apps</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;family=Instrument+Sans:ital,wght@0,400..700;1,400..700&amp;family=Instrument+Serif:ital@0;1&amp;display=swap" rel="stylesheet">
   <style>
     <%- include('../public/css/idp-theme.css') %>
   </style>
@@ -95,7 +92,7 @@
       font-weight: 600;
       padding: 2px 8px;
       border-radius: 10px;
-      background: linear-gradient(135deg, #f59e0b, #ef4444);
+      background: #ef4444;
       color: white;
       text-transform: uppercase;
       letter-spacing: 0.5px;
@@ -159,7 +156,7 @@
       width: 44px;
       height: 44px;
       border-radius: 12px;
-      background: linear-gradient(135deg, #b980ff, #8b5cf6, #4c1d95);
+      background: #b980ff;
       display: grid;
       place-items: center;
       flex-shrink: 0;
@@ -327,8 +324,7 @@
       padding: 28px;
       border-color: rgba(99, 102, 241, 0.32);
       background:
-        radial-gradient(circle at top right, rgba(34, 211, 238, 0.14), transparent 34%),
-        linear-gradient(160deg, rgba(15, 23, 42, 0.96), rgba(15, 23, 42, 0.88));
+        rgba(15, 23, 42, 0.96);
     }
     .org-setup-card__eyebrow {
       display: inline-flex;
@@ -443,8 +439,7 @@
     .subscription-lock-card {
       border-color: rgba(239, 68, 68, 0.28);
       background:
-        radial-gradient(circle at top right, rgba(239, 68, 68, 0.16), transparent 34%),
-        linear-gradient(160deg, rgba(15, 23, 42, 0.96), rgba(15, 23, 42, 0.9));
+        rgba(15, 23, 42, 0.96);
     }
     .subscription-lock-kicker {
       background: rgba(239, 68, 68, 0.14);
@@ -484,9 +479,7 @@
       overflow: hidden;
       border: 1px solid rgba(255, 255, 255, 0.12);
       background:
-        radial-gradient(circle at top left, rgba(16, 185, 129, 0.18), transparent 28%),
-        radial-gradient(circle at top right, rgba(59, 130, 246, 0.18), transparent 34%),
-        linear-gradient(160deg, rgba(15, 23, 42, 0.98), rgba(15, 23, 42, 0.92));
+        rgba(15, 23, 42, 0.98);
       box-shadow: 0 28px 80px rgba(2, 6, 23, 0.54);
       transform: translateY(18px) scale(0.96);
       transition: transform 0.28s ease;
@@ -538,7 +531,7 @@
       display: grid;
       place-items: center;
       font-size: 34px;
-      background: linear-gradient(135deg, rgba(139, 92, 246, 0.22), rgba(99, 102, 241, 0.22));
+      background: rgba(139, 92, 246, 0.22);
       border: 1px solid rgba(255, 255, 255, 0.12);
       box-shadow: 0 18px 40px rgba(139, 92, 246, 0.18);
       animation: celebrationPulse 2.8s ease-in-out infinite;
@@ -653,9 +646,7 @@
       inset: 120px -28px auto -28px;
       height: 420px;
       background:
-        radial-gradient(circle at 10% 12%, rgba(56, 189, 248, 0.14), transparent 34%),
-        radial-gradient(circle at 82% 6%, rgba(99, 102, 241, 0.14), transparent 36%),
-        radial-gradient(circle at 46% 62%, rgba(16, 185, 129, 0.1), transparent 32%);
+        none;
       filter: blur(48px);
       opacity: 0.9;
       pointer-events: none;
@@ -669,12 +660,12 @@
       background: linear-gradient(90deg, rgba(99, 102, 241, 0.18), rgba(34, 211, 238, 0.08), transparent 72%);
     }
     [data-theme="light"] .ghost-btn {
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.84), rgba(243, 246, 253, 0.94));
+      background: rgba(255, 255, 255, 0.84);
       border-color: rgba(99, 102, 241, 0.14);
       box-shadow: 0 16px 28px -24px rgba(15, 23, 42, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.84);
     }
     [data-theme="light"] .ghost-btn:hover {
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(245, 248, 255, 0.98));
+      background: rgba(255, 255, 255, 0.96);
       border-color: rgba(99, 102, 241, 0.28);
       box-shadow: 0 20px 36px -24px rgba(79, 70, 229, 0.24);
     }
@@ -684,29 +675,27 @@
     }
     [data-theme="light"] .hub-card::after {
       background:
-        radial-gradient(circle at 12% 16%, rgba(56, 189, 248, 0.1), transparent 32%),
-        radial-gradient(circle at 86% 2%, rgba(99, 102, 241, 0.12), transparent 34%),
         linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0));
       opacity: 1;
     }
     [data-theme="light"] .org-top-strip {
-      background: linear-gradient(135deg, rgba(255, 255, 255, 0.82) 0%, rgba(241, 246, 255, 0.94) 56%, rgba(236, 250, 247, 0.82) 100%) !important;
+      background: rgba(255, 255, 255, 0.82) !important;
       border-bottom-color: rgba(99, 102, 241, 0.14) !important;
     }
     [data-theme="light"] .org-bottom-strip {
-      background: linear-gradient(180deg, rgba(251, 253, 255, 0.94), rgba(244, 247, 253, 0.94)) !important;
+      background: rgba(251, 253, 255, 0.94) !important;
     }
     [data-theme="light"] .org-icon {
       box-shadow: 0 24px 44px -26px rgba(99, 102, 241, 0.54);
     }
     [data-theme="light"] .settings-icon {
-      background: linear-gradient(135deg, rgba(99, 102, 241, 0.12), rgba(34, 211, 238, 0.12)) !important;
+      background: rgba(99, 102, 241, 0.12) !important;
       border: 1px solid rgba(99, 102, 241, 0.1);
       box-shadow: 0 18px 30px -24px rgba(79, 70, 229, 0.28);
     }
     [data-theme="light"] .org-switch-btn,
     [data-theme="light"] .org-count-badge {
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.84), rgba(243, 246, 253, 0.94)) !important;
+      background: rgba(255, 255, 255, 0.84) !important;
       border-color: rgba(99, 102, 241, 0.14) !important;
       box-shadow: 0 16px 28px -24px rgba(15, 23, 42, 0.2);
     }
@@ -719,14 +708,14 @@
       background: linear-gradient(180deg, transparent, rgba(99, 102, 241, 0.18), transparent) !important;
     }
     [data-theme="light"] .app-card {
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(245, 247, 255, 0.94));
+      background: rgba(255, 255, 255, 0.98);
       border-color: rgba(99, 102, 241, 0.14);
       box-shadow: 0 24px 44px -34px rgba(15, 23, 42, 0.22), 0 12px 24px -18px rgba(99, 102, 241, 0.16);
     }
     [data-theme="light"] .app-card:hover {
       box-shadow: 0 30px 56px -30px rgba(79, 70, 229, 0.28), 0 16px 28px -22px rgba(15, 23, 42, 0.18);
       border-color: rgba(99, 102, 241, 0.28);
-      background: linear-gradient(180deg, rgba(255, 255, 255, 1), rgba(242, 246, 255, 0.98));
+      background: rgba(255, 255, 255, 1);
     }
     [data-theme="light"] .app-card--primary {
       border-color: rgba(99, 102, 241, 0.34);
@@ -749,8 +738,7 @@
     }
     [data-theme="light"] .org-setup-card {
       background:
-        radial-gradient(circle at top right, rgba(34, 211, 238, 0.18), transparent 32%),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(243, 246, 255, 0.96));
+        rgba(255, 255, 255, 0.98);
       box-shadow: 0 36px 74px -40px rgba(79, 70, 229, 0.24), 0 18px 34px -24px rgba(15, 23, 42, 0.18);
     }
     [data-theme="light"] .org-setup-card__eyebrow {
@@ -767,9 +755,7 @@
     [data-theme="light"] .celebration-panel {
       border-color: rgba(99, 102, 241, 0.12);
       background:
-        radial-gradient(circle at top left, rgba(16, 185, 129, 0.16), transparent 28%),
-        radial-gradient(circle at top right, rgba(59, 130, 246, 0.16), transparent 34%),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(243, 246, 255, 0.96));
+        rgba(255, 255, 255, 0.98);
       box-shadow: 0 32px 88px rgba(15, 23, 42, 0.22);
     }
     [data-theme="light"] .celebration-kicker {
@@ -1157,7 +1143,7 @@
       box-shadow: 0 1px 2px rgba(0,0,0,0.1);
     }
     .org-option-item.active .org-option-avatar {
-      background: linear-gradient(135deg, #b980ff, #8b5cf6, #4c1d95);
+      background: #4c1d95;
       color: #fff;
       box-shadow: 0 4px 6px -1px rgba(99, 102, 241, 0.3);
     }
@@ -1649,7 +1635,7 @@
     .attendance-strip__clock { display: flex; align-items: baseline; gap: 8px; margin-top: 10px; }
     .attendance-strip__time {
       color: var(--hub-ink);
-      font: 500 34px/1 "DM Mono", "SFMono-Regular", Consolas, monospace;
+      font: 500 34px/1 var(--suite-font);
       letter-spacing: -.04em;
       font-variant-numeric: tabular-nums;
     }
@@ -1870,7 +1856,7 @@
       padding: 0 0 48px;
       background: var(--hub-canvas);
       color: var(--hub-ink);
-      font-family: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+      font-family: var(--suite-font);
       text-rendering: optimizeLegibility;
     }
     body::before, body::after { display: none; }
@@ -1892,7 +1878,7 @@
     body .idp-global-nav .top-nav-link {
       min-height: 64px;
       color: var(--hub-ink-soft);
-      font-family: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+      font-family: var(--suite-font);
       font-size: 14px;
       font-weight: 500;
     }
@@ -1936,7 +1922,7 @@
       transform: translateX(-50%);
       border-bottom: 1px solid var(--hub-line);
       background-color: var(--hub-canvas);
-      background-image: radial-gradient(color-mix(in srgb, var(--hub-ink) 5%, transparent) 1px, transparent 1px);
+      background-image: none;
       background-size: 4px 4px;
       content: "";
     }
@@ -1952,9 +1938,9 @@
     .hub-page-header h1 {
       margin: 0;
       color: var(--hub-ink);
-      font-family: "Instrument Serif", ui-serif, Georgia, serif;
-      font-size: clamp(42px, 4.45vw, 58px);
-      font-weight: 400;
+      font-family: var(--suite-font);
+      font-size: clamp(30px, 3.2vw, 40px);
+      font-weight: 600;
       line-height: 1.05;
       letter-spacing: -.02em;
     }
@@ -2154,6 +2140,10 @@
       color: var(--app-color);
     }
     .app-card__icon svg { width: 21px; height: 21px; }
+    body .app-card__icon:has(.product-mark),
+    [data-theme="light"] body .app-card__icon:has(.product-mark),
+    body .app-card:hover .app-card__icon:has(.product-mark) { border: 0; background: none; box-shadow: none; }
+    .app-card__icon .product-mark { width: 40px; height: 40px; }
     .app-card__title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .app-card__title { min-height: 0; margin: 0; color: var(--hub-ink); font-family: inherit; font-size: 17px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
     .app-card__subtitle { margin: 2px 0 0; color: var(--hub-brand); font-size: 13px; font-weight: 500; line-height: 1.5; }
@@ -2171,11 +2161,11 @@
     }
     [data-theme="light"] body .app-card__badge { color: #b45309; }
     .app-card__pin { width: 32px; height: 32px; display: grid; flex: none; place-items: center; margin: -4px -4px 0 0; padding: 8px; border: 0; border-radius: 999px; background: transparent; color: var(--hub-ink-faint); cursor: pointer; transition: background-color .15s ease, color .15s ease, opacity .15s ease; }
-    .app-card__pin svg { width: 16px; height: 16px; fill: transparent; stroke: currentColor; stroke-width: 1.35; stroke-linejoin: round; }
+    .app-card__pin svg { width: 16px; height: 16px; }
     .app-card__pin:hover:not(:disabled) { background: color-mix(in srgb, var(--hub-brand) 10%, transparent); color: var(--hub-ink); }
     .app-card__pin:focus-visible { outline: 2px solid var(--hub-brand); outline-offset: 2px; }
     .app-card__pin[aria-pressed="true"] { color: var(--hub-brand); }
-    .app-card__pin[aria-pressed="true"] svg { fill: currentColor; stroke: currentColor; }
+    .app-card__pin[aria-pressed="false"] .pin-on, .app-card__pin[aria-pressed="true"] .pin-off { display: none; }
     .app-card__pin[aria-disabled="true"] { opacity: .5; cursor: progress; }
     .app-pin-status { margin: 10px 0 0; color: var(--hub-ink-faint); font-size: 12px; line-height: 1.5; }
     .app-pin-status[data-tone="error"] { color: var(--error); }
@@ -2364,7 +2354,7 @@
                     <% } %>
                     <div class="org-setup-invite__meta">
                       <span class="role-badge role-<%= invite.role %>"><%= invite.role %></span>
-                      <span class="pill pill--soft"><%= invite.appAccessLabel || 'All apps' %></span>
+                      <span class="pill pill--soft"><%= invite.appAccessLabel || 'Apps for their role' %></span>
                       <span>Invited by <%= invite.invitedBy?.name || invite.invitedBy?.email || 'Unknown' %></span>
                       <span>Expires <%= new Date(invite.expiresAt).toLocaleDateString() %></span>
                       <% if (invite.appAccess && invite.appAccess.mode === 'selected' && invite.appAccessAppNames && invite.appAccessAppNames.length > 0) { %>
@@ -2498,9 +2488,9 @@
               <div class="app-card__footer">
                 <div class="app-card__metric"><span>Access</span><strong>Individual</strong></div>
                 <% if (app.isBeta) { %>
-                  <button type="button" class="app-card__open" onclick="showBetaWarning('<%= app.appId %>', '<%= app.name %>')">Open <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m7 5 5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                  <button type="button" class="app-card__open" onclick="showBetaWarning('<%= app.appId %>', '<%= app.name %>')">Open <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M16.21 11.19L10.01 4.99A1.15 1.15 0 0 0 9.2 4.65A1.15 1.15 0 0 0 8.39 4.99A1.15 1.15 0 0 0 8.39 6.61L13.77 12L8.39 17.39A1.15 1.15 0 0 0 8.39 19.01A1.15 1.15 0 0 0 9.2 19.35A1.15 1.15 0 0 0 10.01 19.01L16.21 12.81A1.15 1.15 0 0 0 16.21 11.19Z"/></svg></button>
                 <% } else { %>
-                  <a href="/launch/<%= app.appId %>" class="app-card__open">Open <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m7 5 5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+                  <a href="/launch/<%= app.appId %>" class="app-card__open">Open <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M16.21 11.19L10.01 4.99A1.15 1.15 0 0 0 9.2 4.65A1.15 1.15 0 0 0 8.39 4.99A1.15 1.15 0 0 0 8.39 6.61L13.77 12L8.39 17.39A1.15 1.15 0 0 0 8.39 19.01A1.15 1.15 0 0 0 9.2 19.35A1.15 1.15 0 0 0 10.01 19.01L16.21 12.81A1.15 1.15 0 0 0 16.21 11.19Z"/></svg></a>
                 <% } %>
               </div>
             </article>
@@ -2608,7 +2598,7 @@
         <div class="hub-page-header__eyebrow"><%= new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) %></div>
         <h1>Good <%= new Date().getHours() < 12 ? 'morning' : (new Date().getHours() < 18 ? 'afternoon' : 'evening') %>, <%= user.profile?.firstName || user.profile?.name?.split(' ')?.[0] || user.email.split('@')[0] %>.</h1>
         <p>
-          Everything <%= currentOrg ? currentOrg.name : 'your organization' %> runs on lives here. Jump into an app, or manage who gets access<% if (pendingHubItems > 0) { %> — you have <strong><%= pendingHubItems %> item<%= pendingHubItems === 1 ? '' : 's' %></strong> waiting on your attention today<% } %>.
+          Everything <%= currentOrg ? currentOrg.name : 'your organization' %> runs on lives here. <%= ['owner', 'admin'].includes(currentOrg?.role) ? 'Jump into an app, or manage who gets access' : 'Jump into an app' %><% if (pendingHubItems > 0) { %> — you have <strong><%= pendingHubItems %> item<%= pendingHubItems === 1 ? '' : 's' %></strong> waiting on your attention today<% } %>.
         </p>
       </div>
       <div class="hub-page-header__actions">
@@ -2627,7 +2617,7 @@
               </div>
               <% if (organizations.length > 1) { %>
                 <button type="button" class="hub-organization__switch" onclick="openOrgModal()" aria-label="Switch from <%= currentOrg.name %> to another organization">
-                  <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 7h11m0 0-3-3m3 3-3 3M16 13H5m0 0 3-3m-3 3 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M6.93 6.35L9.14 4.14A1.05 1.05 0 0 0 9.14 2.66A1.05 1.05 0 0 0 7.66 2.66L3.66 6.66A1.05 1.05 0 0 0 3.66 8.14L7.66 12.14A1.05 1.05 0 0 0 9.14 12.14A1.05 1.05 0 0 0 9.14 10.66L6.93 8.45L20 8.45A1.05 1.05 0 0 0 21.05 7.4A1.05 1.05 0 0 0 20 6.35L6.93 6.35ZM20.34 15.86L16.34 11.86A1.05 1.05 0 0 0 14.86 11.86A1.05 1.05 0 0 0 14.86 13.34L17.07 15.55L4 15.55A1.05 1.05 0 0 0 2.95 16.6A1.05 1.05 0 0 0 4 17.65L17.07 17.65L14.86 19.86A1.05 1.05 0 0 0 14.86 21.34A1.05 1.05 0 0 0 16.34 21.34L20.34 17.34A1.05 1.05 0 0 0 20.34 15.86Z"/></svg>
                   <span>Switch</span>
                 </button>
               <% } %>
@@ -2655,11 +2645,11 @@
           </div>
           <div class="attendance-strip__meta">
             <span class="attendance-strip__meta-item">
-              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="10" rx="2" stroke="currentColor"/><path d="M5 2v3M11 2v3M2.5 6.5h11M8 8.5v2.75l1.75 1" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M2.8 9C2.8 5.85 4.01 4.32 6.8 4.05L6.8 2.9A1.2 1.2 0 0 1 8 1.7A1.2 1.2 0 0 1 9.2 2.9L9.2 4L14.8 4L14.8 2.9A1.2 1.2 0 0 1 16 1.7A1.2 1.2 0 0 1 17.2 2.9L17.2 4.05C19.99 4.32 21.2 5.85 21.2 9L21.2 12.32Q19.77 11.5 18 11.5Q15.31 11.5 13.4 13.4Q11.5 15.31 11.5 18Q11.5 20.02 12.57 21.6L7.8 21.6C4.3 21.6 2.8 20.1 2.8 16.6L2.8 9ZM17.4 8.7L6.6 8.7A.9 .9 0 0 0 5.7 9.6A.9 .9 0 0 0 6.6 10.5L17.4 10.5A.9 .9 0 0 0 18.3 9.6A.9 .9 0 0 0 17.4 8.7ZM14.46 21.54A5 5 0 0 1 13 18A5 5 0 0 1 14.46 14.46A5 5 0 0 1 18 13A5 5 0 0 1 21.54 14.46A5 5 0 0 1 23 18A5 5 0 0 1 21.54 21.54A5 5 0 0 1 18 23A5 5 0 0 1 14.46 21.54ZM18.85 17.73L18.85 15.4A.85 .85 0 0 0 18 14.55A.85 .85 0 0 0 17.15 15.4L17.15 18.2A.85 .85 0 0 0 17.55 18.92L19.45 20.12A.85 .85 0 0 0 20.62 19.85A.85 .85 0 0 0 20.35 18.68L18.85 17.73Z"/></svg>
               <span id="attendanceShift">Shift &mdash;</span>
             </span>
             <span id="attendanceLocationItem" class="attendance-strip__meta-item">
-              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 14s4.5-4.12 4.5-7.5a4.5 4.5 0 1 0-9 0C3.5 9.88 8 14 8 14Z" stroke="currentColor"/><circle cx="8" cy="6.5" r="1.5" stroke="currentColor"/></svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M11.8 21.82Q4.1 14.82 4.1 9.8Q4.1 6.41 6.41 4.14Q8.69 1.9 12 1.9Q15.31 1.9 17.59 4.14Q19.9 6.41 19.9 9.8Q19.9 14.82 12.2 21.82A.3 .3 0 0 1 11.8 21.82ZM9.1 9.8A2.9 2.9 0 0 0 9.95 11.85A2.9 2.9 0 0 0 12 12.7A2.9 2.9 0 0 0 14.05 11.85A2.9 2.9 0 0 0 14.9 9.8A2.9 2.9 0 0 0 14.05 7.75A2.9 2.9 0 0 0 12 6.9A2.9 2.9 0 0 0 9.95 7.75A2.9 2.9 0 0 0 9.1 9.8Z"/></svg>
               <span id="attendanceLocation">Location &mdash;</span>
             </span>
           </div>
@@ -2679,25 +2669,25 @@
             <% } %>
           </div>
           <div id="attendanceBreakSummary" class="attendance-strip__break-summary">
-            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 5.5h7v4a3.5 3.5 0 0 1-7 0v-4Z" stroke="currentColor"/><path d="M10.5 6.5H12a1.5 1.5 0 0 1 0 3h-1.5M2.5 13.5h9" stroke="currentColor" stroke-linecap="round"/><path d="M5 2.25v1.5M8 2.25v1.5" stroke="currentColor" stroke-linecap="round"/></svg>
+            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M9 5L9 2.8A1 1 0 0 0 8 1.8A1 1 0 0 0 7 2.8L7 5A1 1 0 0 0 8 6A1 1 0 0 0 9 5ZM14 5L14 2.8A1 1 0 0 0 13 1.8A1 1 0 0 0 12 2.8L12 5A1 1 0 0 0 13 6A1 1 0 0 0 14 5ZM4.8 7.9L16.4 7.9A1.1 1.1 0 0 1 17.5 9L17.5 9.4L18.4 9.4Q20.25 9.4 21.28 10.49Q22.2 11.46 22.2 13Q22.2 14.54 21.28 15.51Q20.25 16.6 18.4 16.6L17.42 16.6Q16.86 20.3 12.6 20.3L8.6 20.3Q6.24 20.3 4.97 19.03Q3.7 17.76 3.7 15.4L3.7 9A1.1 1.1 0 0 1 4.8 7.9ZM17.5 14.6L17.5 11.4L18.4 11.4Q20.2 11.4 20.2 13Q20.2 14.6 18.4 14.6L17.5 14.6Z"/></svg>
             <span>Breaks &mdash;</span>
           </div>
         </div>
         <div class="attendance-strip__actions">
           <button id="attendanceClockIn" class="attendance-action attendance-action--primary" type="button" hidden>
-            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="m12.9 7.15-7.1-4.4A1 1 0 0 0 4.25 3.6v8.8a1 1 0 0 0 1.55.84l7.1-4.4a1 1 0 0 0 0-1.7Z"/></svg>
+            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M5.6 5.4A2 2 0 0 1 5.89 4.36A2 2 0 0 1 8.64 3.69L19.44 10.29A2 2 0 0 1 20.11 10.96A2 2 0 0 1 19.44 13.71L8.64 20.31A2 2 0 0 1 7.6 20.6A2 2 0 0 1 5.6 18.6L5.6 5.4Z"/></svg>
             <span id="attendanceClockInLabel">Clock in</span>
           </button>
           <button id="attendanceBreak" class="attendance-action" type="button" hidden>
-            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 5.5h7v4a3.5 3.5 0 0 1-7 0v-4Z" stroke="currentColor"/><path d="M10.5 6.5H12a1.5 1.5 0 0 1 0 3h-1.5M2.5 13.5h9" stroke="currentColor" stroke-linecap="round"/></svg>
+            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M9 5L9 2.8A1 1 0 0 0 8 1.8A1 1 0 0 0 7 2.8L7 5A1 1 0 0 0 8 6A1 1 0 0 0 9 5ZM14 5L14 2.8A1 1 0 0 0 13 1.8A1 1 0 0 0 12 2.8L12 5A1 1 0 0 0 13 6A1 1 0 0 0 14 5ZM4.8 7.9L16.4 7.9A1.1 1.1 0 0 1 17.5 9L17.5 9.4L18.4 9.4Q20.25 9.4 21.28 10.49Q22.2 11.46 22.2 13Q22.2 14.54 21.28 15.51Q20.25 16.6 18.4 16.6L17.42 16.6Q16.86 20.3 12.6 20.3L8.6 20.3Q6.24 20.3 4.97 19.03Q3.7 17.76 3.7 15.4L3.7 9A1.1 1.1 0 0 1 4.8 7.9ZM17.5 14.6L17.5 11.4L18.4 11.4Q20.2 11.4 20.2 13Q20.2 14.6 18.4 14.6L17.5 14.6Z"/></svg>
             <span id="attendanceBreakLabel">Take break</span>
           </button>
           <button id="attendanceClockOut" class="attendance-action attendance-action--danger" type="button" hidden>
-            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5"/></svg>
+            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M9.35 4.6L14.65 4.6C17.97 4.6 19.4 6.02 19.4 9.35L19.4 14.65C19.4 17.97 17.97 19.4 14.65 19.4L9.35 19.4C6.02 19.4 4.6 17.97 4.6 14.65L4.6 9.35C4.6 6.02 6.02 4.6 9.35 4.6Z"/></svg>
             <span>Clock out</span>
           </button>
           <button id="attendanceToggle" class="attendance-strip__toggle" type="button" aria-expanded="true" aria-label="Collapse attendance controls" title="Collapse attendance controls">
-            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m5 12 5-5 5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M11.19 7.79L4.99 13.99A1.15 1.15 0 0 0 4.65 14.8A1.15 1.15 0 0 0 4.99 15.61A1.15 1.15 0 0 0 5.8 15.95A1.15 1.15 0 0 0 6.61 15.61L12 10.23L17.39 15.61A1.15 1.15 0 0 0 19.01 15.61A1.15 1.15 0 0 0 19.35 14.8A1.15 1.15 0 0 0 19.01 13.99L12.81 7.79A1.15 1.15 0 0 0 12 7.45A1.15 1.15 0 0 0 11.19 7.79Z"/></svg>
           </button>
         </div>
       </section>
@@ -2745,12 +2735,12 @@
               <button type="button" class="app-filter" data-app-filter="people-ops" aria-pressed="false">People ops</button>
               <button type="button" class="app-filter" data-app-filter="finance" aria-pressed="false">Finance</button>
               <button type="button" class="app-filter app-filter--pinned" data-app-filter="pinned" aria-pressed="false">
-                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m10 2 2.1 4.4 4.9.7-3.5 3.4.8 4.8-4.3-2.3-4.3 2.3.8-4.8L3 7.1l4.9-.7L10 2Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/></svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M12.99 3.13L15.24 7.89L20.45 8.61A1.1 1.1 0 0 1 21.39 9.85A1.1 1.1 0 0 1 21.06 10.5L17.28 14.09L18.18 19.31A1.1 1.1 0 0 1 18 20.13A1.1 1.1 0 0 1 17.29 20.58A1.1 1.1 0 0 1 16.57 20.46L12 17.95L7.43 20.46A1.1 1.1 0 0 1 6.59 20.56A1.1 1.1 0 0 1 5.94 20.03A1.1 1.1 0 0 1 5.82 19.31L6.72 14.09L2.94 10.5A1.1 1.1 0 0 1 2.6 9.73A1.1 1.1 0 0 1 2.9 8.94A1.1 1.1 0 0 1 3.55 8.61L8.76 7.89L11.01 3.13A1.1 1.1 0 0 1 11.63 2.56A1.1 1.1 0 0 1 12.47 2.61A1.1 1.1 0 0 1 12.99 3.13Z"/></svg>
                 Pinned <span id="pinnedAppCount"><%= initialPinnedAppIds.length %></span>
               </button>
             </div>
             <label class="app-search">
-              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.5"/><path d="m13.2 13.2 3.3 3.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M2.75 10.6Q2.75 7.35 5.05 5.05Q7.35 2.75 10.6 2.75Q13.85 2.75 16.15 5.05Q18.45 7.35 18.45 10.6Q18.45 13.13 17.06 15.08L21.19 19.21A1.4 1.4 0 0 1 21.19 21.19A1.4 1.4 0 0 1 19.21 21.19L15.08 17.06Q13.13 18.45 10.6 18.45Q7.35 18.45 5.05 16.15Q2.75 13.85 2.75 10.6ZM5.25 10.6Q5.25 12.82 6.82 14.38Q8.38 15.95 10.6 15.95Q12.82 15.95 14.38 14.38Q15.95 12.82 15.95 10.6Q15.95 8.38 14.38 6.82Q12.82 5.25 10.6 5.25Q8.38 5.25 6.82 6.82Q5.25 8.38 5.25 10.6Z"/></svg>
               <input id="appSearchInput" type="search" placeholder="Search applications" autocomplete="off" aria-label="Search applications">
             </label>
           </div>
@@ -2768,7 +2758,7 @@
                 <div class="app-card__identity">
                   <div class="app-card__icon">
                     <% if (app.external) { %>
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V9M10 19V5M16 19v-7M22 19V8M2 19h22"/></svg>
+                      <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M14.3 5.3C14.3 3.69 13.61 3 12 3C10.39 3 9.7 3.69 9.7 5.3L9.7 18.7C9.7 20.31 10.39 21 12 21C13.61 21 14.3 20.31 14.3 18.7L14.3 5.3ZM18.7 8C20.31 8 21 8.69 21 10.3L21 18.7C21 20.31 20.31 21 18.7 21C17.09 21 16.4 20.31 16.4 18.7L16.4 10.3C16.4 8.69 17.09 8 18.7 8ZM7.6 14.3C7.6 12.69 6.91 12 5.3 12C3.69 12 3 12.69 3 14.3L3 18.7C3 20.31 3.69 21 5.3 21C6.91 21 7.6 20.31 7.6 18.7L7.6 14.3Z"/></svg>
                     <% } else { %><%- app.iconSvg %><% } %>
                   </div>
                   <div>
@@ -2780,18 +2770,18 @@
                   </div>
                 </div>
                 <button type="button" class="app-card__pin" data-pin-app aria-label="<%= startsPinned ? 'Unpin' : 'Pin' %> <%= app.name %>" aria-pressed="<%= startsPinned ? 'true' : 'false' %>">
-                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2 2.1 4.4 4.9.7-3.5 3.4.8 4.8-4.3-2.3-4.3 2.3.8-4.8L3 7.1l4.9-.7L10 2Z"/></svg>
+                  <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path class="pin-off" fill-rule="evenodd" d="M15.17 7.98L12.9 3.17A1 1 0 0 0 12.43 2.7A1 1 0 0 0 11.66 2.66A1 1 0 0 0 11.1 3.17L8.83 7.98L3.56 8.71A1 1 0 0 0 2.98 9.01A1 1 0 0 0 3.01 10.42L6.82 14.06L5.91 19.33A1 1 0 0 0 6.02 19.98A1 1 0 0 0 7.38 20.38L12 17.84L16.62 20.38A1 1 0 0 0 17.27 20.49A1 1 0 0 0 18.09 19.33L17.18 14.06L20.99 10.42A1 1 0 0 0 21.29 9.84A1 1 0 0 0 20.44 8.71L15.17 7.98ZM12 5.94L10.4 9.33A1 1 0 0 1 9.64 9.89L5.89 10.41L8.59 12.98A1 1 0 0 1 8.89 13.87L8.24 17.62L11.52 15.82A1 1 0 0 1 12.48 15.82L15.76 17.62L15.11 13.87A1 1 0 0 1 15.41 12.98L18.11 10.41L14.36 9.89A1 1 0 0 1 13.6 9.33L12 5.94Z"/><path class="pin-on" fill-rule="evenodd" d="M12.99 3.13L15.24 7.89L20.45 8.61A1.1 1.1 0 0 1 21.39 9.85A1.1 1.1 0 0 1 21.06 10.5L17.28 14.09L18.18 19.31A1.1 1.1 0 0 1 18 20.13A1.1 1.1 0 0 1 17.29 20.58A1.1 1.1 0 0 1 16.57 20.46L12 17.95L7.43 20.46A1.1 1.1 0 0 1 6.59 20.56A1.1 1.1 0 0 1 5.94 20.03A1.1 1.1 0 0 1 5.82 19.31L6.72 14.09L2.94 10.5A1.1 1.1 0 0 1 2.6 9.73A1.1 1.1 0 0 1 2.9 8.94A1.1 1.1 0 0 1 3.55 8.61L8.76 7.89L11.01 3.13A1.1 1.1 0 0 1 11.63 2.56A1.1 1.1 0 0 1 12.47 2.61A1.1 1.1 0 0 1 12.99 3.13Z"/></svg>
                 </button>
               </div>
               <p class="app-card__desc"><%= presentation.description || app.description || 'Secure single sign-on' %></p>
               <div class="app-card__footer">
                 <div class="app-card__metric"><span><%= presentation.metricLabel %></span><strong><%= presentation.metricValue %></strong></div>
                 <% if (app.external) { %>
-                  <a href="https://experience.seemplifyai.com/" target="_blank" rel="noopener noreferrer" class="app-card__open">Open site <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M6 14 14 6M8 6h6v6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+                  <a href="https://experience.seemplifyai.com/" target="_blank" rel="noopener noreferrer" class="app-card__open">Open site <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M18 4.85L8.4 4.85A1.15 1.15 0 0 0 7.25 6A1.15 1.15 0 0 0 8.4 7.15L15.22 7.15L5.19 17.19A1.15 1.15 0 0 0 5.19 18.81A1.15 1.15 0 0 0 6 19.15A1.15 1.15 0 0 0 6.81 18.81L16.85 8.78L16.85 15.6A1.15 1.15 0 0 0 18 16.75A1.15 1.15 0 0 0 19.15 15.6L19.15 6A1.15 1.15 0 0 0 18 4.85Z"/></svg></a>
                 <% } else if (app.isBeta) { %>
-                  <button type="button" class="app-card__open" onclick="showBetaWarning('<%= app.appId %>', '<%= app.name %>')">Open <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m7 5 5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                  <button type="button" class="app-card__open" onclick="showBetaWarning('<%= app.appId %>', '<%= app.name %>')">Open <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M16.21 11.19L10.01 4.99A1.15 1.15 0 0 0 9.2 4.65A1.15 1.15 0 0 0 8.39 4.99A1.15 1.15 0 0 0 8.39 6.61L13.77 12L8.39 17.39A1.15 1.15 0 0 0 8.39 19.01A1.15 1.15 0 0 0 9.2 19.35A1.15 1.15 0 0 0 10.01 19.01L16.21 12.81A1.15 1.15 0 0 0 16.21 11.19Z"/></svg></button>
                 <% } else { %>
-                  <a href="<%= launchHref %>" class="app-card__open">Open <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m7 5 5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+                  <a href="<%= launchHref %>" class="app-card__open">Open <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M16.21 11.19L10.01 4.99A1.15 1.15 0 0 0 9.2 4.65A1.15 1.15 0 0 0 8.39 4.99A1.15 1.15 0 0 0 8.39 6.61L13.77 12L8.39 17.39A1.15 1.15 0 0 0 8.39 19.01A1.15 1.15 0 0 0 9.2 19.35A1.15 1.15 0 0 0 10.01 19.01L16.21 12.81A1.15 1.15 0 0 0 16.21 11.19Z"/></svg></a>
                 <% } %>
               </div>
               <% if (app.appId === 'time-attendance' && attendanceHubEnabled) { %><button id="attendanceCardToggle" class="attendance-card-toggle" type="button" hidden>Show clock controls</button><% } %>
@@ -2866,7 +2856,7 @@
       <div class="custom-modal-header">
         <div class="custom-modal-title">Switch Organization</div>
         <button class="custom-modal-close" onclick="closeCustomOrgModal()">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="20" height="20"><path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/></svg>
         </button>
       </div>
       <div class="custom-modal-body">
@@ -2879,7 +2869,7 @@
             </div>
             <% if (org.isCurrent) { %>
               <div style="color: var(--brand);">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="20" height="20"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
               </div>
             <% } %>
           </button>
@@ -2895,13 +2885,11 @@
     <div class="custom-modal" onclick="event.stopPropagation()">
       <div class="custom-modal-header">
         <div class="custom-modal-title" style="display: flex; align-items: center; gap: 10px;">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2">
-            <path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
-          </svg>
+          <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="24" height="24"><path fill-rule="evenodd" d="M21.91 17.51L13.91 3.51A2.2 2.2 0 0 0 13.09 2.69A2.2 2.2 0 0 0 10.09 3.51L2.09 17.51A2.2 2.2 0 0 0 1.8 18.6A2.2 2.2 0 0 0 4 20.8L20 20.8A2.2 2.2 0 0 0 21.09 20.51A2.2 2.2 0 0 0 21.91 17.51ZM13.1 13.2L13.1 9.2A1.1 1.1 0 0 0 12 8.1A1.1 1.1 0 0 0 10.9 9.2L10.9 13.2A1.1 1.1 0 0 0 12 14.3A1.1 1.1 0 0 0 13.1 13.2ZM13.1 16.9L13.1 16.8A1.1 1.1 0 0 0 12 15.7A1.1 1.1 0 0 0 10.9 16.8L10.9 16.9A1.1 1.1 0 0 0 12 18A1.1 1.1 0 0 0 13.1 16.9Z"/></svg>
           Beta Product Warning
         </div>
         <button class="custom-modal-close" onclick="closeBetaWarningModal()">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="20" height="20"><path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/></svg>
         </button>
       </div>
       <div class="custom-modal-body">

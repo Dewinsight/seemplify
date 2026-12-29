@@ -29,10 +29,12 @@ import {
   requireIdentityPermission
 } from '../middleware/permissions.js'
 import { requireAuthOrAPIToken } from '../middleware/apiAuth.js'
-import { resolveOrganizationAuthorization } from '../services/accessControlService.js'
+import { createMemberUpdateLimiter } from '../middleware/accountRateLimits.js'
+import { effectiveAppAccess, resolveOrganizationAuthorization } from '../services/accessControlService.js'
 import { buildPerformanceColleagues } from '../utils/performanceColleagues.js'
 
 const router = express.Router()
+const memberUpdateLimiter = createMemberUpdateLimiter()
 
 function getHubAppMetadata() {
   const apps = getOrganizationManagedHubApps().map(app => ({
@@ -73,7 +75,7 @@ function getMemberAppAccessSummary(member, appNameById = new Map(), validAppIds 
   if (appAccess.mode !== APP_ACCESS_MODE_SELECTED) {
     return {
       appAccess,
-      appAccessLabel: 'All apps',
+      appAccessLabel: 'Apps for their role',
       appAccessAppNames: []
     }
   }
@@ -271,7 +273,9 @@ router.get('/:orgId/members',
             onboardingStatusSource: onboardingState.source,
             onboardingLatestAssignmentId: onboardingState.latestAssignment?._id || null,
             authorization,
-            ...getMemberAppAccessSummary(m, appNameById, appIdSet)
+            ...getMemberAppAccessSummary(m, appNameById, appIdSet),
+            // What products use: the apps open to this person right now.
+            appAccess: effectiveAppAccess(authorization)
           }
         })))
         .sort((a, b) => {
@@ -741,6 +745,7 @@ router.post('/:orgId/members/profile-reminders',
  */
 router.put('/:orgId/members/:memberId',
   requireAuth,
+  memberUpdateLimiter,
   requireOrganizationMember,
   async (req, res) => {
     try {
@@ -786,6 +791,17 @@ router.put('/:orgId/members/:memberId',
 
       if (hasRole && role === 'owner' && !requestHasIdentityPermission(req, 'owner.transfer')) {
         return res.status(403).json({ error: 'Only owner can assign owner role' })
+      }
+
+      // An admin does not read salaries (access policy v9). Appointing an HR
+      // manager is their job; appointing themselves would undo that split.
+      if (hasRole && role === 'hr_manager' &&
+        req.params.memberId === req.user._id.toString() &&
+        req.memberRole === 'admin') {
+        return res.status(403).json({
+          error: 'You cannot make yourself an HR manager. Ask the organization owner.',
+          code: 'SELF_HR_APPOINTMENT'
+        })
       }
 
       let normalizedAppAccess
@@ -873,7 +889,12 @@ router.put('/:orgId/members/:memberId',
               accountId: req.params.memberId,
               subject: targetAccount?.sub,
               email: targetAccount?.email,
-              appAccess: normalizedAppAccess,
+              // Products act on the apps this leaves open, not on the setting.
+              appAccess: effectiveAppAccess(await resolveOrganizationAuthorization({
+                account: await Account.findById(req.params.memberId).select('teams').lean(),
+                organization: req.organization,
+                member: { ...(targetMember.toObject?.() || targetMember), appAccess: normalizedAppAccess }
+              })),
               changedBy: req.user._id.toString(),
               action: 'app_access_changed'
             },

@@ -11,6 +11,7 @@
     .profile-dl dt { color: var(--muted); font-size: 13px; }
     .profile-dl dd { margin: 0; overflow-wrap: anywhere; }
     .profile-empty { color: var(--muted); font-style: italic; }
+    .profile-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
     .profile-links { display: flex; flex-direction: column; gap: 10px; }
     .profile-link-note { color: var(--muted); font-size: 12px; }
     @media (max-width: 480px) { .profile-dl { grid-template-columns: 1fr; gap: 2px; } .profile-dl dd { margin-bottom: 8px; } }
@@ -19,8 +20,12 @@
   <script src="/js/theme.js?v=3"></script>
 </head>
 <body class="idp-workspace-page">
-  <%- include('partials/nav', { activePage: 'organizations' }) %>
-  <% const empty = profile.emptyStates; const peopleUrl = '/organizations/' + organization._id + '/people'; %>
+  <%- include('partials/nav', { activePage: 'people' }) %>
+  <% const empty = profile.emptyStates; const peopleUrl = '/organizations/' + organization._id + '/people';
+    const full = profile.access === 'full';
+    const day = (value) => value ? new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '';
+    const eventNames = { joined: 'Joined', promotion: 'Promotion', transfer: 'Transfer', exit: 'Left', retirement: 'Retired', reactivated: 'Returned' };
+    const position = (value) => value ? [value.designation, value.teamName, value.departmentName].filter(Boolean).join(', ') : ''; %>
 
   <div class="container">
     <a href="<%= peopleUrl %>" class="back-link">← Back to People</a>
@@ -38,8 +43,12 @@
         <dl class="profile-dl">
           <dt>Job title</dt>
           <dd><% if (profile.jobTitle) { %><%= profile.jobTitle %><% } else { %><span class="profile-empty"><%= empty.jobTitle %></span><% } %></dd>
+          <% if (full) { %>
           <dt>Employee ID</dt>
           <dd><% if (profile.employeeId) { %><%= profile.employeeId %><% } else { %><span class="profile-empty">No employee ID recorded</span><% } %></dd>
+          <dt>Start date</dt>
+          <dd><% if (profile.joinedAt) { %><%= day(profile.joinedAt) %><% } else { %><span class="profile-empty">No start date recorded</span><% } %></dd>
+          <% } %>
           <dt>Department</dt>
           <dd><% if (profile.departmentName) { %><%= profile.departmentName %><% } else { %><span class="profile-empty"><%= empty.department %></span><% } %></dd>
           <dt>Team</dt>
@@ -65,11 +74,33 @@
           <dd><a href="mailto:<%= profile.contact.email %>"><%= profile.contact.email %></a></dd>
           <dt>Work phone</dt>
           <dd><% if (profile.contact.workPhone) { %><a href="tel:<%= profile.contact.workPhone %>"><%= profile.contact.workPhone %></a><% } else { %><span class="profile-empty"><%= empty.phone %></span><% } %></dd>
+          <% if (full) { %>
           <dt>Mobile</dt>
           <dd><% if (profile.contact.mobilePhone) { %><a href="tel:<%= profile.contact.mobilePhone %>"><%= profile.contact.mobilePhone %></a><% } else { %><span class="profile-empty"><%= empty.phone %></span><% } %></dd>
+          <% } %>
         </dl>
       </section>
 
+      <% if (full) { %>
+      <section class="card" aria-labelledby="history-heading">
+        <h2 id="history-heading">Employment history</h2>
+        <% if (!profile.employmentHistory || profile.employmentHistory.length === 0) { %>
+          <p class="profile-empty">No changes recorded yet.</p>
+        <% } else { %>
+          <ol class="profile-history">
+            <% profile.employmentHistory.forEach(event => { const from = position(event.before); const to = position(event.after); %>
+              <li>
+                <strong><%= eventNames[event.type] || event.type %></strong> · <%= day(event.effectiveAt) %><% if (event.status === 'scheduled') { %> · planned<% } %>
+                <% if (from && to) { %><div class="profile-link-note">From <%= from %> to <%= to %></div>
+                <% } else if (from || to) { %><div class="profile-link-note"><%= to || from %></div><% } %>
+              </li>
+            <% }) %>
+          </ol>
+        <% } %>
+      </section>
+      <% } %>
+
+      <% if (profile.records.length) { %>
       <section class="card" aria-labelledby="records-heading">
         <h2 id="records-heading">Records</h2>
         <div class="profile-links">
@@ -85,6 +116,7 @@
           <% }) %>
         </div>
       </section>
+      <% } %>
     </div>
   </div>
 </body>

@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/css/main.css?v=4">
   <script src="/js/theme.js?v=3"></script>
   <style>
-    .access-tabs { display:flex; gap:18px; border-bottom:1px solid var(--border); margin:18px 0; }
+    .access-tabs { display:flex; flex-wrap:wrap; gap:4px 18px; border-bottom:1px solid var(--border); margin:18px 0; }
     .access-tab { padding:11px 2px; border:0; border-bottom:2px solid transparent; background:transparent; color:var(--muted); cursor:pointer; font-weight:650; }
     .access-tab.active { color:var(--text); border-bottom-color:var(--brand-2); }
     .access-layout { display:grid; grid-template-columns:260px minmax(0,1fr); gap:18px; align-items:start; }
@@ -28,6 +28,7 @@
     .field input,.field textarea,.field select,.permission-state { width:100%; box-sizing:border-box; border:1px solid var(--border); border-radius:7px; background:var(--input-bg,var(--bg)); color:var(--text); padding:9px 10px; }
     .field textarea { min-height:70px; resize:vertical; }
     .role-editor { display:grid; grid-template-columns:minmax(180px,.7fr) minmax(280px,1.3fr); gap:12px; padding:16px; border-bottom:1px solid var(--border); }
+    .access-panel { min-width:0; }
     .permission-table-wrap { overflow:auto; }
     .permission-table { width:100%; border-collapse:collapse; }
     .permission-table th,.permission-table td { padding:11px 14px; border-bottom:1px solid var(--border); text-align:left; vertical-align:middle; }
@@ -51,11 +52,15 @@
     .audit-meta { color:var(--muted); }
     .new-role { display:none; padding:12px; border-top:1px solid var(--border); gap:9px; }
     .new-role.open { display:grid; }
+    .app-access-table th:not(:first-child),.app-access-table td:not(:first-child) { text-align:center; min-width:96px; }
+    .app-access-table input { width:18px; height:18px; }
+    .app-access-table tr.changed td:first-child { font-weight:650; }
     [hidden] { display:none !important; }
     @media (max-width:900px) {
       .access-layout { grid-template-columns:1fr; }
       .selector-list { grid-template-columns:repeat(2,minmax(0,1fr)); max-height:none; }
       .role-editor { grid-template-columns:1fr; }
+      .app-access-table td:first-child { min-width:150px; }
       .audit-row { grid-template-columns:1fr; gap:4px; }
     }
     @media (max-width:560px) { .selector-list { grid-template-columns:1fr; } }
@@ -74,12 +79,27 @@
     <% } %>
 
     <div class="access-tabs" role="tablist" aria-label="Access control views">
-      <button id="rolesTab" type="button" class="access-tab active" role="tab" aria-selected="true" onclick="showSection('roles')">Role overrides</button>
+      <button id="appsTab" type="button" class="access-tab active" role="tab" aria-selected="true" onclick="showSection('apps')">App access</button>
+      <button id="rolesTab" type="button" class="access-tab" role="tab" aria-selected="false" onclick="showSection('roles')">Role overrides</button>
       <% if (accessControl.canViewMemberAccess) { %><button id="membersTab" type="button" class="access-tab" role="tab" aria-selected="false" onclick="showSection('members')">Member assignments</button><% } %>
       <% if (accessControl.canReadAudit) { %><button id="auditTab" type="button" class="access-tab" role="tab" aria-selected="false" onclick="showSection('audit')">Audit history</button><% } %>
     </div>
 
-    <section id="rolesSection">
+    <section id="appsSection" class="access-panel">
+      <div class="access-panel__header">
+        <h2>Which apps each role opens</h2>
+        <p>Someone with more than one role gets the apps of all of them. Owners and admins open every app. To change one person, use <% if (accessControl.canViewMemberAccess) { %><button type="button" class="btn btn-secondary btn-sm" onclick="showSection('members')">Member assignments</button><% } else { %>Member assignments<% } %>, or pick their apps on the Members page.</p>
+      </div>
+      <div class="permission-table-wrap">
+        <table class="permission-table app-access-table"><thead id="appAccessHead"></thead><tbody id="appAccessRows"></tbody></table>
+      </div>
+      <div class="workbench-footer">
+        <div id="appsStatus" class="status" role="status" aria-live="polite"></div>
+        <% if (canManage) { %><button type="button" class="btn btn-primary" id="saveAppAccess" onclick="saveAppAccess()" disabled>Save app access</button><% } %>
+      </div>
+    </section>
+
+    <section id="rolesSection" hidden>
       <div class="access-layout">
         <aside class="access-panel">
           <div class="access-panel__header"><h2>Organization roles</h2><p>Inherited global permissions remain active until this organization explicitly allows or denies them.</p></div>
@@ -139,6 +159,7 @@
   <script>
     let state = <%- JSON.stringify(accessControl).replace(/</g, '\\u003c') %>;
     const organizationId = <%- JSON.stringify(String(organization._id)) %>;
+    const openableApps = <%- JSON.stringify(openableApps).replace(/</g, '\\u003c') %>;
     const canEdit = <%= canManage ? 'true' : 'false' %>;
     let selectedRoleKey = state.globalRoles.find((role) => role.key === 'hr_manager')?.key || state.globalRoles[0]?.key || '';
     let selectedMemberId = state.members[0]?.accountId || '';
@@ -168,7 +189,7 @@
       if(value==='deny') target.denies.find((row)=>row.appId===appId).permissions.push(permissionId);
     }
     function showSection(section) {
-      ['roles',...(state.canViewMemberAccess ? ['members'] : []),...(state.canReadAudit ? ['audit'] : [])].forEach((name) => { document.getElementById(`${name}Section`).hidden=name!==section; const tab=document.getElementById(`${name}Tab`); tab.classList.toggle('active',name===section); tab.setAttribute('aria-selected',name===section?'true':'false'); });
+      ['apps','roles',...(state.canViewMemberAccess ? ['members'] : []),...(state.canReadAudit ? ['audit'] : [])].forEach((name) => { document.getElementById(`${name}Section`).hidden=name!==section; const tab=document.getElementById(`${name}Tab`); tab.classList.toggle('active',name===section); tab.setAttribute('aria-selected',name===section?'true':'false'); });
     }
     function fillProducts() { const html=state.catalog.map((item)=>`<option value="${escapeHtml(item.appId)}">${escapeHtml(item.name)} (${item.permissions.length})</option>`).join(''); document.getElementById('roleProduct').innerHTML=html; const memberProduct=document.getElementById('memberProduct');if(memberProduct)memberProduct.innerHTML=html; }
     function combinedRoles() { const map=new Map(state.globalRoles.map((role)=>[role.key,role])); state.roleOverrides.forEach((role)=>{if(!map.has(role.roleKey))map.set(role.roleKey,{key:role.roleKey,name:role.name,description:role.description,grants:[],denies:[],sourceOrganizationRoles:[],sourceTeamRoles:[]});}); return Array.from(map.values()); }
@@ -187,7 +208,42 @@
     function renderMemberPermissions(){const member=selectedMember();const appId=document.getElementById('memberProduct').value;const product=productById(appId);document.getElementById('memberPermissionRows').innerHTML=(product?.permissions||[]).map((item)=>{const effective=(member?.effective?.permissionsByApp?.[appId]||[]).includes(item.id);const current=hasToken(member?.accessControl?.denies,appId,item.id)?'deny':(hasToken(member?.accessControl?.grants,appId,item.id)?'allow':'inherit');return `<tr><td><span class="permission-name">${escapeHtml(item.label)}</span><span class="permission-detail">${escapeHtml(item.id)} · ${escapeHtml(item.scope)}</span>${item.description?`<span class="permission-detail">${escapeHtml(item.description)}</span>`:''}</td><td class="${effective?'effective-allow':'effective-deny'}">${effective?'Allowed':'Denied'}${item.sensitive?'<br><span class="sensitive">Sensitive</span>':''}${item.delegable===false?'<br><span class="platform-only">Platform controlled</span>':''}</td><td><select class="permission-state" ${canEdit?'':'disabled'} aria-label="${escapeHtml(member?.name)}: ${escapeHtml(item.label)}" onchange="setRowState(selectedMember().accessControl,'${escapeHtml(appId)}','${escapeHtml(item.id)}',this.value)"><option value="inherit" ${current==='inherit'?'selected':''}>Use role policy</option><option value="allow" ${item.delegable===false?'disabled':''} ${current==='allow'?'selected':''}>Allow directly${item.delegable===false?' (platform only)':''}</option><option value="deny" ${current==='deny'?'selected':''}>Deny directly</option></select></td></tr>`;}).join('');}
     async function saveMember(){const member=selectedMember();await mutate(`/api/organizations/${organizationId}/access-control/members/${encodeURIComponent(member.accountId)}`,'PUT',{...member.accessControl,expectedRevision:state.organizationRevision},'memberStatus',()=>{selectMember(selectedMemberId);});}
     function renderAudit(){const rows=document.getElementById('auditRows');if(!rows)return;rows.innerHTML=state.auditEvents.length?state.auditEvents.map((event)=>`<div class="audit-row"><span class="audit-meta">${escapeHtml(new Date(event.createdAt).toLocaleString())}</span><strong>${escapeHtml(event.summary)}</strong><span class="audit-meta">${escapeHtml(event.actorEmail)} · r${escapeHtml(event.revision)}</span></div>`).join(''):'<div class="audit-row"><span class="audit-meta">No access-control changes recorded yet.</span></div>';}
-    async function mutate(url,method,body,statusId,after){const status=document.getElementById(statusId);status.className='status';status.textContent='Saving…';const response=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const data=await response.json().catch(()=>({}));if(!response.ok){status.className='status error';status.textContent=data.error||'The change could not be saved.';return;}state=data;normalizeState();document.getElementById('organizationRevision').textContent=state.organizationRevision;status.textContent='Saved. New OIDC claims will use this policy.';renderRoleList();renderMemberList();renderAudit();after?.();}
+    async function mutate(url,method,body,statusId,after){const status=document.getElementById(statusId);status.className='status';status.textContent='Saving…';const response=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const data=await response.json().catch(()=>({}));if(!response.ok){status.className='status error';status.textContent=data.error||'The change could not be saved.';return false;}state=data;normalizeState();document.getElementById('organizationRevision').textContent=state.organizationRevision;status.textContent='Saved. New OIDC claims will use this policy.';renderRoleList();renderMemberList();renderAudit();renderAppAccess();after?.();return true;}
+    // App access: one tick per role and app, kept as an override of that role.
+    const hiddenAppRoles = new Set(['organization_owner','organization_admin','payroll_finance','payroll_administrator']);
+    let appChanges = new Map();
+    const appKey = (roleKey, app) => `${roleKey}|${app.appId}|${app.permission}`;
+    const appRoles = () => combinedRoles().filter((role) => !hiddenAppRoles.has(role.key) && overrideFor(role.key)?.isActive !== false);
+    const opensByDefault = (roleKey, app) => { const base = globalRole(roleKey); return hasToken(base?.grants,app.appId,app.permission) && !hasToken(base?.denies,app.appId,app.permission); };
+    function opensNow(roleKey, app) { const override = overrideFor(roleKey); if (hasToken(override?.denies,app.appId,app.permission)) return false; return hasToken(override?.grants,app.appId,app.permission) || opensByDefault(roleKey,app); }
+    function renderAppAccess() {
+      const roles = appRoles();
+      document.getElementById('appAccessHead').innerHTML = `<tr><th scope="col">App</th>${roles.map((role)=>`<th scope="col">${escapeHtml(overrideFor(role.key)?.name||role.name)}</th>`).join('')}</tr>`;
+      document.getElementById('appAccessRows').innerHTML = openableApps.map((app)=>`<tr><td><span class="permission-name">${escapeHtml(app.name)}</span></td>${roles.map((role)=>{ const key=appKey(role.key,app); const checked=appChanges.has(key)?appChanges.get(key):opensNow(role.key,app); return `<td><input type="checkbox" data-role="${escapeHtml(role.key)}" data-app="${openableApps.indexOf(app)}" aria-label="${escapeHtml(`${overrideFor(role.key)?.name||role.name} opens ${app.name}`)}" ${checked?'checked':''} ${canEdit?'':'disabled'}></td>`; }).join('')}</tr>`).join('');
+      const save = document.getElementById('saveAppAccess'); if (save) save.disabled = appChanges.size === 0;
+    }
+    document.getElementById('appAccessRows').addEventListener('change', (event) => {
+      const box = event.target; const app = openableApps[Number(box.dataset.app)]; if (!app) return;
+      const key = appKey(box.dataset.role, app);
+      if (box.checked === opensNow(box.dataset.role, app)) appChanges.delete(key); else appChanges.set(key, box.checked);
+      document.getElementById('saveAppAccess').disabled = appChanges.size === 0;
+      const status = document.getElementById('appsStatus'); status.className = 'status'; status.textContent = appChanges.size ? `${appChanges.size} unsaved ${appChanges.size === 1 ? 'change' : 'changes'}` : '';
+    });
+    async function saveAppAccess() {
+      const button = document.getElementById('saveAppAccess'); button.disabled = true;
+      const status = document.getElementById('appsStatus'); status.className = 'status'; status.textContent = 'Saving…';
+      for (const roleKey of [...new Set([...appChanges.keys()].map((key) => key.split('|')[0]))]) {
+        const base = globalRole(roleKey); const current = overrideFor(roleKey);
+        const next = current ? structuredClone(current) : { roleKey, name: base?.name || roleKey, description: base?.description || '', grants: [], denies: [], isActive: true };
+        openableApps.forEach((app) => { const key = appKey(roleKey, app); if (!appChanges.has(key)) return; const open = appChanges.get(key); setRowState(next, app.appId, app.permission, open === opensByDefault(roleKey, app) ? 'inherit' : (open ? 'allow' : 'deny')); });
+        const saved = await mutate(`/api/organizations/${organizationId}/access-control/roles/${encodeURIComponent(roleKey)}`,'PUT',{...next,expectedRevision:state.organizationRevision},'appsStatus');
+        if (!saved) { renderAppAccess(); return; }
+        [...appChanges.keys()].filter((key) => key.split('|')[0] === roleKey).forEach((key) => appChanges.delete(key));
+      }
+      renderAppAccess(); if (selectedRoleKey) selectRole(selectedRoleKey); if (selectedMemberId && state.canViewMemberAccess) selectMember(selectedMemberId);
+      status.textContent = 'Saved. People see the change the next time they open or refresh an app.';
+    }
+    renderAppAccess();
     fillProducts();renderRoleList();renderMemberList();renderAudit();if(selectedRoleKey)selectRole(selectedRoleKey);if(selectedMemberId)selectMember(selectedMemberId);
   </script>
 </body>

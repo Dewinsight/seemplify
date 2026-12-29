@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;650;700&family=Instrument+Serif:ital@0;1&family=DM+Mono:wght@400;500&display=swap');
+@import url('/css/design-system/suite.css');
 
 :root {
   --auth-canvas: #111014;
@@ -18,8 +18,8 @@
   --auth-success: #72d6a5;
   --auth-success-soft: rgba(52, 211, 153, 0.1);
   --auth-shadow: none;
-  --auth-font: 'Instrument Sans', 'IBM Plex Sans', system-ui, sans-serif;
-  --auth-editorial: 'Instrument Serif', Georgia, serif;
+  --auth-font: var(--suite-font);
+  --auth-editorial: var(--suite-font);
 }
 
 [data-theme='light'] {
@@ -74,7 +74,7 @@ body::before {
   height: auto;
   z-index: 0;
   pointer-events: none;
-  background: radial-gradient(circle, color-mix(in srgb, var(--auth-ink) 12%, transparent) 0.7px, transparent 0.8px);
+  background: none;
   background-size: 4px 4px;
   filter: none;
   mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.78) 62%, transparent 100%);
@@ -88,7 +88,7 @@ body::before {
 [data-theme='light'] body::before {
   display: block;
   height: auto;
-  background: radial-gradient(circle, color-mix(in srgb, var(--auth-ink) 12%, transparent) 0.7px, transparent 0.8px);
+  background: none;
   background-size: 4px 4px;
   filter: none;
   opacity: 0.24;
@@ -764,7 +764,7 @@ body:has(#forgotForm) .logo-icon {
   height: 42px !important;
   margin: 0 0 24px !important;
   border-radius: 0 !important;
-  background: transparent url('https://seemplifyai.com/images/seemplifylogo.png') left center / contain no-repeat !important;
+  background: transparent url('/images/seemplifylogo.png') left center / contain no-repeat !important;
   box-shadow: none !important;
   color: transparent !important;
   font-size: 0 !important;
@@ -1079,3 +1079,8 @@ a:focus-visible {
     animation-iteration-count: 1 !important;
   }
 }
+
+/* The Seemplify logo has dark letters, so dark pages use its light version. */
+[data-theme='dark'] img[src*='seemplifylogo'] { content: url('/images/seemplifylogo-dark.svg'); }
+[data-theme='dark'] body.auth-standalone .logo-icon,
+[data-theme='dark'] body:has(#forgotForm) .logo-icon { background-image: url('/images/seemplifylogo-dark.svg') !important; }

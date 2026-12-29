@@ -5,7 +5,7 @@
 .avatar-owner-preview img,
 .avatar-owner-preview span { width: 144px; height: 144px; border-radius: 32px; border: 1px solid var(--border); box-shadow: 0 18px 50px rgba(0,0,0,.22); }
 .avatar-owner-preview img { display: block; object-fit: cover; background: var(--input-bg); }
-.avatar-owner-preview span { display: grid; place-items: center; background: linear-gradient(135deg,var(--brand),var(--brand-2)); color: #fff; font-size: 54px; font-weight: 800; }
+.avatar-owner-preview span { display: grid; place-items: center; background: var(--brand); color: #fff; font-size: 54px; font-weight: 800; }
 .avatar-owner-copy h2 { margin: 10px 0 8px; font-size: clamp(22px,4vw,30px); }
 .avatar-owner-copy p { max-width: 650px; margin: 0; color: var(--muted); line-height: 1.65; }
 .ownership-badge { display: inline-flex; align-items: center; padding: 6px 10px; border: 1px solid color-mix(in srgb,var(--brand) 45%,var(--border)); border-radius: 999px; background: color-mix(in srgb,var(--brand) 12%,transparent); color: var(--brand); font-size: 12px; font-weight: 750; }

@@ -7,7 +7,7 @@ const routeSource = fs.readFileSync(new URL('../src/routes/internalMemberships.j
 test('a new membership operation is not rejected as an idempotency conflict', () => {
   assert.match(
     routeSource,
-    /if \(record && \(record\.requestHash !== hash \|\| record\.operation !== operation\)\)/
+    /if \(record && !corrected && \(record\.requestHash !== hash \|\| record\.operation !== operation\)\)/
   )
   assert.doesNotMatch(routeSource, /if \(record\?\.requestHash !== hash/)
 })
