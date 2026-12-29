@@ -21,3 +21,9 @@
 - Before completion, fetch all refs and confirm every relevant recent task branch has zero commits ahead of `main`; merge relevant work before pushing.
 - A legacy `master` ref may only be fast-forwarded to `main`. Never develop on it, deploy from it, merge it back into `main`, or force-push it.
 - Production workflows must deploy the exact tested `main` commit and verify the live revision plus OIDC/authenticated browser smoke.
+
+## Interface design
+
+- Follow `DESIGN.md` for every interface change. Use its tokens and shared components.
+- Edit shared UI in `design-system/`, then run `npm run design:sync`. Never edit a copy.
+- Run `npm run design:check` before finishing any interface change.

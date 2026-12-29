@@ -9,8 +9,8 @@ Effective access is resolved in this order:
 1. The IdP platform policy defines the permission catalogue and reusable global roles.
 2. The organization may add grants or denies to a global role, or create an organization-only role.
 3. Additional roles and direct grants or denies may be assigned to an organization member.
-4. Product assignment (`appAccess`) removes products the member cannot enter.
-5. A deny from any applicable organization role or member exception wins over every grant.
+4. Each product must be open to the person (see Schema v10). A product that is not open keeps none of its permissions.
+5. A deny from any applicable organization role or member exception wins over every grant. For opening a product only, an exception set on the person is decided before their roles.
 
 The canonical organization owner always retains `identity:access.manage`, `identity:roles.assign`, `identity:organization.delete`, and `identity:owner.transfer` so a bad override cannot permanently lock the organization. Organization administrators cannot grant permissions marked `delegable: false`; permissions whose scope is `platform` are non-delegable by default and are excluded from built-in organization roles.
 
@@ -49,7 +49,7 @@ The current organization and every organization entry include:
 
 The UserInfo root also exposes current-organization aliases: `authorization`, `roles`, `product_permissions`, `platform_roles`, and `platform_permissions`.
 
-An app key with an empty array is an authoritative deny. A missing app key means the product was not assigned. During migration only, the absence of the entire versioned authorization object may use a legacy role fallback.
+An app key with an empty array is an authoritative deny. From schema v10 every product key is always present, so a product that is not open to the person is an empty array. Older tokens may omit the key, which also means not assigned. During migration only, the absence of the entire versioned authorization object may use a legacy role fallback.
 
 ## Product adapter rule
 
@@ -69,6 +69,75 @@ Workspace projects only the `messaging`, `community`, and `automation-hub` matri
 Experience Management stores the signed `experience-management` matrix against each mirrored space membership in SQLite and PostgreSQL runtime schema 34. Its API applies the matrix before journey capability and space-role checks, while the shell uses the same effective list for navigation and the Space settings denied state.
 
 Attendance, Performance, Payroll, Leave, Recruiter, Approver, Seemplify Learning, and Frappe LMS consume only their assigned product matrix. Frappe LMS retains a coarse role projection for framework compatibility, but that projection is derived from the IdP matrix and is not an independent authorization source.
+
+## Schema v10: opening an app is a permission
+
+Every product except Identity has an `app.open` permission, called "Open", as the first permission in its matrix. Administrators switch it for a role or for one person, like any other permission. Recruiter has two: `app.open` for jobs, candidates and interviews, and `people_transitions.open` for People Transitions. Hiring requests belong to neither, so a manager can request a hire without opening Recruiter.
+
+Whether a product opens for a person is decided in this order. The first one that applies wins:
+
+1. "Open" denied to the person.
+2. "Open" granted to the person.
+3. Apps picked by hand for the person (`appAccess.mode` is `selected`).
+4. "Open" denied to one of their roles in the organization.
+5. "Open" granted by one of their roles.
+6. A permission inside the product given on purpose, through a custom role, an organization override or the person.
+
+A product opens only if the person also holds at least one permission inside it.
+
+A role can keep permissions in a product it does not open. Employees keep recruiting permissions this way, so opening Recruiter for one employee is enough. These count only when the product is opened for that person, or an administrator opens it for a role that holds nothing inside it. They never count because another role opens the product, so an employee who is also an interviewer sees only their own interviews.
+
+The signed `appAccess` claim is the result of these rules, so products that already honour it need no change. Identity also refuses to sign a person in to a Seemplify product that none of their organizations opens for them, and shows a page that says who to ask.
+
+Default access:
+
+| Role | Opens |
+| --- | --- |
+| Employee | Everyday apps for their own records, and People Transitions for their own tasks and documents. Not Recruiter or Experience Management |
+| Managers and team leads | As employee, plus their team's records and hiring requests |
+| Interviewer | As employee, plus Recruiter for the interviews assigned to them |
+| Recruiter | As employee, plus all of Recruiter |
+| HR manager, administrator, owner | As before |
+
+v10 also removes organization-wide permissions that ordinary members held by default in Payroll, Approver, Seemplify Learning, Frappe LMS, Openwebui and Outline. Managers keep the team-scoped ones. Custom roles, organization overrides, member grants and denies are unchanged.
+
+### Where to change it
+
+`/organizations/:organizationId/access-control` opens on **App access**: a grid of roles and apps with a tick for each. For one person, use the member's exceptions on the same page.
+
+### Rollout
+
+1. Back up the global policy as described for v7.
+2. Run the read-only report and settle each person it lists, by role or by a personal "Open":
+   `IDP_MONGODB_URI=... node Identityprovider/scripts/report-app-access-changes.mjs --since-days 90`
+   It lists people who opened an app in that period and would no longer be able to. It stops with an error if it finds no launch history.
+3. Deploy Identity first, then Recruiter and Performance. Performance refuses sessions older than v10 and refreshes them, so it must not be deployed before Identity. Deploy Payroll and Approver at the same time as these; they now act on access changes.
+4. The migration runs once, as for v7. It sends `organization.access_control.updated` (see the next section).
+5. Check in a browser as an employee, a manager, an interviewer and an HR manager.
+
+A code rollback does not restore removed grants. Use the backup from step 1 to restore them.
+
+### When a change takes effect
+
+The home page and new sign-ins follow a change at once. For people already inside a product:
+
+| Product | What happens |
+| --- | --- |
+| Recruiter, Leave, Payroll, Approver | The affected sessions end. The next page asks Identity again |
+| Performance | The next request reads current permissions; the person stays signed in |
+| Time & Attendance | Reads current permissions on every request |
+| Experience Management | Not told about changes. Someone already signed in keeps access until that session ends, 24 hours by default (`SESSION_HOURS`) |
+| Learning, Workspace, Outline, Openwebui | Follow their own refresh; not covered by v10 |
+
+## Schema v8: Time & Attendance member restrictions
+
+v8 keeps Time & Attendance management out of the member-based built-in roles: `management.view`, `team.view`, `timesheets.approve`, `corrections.review`, `reports.view`, `policy.view`, `policy.manage` and `access.manage`.
+
+- `employee`, `recruiter` and `interviewer` keep `employee.view` and `corrections.request`.
+- `line_manager`, `team_lead` and `department_head` also keep the review permissions they already held: `management.view`, `team.view`, `timesheets.approve` and `corrections.review`. They lose `reports.view` and `policy.view`; the Time server already allowed only HR to read those.
+- HR managers, admins, owners, custom roles, organization overrides, member grants and denies are unchanged.
+
+The migration runs once, like v7: it raises the revision, invalidates cached claims, sends `organization.access_control.updated`, and writes a `schema.migrated` audit event with `metadata.timeMemberRestrictions`. Time & Attendance reads claims on every request, so no Time session needs clearing. Before rollout, back up the global policy as described for v7, and give anyone who needs organization-wide attendance reports the HR role or a deliberate grant.
 
 ## Schema v7: Leave member restrictions (rollout runbook)
 

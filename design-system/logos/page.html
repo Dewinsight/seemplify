@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seemplify marks and loader</title>
+<link rel="stylesheet" href="suite/suite.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--suite-canvas);color:var(--suite-ink);font:16px/1.5 var(--suite-font)}
+main{max-width:1120px;margin:auto;padding:48px 24px 96px}
+header{display:flex;flex-wrap:wrap;gap:20px;align-items:end;justify-content:space-between}
+h1{margin:0;font-size:36px;font-weight:600;letter-spacing:-.02em;line-height:1.1}
+h2{margin:72px 0 6px;font-size:24px;font-weight:600;letter-spacing:-.015em}
+h3{margin:14px 0 2px;font-size:16px;font-weight:600}
+p{margin:0;color:var(--suite-muted);max-width:62ch}
+ul{list-style:none;margin:24px 0 0;padding:0}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+.mark,.busy{display:block;overflow:visible;fill:currentColor;flex:none}
+.stage{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;margin-top:24px;border:1px solid var(--suite-line);border-radius:12px;overflow:hidden;background:var(--suite-line)}
+.stage>div{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;min-height:230px;padding:24px;background:var(--suite-surface);text-align:center}
+.stage small{color:var(--suite-muted);font-size:14px}
+.row{display:flex;align-items:center;gap:20px}
+.purple{color:#7048e8}
+html:is(.dark) .purple{color:#a08cff}
+.family{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:36px 28px}
+.family p{font-size:14px;min-height:42px}
+.sizes{display:flex;align-items:center;gap:14px;margin-top:12px}
+.words{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:24px}
+.words>div{border:1px solid var(--suite-line);border-radius:12px;background:var(--suite-surface);padding:20px}
+.words .show{display:flex;align-items:center;justify-content:center;height:130px;color:var(--suite-ink)}
+.words .plate{background:#fff;border-radius:8px}
+.words img{width:88%;height:auto}
+.lock{display:flex;align-items:center;gap:10px;font-size:38px;font-weight:600;letter-spacing:-.035em}
+.knock{display:inline-flex;align-items:baseline;font-size:44px;font-weight:600;letter-spacing:-.035em}
+.knock b{position:relative;font-weight:600;color:var(--suite-surface);padding:0 .1em 0 .11em;margin:0 .05em 0 .04em;isolation:isolate}
+.knock b svg{position:absolute;z-index:-1;left:-3%;top:16%;width:106%;height:76%;color:#7048e8}
+html.dark .knock b svg{color:#a08cff}
+.portal{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 16px;border:1px solid var(--suite-line);border-radius:12px;background:var(--suite-surface);padding:14px}
+.portal li{display:flex;align-items:center;gap:12px;padding:9px;font-weight:500}
+[data-id]{color:color-mix(in oklab,var(--c),#fff var(--lift,0%))}
+html.dark{--lift:42%}
+/*OWN*/
+/*NOW*/
+.body,.turn,.back,.look,.cut{transform-origin:24px 24px}
+.turn{animation:turn 2.6s linear infinite}.back{animation:turn 3.8s linear infinite reverse}
+.look{animation:look 3.6s cubic-bezier(.22,1,.36,1) infinite}
+[data-working] .body{animation:turn 5s linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}
+@keyframes look{0%,18%{transform:none}26%,46%{transform:translateX(4px)}54%,74%{transform:translateX(-4px)}82%,88%{transform:none}91%{transform:scaleY(.1)}94%,100%{transform:none}}
+@media(max-width:760px){.stage,.words{grid-template-columns:1fr}.stage>div{min-height:170px}h2{margin-top:52px}}
+@media(prefers-reduced-motion:reduce){.turn,.back,.look,[data-working] .body{animation:none}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>Marks and loader</h1><p>The Seemplify logo, a mark for each app, and the loader.</p></div>
+  <div class="controls">
+    <button class="suite-button suite-button--secondary" id="theme" aria-pressed="false">Dark background</button>
+    <button class="suite-button suite-button--secondary" id="colours" aria-pressed="false">Use today’s app colours</button>
+  </div>
+</header>
+
+<h2>The loader</h2>
+<p>This is already in every app. It takes the colour of the text around it, and drops the eyes when it is small.</p>
+<div class="stage">
+  <div><span class="purple">{{loader 96}}</span><small>Whole page</small></div>
+  <div><button class="suite-button" type="button">{{loader 16 plain}} Saving pay template</button><small>Inside a button</small></div>
+  <div><span class="row purple">{{loader 48}}{{loader 32}}{{loader 24}}{{loader 16 plain}}</span><small>48, 32, 24 and 16 pixels</small></div>
+</div>
+
+<h2>The Seemplify logo</h2>
+<p>The two linked e’s are the best idea in today’s logo. The new mark keeps it: two e’s become two eyes.</p>
+<div class="words">
+  <div><div class="show plate"><img src="logos/current.png" alt="Current Seemplify logo"></div><h3>Today</h3><p>Uses a gradient, and has no symbol that works at icon size.</p></div>
+  <div><div class="show"><span class="lock">{{mark seemplify 50}}seemplify</span></div><h3>A. Mark beside the name</h3><p>Recommended. The mark also stands alone as an app icon.</p></div>
+  <div><div class="show"><span class="knock">s<b><svg viewBox="0 0 48 34" preserveAspectRatio="none" fill="currentColor"><path d="M24 1C38 0 47 6 47 17S38 34 24 33 1 28 1 17 10 2 24 1Z"/></svg>ee</b>mplify</span></div><h3>B. The e’s inside the shape</h3><p>More playful and harder to read when small.</p></div>
+</div>
+
+<h2>One mark for each app</h2>
+<p>Every mark is a soft shape with a simple cut-out, most of them made from the same two eyes. Always show the app’s name beside its mark.</p>
+<div class="controls" style="margin-top:16px"><button class="suite-button suite-button--secondary" id="work" aria-pressed="false">Show them working</button></div>
+<ul class="family">
+{{family}}
+</ul>
+
+<h2>Together in the app list</h2>
+<p>The real test: can you pick one out quickly?</p>
+<ul class="portal">{{portal}}</ul>
+</main>
+<script>
+const toggle=(id,fn)=>{const b=document.getElementById(id);b.addEventListener('click',()=>{const on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);fn(on,b)})};
+toggle('theme',(on,b)=>{document.documentElement.classList.toggle('dark',on);b.textContent=on?'Light background':'Dark background'});
+toggle('colours',(on,b)=>{on?document.body.dataset.colours='now':delete document.body.dataset.colours;b.textContent=on?'Use one colour each':'Use today’s app colours'});
+toggle('work',(on,b)=>{const f=document.querySelector('.family');on?f.dataset.working='':delete f.dataset.working;b.textContent=on?'Hold still':'Show them working'});
+</script>
+</body>
+</html>
