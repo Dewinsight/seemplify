@@ -30,6 +30,15 @@ function stableSubject(data = {}) {
   return String(data.subject || data.userId || '').trim();
 }
 
+// Who an access change in Identity can affect here. An event that does not say
+// is treated as everyone in the organization.
+function planAccessChange(data = {}) {
+  const appIds = Array.isArray(data.appIds) ? data.appIds.map(String) : null;
+  if (appIds && !appIds.some((appId) => appId === 'payroll-management' || appId === 'identity')) return { target: 'none' };
+  const subject = String(data.subject || '').trim();
+  return data.scope === 'member' && subject ? { target: 'member', subject } : { target: 'organization' };
+}
+
 router.post('/idp', verifyIdpSignature, async (req, res) => {
   let receiptClaim;
   const { event, data: payloadData = {}, timestamp } = req.body;
@@ -95,6 +104,15 @@ router.post('/idp', verifyIdpSignature, async (req, res) => {
         await sessionStore.invalidateUserSessions(userId);
         break;
 
+      case 'organization.access_control.updated': {
+        // Sessions keep the permissions they started with. End the ones this
+        // change can affect; signing in again brings the current ones.
+        const plan = planAccessChange(payloadData);
+        if (plan.target === 'member') await sessionStore.invalidateUserSessions(plan.subject);
+        else if (plan.target === 'organization') await sessionStore.invalidateOrganizationSessions(data.organizationId);
+        break;
+      }
+
       case 'user.session.invalidate':
         await sessionStore.invalidateUserSessions(userId);
         break;
@@ -118,3 +136,4 @@ router.post('/idp', verifyIdpSignature, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.planAccessChange = planAccessChange;

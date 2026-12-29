@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { AlertTriangle, ArrowLeft, ChevronDown, FileUp, Loader2, RefreshCw, Save, UserMinus } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ChevronDown, FileUp, RefreshCw, Save, UserMinus } from '@/components/SeemplifyIcons';
 
 import ConfirmDialog from '@/components/payTemplates/ConfirmDialog';
 import { fieldClass } from '@/components/payTemplates/draft';
@@ -16,6 +16,7 @@ import {
   getPaySetupEmployee, OpeningYtdDraft, PaySetupEmployee, savePaySetupEmployee, STATE_LABELS, STATE_TONES,
   toPaySetupError, unassignPaySetupEmployee,
 } from '@/lib/paySetup';
+import { BusyMark } from '@/components/BusyMark';
 
 const LEAVE_WARNING = 'You have unsaved changes to this employee’s pay setup. Leave without saving?';
 const EMPTY_OPENING: OpeningYtdDraft = { taxYear: '', periods: '', taxable: '', tax: '' };
@@ -240,7 +241,7 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
               aria-disabled={saving}
               className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-amber-500 px-5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 aria-disabled:cursor-progress aria-disabled:opacity-80"
             >
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
+              {saving ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
               Save pay setup
             </button>
           </div>
@@ -326,7 +327,7 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
               {!form.templateId ? (
                 <p className="text-sm text-zinc-400">Choose a pay template first.</p>
               ) : loadingTemplate || !template ? (
-                <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading the template’s inputs</p>
+                <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><BusyMark className="h-4 w-4" aria-hidden="true" /> Loading the template’s inputs</p>
               ) : (
                 <PayInputFields inputs={employeeInputs} values={form.values} errors={inputErrors} currency={currency} onChange={setValue} />
               )}
@@ -448,7 +449,7 @@ export default function EmployeePaySetupPage() {
           </div>
         ) : !data ? (
           <div className="flex min-h-64 items-center justify-center" role="status">
-            <Loader2 className="h-6 w-6 animate-spin text-amber-400" aria-hidden="true" />
+            <BusyMark className="h-6 w-6 text-amber-400" aria-hidden="true" />
             <span className="sr-only">Loading pay setup</span>
           </div>
         ) : (

@@ -457,13 +457,13 @@ describe('typical legacy organisation (finalized February run)', () => {
     expect(await PaySetupChange.countDocuments({ organizationId: ORG_T, source: 'legacy_migration' })).toBe(3);
   });
 
-  test('only the owner runs steps; HR and admin see counts but no pay amounts; finance reads nothing', async () => {
+  test('only the owner runs steps; HR sees counts but no pay amounts; a system administrator and finance read nothing', async () => {
     await seedOrg(ORG_T);
     await step('apply');
     await step('reconcile');
     const owner = await status('ownerT');
     expect(owner.body.migration.reconciliation.results).toHaveLength(3);
-    for (const user of ['hrT', 'adminT']) {
+    for (const user of ['hrT']) {
       const read = await status(user);
       expect(read.status).toBe(200);
       expect(read.body.actor.canManage).toBe(false);
@@ -478,10 +478,13 @@ describe('typical legacy organisation (finalized February run)', () => {
       }
       expect((await switchNow(user, 0)).body.code).toBe('ORGANIZATION_OWNER_REQUIRED');
     }
-    const finance = await status('finT');
-    expect(finance.status).toBe(403);
+    for (const user of ['adminT', 'finT']) {
+      const refused = await status(user);
+      expect(refused.status).toBe(403);
+      expect(refused.text).not.toContain('syn-mig');
+      for (const name of ['dry-run', 'apply', 'reconcile', 'abort']) expect((await step(name, user)).status).toBe(403);
+    }
     expect((await step('apply', 'finT')).status).toBe(403);
-    expect(finance.text).not.toContain('syn-mig');
   });
 
   test('steps are scoped to the caller\'s organisation', async () => {
@@ -850,12 +853,11 @@ describe('delta review of 95c3c831: what counts as a salary-profile change', () 
 
     const applied = (await step('apply')).body.result;
     expect(applied).toMatchObject({ refreshed: 0, acceptedCount: 1, accepted: [expect.objectContaining({ userId: 'syn-mig-01', notes: [expect.stringContaining('Pension opt-out')] })] });
-    // S-C: HR and admin see the count only, no names or notes.
-    for (const user of ['hrT', 'adminT']) {
-      const lastApply = (await status(user)).body.migration.lastApply;
-      expect(lastApply).toMatchObject({ acceptedCount: 1, accepted: [], detailHidden: true });
-      expect(JSON.stringify(lastApply)).not.toMatch(/Pension|syn-mig-01/);
-    }
+    // S-C: HR sees the count only, no names or notes. A system administrator sees nothing.
+    const { lastApply } = (await status('hrT')).body.migration;
+    expect(lastApply).toMatchObject({ acceptedCount: 1, accepted: [], detailHidden: true });
+    expect(JSON.stringify(lastApply)).not.toMatch(/Pension|syn-mig-01/);
+    expect((await status('adminT')).status).toBe(403);
     expect((await status('ownerT')).body.migration.lastApply.accepted).toHaveLength(1);
     expect((await step('reconcile')).body.reconciliation.ok).toBe(true);
     expect((await switchNow()).status).toBe(200);

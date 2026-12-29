@@ -25,7 +25,6 @@ const FIXTURE_A: Record<string, string> = {
 async function signIn(page: Page) {
   await page.addInitScript(() => {
     localStorage.setItem('accessToken', 'synthetic-e2e-hr');
-    localStorage.setItem('payroll:viewMode', 'admin');
   });
   // The first-visit page guide drawer: close it whenever it shows.
   const done = page.getByRole('button', { name: 'Done', exact: true });

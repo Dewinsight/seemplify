@@ -1,6 +1,6 @@
 'use client';
 
-import { EyeOff } from 'lucide-react';
+import { EyeOff } from '@/components/SeemplifyIcons';
 
 import { fieldClass } from '@/components/payTemplates/draft';
 import type { FieldError, InputDef } from '@/lib/payTemplates';

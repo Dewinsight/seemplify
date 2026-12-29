@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import api, { handleAuthCallback as extractToken, isAuthenticated as checkToken } from '@/lib/api';
 import { resolvePayrollBackendOrigin } from '@/lib/runtimeConfig';
+import { canManagePayroll } from '@/lib/payrollAccess';
 import {
   isInvalidatedByCentralLogout,
   watchForCentralLogout,
@@ -16,6 +17,7 @@ export interface Organization {
   id: string;
   name: string;
   role: OrganizationRole;
+  authorization?: { roleKeys?: string[]; permissionsByApp?: Record<string, string[]> };
   isActive?: boolean;
   isCurrent?: boolean;
 }
@@ -49,7 +51,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   
   // Role helpers - based on IdP organization roles
-  isHRAdmin: boolean;        // owner, admin, hr_manager
+  isHRAdmin: boolean;        // runs payroll (owner, HR manager, payroll administrator)
   isRecruiter: boolean;      // recruiter role
   isManager: boolean;        // line_manager in any team
   isTeamLead: boolean;       // team_lead in any team
@@ -64,11 +66,10 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-// Determine if user has HR Admin privileges based on org role
+// Runs payroll and sees everyone's pay (see lib/payrollAccess.ts)
 function checkIsHRAdmin(user: User | null, currentOrg: Organization | null): boolean {
   if (!user || !currentOrg) return false;
-  // HR Admin = owner, admin, or hr_manager role in the organization
-  return ['owner', 'admin', 'hr_manager'].includes(currentOrg.role);
+  return canManagePayroll(currentOrg);
 }
 
 // Determine if user is a recruiter

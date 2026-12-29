@@ -4,12 +4,13 @@ import { FormEvent, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import useSWR from 'swr';
-import { AlertTriangle, ArrowRight, Calculator, FileStack, History, Loader2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Calculator, FileStack, History } from '@/components/SeemplifyIcons';
 
 import { fieldClass } from '@/components/payTemplates/draft';
 import { listPayTemplates, PayTemplateSummary } from '@/lib/payTemplates';
 import { createPayRun, MONTHS, toPayRunError } from '@/lib/payRuns';
 import { useUserContext } from '@/lib/hooks';
+import { BusyMark } from '@/components/BusyMark';
 
 /**
  * Run payroll (SS-16 phase 4, spec 10 item 3): choose the month and the pay
@@ -146,7 +147,7 @@ export default function RunPayrollPage() {
           <p id="templates-hint" className="mt-1 text-sm text-zinc-400">Everyone assigned to a chosen template is in the run. Templates in one run must pay in the same currency.</p>
           <div className="mt-4" aria-busy={isLoading}>
             {isLoading ? (
-              <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading pay templates</p>
+              <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><BusyMark className="h-4 w-4" aria-hidden="true" /> Loading pay templates</p>
             ) : loadError ? (
               <p role="alert" className="text-sm text-red-300">{toPayRunError(loadError, 'Pay templates could not be loaded.').message}</p>
             ) : active.length === 0 ? (
@@ -184,7 +185,7 @@ export default function RunPayrollPage() {
             aria-disabled={busy}
             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-amber-500 px-5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 aria-disabled:cursor-progress aria-disabled:opacity-80"
           >
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Calculator className="h-4 w-4" aria-hidden="true" />}
+            {busy ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <Calculator className="h-4 w-4" aria-hidden="true" />}
             Create {MONTHS[month - 1]} {year} run
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </button>

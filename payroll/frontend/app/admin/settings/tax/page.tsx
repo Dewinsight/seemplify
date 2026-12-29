@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, LockKeyhole, Plus, RefreshCw, Save, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ExternalLink, LockKeyhole, Plus, RefreshCw, Save, ShieldCheck } from '@/components/SeemplifyIcons';
 
 import {
   TaxFieldDefinition,
@@ -23,6 +23,7 @@ import {
   statutoryRuleDefaults,
   statutoryStrategyOptions,
 } from '@/components/tax/StructuredRuleEditor';
+import { BusyMark } from '@/components/BusyMark';
 
 type Draft = {
   label: string;
@@ -290,7 +291,7 @@ export default function TaxSettingsPage() {
     !payrollReadyJurisdictions.some((ready) => ready._id === jurisdiction._id)
   ));
 
-  if (loading) return <div className="min-h-[60vh] flex items-center justify-center text-zinc-400"><Loader2 className="w-5 h-5 animate-spin mr-2" />Loading tax jurisdictions...</div>;
+  if (loading) return <div className="min-h-[60vh] flex items-center justify-center text-zinc-400"><BusyMark className="w-5 h-5 mr-2" />Loading tax jurisdictions...</div>;
 
   return (
     <div className="space-y-6">

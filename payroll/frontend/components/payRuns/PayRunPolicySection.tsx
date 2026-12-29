@@ -2,12 +2,13 @@
 
 import { FormEvent, useState } from 'react';
 import useSWR from 'swr';
-import { Loader2, Plus, Save, Trash2 } from 'lucide-react';
+import { Plus, Save, Trash2 } from '@/components/SeemplifyIcons';
 
 import { fieldClass } from '@/components/payTemplates/draft';
 import {
   ApprovalLevel, ApprovalPolicyResponse, getApprovalPolicy, LevelRole, saveApprovalPolicy, toPayRunError,
 } from '@/lib/payRuns';
+import { BusyMark } from '@/components/BusyMark';
 
 /**
  * Who approves pay template runs (SS-16 phase 4, spec 8). Two presets, or
@@ -37,7 +38,7 @@ export default function PayRunPolicySection() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
-  if (isLoading) return <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading approval settings</p>;
+  if (isLoading) return <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><BusyMark className="h-4 w-4" aria-hidden="true" /> Loading approval settings</p>;
   if (error || !data) return <p role="alert" className="text-sm text-red-300">{toPayRunError(error, 'Approval settings could not be loaded.').message}</p>;
 
   const { policy, presets, canEdit } = data;
@@ -172,7 +173,7 @@ export default function PayRunPolicySection() {
               Separation of duties (the submitter cannot approve; nobody approves two levels)
             </label>
             <button type="submit" aria-disabled={!dirty || saving} className="ml-auto inline-flex min-h-11 items-center gap-2 rounded-lg bg-amber-500 px-5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 aria-disabled:cursor-not-allowed aria-disabled:opacity-60">
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />} Save approval settings
+              {saving ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />} Save approval settings
             </button>
           </div>
         ) : null}

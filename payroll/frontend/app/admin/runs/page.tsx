@@ -6,17 +6,17 @@ import api, { isAuthenticated } from '@/lib/api';
 import { formatPayrollMoney } from '@/lib/payrollMoney';
 import Link from 'next/link';
 import {
-    ArrowLeft,
-    Loader2,
-    CheckCircle,
-    Clock,
-    AlertCircle,
-    ChevronRight,
-    DollarSign,
-    Users
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+  ArrowLeft,
+  CheckCircle,
+  Clock,
+  AlertCircle,
+  ChevronRight,
+  DollarSign,
+  Users,
+} from '@/components/SeemplifyIcons';
+import type { SeemplifyIcon } from '@/components/SeemplifyIcons';
 import PayRunList from '@/components/payRuns/PayRunList';
+import { BusyMark } from '@/components/BusyMark';
 
 interface PayrollRun {
     _id: string;
@@ -53,9 +53,9 @@ interface PayrollRun {
     };
 }
 
-const statusConfig: Record<string, { icon: LucideIcon; color: string; bg: string }> = {
+const statusConfig: Record<string, { icon: SeemplifyIcon; color: string; bg: string }> = {
     draft: { icon: Clock, color: 'text-zinc-400', bg: 'bg-zinc-500/10' },
-    calculating: { icon: Loader2, color: 'text-amber-400', bg: 'bg-amber-500/10' },
+    calculating: { icon: BusyMark, color: 'text-amber-400', bg: 'bg-amber-500/10' },
     calculated: { icon: CheckCircle, color: 'text-blue-400', bg: 'bg-blue-500/10' },
     pending_review: { icon: AlertCircle, color: 'text-orange-400', bg: 'bg-orange-500/10' },
     pending_approval: { icon: Clock, color: 'text-purple-400', bg: 'bg-purple-500/10' },
@@ -119,7 +119,7 @@ export default function PayrollRunsPage() {
     if (loading) {
         return (
             <div className="flex min-h-[360px] items-center justify-center" aria-label="Loading payroll history">
-                <Loader2 className="h-7 w-7 animate-spin text-amber-500" aria-hidden="true" />
+                <BusyMark className="h-7 w-7 text-amber-500" aria-hidden="true" />
             </div>
         );
     }
@@ -149,7 +149,7 @@ export default function PayrollRunsPage() {
             <div className="mb-8">
                 <PayRunList title="Pay template runs" titleId="template-runs-title" emptyText="No pay template runs yet. Start one from Run payroll." />
             </div>
-            <h2 className="mb-3 text-base font-semibold text-zinc-100">Salary-profile runs</h2>
+            {error || runs.length > 0 ? <h2 className="mb-3 text-base font-semibold text-zinc-100">Salary-profile runs</h2> : null}
 
             {error ? (
                 <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-5 py-8 text-center">
@@ -166,18 +166,7 @@ export default function PayrollRunsPage() {
                         Try again
                     </button>
                 </div>
-            ) : runs.length === 0 ? (
-                <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 px-6 py-12 text-center">
-                    <p className="text-sm font-medium text-zinc-300">No payroll runs yet</p>
-                    <p className="mt-1 text-sm text-zinc-500">Create a payroll run to see its progress and totals here.</p>
-                    <Link
-                        href="/admin/run"
-                        className="mt-5 inline-flex h-9 items-center justify-center rounded-lg bg-amber-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-amber-500"
-                    >
-                        Create payroll run
-                    </Link>
-                </div>
-            ) : (
+            ) : runs.length === 0 ? null : (
                 <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/40">
                     <div className="hidden grid-cols-[minmax(240px,1.5fr)_minmax(130px,0.8fr)_minmax(100px,0.65fr)_minmax(130px,0.9fr)_minmax(130px,0.9fr)_20px] gap-4 border-b border-zinc-800 bg-zinc-900/70 px-5 py-3 text-xs font-medium text-zinc-500 lg:grid">
                         <span>Run</span>

@@ -198,7 +198,7 @@ function simulateAssignments(countsByTemplateId) {
 
 const USERS = {
   hrA: { id: 'user-hr-a', sub: 'user-hr-a', name: 'HR A', currentOrganization: { id: ORG_A, role: 'hr_manager' } },
-  hrB: { id: 'user-hr-b', sub: 'user-hr-b', name: 'HR B', currentOrganization: { id: ORG_B, role: 'admin' } },
+  hrB: { id: 'user-hr-b', sub: 'user-hr-b', name: 'HR B', currentOrganization: { id: ORG_B, role: 'hr_manager' } },
   employeeA: { id: 'user-emp-a', sub: 'user-emp-a', name: 'Employee A', currentOrganization: { id: ORG_A, role: 'member' } },
 };
 
@@ -307,7 +307,10 @@ describe('Pay Templates API: create, read, list, update, clone', () => {
     expect(one.status).toBe(200);
     expect(one.body.template.id).toBe(template.id);
     const starters = await call('GET', '/starters');
-    expect(starters.body.starters).toEqual([expect.objectContaining({ key: 'ng-standard', countryCode: 'NG' })]);
+    expect(starters.body.starters).toEqual([
+      expect.objectContaining({ key: 'ng-standard', countryCode: 'NG' }),
+      expect.objectContaining({ key: 'ng-contract', countryCode: 'NG' }),
+    ]);
     expect(starters.body.starters[0].disclaimer).toMatch(/responsible for confirming rates/);
   });
 

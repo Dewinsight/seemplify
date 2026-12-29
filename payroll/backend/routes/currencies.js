@@ -4,7 +4,7 @@ const currencyService = require('../services/CurrencyService');
 const exchangeRateSyncService = require('../services/ExchangeRateSyncService');
 const ExchangeRate = require('../models/ExchangeRate');
 const organizationCurrencyService = require('../services/OrganizationCurrencyService');
-const { requireAuth, requireHRAdmin } = require('../middleware/rbac');
+const { requireAuth, requirePayrollSettings } = require('../middleware/rbac');
 const {
     assertExchangeRatesReady,
     getExchangeRateRuntimeState,
@@ -40,7 +40,7 @@ router.get('/', requireAuth, async (req, res) => {
  * GET /api/payroll/currencies/policy
  * Get the organization's payroll currency controls.
  */
-router.get('/policy', requireHRAdmin, async (req, res) => {
+router.get('/policy', requirePayrollSettings, async (req, res) => {
     try {
         const { organizationId, userId, name } = getUserInfo(req);
         const policy = await organizationCurrencyService.getPolicy(organizationId, { userId, name });
@@ -55,7 +55,7 @@ router.get('/policy', requireHRAdmin, async (req, res) => {
  * PUT /api/payroll/currencies/policy
  * Update functional/reporting/payment currencies and custom reporting units.
  */
-router.put('/policy', requireHRAdmin, async (req, res) => {
+router.put('/policy', requirePayrollSettings, async (req, res) => {
     try {
         const { organizationId, userId, name } = getUserInfo(req);
         const policy = await organizationCurrencyService.updatePolicy(
@@ -78,7 +78,7 @@ router.put('/policy', requireHRAdmin, async (req, res) => {
  * GET /api/payroll/currencies/settings
  * Get exchange-rate sync settings for the current organization
  */
-router.get('/settings', requireHRAdmin, async (req, res) => {
+router.get('/settings', requirePayrollSettings, async (req, res) => {
     try {
         const { organizationId, userId, name } = getUserInfo(req);
         const settings = await exchangeRateSyncService.getSettings(organizationId, {
@@ -106,7 +106,7 @@ router.get('/settings', requireHRAdmin, async (req, res) => {
  * PUT /api/payroll/currencies/settings
  * Update exchange-rate sync settings
  */
-router.put('/settings', requireHRAdmin, async (req, res) => {
+router.put('/settings', requirePayrollSettings, async (req, res) => {
     try {
         const { organizationId, userId, name } = getUserInfo(req);
         const settings = await exchangeRateSyncService.updateSettings(
@@ -170,7 +170,7 @@ router.get('/rates', requireAuth, async (req, res) => {
  * POST /api/payroll/currencies/rates
  * Set exchange rate (HR Admin only)
  */
-router.post('/rates', requireHRAdmin, async (req, res) => {
+router.post('/rates', requirePayrollSettings, async (req, res) => {
     try {
         const { organizationId, userId, name } = getUserInfo(req);
         const { baseCurrency, targetCurrency, rate, effectiveDate, notes } = req.body;
@@ -213,7 +213,7 @@ router.post('/rates', requireHRAdmin, async (req, res) => {
  * POST /api/payroll/currencies/rates/sync
  * Fetch latest provider rates and seed/update the organization's active rates
  */
-router.post('/rates/sync', requireHRAdmin, async (req, res) => {
+router.post('/rates/sync', requirePayrollSettings, async (req, res) => {
     try {
         assertExchangeRatesReady();
         const { organizationId, userId, name } = getUserInfo(req);
@@ -246,7 +246,7 @@ router.post('/rates/sync', requireHRAdmin, async (req, res) => {
  * POST /api/payroll/currencies/rates/seed
  * Seed rates for organizations that have not configured any rates yet
  */
-router.post('/rates/seed', requireHRAdmin, async (req, res) => {
+router.post('/rates/seed', requirePayrollSettings, async (req, res) => {
     try {
         assertExchangeRatesReady();
         const { organizationId, userId, name } = getUserInfo(req);
@@ -273,7 +273,7 @@ router.post('/rates/seed', requireHRAdmin, async (req, res) => {
  * POST /api/payroll/currencies/rates/bulk
  * Bulk set exchange rates
  */
-router.post('/rates/bulk', requireHRAdmin, async (req, res) => {
+router.post('/rates/bulk', requirePayrollSettings, async (req, res) => {
     try {
         const { organizationId, userId, name } = getUserInfo(req);
         const { baseCurrency, rates } = req.body;
@@ -344,7 +344,7 @@ router.get('/convert', requireAuth, async (req, res) => {
  * DELETE /api/payroll/currencies/rates/:id
  * Deactivate an exchange rate
  */
-router.delete('/rates/:id', requireHRAdmin, async (req, res) => {
+router.delete('/rates/:id', requirePayrollSettings, async (req, res) => {
     try {
         assertExchangeRatesReady();
         const { organizationId } = getUserInfo(req);

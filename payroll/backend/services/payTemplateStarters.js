@@ -11,6 +11,9 @@
 const NIGERIA_STARTER_DISCLAIMER = 'Starter template based on the Nigeria Tax Act 2025 and common statutory rates. '
   + 'Your organisation is responsible for confirming rates with its tax adviser.';
 
+const NIGERIA_CONTRACT_DISCLAIMER = 'Starter template for contract staff, with no PAYE, pension or NHF. '
+  + 'Your organisation is responsible for confirming rates, and who counts as a contractor, with its tax adviser.';
+
 /** The 36 states of Nigeria plus the Federal Capital Territory. */
 const NIGERIA_STATES = Object.freeze([
   { value: 'AB', label: 'Abia' },
@@ -159,6 +162,47 @@ const NIGERIA_STARTER_TEMPLATE = {
   ],
 };
 
+/**
+ * Contract staff: a fee with no PAYE, pension or NHF. Withholding tax is a rate
+ * HR must enter for each person (0 when none applies), because the right rate
+ * depends on the contract. Someone who is really an employee belongs on the
+ * standard template.
+ */
+const NIGERIA_CONTRACT_TEMPLATE = {
+  key: 'ng-contract',
+  name: 'Nigeria – Contract staff',
+  countryCode: 'NG',
+  currency: 'NGN',
+  payFrequency: 'monthly',
+  taxYear: { startMonth: 1 },
+  disclaimer: NIGERIA_CONTRACT_DISCLAIMER,
+  inputs: [
+    money('contract_fee', 'Contract fee', 'employee', true),
+    money('extra_pay', 'Extra pay', 'run'),
+    { key: 'wht_rate', label: 'Withholding tax % (0 for none)', type: 'number', scope: 'employee', required: true, sensitive: false },
+    money('other_deduction', 'Other deduction', 'run'),
+    {
+      key: 'state_of_residence', label: 'State of residence', type: 'select', scope: 'employee',
+      required: true, sensitive: false, options: NIGERIA_STATES.map((state) => ({ ...state })),
+    },
+    sensitiveText('tax_id', 'Tax ID'),
+  ],
+  components: [
+    earning('contract_fee', 'Contract fee', 10),
+    earning('extra_pay', 'Extra pay', 20),
+    {
+      code: 'wht', name: 'Withholding tax', kind: 'deduction',
+      formula: 'gross * wht_rate / 100', showOnPayslip: true, rounding: ROUND_KOBO,
+      remittance: { payee: 'employee_input', value: 'state_of_residence', employeeIdInput: 'tax_id' },
+      sortOrder: 30, active: true,
+    },
+    {
+      code: 'other_deduction', name: 'Other deduction', kind: 'deduction',
+      formula: 'other_deduction', showOnPayslip: true, rounding: ROUND_KOBO, sortOrder: 40, active: true,
+    },
+  ],
+};
+
 function deepFreeze(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
     Object.values(value).forEach(deepFreeze);
@@ -167,15 +211,24 @@ function deepFreeze(value) {
   return value;
 }
 deepFreeze(NIGERIA_STARTER_TEMPLATE);
+deepFreeze(NIGERIA_CONTRACT_TEMPLATE);
 
 /**
  * A fresh, mutable copy of the Nigeria starter, ready to be saved as an
  * organisation's PayTemplate. `overrides` (organizationId, createdBy, ...)
  * are applied on top. Nothing is written to the database.
  */
-function buildNigeriaStarterTemplate(overrides = {}) {
-  const { key, disclaimer, ...template } = JSON.parse(JSON.stringify(NIGERIA_STARTER_TEMPLATE));
+function buildFrom(starter, overrides) {
+  const { key, disclaimer, ...template } = JSON.parse(JSON.stringify(starter));
   return { ...template, status: 'active', ...overrides };
+}
+
+function buildNigeriaStarterTemplate(overrides = {}) {
+  return buildFrom(NIGERIA_STARTER_TEMPLATE, overrides);
+}
+
+function buildNigeriaContractTemplate(overrides = {}) {
+  return buildFrom(NIGERIA_CONTRACT_TEMPLATE, overrides);
 }
 
 const STARTER_TEMPLATES = Object.freeze({
@@ -185,6 +238,13 @@ const STARTER_TEMPLATES = Object.freeze({
     name: NIGERIA_STARTER_TEMPLATE.name,
     disclaimer: NIGERIA_STARTER_DISCLAIMER,
     build: buildNigeriaStarterTemplate,
+  }),
+  [NIGERIA_CONTRACT_TEMPLATE.key]: Object.freeze({
+    key: NIGERIA_CONTRACT_TEMPLATE.key,
+    countryCode: 'NG',
+    name: NIGERIA_CONTRACT_TEMPLATE.name,
+    disclaimer: NIGERIA_CONTRACT_DISCLAIMER,
+    build: buildNigeriaContractTemplate,
   }),
 });
 

@@ -11,10 +11,11 @@ import {
   CheckCircle,
   Download,
   FileText,
-  Loader2,
   RefreshCw,
   Trash2,
-} from 'lucide-react';
+} from '@/components/SeemplifyIcons';
+import { BusyMark } from '@/components/BusyMark';
+import { canManagePayroll } from '@/lib/payrollAccess';
 
 type Money = number;
 
@@ -164,7 +165,7 @@ export default function LegacyRunDetail({ params }: { params: { id: string } }) 
         const me = await authApi.getMe();
         const currentOrgId = me.currentOrganizationId;
         const currentOrg = me.user?.organizations?.find((o: any) => o.id === currentOrgId) || me.user?.organizations?.[0];
-        const hasAccess = currentOrg && ['owner', 'admin', 'hr_manager'].includes(currentOrg.role);
+        const hasAccess = canManagePayroll(currentOrg);
         if (!hasAccess) {
           router.push('/dashboard');
           return;
@@ -323,7 +324,7 @@ export default function LegacyRunDetail({ params }: { params: { id: string } }) 
   if (loading) {
     return (
       <div className="min-h-screen bg-zinc-950 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 text-amber-500 animate-spin" />
+        <BusyMark className="w-8 h-8 text-amber-500" />
       </div>
     );
   }
@@ -367,7 +368,7 @@ export default function LegacyRunDetail({ params }: { params: { id: string } }) 
               <ArrowLeft className="w-4 h-4 mr-1" />
               Back to Runs
             </Link>
-            <h1 className="text-3xl font-bold bg-gradient-to-r from-white to-zinc-400 bg-clip-text text-transparent">
+            <h1 className="text-3xl font-bold text-white">
               {periodLabel}
             </h1>
             <div className="mt-2 flex items-center gap-2 flex-wrap">
@@ -449,7 +450,7 @@ export default function LegacyRunDetail({ params }: { params: { id: string } }) 
                 disabled={busy !== null}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm font-medium disabled:opacity-50"
               >
-                {busy === 'retract' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                {busy === 'retract' ? <BusyMark className="w-4 h-4" /> : <Trash2 className="w-4 h-4" />}
                 Retract Run
               </button>
             )}

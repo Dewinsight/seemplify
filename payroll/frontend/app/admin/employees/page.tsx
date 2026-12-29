@@ -4,33 +4,12 @@ import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import api, { authApi, handleAuthCallback } from '@/lib/api';
 import { formatPayrollMoney } from '@/lib/payrollMoney';
-import { resolveIdpUrl } from '@/lib/runtimeConfig';
-import { listPaySetupEmployees, PaySetupSummary, STATE_LABELS, STATE_TONES } from '@/lib/paySetup';
+import { listPaySetupEmployees, PaySetupSummary, STATE_LABELS } from '@/lib/paySetup';
 import BulkAssignBar from '@/components/paySetup/BulkAssignBar';
 import Link from 'next/link';
-import {
-    Search,
-    Users,
-    Briefcase,
-    DollarSign,
-    ChevronRight,
-    ArrowLeft,
-    Loader2,
-    UserPlus,
-    AlertCircle,
-    FolderOpen,
-    X,
-    FileUp,
-    Wallet
-} from 'lucide-react';
-
-type IdpTeam = {
-    id: string;
-    name: string;
-    description?: string;
-    department?: { id?: string; name?: string } | null;
-    memberCount?: number;
-};
+import { ExternalLink, FileUp, Search, X } from '@/components/SeemplifyIcons';
+import { BusyMark } from '@/components/BusyMark';
+import { canManagePayroll } from '@/lib/payrollAccess';
 
 type IdpMember = {
     id: string;
@@ -80,16 +59,6 @@ const AUTOMATIC_PAYROLL_SETUP_PREFIX = 'Automatic payroll setup:';
 const MANUAL_PAYROLL_EXCLUSION_REASON = 'Excluded from payroll run by payroll admin.';
 const PREVIEW_ONLY_PAYROLL_SETUP_REASON = 'Automatic payroll setup: The selected country tax pack is preview only.';
 
-function getIdpBaseUrl(): string {
-    return resolveIdpUrl();
-}
-
-function buildIdpWorkspaceUrl(organizationId: string, path: 'members'): string {
-    const baseUrl = getIdpBaseUrl();
-    if (!organizationId) return baseUrl;
-    return `${baseUrl}/organizations/${organizationId}/${path}`;
-}
-
 function resolveTeamName(row: EmployeeRow): string {
     const profileTeam = String(row.profile?.employeeInfo?.teamName || '').trim();
     if (profileTeam && profileTeam.toLowerCase() !== 'unassigned') return profileTeam;
@@ -129,10 +98,13 @@ function resolveOnboardingStatus(row: EmployeeRow): string {
     return row.profile ? 'completed' : 'not_started';
 }
 
-function formatOnboardingStatus(status: string): string {
-    return String(status || 'not_started')
-        .replace(/_/g, ' ')
-        .replace(/\b\w/g, (value) => value.toUpperCase());
+/** Why onboarding blocks this person. Without People Transitions we cannot say it has not started. */
+function getOnboardingLabel(row: EmployeeRow, transitionsAvailable: boolean): string {
+    if (!transitionsAvailable && !row.member?.peopleTransition) return 'Onboarding not checked';
+    const status = resolveOnboardingStatus(row);
+    if (status === 'not_started') return 'Onboarding not started';
+    if (status === 'cancelled') return 'Onboarding cancelled';
+    return 'Onboarding in progress';
 }
 
 function isOnboardingComplete(row: EmployeeRow): boolean {
@@ -190,14 +162,6 @@ function shouldForceExcludeFromPayroll(row: EmployeeRow): boolean {
     return getPrimaryEmployeeIssue(row) !== null;
 }
 
-function getResolveIssueLabel(row: EmployeeRow): string {
-    const issue = getPrimaryEmployeeIssue(row);
-    if (issue === 'onboarding') return 'Resolve Onboarding';
-    if (issue === 'profile') return 'Configure Payroll';
-    if (issue === 'setup') return 'Resolve Setup';
-    return 'View';
-}
-
 function getAutoExclusionReason(row: EmployeeRow): string {
     const issue = getPrimaryEmployeeIssue(row);
     if (issue === 'onboarding') {
@@ -242,23 +206,37 @@ function getAutomaticPayrollExclusionReason(row: EmployeeRow): string {
     return '';
 }
 
+const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-suite-accent';
+const secondaryButton = `inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-md border border-suite-line-strong bg-suite-surface px-3.5 font-medium text-suite-ink transition-colors hover:bg-suite-surface-muted ${focusRing}`;
+const fieldStyle = `h-10 rounded-md border border-suite-line-strong bg-suite-surface px-3 text-suite-ink placeholder:text-suite-subtle ${focusRing}`;
+const rowGrid = 'gap-x-5 px-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_minmax(0,1.05fr)_minmax(0,1.2fr)_minmax(0,1.25fr)_7rem] lg:items-center';
+const statusBase = 'inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-medium';
+const statusStyle = {
+    neutral: `${statusBase} bg-suite-surface-muted text-suite-muted`,
+    positive: `${statusBase} bg-suite-positive-soft text-suite-positive`,
+    warning: `${statusBase} bg-suite-warning-soft text-suite-warning`,
+    danger: `${statusBase} bg-suite-danger-soft text-suite-danger`,
+};
+
+/** The column name, shown on phones and read aloud everywhere. */
+function CellLabel({ children }: { children: string }) {
+    return <span className="block text-[13px] text-suite-muted lg:sr-only">{children}</span>;
+}
+
 function EmployeesContent() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const [loading, setLoading] = useState(true);
     const [employees, setEmployees] = useState<EmployeeRow[]>([]);
-    const [idpOrganizationId, setIdpOrganizationId] = useState('');
-    const [idpTeams, setIdpTeams] = useState<IdpTeam[]>([]);
     const [searchQuery, setSearchQuery] = useState('');
     const [teamFilter, setTeamFilter] = useState<string>('all');
     const [departmentFilter, setDepartmentFilter] = useState<string>('all');
     const [statusFilter, setStatusFilter] = useState<'all' | 'needs_setup' | 'configured'>(
         searchParams.get('setup') === 'pending' ? 'needs_setup' : 'all'
     );
-    const [dismissedOnboardingUsers, setDismissedOnboardingUsers] = useState<string[]>([]);
-    const [dismissedTeamUsers, setDismissedTeamUsers] = useState<string[]>([]);
-    const [selectedTeamId, setSelectedTeamId] = useState('');
-    const [teamAssignmentBusy, setTeamAssignmentBusy] = useState(false);
+    const [transitionsAvailable, setTransitionsAvailable] = useState(true);
+    const [actionError, setActionError] = useState('');
+    const [resolutionError, setResolutionError] = useState('');
     const [onboardingActionBusy, setOnboardingActionBusy] = useState(false);
     const [excludeBusyUserId, setExcludeBusyUserId] = useState('');
     const [autoExcludingUsers, setAutoExcludingUsers] = useState<string[]>([]);
@@ -300,15 +278,14 @@ function EmployeesContent() {
                     me.user?.organizations?.find((organization: any) => organization.id === currentOrgId)
                     || me.user?.organizations?.[0];
 
-                if (!currentOrg || !['owner', 'admin', 'hr_manager'].includes(currentOrg.role)) {
+                if (!canManagePayroll(currentOrg)) {
                     router.push('/dashboard');
                     return;
                 }
 
-                const [idpResult, profilesResult, teamsResult, paySetupResult] = await Promise.allSettled([
+                const [idpResult, profilesResult, paySetupResult] = await Promise.allSettled([
                     api.get('/payroll/idp/members'),
                     api.get('/payroll/profiles', { params: { limit: 1000 } }),
-                    api.get('/payroll/idp/teams'),
                     api.get('/payroll/pay-setup/employees'),
                 ]);
                 const paySetups: PaySetupSummary[] = paySetupResult.status === 'fulfilled' && Array.isArray(paySetupResult.value.data?.employees)
@@ -328,24 +305,16 @@ function EmployeesContent() {
                     : [];
 
                 if (idpResult.status !== 'fulfilled') {
-                    notices.push('Identity Provider member sync is unavailable right now. Showing existing payroll profiles only.');
+                    notices.push('The staff list cannot be reached right now. You are seeing people who already have pay details.');
                 } else if (idpPayload?.syncAvailable === false) {
-                    notices.push(String(idpPayload?.syncError || 'Identity Provider member sync is unavailable right now.'));
+                    notices.push('The staff list cannot be reached right now, so some people may be missing. Sign out and in again if this continues.');
                 }
                 if (idpPayload?.transitionSyncAvailable === false) {
-                    notices.push(String(idpPayload?.transitionSyncError || 'Recruiter People Transitions sync is unavailable right now.'));
+                    notices.push('Onboarding progress cannot be checked right now. You can still enter pay details yourself.');
                 }
 
                 if (profilesResult.status !== 'fulfilled') {
-                    notices.push('Payroll profile sync is unavailable right now. Employees without a loaded payroll profile will appear as needing setup.');
-                }
-
-                const teamsPayload = teamsResult.status === 'fulfilled' ? teamsResult.value.data : null;
-                const teams: IdpTeam[] = Array.isArray(teamsPayload?.teams) ? teamsPayload.teams : [];
-                if (teamsResult.status !== 'fulfilled') {
-                    notices.push('Team sync is unavailable right now. Team assignment actions may be limited.');
-                } else if (teamsPayload?.syncAvailable === false) {
-                    notices.push(String(teamsPayload?.syncError || 'Team sync is unavailable right now.'));
+                    notices.push('Pay details could not be loaded, so everyone shows as needing setup. Refresh the page to try again.');
                 }
 
                 const profileByUserId = new Map<string, any>();
@@ -384,20 +353,7 @@ function EmployeesContent() {
                 setEmployees(rows);
                 setSyncNotice(Array.from(new Set(notices.filter(Boolean))).join(' '));
                 setPageError('');
-                setIdpOrganizationId(String(idpPayload?.organizationId || teamsPayload?.organizationId || '').trim());
-                setIdpTeams(
-                    teams
-                        .map((team) => ({
-                            ...team,
-                            id: String(team.id || '').trim(),
-                            name: String(team.name || '').trim(),
-                            department: team.department ? {
-                                id: String(team.department.id || '').trim(),
-                                name: String(team.department.name || '').trim(),
-                            } : null,
-                        }))
-                        .filter((team) => !!team.id && !!team.name)
-                );
+                setTransitionsAvailable(idpPayload?.transitionSyncAvailable !== false);
             } catch (error: any) {
                 console.error('Failed to fetch employees:', error);
                 setPageError(error?.response?.data?.error || error?.message || 'Failed to load employees');
@@ -412,11 +368,6 @@ function EmployeesContent() {
 
         fetchEmployees();
     }, [router]);
-
-    const peopleStructureUrl = useMemo(
-        () => buildIdpWorkspaceUrl(idpOrganizationId, 'members'),
-        [idpOrganizationId]
-    );
 
     const availableTeams = useMemo(() => {
         const values = new Set<string>();
@@ -486,40 +437,11 @@ function EmployeesContent() {
         return { shown, hidden };
     }, [employees, filteredEmployees, selectedForPay]);
 
-    const onboardingQueue = useMemo(() => {
-        return employees.filter((row) => {
-            if (!row.member) return false;
-            if (dismissedOnboardingUsers.includes(row.userId)) return false;
-            return !isOnboardingComplete(row);
-        });
-    }, [dismissedOnboardingUsers, employees]);
-
-    const teamAssignmentQueue = useMemo(() => {
-        return employees.filter((row) => {
-            if (!row.member) return false;
-            if (dismissedTeamUsers.includes(row.userId)) return false;
-            return isOnboardingComplete(row) && resolveTeamName(row) === 'Unassigned';
-        });
-    }, [dismissedTeamUsers, employees]);
-
-    const activeOnboardingRow = onboardingQueue[0] || null;
-    const activeTeamAssignmentRow = activeOnboardingRow ? null : (teamAssignmentQueue[0] || null);
     const resolutionRow = useMemo(
         () => employees.find((row) => row.userId === resolutionUserId) || null,
         [employees, resolutionUserId]
     );
     const resolutionIssue = resolutionRow ? getPrimaryEmployeeIssue(resolutionRow) : null;
-
-    useEffect(() => {
-        if (!activeTeamAssignmentRow) {
-            setSelectedTeamId('');
-            return;
-        }
-
-        if (!selectedTeamId || !idpTeams.some((team) => team.id === selectedTeamId)) {
-            setSelectedTeamId(idpTeams[0]?.id || '');
-        }
-    }, [activeTeamAssignmentRow, idpTeams, selectedTeamId]);
 
     const updateEmployeeRow = (userId: string, updater: (row: EmployeeRow) => EmployeeRow) => {
         setEmployees((current) => current.map((row) => (
@@ -648,6 +570,7 @@ function EmployeesContent() {
             reviewReason: excluded ? MANUAL_PAYROLL_EXCLUSION_REASON : '',
         };
 
+        setActionError('');
         setExcludeBusyUserId(row.userId);
         updateEmployeeRow(row.userId, (currentRow) => ({
             ...currentRow,
@@ -681,73 +604,22 @@ function EmployeesContent() {
                     },
                 } : currentRow.profile
             }));
-            alert(error?.response?.data?.error || error?.message || 'Failed to update payroll exclusion');
+            console.error('Failed to update payroll exclusion:', error);
+            setActionError(`${getEmployeeName(row)} was not updated. Try again.`);
         } finally {
             setExcludeBusyUserId('');
         }
     };
 
-    const dismissActiveOnboarding = () => {
-        if (!activeOnboardingRow) return;
-        setDismissedOnboardingUsers((current) => Array.from(new Set([...current, activeOnboardingRow.userId])));
-    };
-
-    const dismissActiveTeamAssignment = () => {
-        if (!activeTeamAssignmentRow) return;
-        setDismissedTeamUsers((current) => Array.from(new Set([...current, activeTeamAssignmentRow.userId])));
-    };
-
-    const handleAssignTeam = async () => {
-        if (!activeTeamAssignmentRow || !selectedTeamId) return;
-
-        const memberId = getMemberAccountId(activeTeamAssignmentRow);
-        const selectedTeam = idpTeams.find((team) => team.id === selectedTeamId) || null;
-        if (!memberId || !selectedTeam) return;
-
-        setTeamAssignmentBusy(true);
-        try {
-            await api.post(`/payroll/idp/teams/${selectedTeamId}/members`, {
-                accountId: memberId,
-                role: 'member',
-            });
-
-            updateEmployeeRow(activeTeamAssignmentRow.userId, (row) => ({
-                ...row,
-                member: row.member ? {
-                    ...row.member,
-                    teamId: selectedTeam.id,
-                    teamName: selectedTeam.name,
-                    team: { id: selectedTeam.id, name: selectedTeam.name },
-                    teamIds: [selectedTeam.id],
-                    teamNames: [selectedTeam.name],
-                    departmentId: selectedTeam.department?.id || row.member.departmentId,
-                    departmentName: selectedTeam.department?.name || row.member.departmentName,
-                } : row.member,
-                profile: row.profile ? {
-                    ...row.profile,
-                    employeeInfo: {
-                        ...(row.profile.employeeInfo || {}),
-                        teamId: selectedTeam.id,
-                        teamName: selectedTeam.name,
-                        department: selectedTeam.department?.name || row.profile.employeeInfo?.department || row.member?.departmentName || '',
-                    }
-                } : row.profile
-            }));
-        } catch (error: any) {
-            alert(error?.response?.data?.error || error?.message || 'Failed to assign member to team');
-        } finally {
-            setTeamAssignmentBusy(false);
-        }
-    };
-
     const handleSendOnboarding = async (targetRow: EmployeeRow | null = null) => {
-        const row = targetRow || resolutionRow || activeOnboardingRow;
+        const row = targetRow || resolutionRow;
         if (!row || !row.member) return;
 
         const memberId = getMemberAccountId(row);
         if (!memberId) return;
         const isReminder = hasActiveOnboardingTransition(row);
 
+        setResolutionError('');
         setOnboardingActionBusy(true);
         try {
             let createdTransition: any = null;
@@ -789,698 +661,349 @@ function EmployeesContent() {
                 setResolutionUserId('');
             }
         } catch (error: any) {
-            alert(error?.response?.data?.error || error?.message || (isReminder ? 'Failed to send onboarding reminder' : 'Failed to assign onboarding'));
+            console.error('Failed to contact People Transitions:', error);
+            setResolutionError(isReminder
+                ? 'The reminder was not sent. Try again in a few minutes.'
+                : 'The request was not sent. Try again in a few minutes, or enter the details manually.');
         } finally {
             setOnboardingActionBusy(false);
         }
     };
 
     const openResolutionModal = (row: EmployeeRow) => {
+        setResolutionError('');
         setResolutionUserId(row.userId);
     };
 
     if (loading) {
         return (
-            <div className="min-h-screen bg-zinc-950 flex items-center justify-center">
-                <Loader2 className="w-8 h-8 text-amber-500 animate-spin" />
+            <div role="status" className="flex min-h-screen items-center justify-center gap-3 bg-suite-canvas text-sm text-suite-muted">
+                <BusyMark className="h-8 w-8 text-suite-accent" />
+                Loading employees
             </div>
         );
     }
 
+    const setupCount = employees.filter((row) => getPrimaryEmployeeIssue(row) !== null).length;
+    const statusTabs: Array<{ id: 'all' | 'needs_setup' | 'configured'; label: string; count: number }> = [
+        { id: 'all', label: 'All', count: employees.length },
+        { id: 'needs_setup', label: 'Needs setup', count: setupCount },
+        { id: 'configured', label: 'Ready', count: employees.length - setupCount },
+    ];
+    const filtersActive = !!searchQuery.trim() || teamFilter !== 'all' || departmentFilter !== 'all' || statusFilter !== 'all';
+    const clearFilters = () => {
+        setSearchQuery('');
+        setTeamFilter('all');
+        setDepartmentFilter('all');
+        setStatusFilter('all');
+    };
+    const selectable = filteredEmployees.filter((row) => !!row.profile).map((row) => row.userId);
+    const allShownSelected = selectable.length > 0 && selectable.every((userId) => selectedForPay.has(userId));
+
     return (
-        <div className="min-h-screen bg-zinc-950 text-zinc-200 p-8 pb-20">
-            {false && activeOnboardingRow && (
-                <div className="fixed inset-0 z-50 bg-zinc-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className="w-full max-w-2xl rounded-3xl border border-amber-500/20 bg-zinc-900/95 shadow-2xl shadow-black/40">
-                        <div className="flex items-start justify-between gap-4 border-b border-zinc-800/80 px-6 py-5">
-                            <div>
-                                <div className="flex flex-wrap items-center gap-2 mb-2">
-                                    <span className="inline-flex items-center rounded-full border border-amber-500/20 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300">
-                                        Member 1 of {onboardingQueue.length}
-                                    </span>
-                                    <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${
-                                        isOnboardingComplete(activeOnboardingRow)
-                                            ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-300'
-                                            : 'border-orange-500/20 bg-orange-500/10 text-orange-300'
-                                    }`}>
-                                        {formatOnboardingStatus(resolveOnboardingStatus(activeOnboardingRow))}
-                                    </span>
-                                </div>
-                                <h2 className="text-xl font-semibold text-white">Resolve onboarding before payroll setup</h2>
-                                <p className="mt-1 text-sm text-zinc-400">
-                                    {getEmployeeName(activeOnboardingRow)} {getEmployeeEmail(activeOnboardingRow) ? `(${getEmployeeEmail(activeOnboardingRow)})` : ''}
-                                </p>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={dismissActiveOnboarding}
-                                className="rounded-full border border-zinc-700 p-2 text-zinc-400 transition hover:border-zinc-500 hover:text-white"
-                                aria-label="Close onboarding prompt"
-                            >
-                                <X className="h-4 w-4" />
-                            </button>
-                        </div>
-                        <div className="px-6 py-5">
-                            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
-                                <p className="mb-2 text-sm font-medium text-zinc-200">
-                                    {getEmployeeName(activeOnboardingRow)}{resolveEmployeeId(activeOnboardingRow) ? ` • ${resolveEmployeeId(activeOnboardingRow)}` : ''}{getEmployeeEmail(activeOnboardingRow) ? ` • ${getEmployeeEmail(activeOnboardingRow)}` : ''}
-                                </p>
-                                <p className="text-sm text-zinc-300">
-                                    This employee is available in Payroll but is not fully onboarded. Request the required details through Recruiter People Transitions, or enter the payroll details manually.
-                                </p>
-                            </div>
-                            <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                                <button
-                                    type="button"
-                                    onClick={() => { void handleSendOnboarding(); }}
-                                    disabled={onboardingActionBusy}
-                                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/15 px-4 py-3 text-sm font-medium text-amber-300 transition hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-60"
-                                >
-                                    {onboardingActionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderOpen className="h-4 w-4" />}
-                                    {hasActiveOnboardingTransition(activeOnboardingRow) ? 'Send Reminder' : 'Request Details'}
-                                </button>
-                                <Link
-                                    href={getManualPayrollSetupUrl(activeOnboardingRow)}
-                                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/15 px-4 py-3 text-sm font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-60"
-                                >
-                                    <UserPlus className="h-4 w-4" />
-                                    Enter Manually
-                                </Link>
-                                <a
-                                    href={getPeopleTransitionUrl(activeOnboardingRow) || peopleStructureUrl}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-900"
-                                >
-                                    <FolderOpen className="h-4 w-4" />
-                                    Open People Transition
-                                </a>
-                                <button
-                                    type="button"
-                                    onClick={dismissActiveOnboarding}
-                                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm font-medium text-zinc-300 transition hover:border-zinc-500 hover:text-white"
-                                >
-                                    Skip For Now
-                                </button>
-                            </div>
-                        </div>
-                    </div>
+        <div className="min-h-screen bg-suite-canvas px-4 pb-20 pt-6 text-sm text-suite-ink sm:px-8 sm:pt-8">
+            <header className="mx-auto mb-6 flex max-w-6xl flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                    <h1 className="text-2xl font-semibold tracking-tight text-suite-ink">Employees</h1>
+                    <p className="mt-1 text-suite-muted">
+                        {pageError || !employees.length
+                            ? 'Pay details for everyone in your organisation.'
+                            : setupCount
+                                ? `${setupCount} of ${employees.length} ${setupCount === 1 ? 'needs' : 'need'} setup before they can be paid.`
+                                : `All ${employees.length} are ready to be paid.`}
+                    </p>
                 </div>
-            )}
-
-            {false && !activeOnboardingRow && activeTeamAssignmentRow && (
-                <div className="fixed inset-0 z-50 bg-zinc-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className="w-full max-w-2xl rounded-3xl border border-emerald-500/20 bg-zinc-900/95 shadow-2xl shadow-black/40">
-                        <div className="flex items-start justify-between gap-4 border-b border-zinc-800/80 px-6 py-5">
-                            <div>
-                                <div className="flex flex-wrap items-center gap-2 mb-2">
-                                    <span className="inline-flex items-center rounded-full border border-amber-500/20 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300">
-                                        Member 1 of {teamAssignmentQueue.length}
-                                    </span>
-                                    <span className="inline-flex items-center rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
-                                        Onboarding completed
-                                    </span>
-                                </div>
-                                <h2 className="text-xl font-semibold text-white">Assign employee to a team</h2>
-                                <p className="mt-1 text-sm text-zinc-400">
-                                    {getEmployeeName(activeTeamAssignmentRow!)}
-                                    {resolveEmployeeId(activeTeamAssignmentRow!) ? ` • ${resolveEmployeeId(activeTeamAssignmentRow!)}` : ''}
-                                    {getEmployeeEmail(activeTeamAssignmentRow!) ? ` • ${getEmployeeEmail(activeTeamAssignmentRow!)}` : ''}
-                                </p>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={dismissActiveTeamAssignment}
-                                className="rounded-full border border-zinc-700 p-2 text-zinc-400 transition hover:border-zinc-500 hover:text-white"
-                                aria-label="Close team assignment prompt"
-                            >
-                                <X className="h-4 w-4" />
-                            </button>
-                        </div>
-                        <div className="px-6 py-5">
-                            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
-                                <p className="text-sm text-zinc-300">
-                                    This employee has finished onboarding but is still unassigned in payroll. Pick their team so payroll inherits the correct team and department structure from IDP.
-                                </p>
-                            </div>
-                            <div className="mt-5">
-                                <label htmlFor="team-assignment-select" className="mb-2 block text-sm font-medium text-zinc-300">
-                                    Team
-                                </label>
-                                <select
-                                    id="team-assignment-select"
-                                    value={selectedTeamId}
-                                    onChange={(event) => setSelectedTeamId(event.target.value)}
-                                    className="w-full rounded-2xl border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm text-zinc-200 outline-none transition focus:border-amber-500/50"
-                                >
-                                    {!idpTeams.length && <option value="">No teams available</option>}
-                                    {idpTeams.map((team) => (
-                                        <option key={team.id} value={team.id}>
-                                            {team.name}{team.department?.name ? ` - ${team.department.name}` : ''}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div className="mt-5 grid gap-3 sm:grid-cols-3">
-                                <button
-                                    type="button"
-                                    onClick={handleAssignTeam}
-                                    disabled={teamAssignmentBusy || !selectedTeamId}
-                                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/15 px-4 py-3 text-sm font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-60"
-                                >
-                                    {teamAssignmentBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Users className="h-4 w-4" />}
-                                    Assign To Team
-                                </button>
-                                <a
-                                    href={peopleStructureUrl}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-900"
-                                >
-                                    <FolderOpen className="h-4 w-4" />
-                                    Open People & Structure
-                                </a>
-                                <button
-                                    type="button"
-                                    onClick={dismissActiveTeamAssignment}
-                                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm font-medium text-zinc-300 transition hover:border-zinc-500 hover:text-white"
-                                >
-                                    Skip For Now
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            <div className="max-w-6xl mx-auto mb-8">
-                <Link
-                    href="/dashboard"
-                    className="inline-flex items-center text-sm text-zinc-400 hover:text-amber-400 mb-2 transition-colors"
-                >
-                    <ArrowLeft className="w-4 h-4 mr-1" />
-                    Back to Dashboard
+                <Link href="/admin/employees/pay-import" className={`${secondaryButton} self-start`}>
+                    <FileUp className="h-4 w-4" aria-hidden="true" />
+                    Import pay setup
                 </Link>
-                <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-                    <div>
-                        <h1 className="text-3xl font-bold bg-gradient-to-r from-white to-zinc-400 bg-clip-text text-transparent">
-                            Employee Management
-                        </h1>
-                        <p className="text-zinc-500 mt-1">
-                            Manage payroll profiles, team readiness, and onboarding blockers
-                        </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                        href="/admin/employees/pay-import"
-                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-zinc-700 px-4 text-sm font-medium text-zinc-200 hover:border-amber-500/50 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                    >
-                        <FileUp className="h-4 w-4" aria-hidden="true" />
-                        Import pay setup
-                    </Link>
-                    <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-1.5 flex items-center gap-2">
-                        <div className="px-3 py-1.5 bg-zinc-800 rounded text-xs font-medium text-zinc-300">
-                            Total: {employees.length}
-                        </div>
-                        <div className="px-3 py-1.5 rounded text-xs font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/20">
-                            Active: {employees.filter((employee) => employee.profile?.isActive !== false).length}
-                        </div>
-                    </div>
-                    </div>
-                </div>
-            </div>
+            </header>
 
             {syncNotice && !pageError && (
-                <div className="max-w-6xl mx-auto mb-6 rounded-xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+                <div role="status" className="mx-auto mb-5 max-w-6xl rounded-lg border border-suite-line-strong bg-suite-surface-muted px-4 py-3 text-suite-ink">
                     {syncNotice}
                 </div>
             )}
 
-            {pageError && (
-                <div className="max-w-6xl mx-auto mb-6 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-200">
-                    {pageError}
+            {actionError && (
+                <div role="alert" className="mx-auto mb-5 flex max-w-6xl items-start justify-between gap-3 rounded-lg border border-suite-danger bg-suite-danger-soft px-4 py-3 text-suite-ink">
+                    <span>{actionError}</span>
+                    <button type="button" onClick={() => setActionError('')} aria-label="Dismiss" className="rounded-md p-1 text-suite-muted hover:text-suite-ink">
+                        <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
                 </div>
             )}
 
             {resolutionRow && resolutionIssue && (
                 <div className="payroll-dialog-shell" role="presentation">
-                    <div className="payroll-dialog max-w-2xl" role="dialog" aria-modal="true" aria-labelledby="employee-resolution-title">
+                    <div className="payroll-dialog max-w-lg" role="dialog" aria-modal="true" aria-labelledby="employee-resolution-title">
                         <div className="payroll-dialog-header flex items-start justify-between gap-4 px-6 py-5">
-                            <div>
-                                <div className="flex flex-wrap items-center gap-2 mb-2">
-                                    <span className="inline-flex items-center rounded-full border border-amber-500/20 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300">
-                                        {getResolveIssueLabel(resolutionRow)}
-                                    </span>
-                                    <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${
-                                        isOnboardingComplete(resolutionRow)
-                                            ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-300'
-                                            : 'border-orange-500/20 bg-orange-500/10 text-orange-300'
-                                    }`}>
-                                        {formatOnboardingStatus(resolveOnboardingStatus(resolutionRow))}
-                                    </span>
-                                </div>
-                                <h2 id="employee-resolution-title" className="payroll-dialog-title text-xl font-semibold">{getEmployeeName(resolutionRow)}</h2>
-                                <p className="payroll-dialog-copy mt-1 text-sm">
-                                    {resolveEmployeeId(resolutionRow) ? `${resolveEmployeeId(resolutionRow)} • ` : ''}
-                                    {getEmployeeEmail(resolutionRow) || 'No email available'}
+                            <div className="min-w-0">
+                                <h2 id="employee-resolution-title" className="payroll-dialog-title text-lg font-semibold">{getEmployeeName(resolutionRow)}</h2>
+                                <p className="payroll-dialog-copy mt-1 truncate text-sm">
+                                    {[resolveEmployeeId(resolutionRow), getEmployeeEmail(resolutionRow) || 'No email address'].filter(Boolean).join(', ')}
                                 </p>
                             </div>
-                            <button
-                                type="button"
-                                onClick={() => setResolutionUserId('')}
-                                className="payroll-dialog-close"
-                                aria-label="Close resolution prompt"
-                            >
-                                <X className="h-4 w-4" />
+                            <button type="button" onClick={() => setResolutionUserId('')} className="payroll-dialog-close" aria-label="Close">
+                                <X className="h-4 w-4" aria-hidden="true" />
                             </button>
                         </div>
-                        <div className="px-6 py-5 space-y-4">
-                            <div className="payroll-dialog-section p-4">
+                        <div className="px-6 py-5">
+                            <p className="payroll-dialog-copy text-sm leading-6">
+                                {resolutionIssue === 'onboarding' && (hasActiveOnboardingTransition(resolutionRow)
+                                    ? 'They have started onboarding but have not finished. Send a reminder, or enter their pay details yourself.'
+                                    : 'We need their bank, tax and personal details before they can be paid. Ask them for the details, or enter them yourself.')}
+                                {resolutionIssue === 'profile' && 'They have finished onboarding. Add their salary, tax, bank and employer details to include them in payroll.'}
+                                {resolutionIssue === 'setup' && 'Their pay details are started, but the salary is missing. Finish them to include this person in payroll.'}
+                            </p>
+                            {resolutionError && <p role="alert" className="mt-4 rounded-lg border border-suite-danger bg-suite-danger-soft px-3 py-2 text-sm text-suite-ink">{resolutionError}</p>}
+                            <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                                 {resolutionIssue === 'onboarding' && (
                                     <>
-                                        <p className="payroll-dialog-title mb-2 text-sm font-medium">This user is not fully onboarded.</p>
-                                        <p className="payroll-dialog-copy text-sm">
-                                            {hasActiveOnboardingTransition(resolutionRow)
-                                                ? 'Their Recruiter People Transition is in progress. You can send a reminder, open the transition for HR review, or complete payroll setup manually.'
-                                                : 'Request their required details through Recruiter People Transitions, or enter and verify the same information manually in Payroll.'}
-                                        </p>
-                                    </>
-                                )}
-                                {resolutionIssue === 'profile' && (
-                                    <>
-                                        <p className="payroll-dialog-title mb-2 text-sm font-medium">Payroll configuration is not set up yet.</p>
-                                        <p className="payroll-dialog-copy text-sm">
-                                            This employee already comes from the Identity Provider. Load their identity into Payroll, then configure salary, tax, banking and legal-employer details before including them in a run.
-                                        </p>
-                                    </>
-                                )}
-                                {resolutionIssue === 'setup' && (
-                                    <>
-                                        <p className="payroll-dialog-title mb-2 text-sm font-medium">Payroll setup is incomplete.</p>
-                                        <p className="payroll-dialog-copy text-sm">
-                                            This employee has a payroll profile, but the required setup is incomplete. Finish salary and payroll configuration before including them in payroll.
-                                        </p>
-                                    </>
-                                )}
-                            </div>
-
-                            <div className="grid gap-3 sm:grid-cols-2">
-                                {resolutionIssue === 'onboarding' && (
-                                    <>
-                                        <button
-                                            type="button"
-                                            onClick={() => handleSendOnboarding(resolutionRow)}
-                                            disabled={onboardingActionBusy}
-                                            className="payroll-button-primary"
-                                        >
-                                            {onboardingActionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderOpen className="h-4 w-4" />}
-                                            {hasActiveOnboardingTransition(resolutionRow) ? 'Send Reminder' : 'Request Details'}
+                                        <button type="button" onClick={() => handleSendOnboarding(resolutionRow)} disabled={onboardingActionBusy} className="payroll-button-primary">
+                                            {onboardingActionBusy && <BusyMark className="h-4 w-4" />}
+                                            {hasActiveOnboardingTransition(resolutionRow) ? 'Send reminder' : 'Request details'}
                                         </button>
-                                        <Link
-                                            href={getManualPayrollSetupUrl(resolutionRow)}
-                                            className="payroll-button-secondary"
-                                        >
-                                            <UserPlus className="h-4 w-4" />
-                                            Enter Manually
-                                        </Link>
+                                        <Link href={getManualPayrollSetupUrl(resolutionRow)} className="payroll-button-secondary">Enter manually</Link>
                                     </>
                                 )}
-
-                                {resolutionIssue === 'profile' && (
-                                    <Link
-                                        href={`/admin/employees/configure/${resolutionRow.userId}`}
-                                        className="payroll-button-primary"
-                                    >
-                                        <UserPlus className="h-4 w-4" />
-                                        Configure Payroll
+                                {resolutionIssue !== 'onboarding' && (
+                                    <Link href={getManualPayrollSetupUrl(resolutionRow)} className="payroll-button-primary">
+                                        {resolutionIssue === 'profile' ? 'Set up pay' : 'Finish setup'}
                                     </Link>
                                 )}
-
-                                {resolutionIssue === 'setup' && (
-                                    <Link
-                                        href={`/admin/employees/${resolutionRow.userId}`}
-                                        className="payroll-button-primary"
-                                    >
-                                        <ChevronRight className="h-4 w-4" />
-                                        Open Payroll Setup
-                                    </Link>
-                                )}
-
                                 {getPeopleTransitionUrl(resolutionRow) && (
-                                    <a
-                                        href={getPeopleTransitionUrl(resolutionRow)}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="payroll-button-secondary"
-                                    >
-                                        <FolderOpen className="h-4 w-4" />
+                                    <a href={getPeopleTransitionUrl(resolutionRow)} target="_blank" rel="noreferrer" className="payroll-button-secondary">
                                         Open People Transition
+                                        <ExternalLink className="h-4 w-4" aria-hidden="true" />
                                     </a>
                                 )}
-
-                                <button
-                                    type="button"
-                                    onClick={() => setResolutionUserId('')}
-                                    className="payroll-button-secondary"
-                                >
-                                    Close
-                                </button>
                             </div>
                         </div>
                     </div>
                 </div>
             )}
 
-            <div className="max-w-6xl mx-auto mb-6 flex flex-col gap-4 md:flex-row">
-                <div className="flex-1 relative">
-                    <Search className="absolute left-3 top-2.5 w-5 h-5 text-zinc-500" />
-                    <input
-                        type="text"
-                        placeholder="Search by name, email, employee ID, department, designation, or team..."
-                        className="w-full bg-zinc-900 border border-zinc-700/50 rounded-xl pl-10 pr-4 py-2.5 text-zinc-200 focus:outline-none focus:border-amber-500/50 transition-all placeholder:text-zinc-600"
-                        value={searchQuery}
-                        onChange={(event) => setSearchQuery(event.target.value)}
-                    />
+            {pageError ? (
+                <div role="alert" className="mx-auto max-w-6xl rounded-lg border border-suite-line bg-suite-surface px-6 py-12 text-center">
+                    <h2 className="text-lg font-semibold text-suite-ink">Employees could not be loaded</h2>
+                    <p className="mx-auto mt-1 max-w-md text-suite-muted">Nothing was changed. Check your connection, then try again.</p>
+                    <button type="button" onClick={() => window.location.reload()} className={`${secondaryButton} mt-5`}>Try again</button>
                 </div>
-                <select
-                    value={statusFilter}
-                    onChange={(event) => setStatusFilter(event.target.value as 'all' | 'needs_setup' | 'configured')}
-                    className="px-3 py-2.5 bg-zinc-900 border border-zinc-700/50 rounded-xl text-zinc-300 focus:outline-none focus:border-amber-500/50"
-                >
-                    <option value="all">All Statuses</option>
-                    <option value="needs_setup">Needs Setup</option>
-                    <option value="configured">Configured</option>
-                </select>
-                <select
-                    value={departmentFilter}
-                    onChange={(event) => setDepartmentFilter(event.target.value)}
-                    className="px-3 py-2.5 bg-zinc-900 border border-zinc-700/50 rounded-xl text-zinc-300 focus:outline-none focus:border-amber-500/50"
-                >
-                    <option value="all">All Departments</option>
-                    {availableDepartments.map((department) => (
-                        <option key={department} value={department}>
-                            {department}
-                        </option>
-                    ))}
-                </select>
-                <select
-                    value={teamFilter}
-                    onChange={(event) => setTeamFilter(event.target.value)}
-                    className="px-3 py-2.5 bg-zinc-900 border border-zinc-700/50 rounded-xl text-zinc-300 focus:outline-none focus:border-amber-500/50"
-                >
-                    <option value="all">All Teams</option>
-                    {availableTeams.map((team) => (
-                        <option key={team} value={team}>
-                            {team}
-                        </option>
-                    ))}
-                </select>
-            </div>
-
-            {(() => {
-                const selectable = filteredEmployees.filter((row) => !!row.profile).map((row) => row.userId);
-                const allShownSelected = selectable.length > 0 && selectable.every((userId) => selectedForPay.has(userId));
-                return selectable.length > 0 ? (
-                    <div className="max-w-6xl mx-auto mb-3 flex items-center gap-3 text-sm">
-                        <button
-                            type="button"
-                            onClick={() => setSelectedForPay((current) => {
-                                const next = new Set(current);
-                                selectable.forEach((userId) => (allShownSelected ? next.delete(userId) : next.add(userId)));
-                                return next;
-                            })}
-                            className="inline-flex min-h-11 items-center rounded-lg px-2 font-medium text-zinc-300 underline underline-offset-4 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                        >
-                            {allShownSelected ? 'Unselect all shown' : `Select all ${selectable.length} shown for a pay template`}
-                        </button>
+            ) : (
+                <section aria-label="Employees" className="mx-auto mb-6 max-w-6xl rounded-lg border border-suite-line bg-suite-surface">
+                    <div className="flex flex-col gap-3 border-b border-suite-line p-3 lg:flex-row lg:items-center">
+                        <div role="group" aria-label="Setup status" className="flex gap-1">
+                            {statusTabs.map((tab) => (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    aria-pressed={statusFilter === tab.id}
+                                    onClick={() => setStatusFilter(tab.id)}
+                                    className={`inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-md px-3 font-medium transition-colors ${focusRing} ${statusFilter === tab.id ? 'bg-suite-accent-soft text-suite-accent' : 'text-suite-muted hover:bg-suite-surface-muted hover:text-suite-ink'}`}
+                                >
+                                    {tab.label} <span className="suite-numbers font-normal">{tab.count}</span>
+                                </button>
+                            ))}
+                        </div>
+                        <div className="relative min-w-0 flex-1">
+                            <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-suite-subtle" aria-hidden="true" />
+                            <input
+                                type="search"
+                                aria-label="Search employees"
+                                placeholder="Search by name, ID or team"
+                                className={`${fieldStyle} w-full pl-9`}
+                                value={searchQuery}
+                                onChange={(event) => setSearchQuery(event.target.value)}
+                            />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 lg:flex">
+                            <select aria-label="Department" value={departmentFilter} onChange={(event) => setDepartmentFilter(event.target.value)} className={`${fieldStyle} min-w-0 lg:w-44`}>
+                                <option value="all">All departments</option>
+                                {availableDepartments.map((department) => <option key={department} value={department}>{department}</option>)}
+                            </select>
+                            <select aria-label="Team" value={teamFilter} onChange={(event) => setTeamFilter(event.target.value)} className={`${fieldStyle} min-w-0 lg:w-36`}>
+                                <option value="all">All teams</option>
+                                {availableTeams.map((team) => <option key={team} value={team}>{team}</option>)}
+                            </select>
+                        </div>
                     </div>
-                ) : null;
-            })()}
 
-            <div className="max-w-6xl mx-auto grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {filteredEmployees.map((row) => {
-                    const employee = row.profile;
-                    const member = row.member;
-                    const hasProfile = !!employee;
-                    const onboardingStatus = resolveOnboardingStatus(row);
-                    const onboardingComplete = isOnboardingComplete(row);
-                    const transitionType = String(member?.peopleTransition?.processType || '').toLowerCase();
-                    const hasActivePayrollCloseout = ['exit', 'retirement'].includes(transitionType)
-                        && !['completed', 'cancelled'].includes(String(member?.peopleTransition?.status || '').toLowerCase());
-                    const missingPayrollProfile = needsPayrollProfile(row);
-                    const needsSetup = needsPayrollSetup(row);
-                    const resolveIssueLabel = getResolveIssueLabel(row);
-                    const teamName = resolveTeamName(row);
-                    const departmentName = resolveDepartmentName(row);
-                    const employeeId = resolveEmployeeId(row);
-                    const currency = employee?.currency || 'USD';
-                    const totalAllowances = Number(employee?.totalAllowances || 0);
-                    const grossMonthlySalary = Number(employee?.grossMonthlySalary || (Number(employee?.basicSalary || 0) + totalAllowances));
-                    const holdPayment = !!employee?.payrollFlags?.holdPayment;
-                    const automaticExclusionReason = getAutomaticPayrollExclusionReason(row);
-                    const forceExcluded = shouldForceExcludeFromPayroll(row) || !!automaticExclusionReason;
-                    const manuallyExcluded = isManuallyExcludedFromPayroll(row);
-                    const excludedForRun = forceExcluded || manuallyExcluded;
-                    const paySetup = paySetupByUserId.get(row.userId);
-                    const excludeToggleDisabled = !hasProfile || forceExcluded || excludeBusyUserId === row.userId || autoExcludingUsers.includes(row.userId);
+                    {selectable.length > 0 && (
+                        <div className="border-b border-suite-line px-4">
+                            <button
+                                type="button"
+                                onClick={() => setSelectedForPay((current) => {
+                                    const next = new Set(current);
+                                    selectable.forEach((userId) => (allShownSelected ? next.delete(userId) : next.add(userId)));
+                                    return next;
+                                })}
+                                className={`inline-flex min-h-10 items-center rounded-md font-medium text-suite-accent hover:underline ${focusRing}`}
+                            >
+                                {allShownSelected ? 'Unselect all shown' : `Select all ${selectable.length} shown for a pay template`}
+                            </button>
+                        </div>
+                    )}
 
-                    return (
-                        <div
-                            key={row.userId}
-                            className="group bg-zinc-900/50 border border-zinc-800/50 rounded-xl p-5 hover:bg-zinc-900 hover:border-amber-500/30 transition-all"
-                        >
-                            <div className="flex items-start justify-between gap-4 mb-4">
-                                <div className="flex items-center gap-3 min-w-0">
-                                    <div className="w-10 h-10 shrink-0 rounded-full bg-gradient-to-br from-amber-500/20 to-orange-500/20 flex items-center justify-center border border-amber-500/20 group-hover:border-amber-500/40">
-                                        <span className="font-semibold text-amber-500">
-                                            {String(getEmployeeName(row)).charAt(0) || 'U'}
-                                        </span>
-                                    </div>
-                                    <div className="min-w-0">
-                                        <h3 className="font-semibold text-zinc-200 truncate group-hover:text-amber-400 transition-colors">
-                                            {getEmployeeName(row)}
-                                        </h3>
-                                        <p className="text-xs text-zinc-500 truncate">
-                                            {employee?.employeeInfo?.designation || member?.designation || 'No Designation'}
-                                            {employeeId ? ` • ${employeeId}` : ''}
-                                        </p>
-                                    </div>
-                                </div>
-                                <div className="flex flex-col items-end gap-2">
-                                    {hasProfile && (
-                                        <label className="flex min-h-9 cursor-pointer items-center gap-2 text-xs text-zinc-400 hover:text-zinc-200">
+                    {filteredEmployees.length > 0 && (
+                        <div aria-hidden="true" className={`${rowGrid} hidden border-b border-suite-line-strong py-2.5 text-[13px] font-medium text-suite-muted lg:grid`}>
+                            <span>Employee</span><span>Team</span><span className="text-right">Monthly pay</span><span>Pay template</span><span>Next payroll</span><span />
+                        </div>
+                    )}
+
+                    <ul>
+                        {filteredEmployees.map((row) => {
+                            const employee = row.profile;
+                            const member = row.member;
+                            const name = getEmployeeName(row);
+                            const hasProfile = !!employee;
+                            const issue = getPrimaryEmployeeIssue(row);
+                            const transitionType = String(member?.peopleTransition?.processType || '').toLowerCase();
+                            const hasActivePayrollCloseout = ['exit', 'retirement'].includes(transitionType)
+                                && !['completed', 'cancelled'].includes(String(member?.peopleTransition?.status || '').toLowerCase());
+                            const closeoutLabel = transitionType === 'exit' ? 'Exit' : 'Retirement';
+                            const teamName = resolveTeamName(row);
+                            const departmentName = resolveDepartmentName(row);
+                            const details = [employee?.employeeInfo?.designation || member?.designation, resolveEmployeeId(row)].filter(Boolean).join(', ');
+                            const currency = employee?.currency || 'USD';
+                            const basicSalary = Number(employee?.basicSalary || 0);
+                            const grossMonthlySalary = Number(employee?.grossMonthlySalary || (basicSalary + Number(employee?.totalAllowances || 0)));
+                            const automaticExclusionReason = getAutomaticPayrollExclusionReason(row);
+                            const manuallyExcluded = isManuallyExcludedFromPayroll(row);
+                            const paySetup = paySetupByUserId.get(row.userId);
+                            const blockedReason = issue === 'onboarding' ? getOnboardingLabel(row, transitionsAvailable)
+                                : issue === 'profile' ? 'Pay details not added'
+                                    : issue === 'setup' ? 'Salary missing'
+                                        : automaticExclusionReason.replace(AUTOMATIC_PAYROLL_SETUP_PREFIX, '').trim();
+
+                            return (
+                                <li key={row.userId} data-testid={`employee-${row.userId}`} className={`${rowGrid} grid grid-cols-2 gap-y-3 border-b border-suite-line py-4 last:border-b-0 lg:py-3`}>
+                                    <div className="col-span-2 flex min-w-0 items-center gap-3 lg:col-span-1">
+                                        {hasProfile && (
                                             <input
                                                 type="checkbox"
+                                                aria-label={`Select ${name} for a pay template`}
                                                 checked={selectedForPay.has(row.userId)}
                                                 onChange={(event) => toggleSelectedForPay(row.userId, event.target.checked)}
-                                                className="h-4 w-4 accent-amber-500"
+                                                className="h-4 w-4 shrink-0 accent-[var(--suite-accent)]"
                                             />
-                                            <span>Select<span className="sr-only"> {getEmployeeName(row)} for a pay template</span></span>
-                                        </label>
-                                    )}
-                                    {!onboardingComplete && (
-                                        <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-400 border border-orange-500/20">
-                                            <AlertCircle className="w-3 h-3" />
-                                            {formatOnboardingStatus(onboardingStatus)}
-                                        </span>
-                                    )}
-                                    {onboardingComplete && missingPayrollProfile && (
-                                        <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/20">
-                                            <UserPlus className="w-3 h-3" />
-                                            Payroll Setup Needed
-                                        </span>
-                                    )}
-                                    {onboardingComplete && !missingPayrollProfile && needsSetup && (
-                                        <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-400 border border-orange-500/20">
-                                            <AlertCircle className="w-3 h-3" />
-                                            Needs Setup
-                                        </span>
-                                    )}
-                                    {holdPayment && (
-                                        <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-red-500/10 text-red-400 border border-red-500/20">
-                                            Hold Payment
-                                        </span>
-                                    )}
-                                    {hasActivePayrollCloseout && (
-                                        <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-red-500/10 text-red-300 border border-red-500/20">
-                                            <AlertCircle className="w-3 h-3" />
-                                            {formatOnboardingStatus(transitionType)} Pending
-                                        </span>
-                                    )}
-                                </div>
-                            </div>
-
-                            <div className="space-y-2.5">
-                                <div className="flex items-center justify-between gap-3 text-sm">
-                                    <span className="text-zinc-500">Employee ID</span>
-                                    <span className="text-zinc-300 text-right">{employeeId || '--'}</span>
-                                </div>
-
-                                <div className="flex items-center justify-between gap-3 text-sm">
-                                    <span className="text-zinc-500 flex items-center gap-1.5">
-                                        <Briefcase className="w-3.5 h-3.5" /> Department
-                                    </span>
-                                    <span className="text-zinc-300 text-right">{departmentName}</span>
-                                </div>
-
-                                <div className="flex items-center justify-between gap-3 text-sm">
-                                    <span className="text-zinc-500 flex items-center gap-1.5">
-                                        <Users className="w-3.5 h-3.5" /> Team
-                                    </span>
-                                    <span className="text-zinc-300 text-right">{teamName}</span>
-                                </div>
-
-                                <div className="flex items-center justify-between gap-3 text-sm">
-                                    <span className="text-zinc-500 flex items-center gap-1.5">
-                                        <AlertCircle className="w-3.5 h-3.5" /> Onboarding
-                                    </span>
-                                    <span className={`text-right ${onboardingComplete ? 'text-emerald-400' : 'text-orange-400'}`}>
-                                        {formatOnboardingStatus(onboardingStatus)}
-                                    </span>
-                                </div>
-
-                                <div className="flex items-center justify-between gap-3 text-sm">
-                                    <span className="text-zinc-500 flex items-center gap-1.5">
-                                        <DollarSign className="w-3.5 h-3.5" /> Basic Salary
-                                    </span>
-                                        <span className={`font-mono font-medium text-right ${missingPayrollProfile || needsSetup ? 'text-zinc-500' : 'text-emerald-400'}`}>
-                                            {missingPayrollProfile || needsSetup
-                                                ? 'Not Set'
-                                                : formatPayrollMoney(employee?.basicSalary || 0, currency)}
-                                        </span>
+                                        )}
+                                        <div className="user-mark user-mark--other" aria-hidden="true">{name.charAt(0) || 'U'}</div>
+                                        <div className="min-w-0">
+                                            <h2 className="truncate text-sm font-semibold text-suite-ink">{name}</h2>
+                                            {details && <p className="truncate text-[13px] text-suite-muted">{details}</p>}
+                                            <div className="flex flex-wrap gap-1 empty:hidden [&>*]:mt-1">
+                                                {employee?.isActive === false && <span className={statusStyle.neutral}>Inactive</span>}
+                                                {employee?.payrollFlags?.holdPayment && <span className={statusStyle.danger}>Payment on hold</span>}
+                                                {hasActivePayrollCloseout && <span className={statusStyle.warning}>{closeoutLabel} pending</span>}
+                                            </div>
+                                        </div>
                                     </div>
 
-                                {hasProfile && !needsSetup && (
-                                    <div className="flex items-center justify-between gap-3 text-sm">
-                                        <span className="text-zinc-500 flex items-center gap-1.5">
-                                            <DollarSign className="w-3.5 h-3.5" /> Gross Monthly
-                                        </span>
-                                        <span className="font-mono font-medium text-zinc-200 text-right">
-                                            {formatPayrollMoney(grossMonthlySalary, currency)}
-                                        </span>
+                                    <div className="min-w-0">
+                                        <CellLabel>Team</CellLabel>
+                                        {teamName === 'Unassigned' && departmentName === 'Unassigned'
+                                            ? <span className="text-suite-muted">No team</span>
+                                            : <>
+                                                <span className="block truncate">{teamName === 'Unassigned' ? 'No team' : teamName}</span>
+                                                {departmentName !== 'Unassigned' && <span className="block truncate text-[13px] text-suite-muted">{departmentName}</span>}
+                                            </>}
                                     </div>
-                                )}
 
-                                {hasProfile && (
-                                    <div className="flex items-center justify-between gap-3 text-sm" data-testid={`pay-setup-${row.userId}`}>
-                                        <span className="text-zinc-500 flex items-center gap-1.5 shrink-0">
-                                            <Wallet className="w-3.5 h-3.5" aria-hidden="true" /> Pay template
-                                        </span>
-                                        <Link
-                                            href={`/admin/employees/${encodeURIComponent(row.userId)}/pay-setup`}
-                                            className="flex min-h-9 min-w-0 items-center justify-end gap-2 rounded-md text-right hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                                        >
-                                            {/* One hidden name that starts with the visible text (WCAG 2.5.3, QA F4, delta N-c):
-                                                "Assign pay template for Ada …" or "Nigeria – Standard staff, Ready: pay setup for Ada …".
-                                                The visible pieces are hidden from assistive tech so browsers don't run them together. */}
-                                            <span className="truncate text-zinc-300" aria-hidden="true">{paySetup?.template?.name || 'Assign'}</span>
-                                            {paySetup && paySetup.state !== 'unassigned' ? (
-                                                <span aria-hidden="true" className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${STATE_TONES[paySetup.state]}`}>{STATE_LABELS[paySetup.state]}</span>
-                                            ) : null}
-                                            <span className="sr-only">
-                                                {paySetup?.template?.name
-                                                    ? `${paySetup.template.name}${paySetup.state !== 'unassigned' ? `, ${STATE_LABELS[paySetup.state]}` : ''}: pay setup for ${getEmployeeName(row)}`
-                                                    : `Assign pay template for ${getEmployeeName(row)}`}
-                                            </span>
-                                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-500" aria-hidden="true" />
-                                        </Link>
+                                    <div className="suite-numbers lg:text-right">
+                                        <CellLabel>Monthly pay</CellLabel>
+                                        {basicSalary ? (
+                                            <>
+                                                <span className="block font-medium">{formatPayrollMoney(grossMonthlySalary, currency)}</span>
+                                                <span className="block text-[13px] text-suite-muted">Basic {formatPayrollMoney(basicSalary, currency)}</span>
+                                            </>
+                                        ) : <span className="text-suite-muted">Not set</span>}
                                     </div>
-                                )}
 
-                                <label className={`mt-1 flex items-start gap-3 rounded-lg border px-3 py-2 text-sm ${
-                                    excludedForRun
-                                        ? 'border-amber-500/20 bg-amber-500/10 text-amber-200'
-                                        : 'border-zinc-800 bg-zinc-950/40 text-zinc-300'
-                                }`}>
-                                    <input
-                                        type="checkbox"
-                                        checked={excludedForRun}
-                                        disabled={excludeToggleDisabled}
-                                        onChange={(event) => handleExcludeForPayroll(row, event.target.checked)}
-                                        className="mt-0.5 rounded bg-zinc-900 border-zinc-700"
-                                    />
-                                    <span className="flex-1">
-                                        <span className="block font-medium">
-                                            Exclude from payroll run
-                                        </span>
-                                        <span className={`block mt-0.5 text-xs ${
-                                            excludedForRun ? 'text-amber-200/80' : 'text-zinc-500'
-                                        }`}>
-                                            {forceExcluded
-                                                ? (automaticExclusionReason || getAutoExclusionReason(row))
-                                                : (manuallyExcluded
-                                                    ? 'This employee is manually excluded from the next payroll run.'
-                                                    : 'This employee is included in the next payroll run.')}
-                                        </span>
-                                    </span>
-                                </label>
+                                    <div className="min-w-0" data-testid={`pay-setup-${row.userId}`}>
+                                        <CellLabel>Pay template</CellLabel>
+                                        {hasProfile ? (
+                                            <Link
+                                                href={`/admin/employees/${encodeURIComponent(row.userId)}/pay-setup`}
+                                                className={`inline-flex min-h-9 max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-md hover:underline ${focusRing}`}
+                                            >
+                                                {/* One hidden name that starts with the visible text (WCAG 2.5.3, QA F4, delta N-c):
+                                                    "Assign pay template for Ada …" or "Nigeria – Standard staff, Ready: pay setup for Ada …".
+                                                    The visible pieces are hidden from assistive tech so browsers don't run them together. */}
+                                                <span className={`max-w-full truncate ${paySetup?.template?.name ? '' : 'font-medium text-suite-accent'}`} aria-hidden="true">{paySetup?.template?.name || 'Assign'}</span>
+                                                {paySetup && paySetup.state !== 'unassigned' ? (
+                                                    <span aria-hidden="true" className={paySetup.state === 'ready' ? statusStyle.positive : statusStyle.warning}>{STATE_LABELS[paySetup.state]}</span>
+                                                ) : null}
+                                                <span className="sr-only">
+                                                    {paySetup?.template?.name
+                                                        ? `${paySetup.template.name}${paySetup.state !== 'unassigned' ? `, ${STATE_LABELS[paySetup.state]}` : ''}: pay setup for ${name}`
+                                                        : `Assign pay template for ${name}`}
+                                                </span>
+                                            </Link>
+                                        ) : <span className="text-suite-muted">After setup</span>}
+                                    </div>
 
-                                <div className="pt-3 mt-3 border-t border-zinc-800/50 flex items-center justify-between gap-3">
-                                    <span className={`text-xs px-2 py-0.5 rounded-full border ${
-                                        employee?.isActive !== false
-                                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                                            : 'bg-zinc-500/10 text-zinc-400 border-zinc-500/20'
-                                    }`}>
-                                        {employee?.isActive !== false ? 'Active' : 'Inactive'}
-                                    </span>
-                                    {!onboardingComplete ? (
-                                        <button
-                                            type="button"
-                                            onClick={() => openResolutionModal(row)}
-                                            className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30 hover:bg-amber-500/30 transition-colors"
-                                        >
-                                            {resolveIssueLabel}
-                                            <ChevronRight className="w-3.5 h-3.5" />
-                                        </button>
-                                    ) : missingPayrollProfile ? (
-                                        <button
-                                            type="button"
-                                            onClick={() => openResolutionModal(row)}
-                                            className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30 hover:bg-amber-500/30 transition-colors"
-                                        >
-                                            <UserPlus className="w-3.5 h-3.5" />
-                                            {resolveIssueLabel}
-                                        </button>
-                                    ) : needsSetup ? (
-                                        <button
-                                            type="button"
-                                            onClick={() => openResolutionModal(row)}
-                                            className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30 hover:bg-amber-500/30 transition-colors"
-                                        >
-                                            {resolveIssueLabel}
-                                            <ChevronRight className="w-3.5 h-3.5" />
-                                        </button>
-                                    ) : hasActivePayrollCloseout && getPeopleTransitionUrl(row) ? (
-                                        <a
-                                            href={getPeopleTransitionUrl(row)}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg bg-red-500/10 text-red-300 border border-red-500/20 hover:bg-red-500/15 transition-colors"
-                                        >
-                                            Open {formatOnboardingStatus(transitionType)}
-                                            <ChevronRight className="w-3.5 h-3.5" />
-                                        </a>
-                                    ) : (
-                                        <Link
-                                            href={`/admin/employees/${row.userId}`}
-                                            className="flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-300 hover:bg-zinc-700 transition-colors"
-                                        >
-                                            View
-                                            <ChevronRight className="w-3.5 h-3.5" />
-                                        </Link>
-                                    )}
-                                </div>
-                            </div>
+                                    <div className="min-w-0">
+                                        <CellLabel>Next payroll</CellLabel>
+                                        {blockedReason ? (
+                                            <>
+                                                <span className="block">Not included</span>
+                                                <span className="block text-[13px] text-suite-warning">{blockedReason}</span>
+                                            </>
+                                        ) : (
+                                            <label className="inline-flex min-h-9 cursor-pointer items-center gap-2">
+                                                <input
+                                                    type="checkbox"
+                                                    aria-label={`Include ${name} in the next payroll`}
+                                                    checked={!manuallyExcluded}
+                                                    disabled={excludeBusyUserId === row.userId || autoExcludingUsers.includes(row.userId)}
+                                                    onChange={(event) => handleExcludeForPayroll(row, !event.target.checked)}
+                                                    className="h-4 w-4 accent-[var(--suite-accent)]"
+                                                />
+                                                <span>{manuallyExcluded ? 'Left out' : 'Included'}</span>
+                                            </label>
+                                        )}
+                                    </div>
+
+                                    <div className="col-span-2 lg:col-span-1 lg:text-right">
+                                        {issue ? (
+                                            <button type="button" onClick={() => openResolutionModal(row)} className={secondaryButton}>
+                                                {issue === 'setup' ? 'Finish setup' : 'Set up'}<span className="sr-only"> {name}</span>
+                                            </button>
+                                        ) : hasActivePayrollCloseout && getPeopleTransitionUrl(row) ? (
+                                            <a href={getPeopleTransitionUrl(row)} target="_blank" rel="noreferrer" className={secondaryButton}>
+                                                Open {closeoutLabel.toLowerCase()}<span className="sr-only"> for {name}</span>
+                                            </a>
+                                        ) : (
+                                            <Link href={`/admin/employees/${row.userId}`} className={secondaryButton}>
+                                                View<span className="sr-only"> {name}</span>
+                                            </Link>
+                                        )}
+                                    </div>
+                                </li>
+                            );
+                        })}
+                    </ul>
+
+                    {filteredEmployees.length === 0 && (
+                        <div className="px-6 py-12 text-center">
+                            <h2 className="text-base font-semibold text-suite-ink">
+                                {!employees.length ? 'No employees yet' : statusFilter === 'needs_setup' && !setupCount ? 'Everyone is set up' : 'No employees match'}
+                            </h2>
+                            <p className="mx-auto mt-1 max-w-md text-suite-muted">
+                                {!employees.length
+                                    ? 'People appear here once they are added to your organisation in Seemplify.'
+                                    : statusFilter === 'needs_setup' && !setupCount
+                                        ? 'All your employees can be included in the next payroll.'
+                                        : 'Try another name, or clear the filters.'}
+                            </p>
+                            {filtersActive && employees.length > 0 && (
+                                <button type="button" onClick={clearFilters} className={`${secondaryButton} mt-5`}>Show all employees</button>
+                            )}
                         </div>
-                    );
-                })}
-
-                {filteredEmployees.length === 0 && (
-                    <div className="col-span-full text-center py-12 text-zinc-500 bg-zinc-900/40 border border-zinc-800 rounded-xl">
-                        No employees match your current filters.
-                    </div>
-                )}
-            </div>
+                    )}
+                </section>
+            )}
 
             {/* Only the selected employees the filters show are moved (delta review N-b). */}
             <BulkAssignBar

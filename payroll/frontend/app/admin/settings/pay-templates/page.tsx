@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Copy, Eye, FileStack, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Copy, Eye, FileStack, Pencil, Plus, Trash2 } from '@/components/SeemplifyIcons';
 
 import ConfirmDialog from '@/components/payTemplates/ConfirmDialog';
 import {
@@ -16,6 +16,7 @@ import {
   PayTemplateSummary,
   toApiError,
 } from '@/lib/payTemplates';
+import { BusyMark } from '@/components/BusyMark';
 
 type PendingDelete = { template: PayTemplateSummary; plan: DeletePlan };
 
@@ -54,11 +55,12 @@ export default function PayTemplatesPage() {
 
   useEffect(() => { void load(); }, [load]);
 
-  const createFromStarter = async () => {
+  const createFromStarter = async (starter = 'ng-standard') => {
+    if (creating) return;
     setCreating(true);
     setError('');
     try {
-      const template = await createPayTemplate({ starter: 'ng-standard' });
+      const template = await createPayTemplate({ starter });
       router.push(`/admin/settings/pay-templates/${template.id}`);
     } catch (createError) {
       setError(toApiError(createError, 'The template could not be created.').message);
@@ -137,15 +139,22 @@ export default function PayTemplatesPage() {
               A pay template lists what employees earn, what is deducted and how tax is worked out. Seemplify calculates payroll and prepares bank and remittance files. Payments are made from your bank.
             </p>
           </div>
-          {templates.length > 0 ? <button
+          {templates.length > 0 ? <div className="flex shrink-0 flex-wrap gap-2"><button
+            type="button"
+            onClick={() => void createFromStarter('ng-contract')}
+            disabled={creating}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-zinc-600 px-4 text-sm font-medium text-zinc-100 hover:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:opacity-60"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" /> New for contract staff
+          </button><button
             type="button"
             onClick={() => void createFromStarter()}
             disabled={creating}
             className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-60"
           >
-            {creating ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Plus className="h-4 w-4" aria-hidden="true" />}
+            {creating ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <Plus className="h-4 w-4" aria-hidden="true" />}
             New from Nigeria starter
-          </button> : null}
+          </button></div> : null}
         </div>
 
         {error ? <div role="alert" className="mb-5 rounded-lg border border-red-500/40 pt-tone-error bg-red-950/30 p-4 text-sm text-red-200">{error}</div> : null}
@@ -153,7 +162,7 @@ export default function PayTemplatesPage() {
 
         {loading ? (
           <div className="flex min-h-48 items-center justify-center" role="status">
-            <Loader2 className="h-6 w-6 animate-spin text-amber-400" aria-hidden="true" />
+            <BusyMark className="h-6 w-6 text-amber-400" aria-hidden="true" />
             <span className="sr-only">Loading pay templates</span>
           </div>
         ) : templates.length === 0 && !showArchived ? (
@@ -171,6 +180,10 @@ export default function PayTemplatesPage() {
             >
               <Plus className="h-4 w-4" aria-hidden="true" /> New from Nigeria starter
             </button>
+            <p className="mt-4 text-sm text-zinc-400">
+              Paying contract staff?{' '}
+              <button type="button" onClick={() => void createFromStarter('ng-contract')} disabled={creating} className="min-h-9 font-medium text-amber-300 underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">Start from the contract staff template</button>
+            </p>
           </section>
         ) : (
           <>

@@ -47,9 +47,12 @@ async function post(path, body) {
     );
     return response.data;
   } catch (error) {
+    // A network code such as ECONNREFUSED means nothing to HR; it goes to the log instead.
+    const unreachable = !error.response && Boolean(error.code);
+    if (unreachable) console.error('People Transitions unreachable:', error.code);
     const detail = error.response?.data?.error
       || error.response?.data?.msg
-      || error.message
+      || (unreachable ? 'People Transitions cannot be reached right now. Try again in a few minutes.' : error.message)
       || 'People Transitions request failed';
     const wrapped = new Error(detail);
     wrapped.statusCode = error.response?.status || 502;

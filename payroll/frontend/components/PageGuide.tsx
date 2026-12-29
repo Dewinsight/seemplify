@@ -3,33 +3,24 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BookOpen, CheckCircle2, ChevronRight, HelpCircle, Lightbulb, X } from 'lucide-react';
+import { BookOpen, CheckCircle2, ChevronRight, HelpCircle, Lightbulb, X } from '@/components/SeemplifyIcons';
 
 import { resolvePageGuide } from '@/lib/pageGuide';
-
-const GUIDE_SEEN_STORAGE_KEY = 'payroll:page-guide:seen:';
 
 export default function PageGuide() {
   const pathname = usePathname();
   const guide = useMemo(() => resolvePageGuide(pathname), [pathname]);
   const [open, setOpen] = useState(false);
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    const seen = window.localStorage.getItem(`${GUIDE_SEEN_STORAGE_KEY}${guide.id}`) === '1';
-    setOpen(!seen);
-  }, [guide.id]);
+  // Opens only when asked for: it used to cover every page on the first visit.
+  useEffect(() => setOpen(false), [guide.id]);
 
   useEffect(() => {
     if (!open) return;
 
     const previousOverflow = document.body.style.overflow;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        window.localStorage.setItem(`${GUIDE_SEEN_STORAGE_KEY}${guide.id}`, '1');
-        setOpen(false);
-      }
+      if (event.key === 'Escape') setOpen(false);
     };
 
     document.body.style.overflow = 'hidden';
@@ -38,14 +29,9 @@ export default function PageGuide() {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [guide.id, open]);
+  }, [open]);
 
-  const closeGuide = () => {
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(`${GUIDE_SEEN_STORAGE_KEY}${guide.id}`, '1');
-    }
-    setOpen(false);
-  };
+  const closeGuide = () => setOpen(false);
 
   return (
     <>

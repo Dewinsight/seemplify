@@ -2,10 +2,11 @@
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowLeft } from '@/components/SeemplifyIcons';
 import api from '@/lib/api';
 import PayRunPolicySection from '@/components/payRuns/PayRunPolicySection';
 import PayRunOutputSettingsSection from '@/components/payRuns/PayRunOutputSettingsSection';
+import { BusyMark } from '@/components/BusyMark';
 
 type Policy = { _id: string; name: string; isDefault: boolean; active: boolean; requireSeparationOfDuties: boolean; levels: Array<{ name: string; roles: string[]; minimumApprovals: number }> };
 type Contact = { _id: string; name: string; email: string; active: boolean };
@@ -75,7 +76,7 @@ export default function PayrollWorkflowSettingsPage() {
     finally { setSaving(''); }
   };
 
-  if (loading) return <main className="min-h-screen bg-zinc-950 grid place-items-center"><Loader2 className="h-7 w-7 animate-spin text-amber-400" /></main>;
+  if (loading) return <main className="min-h-screen bg-zinc-950 grid place-items-center"><BusyMark className="h-7 w-7 text-amber-400" /></main>;
   return <main className="min-h-screen bg-zinc-950 px-6 py-8 text-zinc-200"><div className="mx-auto max-w-4xl">
     <Link href="/dashboard" className="inline-flex items-center gap-1 text-sm text-zinc-400"><ArrowLeft className="h-4 w-4" /> Dashboard</Link><h1 className="mt-3 text-2xl font-semibold">Payroll workflow</h1><p className="mt-1 text-sm text-zinc-500">Configure approval controls and recipients for released accounting files.</p>
     {error && <div role="alert" className="mt-5 border border-red-500/30 bg-red-950/20 px-4 py-3 text-sm text-red-200">{error}</div>}

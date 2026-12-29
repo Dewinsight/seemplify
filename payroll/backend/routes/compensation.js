@@ -10,9 +10,10 @@ const {
   findDuplicateManualOvertime,
 } = require('../services/manualOvertimeConflictService');
 const PayrollProfile = require('../models/PayrollProfile');
+const salaryRevisions = require('../services/salaryRevisionService');
 
 // RBAC
-const { requireAuth, requireHRAdmin } = require('../middleware/rbac');
+const { requireAuth, requirePayrollSettings } = require('../middleware/rbac');
 
 // Email notifications (best-effort)
 const { emailService } = require('../services/emailService');
@@ -92,7 +93,7 @@ router.get('/policy', requireAuth, async (req, res) => {
  * PUT /api/compensation/policy
  * HR admins can configure approval and duplicate-pay safeguards.
  */
-router.put('/policy', requireHRAdmin, async (req, res) => {
+router.put('/policy', requirePayrollSettings, async (req, res) => {
   try {
     const { organizationId, requesterId } = getUserInfo(req);
     if (!organizationId) return res.status(400).json({ error: 'No organization selected' });
@@ -454,6 +455,8 @@ router.post('/:id/action', requireAuth, async (req, res) => {
       }
     } else if (role !== 'hr_admin') {
       return res.status(403).json({ error: 'Only HR administrators can decide this request.' });
+    } else if (action === 'approve' && request.type === 'salary_revision' && String(request.userId) === String(requesterId)) {
+      return res.status(403).json({ error: 'Someone else needs to approve a change to your own salary.', code: 'OWN_SALARY_CHANGE' });
     }
 
     if (
@@ -492,47 +495,12 @@ router.post('/:id/action', requireAuth, async (req, res) => {
         date: new Date(),
       });
 
-      // Salary revisions are configuration changes, not payroll line items.
-      // Apply immediately to the employee's payroll profile.
+      // A salary change alters the pay later runs read, from its own date on.
       if (request.type === 'salary_revision') {
-        const newSalary = Number(request.amount || 0);
-        if (!(newSalary > 0)) {
-          return res.status(400).json({ error: 'Salary revision requires a positive amount (new monthly basic salary).' });
+        await salaryRevisions.assertApplicable(request);
+        if (salaryRevisions.isDue(request)) {
+          await salaryRevisions.apply(request, { actorId: requesterId, actorName: requesterName, note: comment });
         }
-
-        const profile = await PayrollProfile.findOne({
-          userId: request.userId,
-          organizationId: request.organizationId,
-        });
-
-        if (!profile) {
-          return res.status(400).json({ error: 'Payroll profile not found for this employee. Create the profile first.' });
-        }
-
-        const previousSalary = Number(profile.basicSalary || 0);
-        const changePercentage = previousSalary > 0
-          ? ((newSalary - previousSalary) / previousSalary * 100).toFixed(2)
-          : '0';
-
-        profile.salaryHistory = profile.salaryHistory || [];
-        profile.salaryHistory.push({
-          effectiveDate: request.effectiveDate || new Date(),
-          previousSalary,
-          newSalary,
-          changeReason: 'other',
-          changePercentage: parseFloat(changePercentage),
-          approvedBy: requesterId,
-          approvedByName: requesterName,
-          notes: comment || 'Approved salary revision',
-          linkedRequestId: request._id,
-        });
-
-        profile.basicSalary = newSalary;
-        profile.lastModifiedBy = requesterId;
-        await profile.save();
-
-        request.status = 'processed';
-        request.processedAt = new Date();
       }
     } else if (action === 'reject') {
       request.status = 'rejected';
@@ -574,11 +542,11 @@ router.post('/:id/action', requireAuth, async (req, res) => {
     res.json(request);
   } catch (err) {
     console.error('Compensation Action Error:', err);
-    res.status(err.name === 'VersionError' ? 409 : 500).json({
+    res.status(err.name === 'VersionError' ? 409 : (err.statusCode || 500)).json({
       error: err.name === 'VersionError'
         ? 'This request was decided by another reviewer. Refresh to see the latest status.'
-        : 'Failed to process request',
-      code: err.name === 'VersionError' ? 'COMPENSATION_REQUEST_ALREADY_DECIDED' : undefined,
+        : (err.statusCode ? err.message : 'Failed to process request'),
+      code: err.name === 'VersionError' ? 'COMPENSATION_REQUEST_ALREADY_DECIDED' : err.code,
     });
   }
 });

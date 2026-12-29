@@ -206,6 +206,18 @@ class PayrollReportingService {
       });
     }
 
+    // Everyone is paid in one currency and there is no rate to the reporting
+    // currency: the totals are still known, in the currency people were paid in.
+    const paidIn = new Set(rows.map((row) => row.sourceCurrency));
+    const needsRate = rows.some((row) => row.conversionWarning?.code === 'MISSING_EXCHANGE_RATE');
+    if (!options.reportingCurrency && needsRate && paidIn.size === 1) {
+      const [only] = paidIn;
+      const canReport = await organizationCurrencyService.assertReportingCurrency(organizationId, only).catch(() => null);
+      if (canReport && canReport !== reportingCurrency) {
+        return this.preparePayslips(organizationId, payslips, { ...options, reportingCurrency: canReport });
+      }
+    }
+
     return {
       rows,
       ...this.aggregatePreparedRows(rows, { reportingCurrency, reportingMinorUnits }),

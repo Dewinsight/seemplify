@@ -2,7 +2,7 @@
 
 import { ReactNode, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, ArrowLeft, CheckCircle2, Loader2, RefreshCw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, RefreshCw, ShieldAlert } from '@/components/SeemplifyIcons';
 
 import ConfirmDialog from '@/components/payTemplates/ConfirmDialog';
 import {
@@ -10,6 +10,7 @@ import {
 } from '@/components/payrollEngine/MigrationPanels';
 import { usePayrollMigration } from '@/components/payrollEngine/usePayrollMigration';
 import { MIGRATION_STATUS_LABELS, MigrationStep } from '@/lib/payrollEngine';
+import { BusyMark } from '@/components/BusyMark';
 
 /**
  * Move to Pay templates (SS-16 phase 6, build spec 11): the organisation
@@ -64,7 +65,7 @@ export default function PayrollEnginePage() {
   if (isLoading) {
     return (
       <div className="flex min-h-[360px] items-center justify-center" aria-label="Loading the migration status">
-        <Loader2 className="h-7 w-7 animate-spin text-amber-500" aria-hidden="true" />
+        <BusyMark className="h-7 w-7 text-amber-500" aria-hidden="true" />
       </div>
     );
   }
@@ -99,7 +100,7 @@ export default function PayrollEnginePage() {
   const openSwitch = () => { setUnreconciledConfirmed(false); setConfirm('switch'); };
   const stepButton = (step: MigrationStep, label: string, onClick: () => void, className = secondaryButton, extraDisabled = false) => (
     <button type="button" className={className} onClick={onClick} disabled={!canManage || disabled || extraDisabled} aria-busy={busy === step}>
-      {busy === step ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+      {busy === step ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : null}
       {busy === step ? BUSY_LABEL[step] : label}
     </button>
   );
@@ -156,7 +157,7 @@ export default function PayrollEnginePage() {
           ) : null}
           {status.stepRunning ? (
             <p role="status" className={`${card} flex items-center gap-2 text-sm text-amber-200`}>
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />A step ({status.stepRunning}) is running. Reload in a moment.
+              <BusyMark className="h-4 w-4" aria-hidden="true" />A step ({status.stepRunning}) is running. Reload in a moment.
             </p>
           ) : null}
 

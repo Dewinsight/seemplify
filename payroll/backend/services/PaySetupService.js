@@ -504,7 +504,7 @@ function parseRevision(value) {
  * stored ones are kept. Stored inputs of other templates are always kept, so
  * moving A -> B -> A restores them (review S4). openingYtd null clears it.
  */
-async function saveEmployee(organizationId, userId, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
+async function saveEmployee(organizationId, userId, body = {}, actor = {}, { deadline = writeDeadline(), source = 'employee' } = {}) {
   deadline.kind = deadline.kind || 'paySetup';
   const expectedRevision = parseRevision(body.expectedRevision);
   const fieldErrors = [];
@@ -546,7 +546,7 @@ async function saveEmployee(organizationId, userId, body = {}, actor = {}, { dea
       if (result.matchedCount !== 1) {
         throw new PaySetupError(409, 'PAY_SETUP_CONFLICT', CHANGED_MESSAGE, { currentRevision: null });
       }
-      await recordChanges([changeRecord(profile, { source: 'employee', action: plan.action, template, diff: plan.diff, actorId: actor.userId })], session, beforeWrite);
+      await recordChanges([changeRecord(profile, { source, action: plan.action, template, diff: plan.diff, actorId: actor.userId })], session, beforeWrite);
     }
     const saved = plan.action === 'unchanged' ? profile : await loadProfile(organizationId, userId, session);
     return { ...serializeEmployee(saved, template), changed: plan.action !== 'unchanged', action: plan.action };

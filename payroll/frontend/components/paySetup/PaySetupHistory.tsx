@@ -1,10 +1,11 @@
 'use client';
 
 import useSWR from 'swr';
-import { History, Loader2 } from 'lucide-react';
+import { History } from '@/components/SeemplifyIcons';
 
 import api from '@/lib/api';
 import { toPaySetupError } from '@/lib/paySetup';
+import { BusyMark } from '@/components/BusyMark';
 
 /**
  * Who changed this employee's pay setup, when, and what (review item N-13).
@@ -16,7 +17,7 @@ type Change = { field: string; label: string; before: string | null; after: stri
 type Entry = {
   id: string;
   revision: number;
-  source: 'employee' | 'unassign' | 'bulk_assign' | 'bulk_unassign' | 'import' | 'legacy_migration' | 'legacy_migration_abort';
+  source: 'employee' | 'unassign' | 'bulk_assign' | 'bulk_unassign' | 'import' | 'salary_revision' | 'legacy_migration' | 'legacy_migration_abort';
   action: 'assign' | 'update' | 'unassign';
   template: { id: string; name: string; version: number } | null;
   changes: Change[];
@@ -30,6 +31,7 @@ const SOURCE_LABELS: Record<Entry['source'], string> = {
   bulk_assign: 'Bulk assign',
   bulk_unassign: 'Bulk remove',
   import: 'CSV import',
+  salary_revision: 'Approved salary change',
   legacy_migration: 'Moved from salary profile',
   legacy_migration_abort: 'Migration undone',
 };
@@ -50,7 +52,7 @@ export default function PaySetupHistory({ userId, revision }: { userId: string; 
       <p className="mt-1 text-sm text-zinc-400">Every change to this employee’s template and pay inputs. Sensitive values are not shown.</p>
       <div className="mt-4">
         {isLoading ? (
-          <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading history</p>
+          <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><BusyMark className="h-4 w-4" aria-hidden="true" /> Loading history</p>
         ) : error ? (
           <p role="alert" className="text-sm text-red-300">{toPaySetupError(error, 'The history could not be loaded.').message}</p>
         ) : !data?.changes.length ? (

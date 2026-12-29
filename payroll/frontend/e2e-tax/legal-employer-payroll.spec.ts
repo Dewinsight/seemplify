@@ -5,7 +5,6 @@ const mockApi = 'http://127.0.0.1:5006/api';
 async function signIn(page: import('@playwright/test').Page) {
   await page.addInitScript(() => {
     localStorage.setItem('accessToken', 'synthetic-e2e-token');
-    localStorage.setItem('payroll:viewMode', 'admin');
   });
 }
 
@@ -25,7 +24,7 @@ async function requests(request: import('@playwright/test').APIRequestContext) {
 }
 
 function employeeCard(page: import('@playwright/test').Page, name: string) {
-  return page.locator('div.group').filter({ has: page.getByRole('heading', { name }) });
+  return page.getByRole('listitem').filter({ has: page.getByRole('heading', { name }) });
 }
 
 test.beforeEach(async ({ page, request }) => {
@@ -357,9 +356,9 @@ test('persists next-run exclusion and re-includes a payroll-ready onboarded empl
   await dismissPageGuide(page);
 
   const card = employeeCard(page, 'Ada Nigeria (synthetic)');
-  const exclusion = card.getByRole('checkbox', { name: /Exclude from payroll run/i });
-  await expect(exclusion).not.toBeChecked();
-  await expect(card.getByText('This employee is included in the next payroll run.')).toBeVisible();
+  const included = card.getByRole('checkbox', { name: 'Include Ada Nigeria (synthetic) in the next payroll' });
+  await expect(included).toBeChecked();
+  await expect(card.getByText('Included', { exact: true })).toBeVisible();
   await expect.poll(async () => {
     const logged = await requests(request);
     return logged.filter((entry) => entry.method === 'PUT' && entry.path === '/payroll/profiles/user-ng').at(-1)?.body;
@@ -372,8 +371,9 @@ test('persists next-run exclusion and re-includes a payroll-ready onboarded empl
     },
   });
 
-  await exclusion.check();
-  await expect(exclusion).toBeChecked();
+  await included.uncheck();
+  await expect(included).not.toBeChecked();
+  await expect(card.getByText('Left out', { exact: true })).toBeVisible();
   await expect.poll(async () => {
     const logged = await requests(request);
     return logged.filter((entry) => entry.method === 'PUT' && entry.path === '/payroll/profiles/user-ng').at(-1)?.body;
@@ -384,9 +384,9 @@ test('persists next-run exclusion and re-includes a payroll-ready onboarded empl
     },
   });
 
-  await exclusion.uncheck();
-  await expect(exclusion).not.toBeChecked();
-  await expect(card.getByText('This employee is included in the next payroll run.')).toBeVisible();
+  await included.check();
+  await expect(included).toBeChecked();
+  await expect(card.getByText('Included', { exact: true })).toBeVisible();
   await expect.poll(async () => {
     const logged = await requests(request);
     return logged.filter((entry) => entry.method === 'PUT' && entry.path === '/payroll/profiles/user-ng').at(-1)?.body;
@@ -477,8 +477,8 @@ test('configures an existing IDP member manually without creating a second emplo
 
   const card = employeeCard(page, 'Chidi Existing IDP Member (synthetic)');
   await expect(card).toBeVisible();
-  await expect(card.getByRole('button', { name: 'Resolve Onboarding' })).toBeVisible();
-  await card.getByRole('button', { name: 'Resolve Onboarding' }).click();
+  await expect(card.getByRole('button', { name: /^Set up/ })).toBeVisible();
+  await card.getByRole('button', { name: /^Set up/ }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Chidi Existing IDP Member (synthetic)' });
   await expect(dialog.getByRole('button', { name: 'Request Details' })).toBeVisible();
@@ -512,8 +512,8 @@ test('starts required onboarding in Recruiter or allows the same member to be en
 
   const card = employeeCard(page, 'Dayo New Hire (synthetic)');
   await expect(card).toBeVisible();
-  await expect(card.getByText('Not Started', { exact: true }).first()).toBeVisible();
-  await card.getByRole('button', { name: 'Resolve Onboarding' }).click();
+  await expect(card.getByText('Onboarding not started', { exact: true })).toBeVisible();
+  await card.getByRole('button', { name: /^Set up/ }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Dayo New Hire (synthetic)' });
   await expect(dialog).toBeVisible();
@@ -544,6 +544,37 @@ test('starts required onboarding in Recruiter or allows the same member to be en
   expect(serverErrors).toEqual([]);
 });
 
+test('explains missing onboarding status and a failed request without server codes', async ({ page }) => {
+  await page.route('**/api/payroll/idp/members', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: {
+      ...body,
+      members: body.members.map((member: any) => ({ ...member, peopleTransition: null })),
+      transitionSyncAvailable: false,
+      transitionSyncError: 'connect ECONNREFUSED 127.0.0.1:5001',
+    } });
+  });
+  await page.route('**/api/payroll/idp/onboarding/assign', (route) => route.fulfill({ status: 502, json: { error: 'connect ECONNREFUSED 127.0.0.1:5001' } }));
+  await page.goto('/admin/employees');
+  await dismissPageGuide(page);
+
+  await expect(page.getByText('Onboarding progress cannot be checked right now. You can still enter pay details yourself.')).toBeVisible();
+  const card = employeeCard(page, 'Dayo New Hire (synthetic)');
+  await expect(card.getByText('Onboarding not checked', { exact: true })).toBeVisible();
+  await card.getByRole('button', { name: /^Set up/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Dayo New Hire (synthetic)' });
+  await dialog.getByRole('button', { name: 'Request details' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('The request was not sent.');
+  await expect(page.getByText(/ECONNREFUSED/)).toHaveCount(0);
+
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('searchbox', { name: 'Search employees' }).fill('nobody has this name');
+  await expect(page.getByRole('heading', { name: 'No employees match' })).toBeVisible();
+  await page.getByRole('button', { name: 'Show all employees' }).click();
+  await expect(card).toBeVisible();
+});
+
 test('reminds active onboarding and exposes retirement closeout in People Transitions', async ({ page, request }) => {
   const browserErrors: string[] = [];
   const serverErrors: string[] = [];
@@ -556,8 +587,8 @@ test('reminds active onboarding and exposes retirement closeout in People Transi
   await dismissPageGuide(page);
 
   const onboardingCard = employeeCard(page, 'Imani Active Transition (synthetic)');
-  await expect(onboardingCard.getByText('In Progress', { exact: true }).first()).toBeVisible();
-  await onboardingCard.getByRole('button', { name: 'Resolve Onboarding' }).click();
+  await expect(onboardingCard.getByText('Onboarding in progress', { exact: true })).toBeVisible();
+  await onboardingCard.getByRole('button', { name: /^Set up/ }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Imani Active Transition (synthetic)' });
   await expect(dialog.getByRole('button', { name: 'Send Reminder' })).toBeVisible();
@@ -577,8 +608,8 @@ test('reminds active onboarding and exposes retirement closeout in People Transi
   }).toBe(true);
 
   const retirementCard = employeeCard(page, 'Ravi Retirement Closeout (synthetic)');
-  await expect(retirementCard.getByText('Retirement Pending', { exact: true })).toBeVisible();
-  await expect(retirementCard.getByRole('link', { name: 'Open Retirement' })).toHaveAttribute(
+  await expect(retirementCard.getByText('Retirement pending', { exact: true })).toBeVisible();
+  await expect(retirementCard.getByRole('link', { name: /^Open retirement/ })).toHaveAttribute(
     'href',
     'https://app.seemplifyai.com/people-transitions/tasks?transitionId=transition-retirement-active',
   );

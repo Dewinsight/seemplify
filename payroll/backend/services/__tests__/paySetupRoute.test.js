@@ -19,16 +19,16 @@ const USERS = {
   admin: { sub: 'u-admin', ...org('admin') },
   hr_manager: { sub: 'u-hr', ...org('hr_manager') },
   // Central (IdP) permissions decide when the org claims carry them.
-  central_hr: { sub: 'u-central-hr', ...org('member', { authorization: { permissionsByApp: { 'payroll-management': ['admin:settings', 'compensation:manage:all'] } } }) },
+  central_hr: { sub: 'u-central-hr', ...org('member', { authorization: { permissionsByApp: { 'payroll-management': ['admin:settings', 'compensation:manage:all', 'payrollrun:manage'] } } }) },
   finance_approver: { sub: 'u-finance', ...org('member', { authorization: { permissionsByApp: { 'payroll-management': FINANCE_PERMISSIONS } } }) },
-  // An hr_manager org role whose central permissions do not include admin:settings is refused too.
+  // An hr_manager org role whose central permissions do not include payroll management is refused too.
   hr_without_settings: { sub: 'u-hr-limited', ...org('hr_manager', { authorization: { permissionsByApp: { 'payroll-management': FINANCE_PERMISSIONS } } }) },
   line_manager: { sub: 'u-lm', ...org('member'), teams: [{ id: 't1', role: 'line_manager' }] },
   team_lead: { sub: 'u-tl', ...org('member'), teams: [{ id: 't1', role: 'team_lead' }] },
   employee: { sub: 'u-emp', ...org('member') },
 };
-const ALLOWED = ['owner', 'admin', 'hr_manager', 'central_hr'];
-const DENIED = ['finance_approver', 'hr_without_settings', 'line_manager', 'team_lead', 'employee'];
+const ALLOWED = ['owner', 'hr_manager', 'central_hr'];
+const DENIED = ['admin', 'finance_approver', 'hr_without_settings', 'line_manager', 'team_lead', 'employee'];
 
 const CSV = 'employee_id,template\nSYN-001,Nigeria – Standard staff\n';
 const ENDPOINTS = [

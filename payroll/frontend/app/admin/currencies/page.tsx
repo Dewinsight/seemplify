@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   DollarSign,
   Landmark,
-  Loader2,
   Plus,
   RefreshCw,
   Search,
@@ -15,10 +14,11 @@ import {
   Trash2,
   Wifi,
   X,
-} from 'lucide-react';
+} from '@/components/SeemplifyIcons';
 
 import api from '@/lib/api';
 import { usePayrollCurrencies } from '@/lib/usePayrollCurrencies';
+import { BusyMark } from '@/components/BusyMark';
 
 interface ExchangeRate {
   _id: string;
@@ -538,7 +538,7 @@ export default function CurrenciesPage() {
   if (loading || currenciesLoading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <Loader2 className="h-8 w-8 animate-spin text-amber-500" />
+        <BusyMark className="h-8 w-8 text-amber-500" />
       </div>
     );
   }
@@ -558,7 +558,7 @@ export default function CurrenciesPage() {
             disabled={syncing || rateRuntime?.ready === false}
             className="inline-flex items-center gap-2 rounded-lg border border-zinc-700 px-4 py-2 text-sm font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
           >
-            {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wifi className="h-4 w-4" />}
+            {syncing ? <BusyMark className="h-4 w-4" /> : <Wifi className="h-4 w-4" />}
             Seed Live Rates
           </button>
           <button
@@ -566,7 +566,7 @@ export default function CurrenciesPage() {
             disabled={syncing || rateRuntime?.ready === false}
             className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-500 disabled:opacity-50"
           >
-            {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            {syncing ? <BusyMark className="h-4 w-4" /> : <RefreshCw className="h-4 w-4" />}
             Sync Now
           </button>
           <button
@@ -616,7 +616,7 @@ export default function CurrenciesPage() {
             title={!policy ? 'The saved organization policy must reconnect before changes can be saved' : undefined}
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-500 disabled:opacity-50"
           >
-            {savingPolicy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            {savingPolicy ? <BusyMark className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
             Save policy
           </button>
         </div>
@@ -898,7 +898,7 @@ export default function CurrenciesPage() {
               disabled={savingSettings}
               className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-500 disabled:opacity-50"
             >
-              {savingSettings ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+              {savingSettings ? <BusyMark className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
               Save Sync Settings
             </button>
             <button

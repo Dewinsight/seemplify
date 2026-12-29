@@ -20,6 +20,24 @@ function buildSessionIdentityFilter(userId) {
   };
 }
 
+// Sessions that hold claims for an organization. Matching too many only asks
+// someone to sign in again, which is the safe direction.
+function buildOrganizationSessionFilter(organizationId) {
+  const normalized = String(organizationId || '').trim();
+  if (!normalized) return null;
+  const serialized = new RegExp(
+    `"(?:id|organizationId|currentOrganizationId)"\\s*:\\s*"${escapeRegExp(normalized)}"`
+  );
+  return {
+    $or: [
+      { 'session.currentOrganizationId': normalized },
+      { 'session.user.organizations.id': normalized },
+      { 'session.user.currentOrganization.id': normalized },
+      { session: { $regex: serialized } },
+    ],
+  };
+}
+
 function initSessionStore(store) {
   sessionStore = store;
 }
@@ -50,6 +68,13 @@ async function invalidateUserSessions(userId) {
   return Number(result.deletedCount || 0);
 }
 
+async function invalidateOrganizationSessions(organizationId) {
+  const filter = buildOrganizationSessionFilter(organizationId);
+  if (!filter) return 0;
+  const result = await (await sessionCollection()).deleteMany(filter);
+  return Number(result.deletedCount || 0);
+}
+
 function updateUserTeamClaims(userId) { return invalidateUserSessions(userId); }
 function updateUserOrgClaims(userId) { return invalidateUserSessions(userId); }
 function refreshUserClaims(userId) { return invalidateUserSessions(userId); }
@@ -57,8 +82,10 @@ function refreshUserClaims(userId) { return invalidateUserSessions(userId); }
 module.exports = {
   initSessionStore,
   buildSessionIdentityFilter,
+  buildOrganizationSessionFilter,
   getUserSessions,
   invalidateUserSessions,
+  invalidateOrganizationSessions,
   updateUserTeamClaims,
   updateUserOrgClaims,
   refreshUserClaims,

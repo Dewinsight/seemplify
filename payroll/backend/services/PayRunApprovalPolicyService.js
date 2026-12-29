@@ -26,7 +26,7 @@ const MAX_MINIMUM_APPROVALS = 5;
 const ROLE_LABELS = Object.freeze({
   hr_manager: 'HR manager',
   payroll_finance: 'Finance approver',
-  admin: 'Admin',
+  admin: 'Admin with payroll access',
   owner: 'Owner',
 });
 

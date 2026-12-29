@@ -33,7 +33,6 @@ async function personContext(browser: Browser, testInfo: TestInfo, token: string
   const context = await browser.newContext({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL, colorScheme: theme });
   await context.addInitScript(({ token: value, theme: preference }) => {
     localStorage.setItem('accessToken', value);
-    localStorage.setItem('payroll:viewMode', 'admin');
     localStorage.setItem('seemplify_theme', preference);
   }, { token, theme });
   return context;

@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CheckCircle, Clock, Landmark, Loader2, XCircle } from 'lucide-react';
+import { CheckCircle, Clock, Landmark, XCircle } from '@/components/SeemplifyIcons';
 import api, { handleAuthCallback, isAuthenticated } from '@/lib/api';
 import {
   getPayrollBankAccountTypes,
@@ -10,6 +10,7 @@ import {
   NIGERIAN_BANK_OPTIONS,
   PAYROLL_BANK_JURISDICTIONS,
 } from '@/lib/payrollBankJurisdictions.mjs';
+import { BusyMark } from '@/components/BusyMark';
 
 type BankAccount = {
   country: string;
@@ -125,7 +126,7 @@ export default function BankingPage() {
     }
   };
 
-  if (loading) return <div className="flex h-64 items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-amber-400" /></div>;
+  if (loading) return <div className="flex h-64 items-center justify-center"><BusyMark className="h-7 w-7 text-amber-400" /></div>;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">

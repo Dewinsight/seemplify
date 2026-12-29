@@ -21,7 +21,9 @@
  *    - Request overtime for direct reports
  *    - Approve bonus requests from direct reports
  * 
- * 4. HR_ADMIN
+ * 4. HR_ADMIN: whoever runs payroll (owner, HR manager, or a person the owner
+ *    gave the payroll administrator role). An organization admin is not one of
+ *    them: they manage payroll settings (requirePayrollSettings) and see no pay.
  *    - Full access to all payroll data
  *    - Manage payroll runs
  *    - Configure salary grades
@@ -140,7 +142,11 @@ function getUserRole(user) {
       : null) ||
     user.userinfo?.organizations?.[0]?.role;
 
-  if (orgRole === 'hr_manager' || orgRole === 'admin' || orgRole === 'owner') {
+  // The IdP's payroll permissions decide when they are present. Without them
+  // (a token from before the permission matrix) the organization role does,
+  // and it never makes an organization admin a payroll administrator.
+  const central = claimedPermissions(user);
+  if (central ? managesPayroll(central) : (orgRole === 'hr_manager' || orgRole === 'owner')) {
     return 'hr_admin';
   }
 
@@ -229,6 +235,28 @@ function claimedPermissions(user) {
   const permissionsByApp = organization?.authorization?.permissionsByApp || organization?.appPermissions;
   if (!permissionsByApp || !Object.prototype.hasOwnProperty.call(permissionsByApp, 'payroll-management')) return null;
   return new Set(permissionsByApp['payroll-management'] || []);
+}
+
+/** Reads and changes everyone's pay: what "HR admin" means in payroll. */
+function managesPayroll(centralPermissions) {
+  return centralPermissions.has('compensation:manage:all') && centralPermissions.has('payrollrun:manage');
+}
+
+/** May run payroll and see everyone's pay (the check behind requireHRAdmin). */
+function canManagePayroll(user) {
+  return getUserRole(user) === 'hr_admin';
+}
+
+/**
+ * May change payroll settings: tax setup, employer entities, currencies,
+ * approval rules, file layouts. None of these shows anyone's pay.
+ */
+function canConfigurePayroll(user) {
+  if (!user) return false;
+  const central = claimedPermissions(user);
+  if (central) return central.has('admin:settings');
+  const role = getCurrentOrganization(user)?.role || user.organizationRole;
+  return ['owner', 'admin', 'hr_manager'].includes(role);
 }
 
 function hasPermission(role, permission, user = null) {
@@ -432,13 +460,8 @@ const requireHRAdmin = (req, res, next) => requireAuth(req, res, () => {
   if (!req.session?.user) return; // requireAuth already responded
 
   const role = getUserRole(req.session.user);
-  
-  const centralPermissions = claimedPermissions(req.session.user);
-  const allowed = centralPermissions
-    ? centralPermissions.has('admin:settings')
-    : role === 'hr_admin';
 
-  if (!allowed) {
+  if (!canManagePayroll(req.session.user)) {
     return res.status(403).json({
       success: false,
       error: 'HR Admin access required',
@@ -451,6 +474,21 @@ const requireHRAdmin = (req, res, next) => requireAuth(req, res, () => {
   req.directReports = getDirectReports(req.session.user);
   req.managedTeams = getManagedTeams(req.session.user);
   req.currentOrganization = getCurrentOrganization(req.session.user);
+  next();
+});
+
+/**
+ * Middleware: Require access to payroll settings (not to anyone's pay)
+ */
+const requirePayrollSettings = (req, res, next) => requireAuth(req, res, () => {
+  if (!req.session?.user) return; // requireAuth already responded
+  if (!canConfigurePayroll(req.session.user)) {
+    return res.status(403).json({
+      success: false,
+      error: 'You do not have access to payroll settings.',
+      code: 'PAYROLL_SETTINGS_REQUIRED'
+    });
+  }
   next();
 });
 
@@ -530,6 +568,9 @@ module.exports = {
   requireAnyPermission,
   requireUserAccess,
   requireHRAdmin,
+  requirePayrollSettings,
+  canManagePayroll,
+  canConfigurePayroll,
   requireManager,
   requireTeamLead
 };

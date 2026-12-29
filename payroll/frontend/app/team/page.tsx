@@ -4,7 +4,9 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { authApi, handleAuthCallback, isAuthenticated } from '@/lib/api';
 import Link from 'next/link';
-import { ArrowRight, Loader2, Users } from 'lucide-react';
+import { ArrowRight, Users } from '@/components/SeemplifyIcons';
+import { BusyMark } from '@/components/BusyMark';
+import { canManagePayroll } from '@/lib/payrollAccess';
 
 export default function TeamPageRedirect() {
   const router = useRouter();
@@ -26,7 +28,7 @@ export default function TeamPageRedirect() {
           me.user?.organizations?.find((o: any) => o.id === currentOrgId) ||
           me.user?.organizations?.[0];
 
-        const isHRAdmin = !!currentOrg && ['owner', 'admin', 'hr_manager'].includes(currentOrg.role);
+        const isHRAdmin = canManagePayroll(currentOrg);
         const nextPath = isHRAdmin ? '/admin/employees' : '/requests';
 
         setDestination(nextPath);
@@ -49,7 +51,7 @@ export default function TeamPageRedirect() {
           Payroll now uses unified employee management with team filters.
         </p>
         <div className="mt-5 flex items-center justify-center gap-2 text-zinc-400 text-sm">
-          <Loader2 className="w-4 h-4 animate-spin" />
+          <BusyMark className="w-4 h-4" />
           Redirecting...
         </div>
         <Link

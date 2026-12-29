@@ -1,7 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const SalaryGrade = require('../models/SalaryGrade');
-const { requireAuth, requireHRAdmin } = require('../middleware/rbac');
+const { requireAnyPermission, requireHRAdmin } = require('../middleware/rbac');
+
+// Pay bands are confidential: managers and payroll staff, not every employee.
+const readGrades = requireAnyPermission('salarygrade:view', 'salarygrade:manage');
 
 // Helper to get org ID from session
 const getOrgId = (req) => req.currentOrganization?.id || req.session?.currentOrganizationId;
@@ -10,7 +13,7 @@ const getOrgId = (req) => req.currentOrganization?.id || req.session?.currentOrg
  * GET /api/payroll/salary-grades
  * List all salary grades for the organization
  */
-router.get('/', requireAuth, async (req, res) => {
+router.get('/', readGrades, async (req, res) => {
     try {
         const organizationId = getOrgId(req);
         const { department, jobFamily, active } = req.query;
@@ -35,7 +38,7 @@ router.get('/', requireAuth, async (req, res) => {
  * GET /api/payroll/salary-grades/:id
  * Get a single salary grade
  */
-router.get('/:id', requireAuth, async (req, res) => {
+router.get('/:id', readGrades, async (req, res) => {
     try {
         const organizationId = getOrgId(req);
         const grade = await SalaryGrade.findOne({ _id: req.params.id, organizationId });

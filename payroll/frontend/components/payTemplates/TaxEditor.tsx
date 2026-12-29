@@ -2,7 +2,7 @@
 
 import { InputHTMLAttributes, useId, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from '@/components/SeemplifyIcons';
 
 import type { FieldError, TaxBand, TaxConfig, TaxMethod } from '@/lib/payTemplates';
 import { BAND_LIMIT_MESSAGE, DraftComponent, fieldClass, focusFirstOf, iconButtonClass, monoFieldClass, parseBandLimit } from './draft';
@@ -75,7 +75,7 @@ export default function TaxEditor({ component, errors, onChange }: TaxEditorProp
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <label className="text-sm text-zinc-300">
-          Taxable pay each month
+          Pay that is taxed
           <input
             value={tax.taxableFormula}
             onChange={(event) => set({ taxableFormula: event.target.value })}
@@ -84,10 +84,10 @@ export default function TaxEditor({ component, errors, onChange }: TaxEditorProp
             spellCheck={false}
             className={`${monoFieldClass} mt-1`}
           />
-          <span className="mt-1 block text-xs text-zinc-400">A formula, for example <code className="font-mono">gross - pension_ee - nhf</code>.</span>
+          <span className="mt-1 block text-xs text-zinc-400">Gross pay, less what comes off before tax, such as pension and rent relief. Example: <code className="font-mono">gross - pension_ee - rent_relief</code>.</span>
         </label>
         <label className="text-sm text-zinc-300">
-          No tax when
+          Who pays no tax
           <input
             value={tax.exemptWhenFormula || ''}
             onChange={(event) => set({ exemptWhenFormula: event.target.value })}
@@ -95,14 +95,14 @@ export default function TaxEditor({ component, errors, onChange }: TaxEditorProp
             spellCheck={false}
             className={`${monoFieldClass} mt-1`}
           />
-          <span className="mt-1 block text-xs text-zinc-400">For example <code className="font-mono">gross * 12 &lt;= 840000</code> for minimum wage.</span>
+          <span className="mt-1 block text-xs text-zinc-400">Staff who match this pay no tax. <code className="font-mono">gross * 12 &lt;= 840000</code> means anyone paid 840,000 a year or less.</span>
         </label>
         <fieldset className="text-sm text-zinc-300">
-          <legend>Method</legend>
+          <legend>How tax is worked out each month</legend>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             {([
-              ['cumulative', 'Cumulative', 'Year-to-date. Bonus months are taxed fairly and the year evens out.'],
-              ['annualized', 'Annualised', 'Each month on its own, as if paid all year.'],
+              ['cumulative', 'Across the year', 'Counts pay and tax so far this year, so a bonus month is not over-taxed.'],
+              ['annualized', 'Each month on its own', 'Treats every month as if the whole year were the same. A bonus month is taxed more.'],
             ] as [TaxMethod, string, string][]).map(([value, title, hint]) => (
               <label key={value} className={`flex cursor-pointer gap-3 rounded-lg border px-3 py-2.5 ${tax.method === value ? 'border-amber-500/70 bg-amber-500/10' : 'border-zinc-700'}`}>
                 <input type="radio" name={`${id}-method`} value={value} checked={tax.method === value} onChange={() => set({ method: value })} className="mt-1 h-6 w-6 shrink-0 accent-amber-500" />
@@ -114,14 +114,14 @@ export default function TaxEditor({ component, errors, onChange }: TaxEditorProp
         {tax.method === 'cumulative' ? (
           <label className="flex items-start gap-3 self-end text-sm text-zinc-300">
             <input type="checkbox" checked={Boolean(tax.allowRefund)} onChange={(event) => set({ allowRefund: event.target.checked })} className="mt-0.5 h-6 w-6 shrink-0 accent-amber-500" />
-            <span>Refund over-paid tax<span className="block text-xs text-zinc-400">When off, a negative month is set to 0 and later months catch up.</span></span>
+            <span>Give tax back when too much was taken<span className="block text-xs text-zinc-400">If this is off, tax for that month is 0 and later months even it out.</span></span>
           </label>
         ) : null}
       </div>
 
       <div className="mt-5">
         <div className="flex items-center justify-between">
-          <h4 className="text-sm font-medium text-zinc-200">Annual tax bands</h4>
+          <h4 className="text-sm font-medium text-zinc-200">Yearly tax bands</h4>
           <button id={`${id}-add-band`} type="button" onClick={addBand} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-700 px-3 text-xs font-medium text-zinc-200 hover:border-amber-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
             <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add band
           </button>

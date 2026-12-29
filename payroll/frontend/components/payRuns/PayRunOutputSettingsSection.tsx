@@ -2,10 +2,11 @@
 
 import { FormEvent, useState } from 'react';
 import useSWR from 'swr';
-import { Loader2, Save } from 'lucide-react';
+import { Save } from '@/components/SeemplifyIcons';
 
 import { fieldClass } from '@/components/payTemplates/draft';
 import { getOutputSettings, OutputSettings, saveOutputSettings, toPayRunError } from '@/lib/payRuns';
+import { BusyMark } from '@/components/BusyMark';
 
 /**
  * Bank file settings (SS-16 phase 5, spec 7.2): the narration prefix ("Salary"
@@ -29,7 +30,7 @@ export default function PayRunOutputSettingsSection() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
-  if (isLoading) return <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading bank file settings</p>;
+  if (isLoading) return <p role="status" className="flex items-center gap-2 text-sm text-zinc-400"><BusyMark className="h-4 w-4" aria-hidden="true" /> Loading bank file settings</p>;
   if (error || !data) return <p role="alert" className="text-sm text-red-300">{toPayRunError(error, 'Bank file settings could not be loaded.').message}</p>;
 
   const { settings, canEdit } = data;
@@ -95,7 +96,7 @@ export default function PayRunOutputSettingsSection() {
         {canEdit ? (
           <div className="md:col-span-2 flex flex-wrap items-center gap-3">
             <button type="submit" disabled={!dirty} aria-disabled={saving || !dirty} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-amber-500 px-5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-progress">
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />} Save bank file settings
+              {saving ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />} Save bank file settings
             </button>
             {status?.kind === 'conflict' ? (
               <button type="button" onClick={() => { setPrefix(null); setFormat(null); setStatus(null); void mutate(); }} className="inline-flex min-h-11 items-center rounded-lg border border-amber-400/60 px-3 text-sm font-medium text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300">Reload</button>

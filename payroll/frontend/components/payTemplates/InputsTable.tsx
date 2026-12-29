@@ -2,7 +2,7 @@
 
 import { Fragment, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from '@/components/SeemplifyIcons';
 
 import type { FieldError, InputScope, InputType, SelectOption } from '@/lib/payTemplates';
 import { DraftInput, fieldClass, focusFirstOf, iconButtonClass, monoFieldClass, newKey } from './draft';
@@ -79,7 +79,7 @@ export default function InputsTable({ inputs, errorsByInput, onChange, readOnly 
               <th scope="col" className="px-4 py-2 font-medium">Entered</th>
               <th scope="col" className="px-4 py-2 text-center font-medium">Required</th>
               <th scope="col" className="px-4 py-2 text-center font-medium">Hide in lists</th>
-              <th scope="col" className="px-4 py-2 font-medium"><span className="sr-only">Remove</span></th>
+              <th scope="col" className="w-12 px-3 py-2 font-medium sm:sticky sm:right-0 sm:z-[1] sm:border-l border-zinc-800 bg-zinc-950"><span className="sr-only">Remove</span></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-800/80">
@@ -123,7 +123,7 @@ export default function InputsTable({ inputs, errorsByInput, onChange, readOnly 
                   <td className="px-4 py-2.5 text-center">
                     <input type="checkbox" checked={Boolean(input.sensitive)} onChange={(event) => update(input._key, { sensitive: event.target.checked })} aria-label={`Hide ${rowLabel} in lists`} className="h-6 w-6 accent-amber-500" />
                   </td>
-                  <td className="px-4 py-2.5 text-right">
+                  <td className="px-3 py-2.5 text-right sm:sticky sm:right-0 sm:z-[1] sm:border-l border-zinc-800 bg-zinc-950">
                     <button id={removeId(input._key) || undefined} type="button" onClick={() => remove(input._key)} aria-label={`Remove input ${rowLabel}`} className={iconButtonClass}>
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>

@@ -122,9 +122,17 @@ const CompensationRequestSchema = new Schema({
 
   // Processing bookkeeping (set when a payroll run is finalized/exported)
   processedInRunId: { type: Schema.Types.ObjectId, ref: 'PayrollRun' },
-  processedAt: Date
+  processedAt: Date,
+  // Why an approved salary change could not be applied on its date.
+  processingError: String,
+  // Set when another Seemplify app asked, so asking twice makes one request.
+  externalReference: String
 }, { timestamps: true, optimisticConcurrency: true });
 
 CompensationRequestSchema.index({ organizationId: 1, status: 1, effectiveDate: -1 });
+CompensationRequestSchema.index(
+  { organizationId: 1, externalReference: 1 },
+  { unique: true, partialFilterExpression: { externalReference: { $type: 'string' } } }
+);
 
 module.exports = mongoose.model('CompensationRequest', CompensationRequestSchema);

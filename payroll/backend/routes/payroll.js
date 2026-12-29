@@ -26,6 +26,8 @@ const { getIdentityProviderIssuerUrl } = require('../config/identityProvider');
 const peopleTransitionsClient = require('../services/peopleTransitionsClient');
 const taxWithholdingTreatmentService = require('../services/TaxWithholdingTreatmentService');
 const payrollEngineService = new PayrollEngineService();
+// Paid from a pay template, or from an older salary profile.
+const isSetUpForPay = (profile) => Boolean(profile?.payTemplate?.templateId) || hasPayConfiguration(profile);
 const PAY_FREQUENCIES = new Set(['monthly', 'semi-monthly', 'bi-weekly', 'weekly']);
 const ANALYTICS_PAYSLIP_STATUSES = ['draft', 'pending_approval', 'approved', 'exported', 'paid', 'revised'];
 
@@ -62,7 +64,7 @@ function roundReportingAmount(value, minorUnits = 2) {
 }
 
 // Import RBAC middleware
-const { requireAuth, requireHRAdmin, requireManager, requirePermission } = require('../middleware/rbac');
+const { requireAuth, requireHRAdmin, requireManager, requirePermission, canManagePayroll, hasPermission } = require('../middleware/rbac');
 
 // Import email service for notifications
 const { emailService } = require('../services/emailService');
@@ -86,7 +88,6 @@ const getUserInfo = (req) => ({
   role: req.currentOrganization?.role || req.session?.user?.currentRole
 });
 
-const HR_ADMIN_ORG_ROLES = new Set(['owner', 'admin', 'hr_manager']);
 const ORG_ADMIN_ONLY_ROLES = new Set(['owner', 'admin']);
 
 function getRunBlockingIssues(run = {}) {
@@ -132,9 +133,9 @@ async function markRunCalculationFailure(run, error) {
   );
 }
 
-function getVisiblePayslipStatusesForRole(role) {
-  if (HR_ADMIN_ORG_ROLES.has(role)) {
-    // HR/Admin users can see their own draft-to-final lifecycle.
+function getVisiblePayslipStatuses(req) {
+  if (canManagePayroll(req.session?.user)) {
+    // People who run payroll can see their own draft-to-final lifecycle.
     return ['draft', 'pending_approval', 'approved', 'exported', 'paid', 'revised'];
   }
   return ['approved', 'exported', 'paid'];
@@ -699,7 +700,7 @@ router.get('/dashboard-stats', requireAuth, async (req, res) => {
   try {
     const { userId, organizationId, role } = getUserInfo(req);
     const currentYear = new Date().getFullYear();
-    const visibleStatuses = getVisiblePayslipStatusesForRole(role);
+    const visibleStatuses = getVisiblePayslipStatuses(req);
 
     // Get profile for salary info
     const profile = await PayrollProfile.findOne({ userId, organizationId });
@@ -746,7 +747,7 @@ router.get('/dashboard-stats', requireAuth, async (req, res) => {
       ...reportingMetadata(reporting),
       paymentCurrency: profile?.currency || 'USD',
       profileStatus: profile?.status || 'pending_setup',
-      hasProfile: !!profile && hasPayConfiguration(profile)
+      hasProfile: !!profile && isSetUpForPay(profile)
     });
   } catch (err) {
     console.error('Get Dashboard Stats Error:', err);
@@ -769,14 +770,14 @@ router.get('/admin/overview', requireHRAdmin, async (req, res) => {
       pendingRuns,
       latestRun
     ] = await Promise.all([
-      PayrollProfile.find({ organizationId, isActive: true }, { userId: 1, basicSalary: 1, workTerms: 1 }).lean(),
+      PayrollProfile.find({ organizationId, isActive: true }, { userId: 1, basicSalary: 1, workTerms: 1, payTemplate: 1 }).lean(),
       CompensationRequest.countDocuments({ organizationId, status: { $in: ['pending', 'approved_l1'] } }),
       PayrollRun.countDocuments({ organizationId, status: { $in: ['pending_review', 'pending_approval'] } }),
       PayrollRun.getLatestByOrganization(organizationId).lean()
     ]);
 
     let activeEmployees = activeProfiles.length;
-    let profilesNeedingSetup = activeProfiles.filter((p) => !hasPayConfiguration(p)).length;
+    let profilesNeedingSetup = activeProfiles.filter((p) => !isSetUpForPay(p)).length;
 
     const idpSync = {
       source: 'payroll_profiles',
@@ -810,7 +811,7 @@ router.get('/admin/overview', requireHRAdmin, async (req, res) => {
               missingProfiles += 1;
               continue;
             }
-            if (!hasPayConfiguration(profile)) {
+            if (!isSetUpForPay(profile)) {
               incompleteProfiles += 1;
             }
           }
@@ -1711,7 +1712,7 @@ router.get('/my-payslips', requireAuth, async (req, res) => {
   try {
     const { userId, organizationId, role } = getUserInfo(req);
     const { year, limit = 12 } = req.query;
-    const visibleStatuses = getVisiblePayslipStatusesForRole(role);
+    const visibleStatuses = getVisiblePayslipStatuses(req);
 
     const query = { userId, organizationId };
     if (year) query['payPeriod.year'] = parseInt(year);
@@ -1736,7 +1737,7 @@ router.get('/my-payslips', requireAuth, async (req, res) => {
 router.get('/my-payslips/:id', requireAuth, async (req, res) => {
   try {
     const { userId, organizationId, role } = getUserInfo(req);
-    const visibleStatuses = getVisiblePayslipStatusesForRole(role);
+    const visibleStatuses = getVisiblePayslipStatuses(req);
 
     const payslip = await Payslip.findOne({
       _id: req.params.id,
@@ -1821,8 +1822,9 @@ router.get('/payslips/:id', requireHRAdmin, async (req, res) => {
  */
 router.get('/payslips/:id/pdf', requireAuth, async (req, res) => {
   try {
-    const { userId, organizationId, role } = getUserInfo(req);
-    const isHRAdmin = ['owner', 'admin', 'hr_manager'].includes(role);
+    const { userId, organizationId } = getUserInfo(req);
+    const seesAllPayslips = canManagePayroll(req.session?.user)
+      || hasPermission(req.userRole, 'payslip:view:all', req.session?.user);
 
     const payslip = await Payslip.findOne({
       _id: req.params.id,
@@ -1833,9 +1835,13 @@ router.get('/payslips/:id/pdf', requireAuth, async (req, res) => {
       return res.status(404).json({ error: 'Payslip not found' });
     }
 
-    // Check permission - only HR admin or own payslip
-    if (!isHRAdmin && payslip.userId !== userId) {
+    // Someone else's payslip needs payroll access; your own is available once
+    // it is approved, as in the payslip list.
+    if (!seesAllPayslips && payslip.userId !== userId) {
       return res.status(403).json({ error: 'Access denied' });
+    }
+    if (!seesAllPayslips && !getVisiblePayslipStatuses(req).includes(payslip.status)) {
+      return res.status(404).json({ error: 'Payslip not found' });
     }
 
     // Set response headers
@@ -2288,7 +2294,7 @@ router.post('/runs/:id/submit-for-approval', payrollWriteLimiter, requireHRAdmin
  * POST /api/payroll/runs/:id/approve
  * Approve payroll run
  */
-router.post('/runs/:id/approve', payrollWriteLimiter, requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
+router.post('/runs/:id/approve', payrollWriteLimiter, requireHRAdmin, requirePermission('payrollrun:approve'), refuseTemplateRun, requireLegacyEngine, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName, role } = getUserInfo(req);
 
@@ -2477,7 +2483,7 @@ async function finalizePayrollRun(runId, organizationId, adminId, adminName, com
  * POST /api/payroll/runs/:id/finalize
  * Finalize/export payroll run (HR Admin only)
  */
-router.post('/runs/:id/finalize', payrollWriteLimiter, requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
+router.post('/runs/:id/finalize', payrollWriteLimiter, requireHRAdmin, requirePermission('payrollrun:execute'), refuseTemplateRun, requireLegacyEngine, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName } = getUserInfo(req);
     const run = await finalizePayrollRun(req.params.id, organizationId, adminId, adminName, req.body?.comments);
@@ -2496,7 +2502,7 @@ router.post('/runs/:id/finalize', payrollWriteLimiter, requireHRAdmin, refuseTem
  * POST /api/payroll/runs/:id/process-payment
  * Legacy alias for finalize (no actual payout processing)
  */
-router.post('/runs/:id/process-payment', payrollWriteLimiter, requireHRAdmin, refuseTemplateRun, requireLegacyEngine, async (req, res) => {
+router.post('/runs/:id/process-payment', payrollWriteLimiter, requireHRAdmin, requirePermission('payrollrun:execute'), refuseTemplateRun, requireLegacyEngine, async (req, res) => {
   try {
     const { organizationId, userId: adminId, name: adminName } = getUserInfo(req);
     const run = await finalizePayrollRun(req.params.id, organizationId, adminId, adminName, req.body?.comments);
@@ -2960,7 +2966,7 @@ router.get('/my-ytd', requireAuth, async (req, res) => {
   try {
     const { userId, organizationId, role } = getUserInfo(req);
     const { year = new Date().getFullYear() } = req.query;
-    const visibleStatuses = getVisiblePayslipStatusesForRole(role);
+    const visibleStatuses = getVisiblePayslipStatuses(req);
 
     const payslips = await Payslip.find({
       userId,

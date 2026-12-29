@@ -9,14 +9,14 @@
  *
  * Approval-level roles a run's policy can name:
  * - `hr_manager`: an HR administrator of payroll (org role hr_manager, or any
- *   actor the HR guard admits: central `admin:settings`).
+ *   actor the HR guard admits: central payroll management permissions).
  * - `admin`, `owner`: the organization role.
  * - `payroll_finance`: the Identity role preset "Payroll finance approver"
  *   (`authorization.roleKeys` contains `payroll_finance`).
  * Every approver must also hold `payrollrun:approve`.
  */
 
-const { getUserRole, claimedPermissions, hasPermission, getCurrentOrganization } = require('../middleware/rbac');
+const { getUserRole, canManagePayroll, canConfigurePayroll, hasPermission, getCurrentOrganization } = require('../middleware/rbac');
 
 const FINANCE_ROLE_KEY = 'payroll_finance';
 const LEVEL_ROLES = Object.freeze(['hr_manager', 'payroll_finance', 'admin', 'owner']);
@@ -47,9 +47,7 @@ function roleKeys(user) {
 
 /** True when the HR admin guard (requireHRAdmin) would admit this user. */
 function isHRAdmin(user) {
-  const central = claimedPermissions(user);
-  if (central) return central.has('admin:settings');
-  return getUserRole(user) === 'hr_admin';
+  return canManagePayroll(user);
 }
 
 /**
@@ -82,6 +80,8 @@ function describeActor(req) {
     orgRole,
     isHRAdmin: hrAdmin,
     isOrganizationAdmin: hrAdmin && ADMIN_ROLES.has(orgRole),
+    // Approval rules and file layouts: an owner or admin, with or without access to pay.
+    canConfigure: ADMIN_ROLES.has(orgRole) && canConfigurePayroll(user),
     isFinance: finance,
     canApprove,
     canView: canViewAll,

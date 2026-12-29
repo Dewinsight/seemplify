@@ -147,6 +147,15 @@ describe('PayrollReportingService', () => {
     expect(usdOnly.totals.grossPay).toBe(100);
   });
 
+  test('reports in the currency everyone was paid in when no rate exists', async () => {
+    currencyService.convert.mockRejectedValue(new Error('No exchange rate found'));
+    const result = await payrollReportingService.preparePayslips('org-1', [
+      buildPayslip({ id: 'PS-1', userId: 'u1', currency: 'GHS', paymentDate: '2026-01-31', grossPay: 1000, deductions: 200, tax: 100, netPay: 800 }),
+    ]);
+    expect(result).toMatchObject({ reportingCurrency: 'GHS', hasAggregateTotals: true, conversionWarnings: [] });
+    expect(result.totals.netPay).toBe(800);
+  });
+
   test('does not convert a foreign-currency payslip without a payment date', async () => {
     const payslip = buildPayslip({
       id: 'PS-NO-DATE', userId: 'u1', currency: 'GBP', paymentDate: '2026-01-31',

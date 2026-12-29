@@ -42,6 +42,7 @@ const policyService = require('./PayRunApprovalPolicyService');
 const retractionService = require('./PayrollRetractionService');
 const { bankOf, accountProblem } = require('./payRunOutputs');
 const { resolveEngine } = require('./payrollEngine');
+const salaryRevisions = require('./salaryRevisionService');
 
 const { minorToString } = engineInternal;
 const {
@@ -612,6 +613,8 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
     }
   }
 
+  const lateRaises = await salaryRevisions.unappliedFor(organizationId, userIds, run.payPeriod.endDate, session);
+
   const results = [];
   for (const profile of profiles) {
     const template = templatesById.get(String(profile.payTemplate.templateId));
@@ -677,7 +680,13 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
       inputsHash,
       status: blockers.length > 0 ? 'blocked' : 'ok',
       blockers,
-      warnings: outcome.warnings.map((issue) => ({ code: issue.code, message: issue.message, ...(issue.component ? { component: issue.component } : {}) })),
+      warnings: [
+        ...outcome.warnings.map((issue) => ({ code: issue.code, message: issue.message, ...(issue.component ? { component: issue.component } : {}) })),
+        ...(lateRaises.has(profile.userId) ? [{
+          code: 'SALARY_CHANGE_NOT_INCLUDED',
+          message: `An approved salary change takes effect on ${lateRaises.get(profile.userId).effectiveDate.toISOString().slice(0, 10)} and is not in these figures. Recalculate on or after that date, or update their pay setup.`,
+        }] : []),
+      ],
       lines: outcome.lines.map(lineFromEngine),
       totalsMinor,
       ytdBeforeMinor: beforeMinor,
@@ -773,6 +782,9 @@ async function calculateRun(organizationId, runId, body = {}, actor = {}, { dead
   const expectedRevision = requireRevision(body);
   const inputBody = readRunInputsBody(body);
   const excludedBody = readExcludedBody(body);
+  // A salary change due today must be in today's figures. One that cannot be
+  // applied shows as a warning on that employee's row.
+  await salaryRevisions.applyDue({ organizationId }).catch((error) => console.error('Due salary changes were not checked:', error.message));
   return inTransaction(deadline, 'payRun', async (session, beforeWrite) => {
     const run = await loadRun(organizationId, runId, session);
     assertRevision(run, expectedRevision);

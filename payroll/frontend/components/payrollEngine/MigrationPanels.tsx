@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, CheckCircle2, CircleSlash, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CircleSlash, XCircle } from '@/components/SeemplifyIcons';
 
 import {
   Blocker, DryRunReport, HISTORY_LABELS, HistoryEntry, InFlight, Reconciliation,

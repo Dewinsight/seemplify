@@ -4,7 +4,9 @@ import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import api, { authApi, handleAuthCallback } from '@/lib/api';
-import { AlertCircle, ArrowLeft, Loader2 } from 'lucide-react';
+import { AlertCircle, ArrowLeft } from '@/components/SeemplifyIcons';
+import { BusyMark } from '@/components/BusyMark';
+import { canManagePayroll } from '@/lib/payrollAccess';
 
 export default function ConfigureEmployeePayrollPage() {
   const params = useParams<{ id: string }>();
@@ -21,7 +23,7 @@ export default function ConfigureEmployeePayrollPage() {
         const currentOrg =
           me.user?.organizations?.find((organization: any) => organization.id === currentOrgId)
           || me.user?.organizations?.[0];
-        const isHr = currentOrg && ['owner', 'admin', 'hr_manager'].includes(currentOrg.role);
+        const isHr = canManagePayroll(currentOrg);
         if (!isHr) {
           router.push('/dashboard');
           return;
@@ -71,7 +73,7 @@ export default function ConfigureEmployeePayrollPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-zinc-950">
       <div className="text-center">
-        <Loader2 className="mx-auto mb-4 h-10 w-10 animate-spin text-amber-500" />
+        <BusyMark className="mx-auto mb-4 h-10 w-10 text-amber-500" />
         <p className="font-medium text-zinc-300">Preparing payroll setup...</p>
         <p className="mt-1 text-sm text-zinc-500">
           Verifying the existing IDP member and loading their payroll configuration.

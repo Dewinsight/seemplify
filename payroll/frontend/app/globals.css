@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -38,18 +37,6 @@ html {
   animation: shimmer 3s infinite;
 }
 
-/* Background Noise Texture */
-.bg-noise {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 50;
-  opacity: 0.03;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-}
 
 /* Custom scrollbar - darker and thinner */
 ::-webkit-scrollbar {
@@ -82,14 +69,14 @@ html {
 }
 
 .glass-card {
-  background: linear-gradient(180deg, rgba(24, 24, 27, 0.6) 0%, rgba(24, 24, 27, 0.3) 100%);
+  background: rgba(24, 24, 27, 0.6);
   backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.06);
   box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.03);
 }
 
 .glass-card:hover {
-  background: linear-gradient(180deg, rgba(30, 30, 35, 0.7) 0%, rgba(30, 30, 35, 0.4) 100%);
+  background: rgba(30, 30, 35, 0.7);
   border-color: rgba(255, 255, 255, 0.1);
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.05),
@@ -98,17 +85,11 @@ html {
 
 /* Gradient Text */
 .gradient-text {
-  background: linear-gradient(to bottom right, #ffffff 30%, #a1a1aa 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: #ffffff;
 }
 
 .gradient-text-primary {
-  background: linear-gradient(135deg, #818cf8 0%, #c084fc 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: #818cf8;
 }
 
 @layer base {
@@ -178,9 +159,6 @@ html.light body.payroll-app-shell {
   color: #191816;
 }
 
-html.light .payroll-app-shell .bg-noise {
-  display: none;
-}
 
 html.light .payroll-app-shell nav,
 html.light .payroll-app-shell :is(
@@ -244,6 +222,10 @@ html.light .payroll-app-shell :is(
 )::placeholder {
   color: #625e57 !important;
   opacity: 1;
+}
+
+html.light .payroll-app-shell [class*="divide-zinc-"] > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--suite-line);
 }
 
 html.light .payroll-app-shell :is(
