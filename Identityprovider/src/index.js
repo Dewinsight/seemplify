@@ -4059,7 +4059,7 @@ app.get('/sso/recovery', (req, res) => {
 })
 
 const hubLimiter = createHubLimiter(getSessionFromCookies)
-const membersPageLimiter = createMembersPageLimiter()
+const membersPageLimiter = createMembersPageLimiter(getSessionFromCookies)
 
 // Short-lived, self-service token for the hub's embedded attendance controls.
 // It grants no administrative access and is intentionally separate from the user's OIDC token.
@@ -6865,7 +6865,7 @@ app.use(createPeopleRouter({
   appUrl: appId => getAppById(appId)?.url || ''
 }))
 
-app.get('/organizations/:orgId/members', getSessionUser, membersPageLimiter, async (req, res) => {
+app.get('/organizations/:orgId/members', membersPageLimiter, getSessionUser, async (req, res) => {
   try {
     const organization = await Organization.findById(req.params.orgId)
       .populate('members.account', 'sub email profile.name profile.preferred_username emailVerified createdAt')

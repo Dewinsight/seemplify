@@ -7,22 +7,24 @@ import { createHubLimiter, createMembersPageLimiter, createMemberUpdateLimiter }
 // Every request here comes from one address, like an office.
 async function withServer(run, options = { limit: 2 }) {
   const lookups = []
-  const person = (req) => (req.get('x-person') ? { _id: req.get('x-person') } : null)
+  const person = (req) => (req.get('x-person') ? { _id: req.get('x-person'), sub: `sub-${req.get('x-person')}` } : null)
   const signIn = (req, res, next) => { req.user = person(req); next() }
   const hub = createHubLimiter(async (req) => { lookups.push(req.path); return person(req) }, options)
   const home = (req, res) => (req.hubAccount ? res.send(`home ${req.hubAccount._id}`) : res.redirect('/login'))
   const app = express()
+  app.use((req, res, next) => { req.session = req.get('x-session') ? { accountId: req.get('x-session') } : {}; next() })
   app.set('views', new URL('../src/views', import.meta.url).pathname.replace(/^\/([A-Z]:)/i, '$1').replaceAll('%20', ' '))
   app.set('view engine', 'ejs')
   app.use((req, res, next) => { res.locals.brand = { name: 'Seemplify', navLogoHtml: '' }; next() })
   app.get('/', hub, home)
   app.get('/api/hub/attendance-token', hub, home)
-  app.get('/members', signIn, createMembersPageLimiter(options), (req, res) => res.send('members'))
+  app.get('/members', createMembersPageLimiter(async (req) => { lookups.push(req.path); return person(req) }, options), signIn,
+    (req, res) => (req.user || req.session.accountId ? res.send('members') : res.redirect('/login')))
   app.put('/api/member', signIn, createMemberUpdateLimiter(options), (req, res) => res.json({ ok: true }))
   const server = app.listen(0, '127.0.0.1')
   await new Promise(resolve => server.once('listening', resolve))
-  const request = (path, who, method = 'GET') => fetch(`http://127.0.0.1:${server.address().port}${path}`,
-    { method, redirect: 'manual', headers: { accept: 'text/html', ...(who ? { 'x-person': who } : {}) } })
+  const request = (path, who, method = 'GET', session) => fetch(`http://127.0.0.1:${server.address().port}${path}`,
+    { method, redirect: 'manual', headers: { accept: 'text/html', ...(who ? { 'x-person': who } : {}), ...(session ? { 'x-session': session } : {}) } })
   try { await run(request, lookups) } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) }
 }
 
@@ -40,10 +42,22 @@ test('one person reaching the limit does not affect a colleague at the same addr
 test('signed-out visitors are sent to sign in however often they ask', async () => {
   await withServer(async (request) => {
     for (let i = 0; i < 6; i += 1) {
-      const response = await request('/')
-      assert.equal(response.status, 302)
-      assert.equal(response.headers.get('location'), '/login')
+      for (const path of ['/', '/members']) {
+        const response = await request(path)
+        assert.equal(response.status, 302)
+        assert.equal(response.headers.get('location'), '/login')
+      }
     }
+  })
+})
+
+test('the members page counts the same person across the first and later requests of a session', async () => {
+  await withServer(async (request, lookups) => {
+    assert.equal((await request('/members', 'ada')).status, 200)
+    assert.equal((await request('/members', null, 'GET', 'sub-ada')).status, 200)
+    assert.equal((await request('/members', null, 'GET', 'sub-ada')).status, 429)
+    assert.equal((await request('/members', null, 'GET', 'sub-ben')).status, 200)
+    assert.equal(lookups.length, 1)
   })
 })
 
@@ -76,6 +90,6 @@ test('the routes use the limits', async () => {
   const members = await readFile(new URL('../src/routes/members.js', import.meta.url), 'utf8')
   for (const route of ["app.get('/', hubLimiter,", "app.get('/launch/:appId', hubLimiter,",
     "app.get('/api/hub/attendance-token', hubLimiter,",
-    "app.get('/organizations/:orgId/members', getSessionUser, membersPageLimiter,"]) assert.ok(index.includes(route), route)
+    "app.get('/organizations/:orgId/members', membersPageLimiter, getSessionUser,"]) assert.ok(index.includes(route), route)
   assert.match(members, /router\.put\('\/:orgId\/members\/:memberId',\s+requireAuth,\s+memberUpdateLimiter,/)
 })

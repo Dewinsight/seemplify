@@ -45,19 +45,26 @@ export function createHubLimiter(loadAccount, options = {}) {
   })
 }
 
-// These two go after authentication, which sets req.user.
-export function createMembersPageLimiter(options = {}) {
+// Goes before the sign-in check, so its lookups are limited too. The signed-in
+// person is read from the server-side session; loadAccount is only needed for
+// the first request of a session. Signed-out visitors are not counted.
+export function createMembersPageLimiter(loadAccount, options = {}) {
   return rateLimit({
     windowMs: WINDOW_MS,
     limit: MEMBERS_PAGE_REQUESTS_PER_MINUTE,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
-    keyGenerator: (req) => accountKey(req.user),
+    skip: async (req) => {
+      req.rateLimitSubject = req.session?.accountId || (await loadAccount(req))?.sub
+      return !req.rateLimitSubject
+    },
+    keyGenerator: (req) => `subject:${req.rateLimitSubject}`,
     handler: sendRateLimited,
     ...options
   })
 }
 
+// Goes after authentication, which sets req.user.
 export function createMemberUpdateLimiter(options = {}) {
   return rateLimit({
     windowMs: WINDOW_MS,
