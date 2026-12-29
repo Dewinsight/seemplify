@@ -99,7 +99,7 @@ Mark each step **Pass**, **Fail** or **Not tried**. For a fail, write what you s
 | 8.5 | Staff | Record results on **My Scorecard** | The score updates. They cannot change targets or close it |
 | 8.6 | Line manager | Make it final | It is refused until every measure has a result or a reason |
 | 8.7 | HR | Open **Report** and download it | Averages by perspective, department and team |
-| 8.8 | HR | Tick **Use the scorecard score as the goals part of appraisals**, then start an appraisal | The appraisal uses the score and says so |
+| 8.8 | HR | Tick **Use the scorecard score as the goals part of appraisals**, create a scorecard, make it final, then open the manager review of an appraisal for the same period | The review uses the score and says so. Before the scorecard is final, the review says it is not counted yet |
 | 8.9 | HR | Administration, **Periods**: check the start month, then add and close a custom period | This year and next are listed, and a closed period is not offered for new scorecards |
 
 Check one score by hand: 80 at 40%, 100 at 10%, 100 at 25%, and the last 25% left out gives (32 + 10 + 25) / 0.75 = 89.33.

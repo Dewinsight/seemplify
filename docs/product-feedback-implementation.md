@@ -54,7 +54,7 @@ Nothing here is marked as accepted by stakeholders. That happens only after the 
 - **One person cannot approve their own request**, unless they are the only one who can approve. A company with a single HR person would be stuck otherwise. The history records it.
 - **Payroll runs** let HR approve a run they prepared, by default. The "HR reviews, Finance approves" preset separates the two.
 - **Hiring requests** never copy the business justification to the job. The pay range is copied only when ticked. The job uses the normal job credit.
-- **Scorecards** feed appraisals only when the template says so. The score is taken when the appraisal starts, like goals. Nobody can set or close their own scorecard. A part without a result is left out, not scored as zero.
+- **Scorecards** feed appraisals only when the template says so. Only a final scorecard counts. It is read again at manager review and fixed when the appraisal is finalized; the reviewer is told if a scorecard is not final yet. Nobody can set or close their own scorecard. A part without a result is left out, not scored as zero.
 - **Performance periods** keep themselves going: this year and the next always exist, and a period opens on its first day. HR can change the start month, add a year or a custom period, and open or close one. Years with goals or scorecards keep their dates when the month changes, and one bridging period covers any months in between.
 - **Opening an app is a permission**, for every app. Roles have a default, and an administrator can change it for a role or one person. Staff no longer open Recruiter or Experience Management. See `docs/idp-access-control.md`, Schema v10.
 - **Quick Access** is links only. Every page and route checks permission itself.
