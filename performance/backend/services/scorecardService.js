@@ -193,6 +193,9 @@ async function updateTemplate(viewer, id, body) {
 
 /* Scorecards */
 
+// Ids come from requests: only a real id, as text, goes into a query.
+const idOrNull = value => (value && mongoose.isValidObjectId(value) ? String(value) : null);
+
 // Everyone and everything this person may write a scorecard for.
 async function listOwners(viewer) {
   if (!viewer.manageAll && !viewer.manageTeam) throw refused('Only HR and managers create scorecards.');
@@ -219,7 +222,8 @@ async function findOwner(viewer, level, id) {
   return owner;
 }
 async function findPeriod(viewer, id) {
-  const period = mongoose.isValidObjectId(id) ? await GoalPeriod.findOne({ _id: id, organizationId: viewer.organizationId }).lean() : null;
+  const periodId = idOrNull(id);
+  const period = periodId ? await GoalPeriod.findOne({ _id: periodId, organizationId: viewer.organizationId }).lean() : null;
   if (!period) throw scorecardError('Choose a performance period.');
   if (['closed', 'archived'].includes(period.status)) throw scorecardError(`${period.name} is closed. Choose another period.`);
   return period;
@@ -243,7 +247,7 @@ async function create(viewer, body) {
   const owner = await findOwner(viewer, body.level, body.ownerId);
   const period = await findPeriod(viewer, body.periodId);
   const template = body.templateId
-    ? await ScorecardTemplate.findOne({ _id: mongoose.isValidObjectId(body.templateId) ? body.templateId : null, organizationId: viewer.organizationId, status: 'active' }).lean()
+    ? await ScorecardTemplate.findOne({ _id: idOrNull(body.templateId), organizationId: viewer.organizationId, status: 'active' }).lean()
     : plain(await ensureTemplate(viewer.organizationId));
   if (!template) throw scorecardError('Choose a scorecard template.');
   const starters = body.useStarters === false ? [] : template.starters;
@@ -409,9 +413,10 @@ async function removeDraft(viewer, id) {
 
 // Scorecards above someone's own area that they may build on. A manager who
 // cannot open one still sees what it aims for, but none of its numbers.
-async function parentsFor(viewer, periodId) {
+async function parentsFor(viewer, requestedPeriod) {
   if (!viewer.manageAll && !viewer.manageTeam) throw refused('Only HR and managers cascade objectives.');
-  if (!mongoose.isValidObjectId(periodId)) return [];
+  const periodId = idOrNull(requestedPeriod);
+  if (!periodId) return [];
   const cards = await Scorecard.find({ organizationId: viewer.organizationId, periodId, level: { $ne: 'individual' }, status: { $ne: 'draft' } }).lean();
   return cards.sort((a, b) => RANK[a.level] - RANK[b.level]).map(card => ({
     id: String(card._id), level: card.level, name: card.owner.name,
@@ -477,18 +482,20 @@ async function scopeFilter(viewer, view) {
 }
 async function list(viewer, { view = 'mine', periodId, level, status } = {}) {
   const filter = await scopeFilter(viewer, view);
-  if (mongoose.isValidObjectId(periodId)) filter.periodId = periodId;
-  if (view !== 'mine' && rules.LEVELS.includes(level)) filter.level = level;
-  if (view !== 'mine' && ['draft', 'active', 'finalised'].includes(status)) filter.status = status;
+  const period = idOrNull(periodId);
+  if (period) filter.periodId = period;
+  if (view !== 'mine' && rules.LEVELS.includes(level)) filter.level = String(level);
+  if (view !== 'mine' && ['draft', 'active', 'finalised'].includes(status)) filter.status = String(status);
   const cards = await Scorecard.find(filter).select('-objectives -scoring').sort({ 'period.startDate': -1, 'owner.name': 1 }).limit(2000).lean();
   return cards.sort((a, b) => RANK[a.level] - RANK[b.level]).map(summary);
 }
 
 const mean = values => (values.length ? Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 100) / 100 : null);
 async function report(viewer, { periodId, departmentId, teamId } = {}) {
-  if (!mongoose.isValidObjectId(periodId)) throw scorecardError('Choose a performance period.');
+  const period = idOrNull(periodId);
+  if (!period) throw scorecardError('Choose a performance period.');
   const filter = await scopeFilter(viewer, viewer.viewAll ? 'organization' : 'team');
-  const cards = (await Scorecard.find({ ...filter, periodId }).select('-objectives').sort({ 'owner.name': 1 }).lean());
+  const cards = (await Scorecard.find({ ...filter, periodId: period }).select('-objectives').sort({ 'owner.name': 1 }).lean());
   const people = cards.filter(card => card.level === 'individual' && card.status !== 'draft'
     && (!departmentId || card.owner.departmentId === departmentId) && (!teamId || card.owner.teamId === teamId));
   const scored = people.filter(card => card.score !== null);

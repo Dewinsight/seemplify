@@ -8,7 +8,7 @@
     "dev": "nodemon app.js",
     "test": "npm run test:legacy && npm run test:unit && npm run test:integration",
     "test:legacy": "node --test test/*.test.js",
-    "test:unit": "node --test tests/scorecardRules.test.js tests/goalScoring.test.js tests/goalContracts.test.js tests/oneOnOneContracts.test.js tests/organizationFeatures.test.js",
+    "test:unit": "node --test tests/scorecardRules.test.js tests/goalScoring.test.js tests/goalContracts.test.js tests/oneOnOneContracts.test.js tests/organizationFeatures.test.js tests/rateLimiter.test.js",
     "test:integration": "jest --runInBand",
     "migrate:enhancements": "node scripts/migratePerformanceEnhancements.js",
     "migrate:enhancements:apply": "node scripts/migratePerformanceEnhancements.js --apply",

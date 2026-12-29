@@ -4,8 +4,10 @@ const OKR = require('../models/OKR');
 const { requirePermission } = require('../middleware/rbac');
 const { getActor, resolveOrganizationId } = require('../services/goalPermissionService');
 const periods = require('../services/goalPeriodService');
+const { createPersonLimiter } = require('../middleware/rateLimiter');
 
 const router = express.Router();
+router.use(createPersonLimiter());
 
 async function recordEvent(event) {
   try {
@@ -180,7 +182,7 @@ router.post('/generate-fiscal', requirePermission('goal_period:manage'), async (
       });
       if (yearOffset === 0) {
         Object.assign(year, {
-          name: req.body?.name || year.name, code: req.body?.code || year.code, status: req.body?.status || year.status,
+          name: String(req.body?.name || year.name), code: String(req.body?.code || year.code), status: req.body?.status || year.status,
           planningStartDate: normalizeDate(req.body?.planningStartDate), planningEndDate: normalizeDate(req.body?.planningEndDate)
         });
       }
