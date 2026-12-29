@@ -29,8 +29,9 @@ import {
   XCircle,
   AlertCircle,
   History,
-} from 'lucide-react';
+} from '@/components/SeemplifyIcons';
 import Link from 'next/link';
+import { BusyMark } from '@/components/BusyMark';
 
 type ActivityHistoryEntry = LeaveRequest['auditLog'][number];
 type RequestPermissions = { canApprove: boolean; canReject: boolean };
@@ -167,7 +168,7 @@ export default function LeaveRequestDetailPage() {
     return (
       <Layout>
         <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary-600"></div>
+          <BusyMark className="h-12 w-12 text-primary" />
         </div>
       </Layout>
     );
@@ -195,8 +196,7 @@ export default function LeaveRequestDetailPage() {
       <div className="w-full">
         {/* Header */}
         <div className="mb-6 relative">
-          <div className="absolute inset-0 bg-gradient-to-r from-blue-500/10 via-purple-500/10 to-pink-500/10 rounded-2xl blur-3xl"></div>
-          <div className="relative bg-card dark:bg-zinc-900/80 backdrop-blur-sm rounded-2xl border border-border dark:border-slate-200/50 p-6 shadow-lg">
+          <div className="relative bg-card dark:bg-zinc-900 rounded-2xl border border-border dark:border-slate-200/50 p-6 shadow-lg">
             <Link
               href="/leave-requests"
               className="inline-flex items-center text-sm text-muted-foreground dark:text-slate-400 hover:text-foreground dark:hover:text-slate-200 mb-4 font-medium"
@@ -221,7 +221,7 @@ export default function LeaveRequestDetailPage() {
         </div>
 
         {/* Main content */}
-        <div className="bg-card dark:bg-zinc-900/90 backdrop-blur-sm rounded-2xl shadow-lg border border-border dark:border-slate-200/50 overflow-hidden">
+        <div className="bg-card dark:bg-zinc-900 rounded-2xl shadow-lg border border-border dark:border-slate-200/50 overflow-hidden">
           {/* Leave details */}
           <div className="p-6 border-b border-border dark:border-slate-200/50">
             <div className="flex items-center gap-3 mb-4">
@@ -284,7 +284,7 @@ export default function LeaveRequestDetailPage() {
           {/* Requester info */}
           <div className="p-6 border-b border-border dark:border-slate-200/50 bg-muted/30 dark:bg-slate-50/5">
             <div className="flex items-center">
-              <div className="h-10 w-10 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center shadow-md ring-2 ring-background dark:ring-white/10">
+              <div className="h-10 w-10 rounded-full bg-blue-500 flex items-center justify-center shadow-md ring-2 ring-background dark:ring-white/10">
                 <User className="h-5 w-5 text-white" />
               </div>
               <div className="ml-3">
@@ -430,7 +430,7 @@ export default function LeaveRequestDetailPage() {
 
         {/* Reject dialog */}
         {showRejectDialog && (
-          <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 backdrop-blur-sm">
+          <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50">
             <div className="bg-popover dark:bg-zinc-800/90 rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl border border-border dark:border-slate-200/20">
               <h3 className="text-lg font-bold text-foreground dark:text-zinc-100 mb-4">
                 Reject Leave Request
@@ -456,7 +456,7 @@ export default function LeaveRequestDetailPage() {
                 <Button
                   onClick={handleReject}
                   disabled={actionLoading || !rejectReason.trim()}
-                  className="rounded-xl bg-gradient-to-r from-red-500 to-rose-600 hover:from-red-600 hover:to-rose-700 text-white disabled:opacity-50"
+                  className="rounded-xl bg-red-600 hover:bg-red-700 text-white disabled:opacity-50"
                 >
                   {actionLoading ? 'Rejecting...' : 'Reject Request'}
                 </Button>

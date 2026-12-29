@@ -2,19 +2,19 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import {
-    AlertCircle,
-    ArrowLeft,
-    CalendarDays,
-    CheckCircle2,
-    Clock3,
-    Edit2 as FilePenLine,
-    Search,
-    ShieldCheck,
-    UserRound,
-    X,
-} from 'lucide-react';
+  AlertCircle,
+  ArrowLeft,
+  CalendarDays,
+  CheckCircle2,
+  Clock3,
+  Edit2 as FilePenLine,
+  Search,
+  ShieldCheck,
+  UserRound,
+  X,
+} from '@/components/SeemplifyIcons';
 import { exceptionsApi } from '@/lib/api';
 import { getApiErrorMessage } from '@/lib/apiError';
 import { useAuth } from '@/context/AuthContext';
@@ -110,7 +110,9 @@ function Status({ value }: { value: ExceptionStatus }) {
 
 export default function ExceptionsPage() {
     const params = useSearchParams();
-    const { user, workspaceMode } = useAuth();
+    const { user, canAccessManagement } = useAuth();
+    // /corrections is the team's queue. /exceptions is your own list, or a record a link points at.
+    const teamQueue = Boolean(usePathname()?.startsWith('/corrections')) && canAccessManagement;
     const [items, setItems] = useState<AttendanceException[]>([]);
     const [context, setContext] = useState<PeriodContext | null>(null);
     const [disclaimer, setDisclaimer] = useState('');
@@ -125,8 +127,8 @@ export default function ExceptionsPage() {
     const [resolving, setResolving] = useState<AttendanceException | null>(null);
     const [reviewNote, setReviewNote] = useState('');
     const requestedTargetUserId = params.get('userId') || undefined;
-    const targetUserId = requestedTargetUserId || (workspaceMode === 'employee' ? user?.id : undefined);
     const timesheetId = params.get('timesheetId') || undefined;
+    const targetUserId = requestedTargetUserId || (teamQueue || (canAccessManagement && timesheetId) ? undefined : user?.id);
     const focusedExceptionId = params.get('exceptionId') || undefined;
     const start = params.get('start') || undefined;
     const end = params.get('end') || undefined;
@@ -237,8 +239,8 @@ export default function ExceptionsPage() {
 
     return <div className="space-y-6">
         <div>
-            <h1 className="text-2xl font-semibold text-[var(--suite-ink)]">Attendance exceptions</h1>
-            <p className="mt-1 text-sm text-[var(--suite-muted)]">See who an issue belongs to, the exact period and day, and every correction decision.</p>
+            <h1 className="text-2xl font-semibold text-[var(--suite-ink)]">{teamQueue ? 'Correction requests' : 'Attendance exceptions'}</h1>
+            <p className="mt-1 text-sm text-[var(--suite-muted)]">{teamQueue ? 'Issues for the people you review, with the exact period and day. Deciding one is separate from approving the timesheet.' : 'Issues on your own records, with the exact period and day, and every correction decision.'}</p>
         </div>
 
         {context && <section aria-label="Selected timesheet context" className="rounded-lg border border-[var(--suite-line-strong)] bg-[var(--suite-surface)] px-5 py-4">
@@ -261,7 +263,7 @@ export default function ExceptionsPage() {
             <p className="text-sm leading-6 text-[var(--suite-muted)]">{disclaimer || 'Exceptions are review flags only and never make automatic employment decisions.'}</p>
         </div>
 
-        {workspaceMode === 'management' && ownPendingReviewCount > 0 && <div role="note" className="rounded-lg border border-amber-500/30 bg-amber-500/[0.07] px-4 py-3">
+        {canReviewCorrections && ownPendingReviewCount > 0 && <div role="note" className="rounded-lg border border-amber-500/30 bg-amber-500/[0.07] px-4 py-3">
             <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">You cannot approve your own attendance exceptions</p>
             <p className="mt-1 text-sm leading-6 text-amber-900/80 dark:text-amber-100/80">{ownPendingReviewCount} open or requested {ownPendingReviewCount === 1 ? 'exception belongs' : 'exceptions belong'} to your employee account. A different line manager, HR Manager or Attendance Admin must review {ownPendingReviewCount === 1 ? 'it' : 'them'}. Admin access does not bypass this audit control.</p>
         </div>}
@@ -310,10 +312,10 @@ export default function ExceptionsPage() {
                             </div>
                             <div className="flex shrink-0 flex-wrap gap-2 md:justify-end">
                                 {period?.timesheetId && <Link href={`/timesheets/${period.timesheetId}?review=${isOwn ? '0' : '1'}`} className="rounded-md border border-[var(--suite-line-strong)] px-3 py-1.5 text-xs font-medium text-[var(--suite-ink)] hover:bg-[var(--suite-surface-muted)]">View day</Link>}
-                                {workspaceMode === 'employee' && isOwn && item.status === 'open' && <button onClick={() => void openCorrection(item)} className="inline-flex items-center gap-2 rounded-md border border-[var(--suite-line-strong)] px-3 py-1.5 text-xs font-medium text-[var(--suite-ink)] hover:bg-[var(--suite-surface-muted)]"><FilePenLine className="h-3.5 w-3.5" />Request correction</button>}
-                                {workspaceMode === 'management' && canReviewCorrections && !isOwn && item.status === 'open' && <button onClick={() => { setResolving(item); setReviewNote(''); }} className="rounded-md border border-teal-600/40 px-3 py-1.5 text-xs font-medium text-teal-700 dark:text-teal-300">Accept exception</button>}
-                                {workspaceMode === 'management' && canReviewCorrections && !isOwn && item.status === 'correction_requested' && <><button onClick={() => setReviewing({ item, accepted: true })} className="rounded-md border border-teal-600/40 px-3 py-1.5 text-xs font-medium text-teal-700 dark:text-teal-300">Approve and apply</button><button onClick={() => setReviewing({ item, accepted: false })} className="rounded-md border border-[var(--suite-line-strong)] px-3 py-1.5 text-xs font-medium text-[var(--suite-muted)]">Reject request</button></>}
-                                {workspaceMode === 'management' && isOwn && ['open', 'correction_requested'].includes(item.status) && <span className="max-w-48 text-right text-xs leading-5 text-[var(--suite-muted)]">Self-review is not permitted. Another authorised reviewer must decide.</span>}
+                                {isOwn && item.status === 'open' && <button onClick={() => void openCorrection(item)} className="inline-flex items-center gap-2 rounded-md border border-[var(--suite-line-strong)] px-3 py-1.5 text-xs font-medium text-[var(--suite-ink)] hover:bg-[var(--suite-surface-muted)]"><FilePenLine className="h-3.5 w-3.5" />Request correction</button>}
+                                {canReviewCorrections && !isOwn && item.status === 'open' && <button onClick={() => { setResolving(item); setReviewNote(''); }} className="rounded-md border border-teal-600/40 px-3 py-1.5 text-xs font-medium text-teal-700 dark:text-teal-300">Accept exception</button>}
+                                {canReviewCorrections && !isOwn && item.status === 'correction_requested' && <><button onClick={() => setReviewing({ item, accepted: true })} className="rounded-md border border-teal-600/40 px-3 py-1.5 text-xs font-medium text-teal-700 dark:text-teal-300">Approve and apply</button><button onClick={() => setReviewing({ item, accepted: false })} className="rounded-md border border-[var(--suite-line-strong)] px-3 py-1.5 text-xs font-medium text-[var(--suite-muted)]">Reject request</button></>}
+                                {canReviewCorrections && isOwn && item.status === 'correction_requested' && <span className="max-w-48 text-right text-xs leading-5 text-[var(--suite-muted)]">Self-review is not permitted. Another authorised reviewer must decide.</span>}
                             </div>
                         </div>
                         {item.correctionRequest?.explanation && <div data-testid="employee-explanation" className="mt-4 rounded-md border border-amber-500/25 bg-amber-500/[0.07] px-4 py-3 md:ml-[calc(170px+1rem)]">

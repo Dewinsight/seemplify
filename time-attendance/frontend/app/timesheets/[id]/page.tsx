@@ -9,22 +9,23 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { formatDuration } from '@/lib/utils';
 import { format, parseISO, isValid, startOfWeek, endOfWeek, getISOWeek } from 'date-fns';
 import {
-    ArrowLeft,
-    Clock,
-    Send,
-    Download,
-    AlertTriangle,
-    FileText,
-    History,
-    CheckCircle2,
-    XCircle,
-    MapPin,
-    PenLine,
-    CalendarDays
-} from 'lucide-react';
+  ArrowLeft,
+  Clock,
+  Send,
+  Download,
+  AlertTriangle,
+  FileText,
+  History,
+  CheckCircle2,
+  XCircle,
+  MapPin,
+  PenLine,
+  CalendarDays,
+} from '@/components/SeemplifyIcons';
 import { cn } from '@/lib/utils';
 import CorrectionRequestDialog, { CorrectionRequestPayload } from '@/components/CorrectionRequestDialog';
 import { getApiErrorMessage } from '@/lib/apiError';
+import { BusyMark } from '@/components/BusyMark';
 
 // Safe date parsing - handles ISO strings, Date objects, and invalid dates
 const safeParseDate = (dateValue: any): Date | null => {
@@ -74,7 +75,7 @@ const getWeekDatesFromWeekNumber = (weekNumber: number, year: number): { startDa
 export default function TimesheetDetailPage() {
     const { id } = useParams();
     const router = useRouter();
-    const { user, workspaceMode, setWorkspaceMode, canAccessManagement } = useAuth();
+    const { user, canAccessManagement } = useAuth();
     const [timesheet, setTimesheet] = useState<any>(null);
     const [attendanceExceptions, setAttendanceExceptions] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
@@ -310,7 +311,7 @@ export default function TimesheetDetailPage() {
     if (loading) {
         return (
             <div className="flex items-center justify-center min-h-[50vh]">
-                <div className="animate-spin h-8 w-8 border-2 border-teal-500 rounded-full border-t-transparent"></div>
+                <BusyMark className="h-8 w-8 text-teal-500" />
             </div>
         );
     }
@@ -325,9 +326,9 @@ export default function TimesheetDetailPage() {
     const storedDays = Number(timesheet.summary?.daysWorked ?? timesheet.daysWorked ?? 0);
     const daysWorked = storedDays > 0 || calculatedDays === 0 ? storedDays : calculatedDays;
     const daysOnLeave = Number(timesheet.summary?.daysOnLeave || 0);
-    const isManagementView = workspaceMode === 'management' && canAccessManagement;
+    // Whose record it is decides the buttons: your own to submit and correct, someone else's to review.
     const isOwnTimesheet = String(timesheet.userId || '') === String(user?.id || '');
-    const canReviewThisTimesheet = isManagementView && !isOwnTimesheet;
+    const canReviewThisTimesheet = canAccessManagement && !isOwnTimesheet;
     const awaitingDecision = ['submitted', 'pending'].includes(timesheet.status);
     const incompleteEntries = Number(timesheet.summary?.incompleteEntries || 0);
     const blockingExceptions = attendanceExceptions.filter(item => item.approvalBlocking && ['open', 'correction_requested'].includes(item.status));
@@ -336,14 +337,14 @@ export default function TimesheetDetailPage() {
 
     return (
         <div className="timesheet-detail space-y-6">
-            {isManagementView && <section aria-labelledby="review-heading" className="rounded-lg border border-[var(--suite-line-strong)] bg-[var(--suite-surface)] p-5">
+            {isOwnTimesheet && canAccessManagement && awaitingDecision && <p role="note" className="rounded-lg border border-[var(--suite-line)] bg-[var(--suite-surface)] px-4 py-3 text-sm text-[var(--suite-muted)]">You cannot approve your own timesheet. A different line manager, HR Manager or Attendance Admin will review it.</p>}
+
+            {canReviewThisTimesheet && <section aria-labelledby="review-heading" className="rounded-lg border border-[var(--suite-line-strong)] bg-[var(--suite-surface)] p-5">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                     <div>
-                        <h1 id="review-heading" className="text-lg font-semibold text-[var(--suite-ink)]">{isOwnTimesheet ? 'Your timesheet in Management view' : `Review ${timesheet.userName || 'employee'}’s Week ${timesheet.weekNumber} timesheet`}</h1>
+                        <h1 id="review-heading" className="text-lg font-semibold text-[var(--suite-ink)]">{`Review ${timesheet.userName || 'employee'}’s Week ${timesheet.weekNumber} timesheet`}</h1>
                         <p className="mt-1 text-sm text-[var(--suite-muted)]">{timesheet.userEmail}{timesheet.teamName ? ` · ${timesheet.teamName}` : ''}</p>
-                        <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--suite-muted)]">{isOwnTimesheet
-                            ? 'Admins cannot approve their own timesheet or attendance corrections. A different line manager, HR Manager or Attendance Admin must review this record.'
-                            : awaitingDecision
+                        <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--suite-muted)]">{awaitingDecision
                                 ? 'Review this employee’s daily records and period exceptions, then approve, request changes or reject with a recorded reason.'
                                 : ['approved', 'payroll_pending', 'payroll_exported', 'locked'].includes(timesheet.status)
                                     ? 'This review is complete. The daily records, exceptions and decision history remain available for audit.'
@@ -351,7 +352,6 @@ export default function TimesheetDetailPage() {
                     </div>
                     <div className="flex flex-wrap gap-2">
                         <Link href={scopedExceptionHref()} className="rounded-md border border-[var(--suite-line-strong)] px-3 py-2 text-sm font-medium text-[var(--suite-ink)] hover:bg-[var(--suite-surface-muted)]">Review period exceptions ({attendanceExceptions.length})</Link>
-                        {isOwnTimesheet && <button type="button" onClick={() => setWorkspaceMode('employee')} className="rounded-md border border-[var(--suite-line-strong)] px-3 py-2 text-sm font-medium text-[var(--suite-ink)] hover:bg-[var(--suite-surface-muted)]">Switch to Employee view</button>}
                         {canReviewThisTimesheet && awaitingDecision && <>
                             <button type="button" onClick={() => handleReviewDecision('revision')} disabled={submitting} className="rounded-md border border-amber-600/50 px-3 py-2 text-sm font-medium text-amber-700 hover:bg-amber-500/10 disabled:opacity-50 dark:text-amber-200">Request changes</button>
                             <button type="button" onClick={() => handleReviewDecision('reject')} disabled={submitting} className="rounded-md border border-red-500/40 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-500/10 disabled:opacity-50 dark:text-red-300">Reject</button>
@@ -413,18 +413,18 @@ export default function TimesheetDetailPage() {
                         {exporting ? 'Exporting...' : 'Export Excel'}
                     </button>
 
-                    {!isManagementView && (!timesheet.status || ['draft', 'rejected', 'revision_requested', 'adjusted'].includes(timesheet.status)) && (
+                    {!canReviewThisTimesheet && (!timesheet.status || ['draft', 'rejected', 'revision_requested', 'adjusted'].includes(timesheet.status)) && (
                         <button
                             onClick={handleSubmit}
                             disabled={submitting}
-                            className="flex items-center gap-2 px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-teal-500/20"
+                            className="flex items-center gap-2 px-4 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg "
                         >
                             <Send className="h-4 w-4" />
                             {submitting ? 'Submitting...' : 'Submit for Approval'}
                         </button>
                     )}
 
-                    {!isManagementView && (
+                    {!canReviewThisTimesheet && (
                         ['submitted', 'pending'].includes(timesheet.status)
                         || (
                             ['approved', 'payroll_pending'].includes(timesheet.status)
@@ -684,7 +684,7 @@ export default function TimesheetDetailPage() {
                                                 {canReviewThisTimesheet ? <>
                                                     <button type="button" onClick={() => { setDayAction({ mode: 'manager', date: dateId }); setDayActionType(entry.status === 'absent' ? 'absence' : 'manual_review'); setDayActionReason(''); }} className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-300 hover:text-amber-200"><AlertTriangle className="h-3.5 w-3.5" />Flag an issue for this day</button>
                                                     {!!dayExceptions.length && <Link href={`${scopedExceptionHref()}&exceptionId=${encodeURIComponent(dayExceptions[0]._id)}`} className="text-xs font-medium text-teal-300 hover:underline">Review {dayExceptions.length} {dayExceptions.length === 1 ? 'exception' : 'exceptions'}</Link>}
-                                                </> : isManagementView ? <span className="text-xs text-zinc-500">A different authorised reviewer must decide your own record.</span> : <button type="button" onClick={() => void openEmployeeCorrection(dateId, openDayException?._id)} className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-300 hover:text-teal-200"><PenLine className="h-3.5 w-3.5" />Request a correction for this day</button>}
+                                                </> : <button type="button" onClick={() => void openEmployeeCorrection(dateId, openDayException?._id)} className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-300 hover:text-teal-200"><PenLine className="h-3.5 w-3.5" />Request a correction for this day</button>}
                                             </div>}
 
                                             {/* Manual Entry Note */}

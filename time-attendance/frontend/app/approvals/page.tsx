@@ -3,11 +3,13 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { format, isValid, parseISO } from 'date-fns';
-import { AlertTriangle, CalendarDays, Check, CheckCircle2, ChevronRight, History, Loader2, RotateCcw, Trash2, X } from 'lucide-react';
+import { AlertTriangle, CalendarDays, Check, ChevronRight, History, RotateCcw, Trash2, X } from '@/components/SeemplifyIcons';
+import { ActionIcon } from '@/components/ActionIcon';
 import { approvalsApi } from '@/lib/api';
 import { StatusBadge } from '@/components/StatusBadge';
 import { cn, formatDuration } from '@/lib/utils';
 import { getApiErrorMessage } from '@/lib/apiError';
+import { BusyMark } from '@/components/BusyMark';
 
 const safeFormatDate = (dateValue: any, formatStr: string, fallback = '—'): string => {
     if (!dateValue) return fallback;
@@ -159,11 +161,11 @@ export default function ApprovalsPage() {
 }
 
 function LoadingState() {
-    return <div className="flex min-h-48 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900/40 text-sm text-zinc-500"><Loader2 className="mr-2 h-4 w-4 animate-spin" />Loading timesheets…</div>;
+    return <div className="flex min-h-48 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900/40 text-sm text-zinc-500"><BusyMark className="mr-2 h-4 w-4" />Loading timesheets…</div>;
 }
 
 function EmptyState({ history = false }: { history?: boolean }) {
-    return <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-6 py-12 text-center"><CheckCircle2 className="mx-auto h-7 w-7 text-zinc-600" /><h2 className="mt-3 text-base font-semibold text-white">{history ? 'No approval history' : 'All caught up!'}</h2><p className="mt-1 text-sm text-zinc-500">{history ? 'Completed decisions will appear here.' : 'There are no timesheets waiting for your review.'}</p></div>;
+    return <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-6 py-12 text-center"><ActionIcon name={history ? 'history' : 'approvals'} size={48} className="mx-auto" /><h2 className="mt-3 text-base font-semibold text-white">{history ? 'No approval history' : 'All caught up!'}</h2><p className="mt-1 text-sm text-zinc-500">{history ? 'Completed decisions will appear here.' : 'There are no timesheets waiting for your review.'}</p></div>;
 }
 
 function PendingList({ items, submitting, actionError, onAction }: { items: any[]; submitting: string | null; actionError: { id: string; code?: string; message: string } | null; onAction: (id: string, action: 'approve' | 'reject') => void }) {
@@ -224,7 +226,7 @@ function HistoryList({ items, submitting, onRevert, onDelete }: { items: any[]; 
 }
 
 function EmployeeCell({ item }: { item: any }) {
-    return <div className="flex min-w-0 items-center gap-3"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-zinc-800 text-xs font-semibold text-zinc-300">{initials(item.userName)}</div><div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{item.userName || 'Unknown user'}</p><p className="mt-0.5 truncate text-xs text-zinc-500">{item.userEmail || `Week ${item.weekNumber}`}</p></div></div>;
+    return <div className="flex min-w-0 items-center gap-3"><div className="user-mark user-mark--other">{initials(item.userName)}</div><div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{item.userName || 'Unknown user'}</p><p className="mt-0.5 truncate text-xs text-zinc-500">{item.userEmail || `Week ${item.weekNumber}`}</p></div></div>;
 }
 
 function PeriodCell({ item }: { item: any }) {

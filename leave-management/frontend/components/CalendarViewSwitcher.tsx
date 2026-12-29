@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { CalendarDays, UserRound } from 'lucide-react';
+import { CalendarDays, UserRound } from '@/components/SeemplifyIcons';
 
 import { cn } from '@/lib/utils';
 

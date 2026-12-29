@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Search, UserRound, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Search, UserRound, X } from '@/components/SeemplifyIcons';
 
 import { Button } from '@/components/ui/button';
 import { leaveBalancesApi } from '@/lib/api';

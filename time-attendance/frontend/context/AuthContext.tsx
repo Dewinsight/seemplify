@@ -27,16 +27,12 @@ interface User {
     } | null;
 }
 
-export type AttendanceWorkspaceMode = 'employee' | 'management';
-
 interface AuthContextType {
     user: User | null;
     isAuthenticated: boolean;
     isLoading: boolean;
     logout: () => Promise<void>;
     switchOrganization: (orgId: string) => Promise<void>;
-    workspaceMode: AttendanceWorkspaceMode;
-    setWorkspaceMode: (mode: AttendanceWorkspaceMode) => void;
     canAccessManagement: boolean;
 }
 
@@ -46,15 +42,12 @@ const AuthContext = createContext<AuthContextType>({
     isLoading: true,
     logout: async () => { },
     switchOrganization: async () => { },
-    workspaceMode: 'employee',
-    setWorkspaceMode: () => { },
     canAccessManagement: false,
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
     const [loading, setLoading] = useState(true);
-    const [workspaceMode, setWorkspaceModeState] = useState<AttendanceWorkspaceMode>('employee');
     const router = useRouter();
     const pathname = usePathname();
 
@@ -104,9 +97,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                         attendanceAccess: response.attendanceAccess,
                     };
                     setUser(nextUser);
-                    const storageKey = `attendance-workspace:${response.currentOrganization?.id || 'default'}`;
-                    const savedMode = localStorage.getItem(storageKey);
-                    setWorkspaceModeState(savedMode === 'management' && response.attendanceAccess?.canAccessManagement ? 'management' : 'employee');
                     resetRedirectFlag(); // Reset flag after successful auth
                 } catch (error: any) {
                     console.error('Failed to fetch user:', error);
@@ -161,11 +151,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     const canAccessManagement = Boolean(user?.attendanceAccess?.canAccessManagement);
-    const setWorkspaceMode = (mode: AttendanceWorkspaceMode) => {
-        const nextMode = mode === 'management' && !canAccessManagement ? 'employee' : mode;
-        setWorkspaceModeState(nextMode);
-        if (user?.currentOrganization?.id) localStorage.setItem(`attendance-workspace:${user.currentOrganization.id}`, nextMode);
-    };
 
     return (
         <AuthContext.Provider
@@ -175,8 +160,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 isLoading: loading,
                 logout,
                 switchOrganization,
-                workspaceMode,
-                setWorkspaceMode,
                 canAccessManagement,
             }}
         >

@@ -7,17 +7,17 @@ import { attendanceApi } from '@/lib/api';
 import { formatDuration, cn } from '@/lib/utils';
 import { getApiErrorMessage } from '@/lib/apiError';
 import {
-    Users,
-    Search,
-    ChevronDown,
-    Building2,
-    MapPin,
-    Clock3,
-    ArrowRight,
-    BellRing,
-    RefreshCw,
-    Download,
-} from 'lucide-react';
+  Users,
+  Search,
+  ChevronDown,
+  Building2,
+  MapPin,
+  Clock3,
+  ArrowRight,
+  BellRing,
+  RefreshCw,
+  Download,
+} from '@/components/SeemplifyIcons';
 import { format } from 'date-fns';
 import MissedClockOutNotes, { type MissedClockOutItem } from '@/components/MissedClockOutNotes';
 
@@ -479,7 +479,7 @@ export default function TeamPage() {
                                 >
                                     <td className="px-4 py-4">
                                         <div className="flex min-w-0 items-center gap-3">
-                                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--suite-line)] bg-[var(--suite-surface-muted)] text-xs font-semibold text-[var(--suite-muted)]">
+                                            <div className="user-mark user-mark--other">
                                                 {(member.userName || member.userEmail || member.userId).slice(0, 2).toUpperCase()}
                                             </div>
                                             <div className="min-w-0">

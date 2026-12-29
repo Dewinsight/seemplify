@@ -1,0 +1,215 @@
+/* Seemplify design system: font, tokens and plain-CSS components.
+ * Source: design-system/suite/suite.css. Copies are written by
+ * `npm run design:sync`, so edit the source and not a copy.
+ *
+ * Each app sets its own --suite-accent, --suite-accent-soft, --suite-action
+ * and --suite-action-ink. Everything else is shared. */
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('./fonts/instrument-sans-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('./fonts/instrument-sans-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* Instrument Sans has no naira sign, so this one character comes from Inter. */
+@font-face {
+  font-family: 'Instrument Sans';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('./fonts/naira.woff2') format('woff2');
+  unicode-range: U+20A6;
+}
+
+html:root {
+  --suite-font: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --suite-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --suite-canvas: #efede7;
+  --suite-surface: #fffdfa;
+  --suite-surface-muted: #f5f2ec;
+  --suite-ink: #191816;
+  --suite-muted: #5d584f;
+  --suite-subtle: #6d675f;
+  --suite-line: #d7d2c8;
+  --suite-line-strong: #c7c0b5;
+  --suite-positive: #12705f;
+  --suite-positive-soft: #e6f4ef;
+  --suite-warning: #955509;
+  --suite-warning-soft: #fff3dc;
+  --suite-attention: var(--suite-warning);
+  --suite-attention-soft: var(--suite-warning-soft);
+  --suite-danger: #b03a3a;
+  --suite-danger-soft: #fdeeec;
+
+  --suite-radius-sm: 0.25rem;
+  --suite-radius: 0.5rem;
+  --suite-radius-lg: 0.75rem;
+  --suite-control: 2.5rem;
+  --suite-shadow: 0 1px 2px rgba(35, 31, 26, .05), 0 4px 8px rgba(35, 31, 26, .05);
+  --suite-shadow-overlay: 0 2px 6px rgba(35, 31, 26, .08), 0 12px 28px rgba(35, 31, 26, .16);
+  --suite-duration: 160ms;
+  --suite-ease: cubic-bezier(.2, 0, 0, 1);
+}
+
+html:root:is(.dark, [data-theme='dark']) {
+  --suite-canvas: #0f0e13;
+  --suite-surface: #19171f;
+  --suite-surface-muted: #141219;
+  --suite-ink: #f7f5fa;
+  --suite-muted: #aaa3b2;
+  --suite-subtle: #8f8899;
+  --suite-line: #302d38;
+  --suite-line-strong: #403b49;
+  --suite-positive: #36c69e;
+  --suite-positive-soft: #142820;
+  --suite-warning: #e1a34e;
+  --suite-warning-soft: #2c2315;
+  --suite-danger: #ef7777;
+  --suite-danger-soft: #301c1d;
+  --suite-shadow: 0 1px 2px rgba(0, 0, 0, .28);
+  --suite-shadow-overlay: 0 2px 6px rgba(0, 0, 0, .4), 0 12px 28px rgba(0, 0, 0, .5);
+}
+
+/* Small icons are solid. Pages without React carry the drawing inline with this class, which
+ * wins over older page rules that expect outlined icons. */
+/* A long label never squeezes the icon beside it. */
+:where(.seemplify-icon, .suite-glyph) { flex-shrink: 0; }
+.suite-glyph, .suite-glyph path { fill: currentColor !important; stroke: none !important; }
+
+/* Columns of money line up because every digit takes the same width. */
+table, .suite-numbers { font-variant-numeric: tabular-nums; }
+
+/* Components for pages without the React Button and Tailwind preset. */
+.suite-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+  min-height: var(--suite-control); padding: .375rem 1rem;
+  border: 1px solid transparent; border-radius: var(--suite-radius);
+  background: var(--suite-action, var(--suite-ink)); color: var(--suite-action-ink, var(--suite-canvas));
+  font: 500 .875rem/1.25rem var(--suite-font); text-decoration: none; white-space: nowrap; cursor: pointer;
+  transition: opacity var(--suite-duration) var(--suite-ease), background-color var(--suite-duration) var(--suite-ease);
+}
+.suite-button:hover { opacity: .9; }
+.suite-button--secondary { border-color: var(--suite-line-strong); background: var(--suite-surface); color: var(--suite-ink); }
+.suite-button--quiet { background: transparent; color: var(--suite-ink); }
+.suite-button--secondary:hover, .suite-button--quiet:hover { opacity: 1; background: var(--suite-surface-muted); }
+.suite-button--danger { background: #b03a3a; color: #fff; }
+.suite-button--small { min-height: calc(var(--suite-control) - .25rem); padding-inline: .75rem; }
+.suite-button:is(:disabled, [aria-disabled='true']) { opacity: .5; cursor: not-allowed; }
+.suite-button svg { width: 1rem; height: 1rem; flex: none; }
+:is(.suite-button, .suite-field):focus-visible { outline: 2px solid var(--suite-accent, var(--suite-ink)); outline-offset: 2px; }
+
+.suite-field-label { display: block; margin-bottom: .375rem; color: var(--suite-ink); font: 500 .875rem/1.25rem var(--suite-font); }
+.suite-field {
+  width: 100%; min-height: var(--suite-control); padding: .5rem .75rem;
+  border: 1px solid var(--suite-line-strong); border-radius: var(--suite-radius);
+  background: var(--suite-surface); color: var(--suite-ink); font: 400 .875rem/1.25rem var(--suite-font);
+}
+.suite-field::placeholder { color: var(--suite-subtle); }
+.suite-field[aria-invalid='true'] { border-color: var(--suite-danger); }
+.suite-help { margin-top: .375rem; color: var(--suite-muted); font: 400 .8125rem/1.25rem var(--suite-font); }
+.suite-help--error { color: var(--suite-danger); }
+
+.suite-card { padding: 1.25rem; border: 1px solid var(--suite-line); border-radius: var(--suite-radius); background: var(--suite-surface); color: var(--suite-ink); }
+.suite-card-copy { padding-bottom: 1rem; }
+.suite-dialog { width: min(32rem, calc(100vw - 2rem)); padding: 1.5rem; border: 1px solid var(--suite-line); border-radius: var(--suite-radius-lg); background: var(--suite-surface); color: var(--suite-ink); box-shadow: var(--suite-shadow-overlay); }
+
+.suite-notice { padding: .75rem 1rem; border: 1px solid var(--suite-line-strong); border-radius: var(--suite-radius); background: var(--suite-surface-muted); color: var(--suite-ink); font: 400 .875rem/1.375rem var(--suite-font); }
+.suite-notice--positive { border-color: var(--suite-positive); background: var(--suite-positive-soft); }
+.suite-notice--warning { border-color: var(--suite-warning); background: var(--suite-warning-soft); }
+.suite-notice--danger { border-color: var(--suite-danger); background: var(--suite-danger-soft); }
+
+.suite-status { display: inline-flex; align-items: center; padding: .125rem .5rem; border-radius: var(--suite-radius-sm); background: var(--suite-surface-muted); color: var(--suite-muted); font: 500 .75rem/1.125rem var(--suite-font); }
+.suite-status--positive { background: var(--suite-positive-soft); color: var(--suite-positive); }
+.suite-status--warning { background: var(--suite-warning-soft); color: var(--suite-warning); }
+.suite-status--danger { background: var(--suite-danger-soft); color: var(--suite-danger); }
+
+.suite-table { width: 100%; border-collapse: collapse; color: var(--suite-ink); font: 400 .875rem/1.25rem var(--suite-font); font-variant-numeric: tabular-nums; }
+.suite-table th { padding: .625rem .75rem; border-bottom: 1px solid var(--suite-line-strong); color: var(--suite-muted); font-weight: 500; font-size: .8125rem; text-align: left; }
+.suite-table td { padding: .75rem; border-bottom: 1px solid var(--suite-line); }
+.suite-table :is(th, td).is-number { text-align: right; }
+
+@media (prefers-reduced-motion: reduce) {
+  .suite-button { transition: none; }
+}
+
+/* Plain controls use the page's font. Zero priority, so any app rule wins. */
+:where(button, input, select, textarea, optgroup) {
+  font-family: inherit;
+}
+
+/* White text stays white on a strong solid colour. Several light themes turn
+   .text-white into dark ink so old dark-first pages stay readable; without this
+   they also darken the label on a filled button. The repeated :root outranks
+   those themes, which use !important themselves. */
+:root:root:root:root :is(
+  .bg-red-500, .bg-red-600, .bg-red-700, .bg-red-800, .bg-red-900,
+  .bg-orange-500, .bg-orange-600, .bg-orange-700, .bg-orange-800, .bg-orange-900,
+  .bg-amber-500, .bg-amber-600, .bg-amber-700, .bg-amber-800, .bg-amber-900,
+  .bg-yellow-500, .bg-yellow-600, .bg-yellow-700, .bg-yellow-800, .bg-yellow-900,
+  .bg-lime-500, .bg-lime-600, .bg-lime-700, .bg-lime-800, .bg-lime-900,
+  .bg-green-500, .bg-green-600, .bg-green-700, .bg-green-800, .bg-green-900,
+  .bg-emerald-500, .bg-emerald-600, .bg-emerald-700, .bg-emerald-800, .bg-emerald-900,
+  .bg-teal-500, .bg-teal-600, .bg-teal-700, .bg-teal-800, .bg-teal-900,
+  .bg-cyan-500, .bg-cyan-600, .bg-cyan-700, .bg-cyan-800, .bg-cyan-900,
+  .bg-sky-500, .bg-sky-600, .bg-sky-700, .bg-sky-800, .bg-sky-900,
+  .bg-blue-500, .bg-blue-600, .bg-blue-700, .bg-blue-800, .bg-blue-900,
+  .bg-indigo-500, .bg-indigo-600, .bg-indigo-700, .bg-indigo-800, .bg-indigo-900,
+  .bg-violet-500, .bg-violet-600, .bg-violet-700, .bg-violet-800, .bg-violet-900,
+  .bg-purple-500, .bg-purple-600, .bg-purple-700, .bg-purple-800, .bg-purple-900,
+  .bg-fuchsia-500, .bg-fuchsia-600, .bg-fuchsia-700, .bg-fuchsia-800, .bg-fuchsia-900,
+  .bg-pink-500, .bg-pink-600, .bg-pink-700, .bg-pink-800, .bg-pink-900,
+  .bg-rose-500, .bg-rose-600, .bg-rose-700, .bg-rose-800, .bg-rose-900,
+  [class*='bg-[#754BE5]']
+):is(.text-white, .text-white\/90, .text-white\/80),
+:root:root:root:root :is(
+  .bg-red-500, .bg-red-600, .bg-red-700, .bg-red-800, .bg-red-900,
+  .bg-orange-500, .bg-orange-600, .bg-orange-700, .bg-orange-800, .bg-orange-900,
+  .bg-amber-500, .bg-amber-600, .bg-amber-700, .bg-amber-800, .bg-amber-900,
+  .bg-yellow-500, .bg-yellow-600, .bg-yellow-700, .bg-yellow-800, .bg-yellow-900,
+  .bg-lime-500, .bg-lime-600, .bg-lime-700, .bg-lime-800, .bg-lime-900,
+  .bg-green-500, .bg-green-600, .bg-green-700, .bg-green-800, .bg-green-900,
+  .bg-emerald-500, .bg-emerald-600, .bg-emerald-700, .bg-emerald-800, .bg-emerald-900,
+  .bg-teal-500, .bg-teal-600, .bg-teal-700, .bg-teal-800, .bg-teal-900,
+  .bg-cyan-500, .bg-cyan-600, .bg-cyan-700, .bg-cyan-800, .bg-cyan-900,
+  .bg-sky-500, .bg-sky-600, .bg-sky-700, .bg-sky-800, .bg-sky-900,
+  .bg-blue-500, .bg-blue-600, .bg-blue-700, .bg-blue-800, .bg-blue-900,
+  .bg-indigo-500, .bg-indigo-600, .bg-indigo-700, .bg-indigo-800, .bg-indigo-900,
+  .bg-violet-500, .bg-violet-600, .bg-violet-700, .bg-violet-800, .bg-violet-900,
+  .bg-purple-500, .bg-purple-600, .bg-purple-700, .bg-purple-800, .bg-purple-900,
+  .bg-fuchsia-500, .bg-fuchsia-600, .bg-fuchsia-700, .bg-fuchsia-800, .bg-fuchsia-900,
+  .bg-pink-500, .bg-pink-600, .bg-pink-700, .bg-pink-800, .bg-pink-900,
+  .bg-rose-500, .bg-rose-600, .bg-rose-700, .bg-rose-800, .bg-rose-900,
+  [class*='bg-[#754BE5]']
+) :is(.text-white, .text-white\/90, .text-white\/80) {
+  color: #fff !important;
+}
+
+/* Product marks. Each carries its colour in --mark; dark themes lighten it. */
+.product-mark {
+  display: block; flex: none;
+  color: var(--mark, currentColor);
+}
+:where(html:root:is(.dark, [data-theme='dark'])) .product-mark, .product-mark--dark { color: color-mix(in oklab, var(--mark, currentColor), #fff 42%); }
+.product-mark--inherit { color: inherit; }
+
+/* A person: their initials or photo in the soft shape. The signed-in person is purple in
+   every app; other people in lists are neutral. The doubled class outranks older avatar styles. */
+.user-mark.user-mark {
+  display: inline-flex; flex: none; align-items: center; justify-content: center;
+  width: 2.25rem; height: 2.25rem; border: 0; border-radius: 0; box-shadow: none; object-fit: cover;
+  background: #7048e8; color: #fff; font: 600 .8125rem/1 var(--suite-font); letter-spacing: 0; text-transform: uppercase;
+  -webkit-mask: var(--user-mark) center / 100% 100% no-repeat; mask: var(--user-mark) center / 100% 100% no-repeat;
+  --user-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' preserveAspectRatio='none'%3E%3Cpath d='M47.37 24C47.47 26.43 47.4 29.04 46.72 31.38C46.05 33.72 44.86 36.17 43.33 38.04C41.8 39.92 39.63 41.49 37.54 42.63C35.44 43.77 33.03 44.37 30.78 44.86C28.52 45.36 26.29 45.48 24 45.59C21.71 45.7 19.37 45.87 17.01 45.51C14.65 45.16 12.03 44.62 9.87 43.45C7.7 42.29 5.49 40.52 4.02 38.52C2.55 36.52 1.57 33.87 1.06 31.45C0.55 29.03 0.73 26.41 0.96 24C1.19 21.59 1.67 19.23 2.44 16.99C3.21 14.76 4.22 12.54 5.57 10.61C6.91 8.68 8.61 6.83 10.5 5.42C12.39 4.02 14.67 2.9 16.91 2.19C19.16 1.49 21.63 1.22 24 1.2C26.37 1.17 28.85 1.4 31.13 2.05C33.42 2.71 35.75 3.76 37.71 5.12C39.68 6.49 41.5 8.31 42.91 10.26C44.32 12.21 45.42 14.51 46.16 16.8C46.9 19.09 47.28 21.57 47.37 24Z'/%3E%3C/svg%3E");
+}
+.user-mark--other.user-mark--other { background: color-mix(in srgb, var(--suite-ink) 11%, var(--suite-surface)); color: var(--suite-ink); }
+.user-mark--large.user-mark--large { width: 5rem; height: 5rem; font-size: 1.75rem; }

@@ -1,11 +1,13 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Clock, Play, Square, Coffee, Calendar, Filter, Plus, MapPin, CheckCircle2, XCircle } from 'lucide-react';
+import { Clock, Play, Square, Coffee, Calendar, Filter, Plus, MapPin, CheckCircle2, XCircle } from '@/components/SeemplifyIcons';
+import { ActionIcon } from '@/components/ActionIcon';
 import { clockApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
 import ManualEntryModal from '@/components/ManualEntryModal';
+import { BusyMark } from '@/components/BusyMark';
 
 interface TimeEntry {
     _id: string;
@@ -192,11 +194,11 @@ export default function PunchLogPage() {
             {/* Entries List */}
             {loading ? (
                 <div className="flex items-center justify-center py-20">
-                    <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-teal-500" />
+                    <BusyMark className="h-8 w-8 text-primary" />
                 </div>
             ) : entries.length === 0 ? (
                 <div className="text-center py-20">
-                    <Clock className="h-12 w-12 text-zinc-600 mx-auto mb-4" />
+                    <ActionIcon name="clock" size={56} className="mx-auto mb-4" />
                     <p className="text-zinc-400">No punch entries found for this period</p>
                 </div>
             ) : (

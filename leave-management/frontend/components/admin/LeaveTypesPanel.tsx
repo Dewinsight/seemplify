@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Archive, Pencil, Plus, RotateCcw } from 'lucide-react';
+import { Archive, Pencil, Plus, RotateCcw } from '@/components/SeemplifyIcons';
 
 import { Button } from '@/components/ui/button';
 import { leaveTypesApi } from '@/lib/api';

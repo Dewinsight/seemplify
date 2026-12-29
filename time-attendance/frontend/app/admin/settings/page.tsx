@@ -3,21 +3,22 @@
 import { useEffect, useState } from 'react';
 import { adminApi } from '@/lib/api';
 import {
-    MapPin,
-    Clock,
-    Save,
-    BellRing,
-    Mail,
-    Plus,
-    Trash2,
-    CheckCircle2,
-    XCircle,
-    Eye
-} from 'lucide-react';
+  MapPin,
+  Clock,
+  Save,
+  BellRing,
+  Mail,
+  Plus,
+  Trash2,
+  CheckCircle2,
+  XCircle,
+  Eye,
+} from '@/components/SeemplifyIcons';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
 import { getApiErrorMessage } from '@/lib/apiError';
 import AttendanceRoleSettings from '@/components/AttendanceRoleSettings';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function SettingsPage() {
     const { user } = useAuth();
@@ -296,7 +297,7 @@ export default function SettingsPage() {
     if (loading || !policy) {
         return (
             <div className="flex items-center justify-center min-h-[50vh]">
-                <div className="animate-spin h-8 w-8 border-2 border-teal-500 rounded-full border-t-transparent"></div>
+                <BusyMark className="h-8 w-8 text-teal-500" />
             </div>
         );
     }
@@ -311,7 +312,7 @@ export default function SettingsPage() {
                 <button
                     onClick={handleSave}
                     disabled={saving}
-                    className="flex items-center gap-2 px-6 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-lg font-medium transition-all shadow-lg shadow-teal-500/20 active:scale-95 disabled:opacity-50"
+                    className="flex items-center gap-2 px-6 py-2 bg-teal-600 hover:bg-teal-500 text-white rounded-lg font-medium transition-all shadow-lg active:scale-95 disabled:opacity-50"
                 >
                     <Save className="h-4 w-4" />
                     {saving ? 'Saving...' : 'Save Changes'}
@@ -362,7 +363,7 @@ export default function SettingsPage() {
                                         className={cn(
                                             "w-10 h-10 rounded-lg text-sm font-medium transition-all",
                                             policy.workSchedule.workDays.includes(index)
-                                                ? "bg-teal-500 text-white shadow-lg shadow-teal-500/20"
+                                                ? "bg-teal-500 text-white shadow-lg "
                                                 : "bg-zinc-800 text-zinc-500 hover:bg-zinc-700 hover:text-white"
                                         )}
                                     >

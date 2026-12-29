@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarPlus, Pencil, Plus, Trash2, Upload } from 'lucide-react';
+import { CalendarPlus, Pencil, Plus, Trash2, Upload } from '@/components/SeemplifyIcons';
 
 import { Button } from '@/components/ui/button';
 import HolidayCsvImport from './HolidayCsvImport';

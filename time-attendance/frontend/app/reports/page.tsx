@@ -1,19 +1,20 @@
 'use client';
+import { BusyMark } from '@/components/BusyMark';
 
 import { useEffect, useState } from 'react';
 import { reportsApi } from '@/lib/api';
 import { getApiErrorMessage } from '@/lib/apiError';
 import {
-    BarChart3,
-    Download,
-    Calendar,
-    Users,
-    Clock,
-    AlertTriangle,
-    MapPin,
-    Shield,
-    TrendingUp
-} from 'lucide-react';
+  BarChart3,
+  Download,
+  Calendar,
+  Users,
+  Clock,
+  AlertTriangle,
+  MapPin,
+  Shield,
+  TrendingUp,
+} from '@/components/SeemplifyIcons';
 import { format } from 'date-fns';
 
 type ReportTab = 'exceptions' | 'attendance' | 'overtime' | 'lateness' | 'geofence-violations' | 'location-accuracy' | 'location-history' | 'analytics' | 'capacity';
@@ -197,7 +198,7 @@ export default function ReportsPage() {
                     </div>
                 ) : loading ? (
                     <div className="flex items-center justify-center h-full min-h-[300px]">
-                        <div className="animate-spin h-8 w-8 border-2 border-teal-500 rounded-full border-t-transparent"></div>
+                        <BusyMark className="h-10 w-10 text-teal-500" aria-label="Loading report" />
                     </div>
                 ) : !data || (Array.isArray(data) && data.length === 0) || (data.rows && data.rows.length === 0) || (data.report && data.report.length === 0) || (data.violations && data.violations.length === 0) ? (
                     <div className="flex flex-col items-center justify-center h-full min-h-[300px] text-zinc-500 gap-4">

@@ -7,21 +7,22 @@ import { StatusBadge } from '@/components/StatusBadge';
 import MissedClockOutNotes, { type MissedClockOutItem } from '@/components/MissedClockOutNotes';
 import { getApiErrorMessage } from '@/lib/apiError';
 import {
-    ArrowLeft,
-    Calendar,
-    Clock,
-    Mail,
-    Building2,
-    BarChart3,
-    AlertCircle,
-    ChevronRight,
-    FileText,
-    MapPin,
-    Activity,
-} from 'lucide-react';
+  ArrowLeft,
+  Calendar,
+  Clock,
+  Mail,
+  Building2,
+  BarChart3,
+  AlertCircle,
+  ChevronRight,
+  FileText,
+  MapPin,
+  Activity,
+} from '@/components/SeemplifyIcons';
 import { format } from 'date-fns';
 import Link from 'next/link';
 import { cn, formatDuration } from '@/lib/utils';
+import { BusyMark } from '@/components/BusyMark';
 
 type TeamMemberDetail = {
     userId: string;
@@ -141,7 +142,7 @@ export default function MemberDetailPage() {
     if (loading) {
         return (
             <div className="flex items-center justify-center min-h-[400px]">
-                <div className="animate-spin h-8 w-8 border-2 border-teal-500 rounded-full border-t-transparent"></div>
+                <BusyMark className="h-8 w-8 text-teal-500" />
             </div>
         );
     }
@@ -183,7 +184,7 @@ export default function MemberDetailPage() {
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 bg-zinc-900/50 border border-white/5 rounded-2xl p-8">
                     <div className="flex items-start gap-6">
                         <div className="relative">
-                            <div className="w-20 h-20 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-3xl font-bold text-white shadow-xl shadow-indigo-500/20">
+                            <div className="user-mark user-mark--other user-mark--large">
                                 {(memberData?.userName || 'U').charAt(0)}
                             </div>
                             <div className={cn(

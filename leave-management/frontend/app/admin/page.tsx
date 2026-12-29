@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { CalendarCheck, CalendarDays, CalendarHeart, ClipboardCheck, GitBranch, History, Settings2, Users } from 'lucide-react';
+import { CalendarCheck, CalendarDays, CalendarHeart, ClipboardCheck, GitBranch, History, Settings2, Users } from '@/components/SeemplifyIcons';
 
 import Layout from '@/components/Layout';
 import HolidayCorrectionsPanel from '@/components/admin/HolidayCorrectionsPanel';
