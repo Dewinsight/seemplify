@@ -26,7 +26,7 @@
       border: 1px solid rgba(109, 40, 217, .12);
       border-radius: 24px;
       background:
-        linear-gradient(180deg, rgba(255, 255, 255, .97), rgba(248, 241, 255, .94));
+        rgba(255, 255, 255, .97);
       box-shadow: 0 28px 48px -40px rgba(91, 33, 182, .26);
       padding: 18px;
       display: grid;
@@ -48,7 +48,7 @@
       border: 1px solid var(--side-accent-line);
       border-radius: 18px;
       background:
-        linear-gradient(160deg, rgba(245, 243, 255, .97), rgba(255, 255, 255, .99));
+        rgba(245, 243, 255, .97);
       padding: 14px;
       display: grid;
       gap: 8px;
@@ -151,7 +151,7 @@
     .partner-nav a.active {
       border-color: rgba(124, 58, 237, .18);
       background:
-        linear-gradient(135deg, rgba(245, 243, 255, .98), rgba(255, 255, 255, .98));
+        rgba(245, 243, 255, .98);
       box-shadow: 0 16px 28px -24px rgba(124, 58, 237, .28);
     }
     .partner-nav a.active .dashboard-nav-label {
@@ -197,14 +197,13 @@
       align-items: stretch;
       gap: 16px;
       background:
-        linear-gradient(135deg, rgba(109, 40, 217, 0.08), rgba(255, 255, 255, 0.96)),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.99), rgba(247, 240, 255, 0.94));
+        rgba(255, 255, 255, 0.99);
     }
     .dashboard-hero::before {
       content: "";
       position: absolute;
       inset: 0;
-      background: radial-gradient(circle at top right, rgba(168, 85, 247, 0.18), transparent 34%);
+      background: none;
       pointer-events: none;
     }
     .dashboard-hero-copy,
@@ -266,7 +265,7 @@
     .stat {
       border: 1px solid var(--border);
       border-radius: 12px;
-      background: linear-gradient(160deg, rgba(255, 255, 255, .9), rgba(237, 233, 254, .72));
+      background: rgba(255, 255, 255, .9);
       padding: 12px;
       display: grid;
       gap: 5px;
@@ -491,21 +490,21 @@
   <% const renderPartnerNavIcon = (icon) => {
     switch (icon) {
       case 'overview':
-        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13h6V4H4z"></path><path d="M14 20h6v-9h-6z"></path><path d="M14 4h6v5h-6z"></path><path d="M4 20h6v-3H4z"></path></svg>'
+        return '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M6.1 2.6L7.7 2.6C10.15 2.6 11.2 3.65 11.2 6.1L11.2 9.5C11.2 11.95 10.15 13 7.7 13L6.1 13C3.65 13 2.6 11.95 2.6 9.5L2.6 6.1C2.6 3.65 3.65 2.6 6.1 2.6ZM15.9 2.6L18.3 2.6C20.47 2.6 21.4 3.53 21.4 5.7C21.4 7.87 20.47 8.8 18.3 8.8L15.9 8.8C13.73 8.8 12.8 7.87 12.8 5.7C12.8 3.53 13.73 2.6 15.9 2.6ZM16.3 10.4L17.9 10.4C20.35 10.4 21.4 11.45 21.4 13.9L21.4 17.9C21.4 20.35 20.35 21.4 17.9 21.4L16.3 21.4C13.85 21.4 12.8 20.35 12.8 17.9L12.8 13.9C12.8 11.45 13.85 10.4 16.3 10.4ZM7.95 14.6L5.85 14.6C3.58 14.6 2.6 15.57 2.6 17.85L2.6 18.15C2.6 20.42 3.58 21.4 5.85 21.4L7.95 21.4C10.22 21.4 11.2 20.42 11.2 18.15L11.2 17.85C11.2 15.57 10.22 14.6 7.95 14.6Z"/></svg>'
       case 'agents':
-        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>'
+        return '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M13.82 8.93A3.44 3.44 0 0 0 16.2 9.88A3.44 3.44 0 0 0 18.63 8.87A3.44 3.44 0 0 0 19.64 6.44A3.44 3.44 0 0 0 18.63 4.01A3.44 3.44 0 0 0 16.2 3A3.44 3.44 0 0 0 13.77 4.01A3.44 3.44 0 0 0 13.38 4.47Q14.09 5.68 14.09 7.19Q14.09 8.11 13.82 8.93ZM8.6 11.18A3.99 3.99 0 0 1 4.61 7.19A3.99 3.99 0 0 1 8.6 3.2A3.99 3.99 0 0 1 12.59 7.19A3.99 3.99 0 0 1 8.6 11.18ZM18.41 18.74L16.97 18.74Q17.13 17.94 17.13 16.98Q17.13 14.01 15.63 12.51Q14.57 11.45 12.77 11.14C13.13 11.07 13.54 11.04 13.99 11.04L18.41 11.04C21.11 11.04 22.27 12.19 22.27 14.89C22.27 17.59 21.11 18.74 18.41 18.74ZM6.03 12.51L11.16 12.51C14.29 12.51 15.63 13.85 15.63 16.98C15.63 20.1 14.29 21.44 11.16 21.44L6.03 21.44C2.91 21.44 1.57 20.1 1.57 16.98C1.57 13.85 2.91 12.51 6.03 12.51Z"/></svg>'
       case 'courses':
-        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5C4 5.12 5.12 4 6.5 4H20v14.5c0 .83-.67 1.5-1.5 1.5H6.5A2.5 2.5 0 0 1 4 17.5z"></path><path d="M8 4v16"></path><path d="M12 8h5"></path><path d="M12 12h5"></path></svg>'
+        return '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M11.63 5.1Q7.83 2.44 2.99 4.38A1.1 1.1 0 0 0 2.3 5.4L2.3 19A1.1 1.1 0 0 0 2.38 19.41A1.1 1.1 0 0 0 2.97 20.01A1.1 1.1 0 0 0 3.81 20.02Q7.55 18.53 10.37 20.5A1.1 1.1 0 0 0 11 20.7A1.1 1.1 0 0 0 12 20.06A1.1 1.1 0 0 0 13 20.7A1.1 1.1 0 0 0 13.63 20.5Q16.45 18.53 20.19 20.02A1.1 1.1 0 0 0 21.62 19.41A1.1 1.1 0 0 0 21.7 19L21.7 5.4A1.1 1.1 0 0 0 21.01 4.38Q16.17 2.44 12.37 5.1A1.1 1.1 0 0 0 12 5.54A1.1 1.1 0 0 0 11.63 5.1Z"/></svg>'
       case 'reports':
-        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"></path><path d="M7 14l4-4 3 3 5-7"></path></svg>'
+        return '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M4.75 17L4.75 3.6A1.15 1.15 0 0 0 3.6 2.45A1.15 1.15 0 0 0 2.45 3.6L2.45 17Q2.45 21.55 7 21.55L20.4 21.55A1.15 1.15 0 0 0 21.55 20.4A1.15 1.15 0 0 0 20.4 19.25L7 19.25Q5.78 19.25 5.26 18.74Q4.75 18.22 4.75 17ZM10.73 9.45L6.93 13.85A1.15 1.15 0 0 0 7.05 15.47A1.15 1.15 0 0 0 7.88 15.75A1.15 1.15 0 0 0 8.67 15.35L11.75 11.79L13.88 13.5A1.15 1.15 0 0 0 15.5 13.32L20.5 7.12A1.15 1.15 0 0 0 20.74 6.28A1.15 1.15 0 0 0 20.32 5.5A1.15 1.15 0 0 0 19.48 5.26A1.15 1.15 0 0 0 18.7 5.68L14.42 10.99L12.32 9.3A1.15 1.15 0 0 0 10.73 9.45Z"/></svg>'
       case 'commissions':
-        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"></circle><path d="M12 7v10"></path><path d="M9 10.5c0-1.1 1.34-2 3-2s3 .9 3 2-1.34 2-3 2-3 .9-3 2 1.34 2 3 2 3-.9 3-2"></path></svg>'
+        return '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM12.9 6.95L12.9 5.8A.9 .9 0 0 0 12 4.9A.9 .9 0 0 0 11.1 5.8L11.1 6.96Q10.06 7.11 9.31 7.62Q8.1 8.46 8.1 9.9Q8.1 11.85 11.1 12.77L11.1 15.23Q9.94 15.03 9.64 14.27A.9 .9 0 0 0 8.47 13.76A.9 .9 0 0 0 7.96 14.93Q8.7 16.77 11.1 17.05L11.1 18.2A.9 .9 0 0 0 12 19.1A.9 .9 0 0 0 12.9 18.2L12.9 17.06Q15.9 16.74 15.9 14.2Q15.9 12.3 12.9 11.4L12.9 8.76Q13.92 8.93 14.16 9.53A.9 .9 0 0 0 15.33 10.04A.9 .9 0 0 0 15.84 8.87Q15.17 7.21 12.9 6.95ZM11.1 8.77Q9.9 8.99 9.9 9.9Q9.9 10.44 11.1 10.88L11.1 8.77ZM12.9 13.28L12.9 15.23Q14.1 15.03 14.1 14.2Q14.1 13.71 12.9 13.28Z"/></svg>'
       case 'wallet':
-        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7H4a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z"></path><path d="M16 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2"></path><path d="M22 12h-4"></path></svg>'
+        return '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M14.65 2.8L7.15 2.8C5.23 2.8 4.4 3.63 4.4 5.55L4.4 5.81C2.74 6.47 2 7.94 2 10.4L2 15.8C2 19.3 3.5 20.8 7 20.8L17 20.8C20.5 20.8 22 19.3 22 15.8L22 10.4C22 7.04 20.61 5.52 17.4 5.41C17.36 3.59 16.52 2.8 14.65 2.8ZM15.1 13.2A1.7 1.7 0 0 0 15.6 14.4A1.7 1.7 0 0 0 16.8 14.9A1.7 1.7 0 0 0 18 14.4A1.7 1.7 0 0 0 18.5 13.2A1.7 1.7 0 0 0 18 12A1.7 1.7 0 0 0 16.8 11.5A1.7 1.7 0 0 0 15.6 12A1.7 1.7 0 0 0 15.1 13.2Z"/></svg>'
       case 'settings':
-        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15 1.65 1.65 0 0 0 3.09 14H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06A2 2 0 1 1 7.04 4.3l.06.06A1.65 1.65 0 0 0 8.92 4h.16A1.65 1.65 0 0 0 10 2.49V2a2 2 0 1 1 4 0v.49A1.65 1.65 0 0 0 14.92 4h.16a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c0 .66.39 1.26 1 1.51.18.07.37.1.56.1H21a2 2 0 1 1 0 4h-.04a1.65 1.65 0 0 0-1.56 1.39z"></path></svg>'
+        return '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M10.2 5.03L10.2 3.6A1.8 1.8 0 0 1 12 1.8A1.8 1.8 0 0 1 13.8 3.6L13.8 5.03A7.2 7.2 0 0 1 15.66 5.8L16.67 4.79A1.8 1.8 0 0 1 19.21 4.79A1.8 1.8 0 0 1 19.74 6.06A1.8 1.8 0 0 1 19.21 7.33L18.2 8.34A7.2 7.2 0 0 1 18.97 10.2L20.4 10.2A1.8 1.8 0 0 1 22.2 12A1.8 1.8 0 0 1 20.4 13.8L18.97 13.8A7.2 7.2 0 0 1 18.2 15.66L19.21 16.67A1.8 1.8 0 0 1 19.21 19.21A1.8 1.8 0 0 1 16.67 19.21L15.66 18.2A7.2 7.2 0 0 1 13.8 18.97L13.8 20.4A1.8 1.8 0 0 1 12 22.2A1.8 1.8 0 0 1 10.2 20.4L10.2 18.97A7.2 7.2 0 0 1 8.34 18.2L7.33 19.21A1.8 1.8 0 0 1 6.06 19.74A1.8 1.8 0 0 1 4.79 19.21A1.8 1.8 0 0 1 4.79 16.67L5.8 15.66A7.2 7.2 0 0 1 5.03 13.8L3.6 13.8A1.8 1.8 0 0 1 1.8 12A1.8 1.8 0 0 1 3.6 10.2L5.03 10.2A7.2 7.2 0 0 1 5.8 8.34L4.79 7.33A1.8 1.8 0 0 1 4.79 4.79A1.8 1.8 0 0 1 7.33 4.79L8.34 5.8A7.2 7.2 0 0 1 10.2 5.03ZM8.9 12A3.1 3.1 0 0 0 12 15.1A3.1 3.1 0 0 0 15.1 12A3.1 3.1 0 0 0 12 8.9A3.1 3.1 0 0 0 8.9 12Z"/></svg>'
       default:
-        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>'
+        return '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M13.15 10.85L13.15 4.6A1.15 1.15 0 0 0 12 3.45A1.15 1.15 0 0 0 10.85 4.6L10.85 10.85L4.6 10.85A1.15 1.15 0 0 0 3.45 12A1.15 1.15 0 0 0 4.6 13.15L10.85 13.15L10.85 19.4A1.15 1.15 0 0 0 12 20.55A1.15 1.15 0 0 0 13.15 19.4L13.15 13.15L19.4 13.15A1.15 1.15 0 0 0 20.55 12A1.15 1.15 0 0 0 19.4 10.85L13.15 10.85Z"/></svg>'
     }
   } %>
   <% const reportQuery = [] %>
@@ -537,10 +536,7 @@
               <span class="dashboard-nav-label"><%= item.label %></span>
               <span class="dashboard-nav-note"><%= item.note %></span>
             </span>
-            <svg class="dashboard-nav-arrow" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M2 6h8"></path>
-              <path d="M6 2l4 4-4 4"></path>
-            </svg>
+            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph dashboard-nav-arrow" aria-hidden="true"><path fill-rule="evenodd" d="M18 4.85L8.4 4.85A1.15 1.15 0 0 0 7.25 6A1.15 1.15 0 0 0 8.4 7.15L15.22 7.15L5.19 17.19A1.15 1.15 0 0 0 5.19 18.81A1.15 1.15 0 0 0 6 19.15A1.15 1.15 0 0 0 6.81 18.81L16.85 8.78L16.85 15.6A1.15 1.15 0 0 0 18 16.75A1.15 1.15 0 0 0 19.15 15.6L19.15 6A1.15 1.15 0 0 0 18 4.85Z"/></svg>
           </a>
         <% }) %>
       </nav>

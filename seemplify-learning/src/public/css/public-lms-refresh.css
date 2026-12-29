@@ -372,7 +372,7 @@ body.public-site .top-nav-avatar {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #7c3aed, #a855f7);
+  background: #7c3aed;
   color: #ffffff;
   display: inline-flex;
   align-items: center;
@@ -515,7 +515,7 @@ body.public-site .btn-primary {
 }
 
 body.public-site .btn-primary:hover {
-  background: linear-gradient(135deg, #0891b2, #0ea5e9);
+  background: #0891b2;
   color: var(--lmsv-btn-primary-text);
   border-color: transparent;
   box-shadow: 0 6px 20px -4px rgba(8, 145, 178, 0.5);
@@ -878,9 +878,7 @@ body.public-site .btn-sm {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 14% 18%, rgba(16, 185, 129, 0.24), transparent 35%),
-    radial-gradient(circle at 86% 16%, rgba(6, 182, 212, 0.2), transparent 31%),
-    radial-gradient(circle at 72% 84%, rgba(59, 130, 246, 0.18), transparent 36%);
+    none;
   mix-blend-mode: screen;
   pointer-events: none;
   z-index: 2;
@@ -891,8 +889,7 @@ body.public-site .btn-sm {
   position: absolute;
   inset: 0;
   background:
-    repeating-linear-gradient(120deg, rgba(191, 219, 254, 0.08) 0 1px, transparent 1px 96px),
-    linear-gradient(180deg, rgba(8, 47, 73, 0.08), rgba(8, 47, 73, 0.35) 72%, rgba(8, 47, 73, 0.5));
+    repeating-linear-gradient(120deg, rgba(191, 219, 254, 0.08) 0 1px, transparent 1px 96px), rgba(8, 47, 73, 0.08);
   pointer-events: none;
   z-index: 3;
 }
@@ -919,7 +916,7 @@ body.public-site .btn-sm {
   z-index: 5;
   border-radius: 14px;
   border: 1px solid rgba(226, 232, 240, 0.28);
-  background: linear-gradient(160deg, rgba(2, 6, 23, 0.44), rgba(15, 23, 42, 0.2));
+  background: rgba(2, 6, 23, 0.44);
   color: #f8fafc;
   backdrop-filter: blur(7px);
   padding: 10px 11px;
@@ -1156,7 +1153,7 @@ body.public-site .btn-sm {
   left: 0;
   right: 0;
   height: 3px;
-  background: linear-gradient(90deg, #10b981, #2dd4bf);
+  background: #10b981;
   opacity: 0;
   transition: opacity 0.25s ease;
 }
@@ -1171,13 +1168,13 @@ body.public-site .btn-sm {
   opacity: 1;
 }
 
-.lmsv-mini-card-launch::before { background: linear-gradient(90deg, #f97316, #fbbf24); }
-.lmsv-mini-card-career::before { background: linear-gradient(90deg, #06b6d4, #3b82f6); }
-.lmsv-mini-card-creator::before { background: linear-gradient(90deg, #8b5cf6, #ec4899); }
+.lmsv-mini-card-launch::before { background: #f97316; }
+.lmsv-mini-card-career::before { background: #06b6d4; }
+.lmsv-mini-card-creator::before { background: #8b5cf6; }
 
-.lmsv-mini-card-launch:hover { background: linear-gradient(135deg, rgba(249, 115, 22, 0.08), rgba(251, 191, 36, 0.04)); }
-.lmsv-mini-card-career:hover { background: linear-gradient(135deg, rgba(6, 182, 212, 0.08), rgba(59, 130, 246, 0.04)); }
-.lmsv-mini-card-creator:hover { background: linear-gradient(135deg, rgba(139, 92, 246, 0.08), rgba(236, 72, 153, 0.04)); }
+.lmsv-mini-card-launch:hover { background: rgba(249, 115, 22, 0.08); }
+.lmsv-mini-card-career:hover { background: rgba(6, 182, 212, 0.08); }
+.lmsv-mini-card-creator:hover { background: rgba(139, 92, 246, 0.08); }
 
 .lmsv-mini-kicker {
   margin: 0;
@@ -1354,7 +1351,7 @@ body.public-site .btn-sm {
   width: 56px;
   height: 3px;
   border-radius: 999px;
-  background: linear-gradient(90deg, #06b6d4, #3b82f6);
+  background: #06b6d4;
   position: absolute;
   bottom: 0;
   left: 50%;
@@ -1484,7 +1481,7 @@ body.public-site .btn-sm {
   position: relative;
   height: 200px;
   border-bottom: 1px solid var(--lmsv-border);
-  background: linear-gradient(145deg, #0f172a, #1e3a5f);
+  background: #0f172a;
 }
 
 .lmsv-course-media img {
@@ -1498,7 +1495,7 @@ body.public-site .btn-sm {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(15, 23, 42, 0.05), rgba(15, 23, 42, 0.2));
+  background: rgba(15, 23, 42, 0.05);
 }
 
 .lmsv-level-pill {
@@ -1602,17 +1599,13 @@ body.public-site .btn-sm {
   border-bottom: 1px solid var(--lmsv-border);
   overflow: hidden;
   background:
-    radial-gradient(120% 130% at 10% 10%, rgba(6, 182, 212, 0.2), transparent 45%),
-    radial-gradient(100% 110% at 90% 0%, rgba(59, 130, 246, 0.16), transparent 42%),
-    linear-gradient(160deg, #0f172a, #1e3a8a);
+    #0f172a;
   box-shadow: none;
 }
 
 [data-theme="light"] .lmsv-catalog-hero {
   background:
-    radial-gradient(120% 130% at 10% 10%, rgba(6, 182, 212, 0.2), transparent 45%),
-    radial-gradient(100% 110% at 90% 0%, rgba(59, 130, 246, 0.16), transparent 42%),
-    linear-gradient(160deg, #0f172a, #1e3a8a);
+    #0f172a;
 }
 
 .lmsv-catalog-hero-inner {
@@ -1828,9 +1821,7 @@ body.public-site .btn-sm {
   border-radius: 0;
   overflow: hidden;
   background:
-    radial-gradient(120% 130% at 10% 10%, rgba(6, 182, 212, 0.2), transparent 45%),
-    radial-gradient(100% 110% at 90% 0%, rgba(59, 130, 246, 0.16), transparent 42%),
-    linear-gradient(160deg, #0f172a, #1e3a8a);
+    #0f172a;
   box-shadow: none;
   padding: clamp(28px, 4vw, 48px) clamp(24px, 3vw, 40px);
   display: grid;
@@ -1839,9 +1830,7 @@ body.public-site .btn-sm {
 
 [data-theme="light"] .lmsv-detail-hero {
   background:
-    radial-gradient(120% 130% at 10% 10%, rgba(6, 182, 212, 0.2), transparent 45%),
-    radial-gradient(100% 110% at 90% 0%, rgba(59, 130, 246, 0.16), transparent 42%),
-    linear-gradient(160deg, #0f172a, #1e3a8a);
+    #0f172a;
 }
 
 .lmsv-detail-hero .lmsv-kicker {
@@ -1991,7 +1980,7 @@ body.public-site .btn-sm {
   min-width: 180px;
   border: 1px solid rgba(124, 58, 237, 0.12);
   border-radius: 16px;
-  background: linear-gradient(180deg, rgba(250, 245, 255, 0.92), rgba(255, 255, 255, 0.98));
+  background: rgba(250, 245, 255, 0.92);
   padding: 14px 16px;
   display: grid;
   gap: 4px;
@@ -2252,9 +2241,7 @@ body.public-site .btn-sm {
   border-radius: 0;
   overflow: hidden;
   background:
-    radial-gradient(120% 130% at 10% 10%, rgba(6, 182, 212, 0.2), transparent 45%),
-    radial-gradient(100% 110% at 90% 0%, rgba(59, 130, 246, 0.16), transparent 42%),
-    linear-gradient(160deg, #0f172a, #1e3a8a);
+    #0f172a;
   box-shadow: none;
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(260px, 0.8fr);
@@ -2265,9 +2252,7 @@ body.public-site .btn-sm {
 
 [data-theme="light"] .lmsv-teach-hero {
   background:
-    radial-gradient(120% 130% at 10% 10%, rgba(6, 182, 212, 0.2), transparent 45%),
-    radial-gradient(100% 110% at 90% 0%, rgba(59, 130, 246, 0.16), transparent 42%),
-    linear-gradient(160deg, #0f172a, #1e3a8a);
+    #0f172a;
 }
 
 .lmsv-teach-hero-content {
@@ -2391,7 +2376,7 @@ body.public-site .btn-sm {
   font-weight: 800;
   font-size: 16px;
   color: #022c22;
-  background: linear-gradient(135deg, #22d3ee, #34d399);
+  background: #22d3ee;
 }
 
 .lmsv-teach-step-card h3 {
@@ -2453,7 +2438,7 @@ body.public-site .btn-sm {
 
 .lmsv-wizard-dot.active {
   border-color: transparent;
-  background: linear-gradient(135deg, #06b6d4, #0284c7);
+  background: #06b6d4;
   color: #f8fafc;
 }
 
@@ -2762,7 +2747,7 @@ body.public-site.lmsv-auth-page .lmsv-shell {
 
 .lmsv-footer-accent {
   height: 4px;
-  background: linear-gradient(90deg, #7c3aed, #a855f7, #c084fc);
+  background: #7c3aed;
 }
 
 .lmsv-footer-inner {
@@ -2992,8 +2977,7 @@ body.public-site.lmsv-auth-page .lmsv-shell {
 
   .lmsv-home-hero-band {
     background:
-      linear-gradient(180deg, rgba(9, 11, 25, 0.72), rgba(9, 11, 25, 0.94)),
-      url('/images/aiin-learning-hero-graphic-new.png') center / cover no-repeat !important;
+      url('/images/aiin-learning-hero-graphic-new.png') center / cover no-repeat, rgba(9, 11, 25, 0.72) !important;
     min-height: auto;
     padding-bottom: 20px;
   }

@@ -194,14 +194,13 @@
     .media {
       height: 150px;
       border-bottom: 1px solid var(--border);
-      background: linear-gradient(140deg, var(--lms-media-start), var(--lms-media-end));
+      background: var(--lms-media-start);
       display: flex;
       align-items: center;
       justify-content: center;
     }
     .media img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    body.public-site.lmsv-workspace-page .overview-section,
-    body.public-site.lmsv-workspace-page .learning-list-panel {
+    body.public-site.lmsv-workspace-page .overview-section {
       border: 0;
       border-radius: 0;
       border-bottom: 1px solid var(--border);
@@ -326,7 +325,7 @@
     .pill { border: 1px solid var(--border); border-radius: 999px; padding: 3px 8px; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; background: var(--lms-surface); }
     .price { color: var(--lms-price); font-weight: 800; }
     .progress { height: 8px; border-radius: 999px; overflow: hidden; background: rgba(148,163,184,.25); }
-    .progress span { display: block; height: 100%; width: var(--progress,0%); background: linear-gradient(90deg,#22d3ee,#14b8a6); }
+    .progress span { display: block; height: 100%; width: var(--progress,0%); background: #22d3ee; }
     .empty { border: 1px dashed var(--border); border-radius: 10px; padding: 18px; text-align: center; color: var(--muted); background: var(--lms-surface-soft); }
     .form-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); }
     .studio { display: grid; gap: 12px; grid-template-columns: minmax(0,1.4fr) minmax(300px,1fr); align-items: start; }
@@ -558,7 +557,6 @@
       border-radius: 16px;
       padding: 12px;
       background:
-        radial-gradient(120% 120% at 100% 0%, rgba(8, 145, 178, 0.08), transparent 72%),
         var(--lms-surface-soft);
     }
     .program-wizard-progress {
@@ -572,7 +570,7 @@
       height: 100%;
       width: 25%;
       border-radius: inherit;
-      background: linear-gradient(90deg, #0891b2, #0ea5e9, #f59e0b);
+      background: #0891b2;
       transition: width 0.32s ease;
     }
     .program-wizard-steps {
@@ -623,7 +621,7 @@
     }
     .program-wizard-step.active span,
     .program-wizard-step.complete span {
-      background: linear-gradient(135deg, #0891b2, #0ea5e9);
+      background: #0891b2;
       color: #ffffff;
     }
     .program-wizard-message {
@@ -747,7 +745,7 @@
     .approval-review-card {
       border: 1px solid var(--border);
       border-radius: 18px;
-      background: linear-gradient(180deg, var(--lms-surface), var(--lms-surface-soft));
+      background: var(--lms-surface);
       padding: 16px;
       display: grid;
       gap: 14px;
@@ -1339,7 +1337,7 @@
     <% if (viewMode === 'my-learning') { %>
       <section class="panel learning-list-panel">
         <div class="section-heading"><div><h2>Active courses</h2><p>Pick up where you left off and track your progress.</p></div></div>
-        <% if (!myEnrollments || myEnrollments.length === 0) { %><div class="empty">No enrollments yet.</div><% } else { %>
+        <% if (!myEnrollments || myEnrollments.length === 0) { %><div class="empty">You have not joined a course yet.</div><% } else { %>
           <div class="overview-list">
             <% myEnrollments.forEach((item) => { %>
               <article class="overview-item">
@@ -1360,9 +1358,9 @@
       </section>
 
       <section class="panel">
-        <div class="head"><div><h2>My Payments</h2><p>Successful payment history for paid courses.</p></div></div>
+        <div class="section-heading"><div><h2>My payments</h2><p>Payments you have made for courses.</p></div></div>
         <% if (!myPayments || myPayments.length === 0) { %>
-          <div class="empty">No successful payments yet.</div>
+          <div class="empty">No payments yet.</div>
         <% } else { %>
           <div class="table-wrap">
             <table>

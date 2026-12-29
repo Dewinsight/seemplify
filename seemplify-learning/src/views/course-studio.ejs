@@ -39,8 +39,6 @@
     }
     body.public-site.lmsv-course-studio-page {
       background:
-        radial-gradient(920px 340px at 5% -12%, rgba(14, 116, 144, 0.16), transparent 70%),
-        radial-gradient(760px 280px at 98% 0%, rgba(234, 88, 12, 0.12), transparent 76%),
         var(--studio-bg);
       color: var(--studio-text);
       min-height: 100vh;
@@ -50,8 +48,6 @@
     }
     body.lmsv-course-studio-page.studio-admin {
       background:
-        radial-gradient(780px 320px at 0% -14%, rgba(15, 23, 42, 0.16), transparent 72%),
-        radial-gradient(680px 280px at 100% 0%, rgba(2, 132, 199, 0.12), transparent 76%),
         #e9eff6;
     }
     .studio-shell {
@@ -68,8 +64,7 @@
       border: 1px solid var(--studio-border);
       border-radius: 24px;
       background:
-        radial-gradient(170% 110% at 0% 0%, rgba(14, 116, 144, 0.07), transparent 68%),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 250, 253, 0.96));
+        rgba(255, 255, 255, 0.98);
       box-shadow: var(--studio-shadow-card);
       padding: clamp(16px, 1.4vw, 20px);
       display: grid;
@@ -181,8 +176,6 @@
     }
     .studio-main > .studio-card:first-of-type {
       background:
-        radial-gradient(150% 140% at 0% 0%, rgba(14, 116, 144, 0.08), transparent 56%),
-        radial-gradient(150% 140% at 100% 100%, rgba(234, 88, 12, 0.08), transparent 64%),
         #ffffff;
       border-color: #d0dbe7;
     }
@@ -194,7 +187,7 @@
       width: 250px;
       height: 250px;
       border-radius: 50%;
-      background: radial-gradient(circle at 45% 45%, rgba(14, 116, 144, 0.12), rgba(14, 116, 144, 0));
+      background: none;
       pointer-events: none;
     }
     .hero-head {
@@ -274,7 +267,7 @@
       border: 1px solid #d2deeb;
       border-radius: 14px;
       padding: 11px 12px;
-      background: linear-gradient(180deg, #ffffff, #f8fbff);
+      background: #ffffff;
       display: grid;
       gap: 5px;
     }
@@ -337,7 +330,7 @@
       grid-column: span 2;
       border: 1px solid var(--studio-border);
       border-radius: 16px;
-      background: linear-gradient(180deg, #ffffff, #f7fafd);
+      background: #ffffff;
       padding: 12px;
       margin: 0;
     }
@@ -476,7 +469,7 @@
     }
     .banner-progress-bar {
       height: 8px;
-      background: linear-gradient(90deg, #0e7490, #0284c7);
+      background: #0e7490;
       border-radius: 999px;
       transition: width 0.3s ease;
       width: 0%;
@@ -610,7 +603,7 @@
       color: inherit;
       border: 1px solid rgba(109, 40, 217, 0.14);
       border-radius: 16px;
-      background: linear-gradient(155deg, rgba(255, 255, 255, 0.98), rgba(245, 243, 255, 0.92));
+      background: rgba(255, 255, 255, 0.98);
       padding: 16px;
       display: grid;
       gap: 8px;
@@ -649,7 +642,6 @@
       border: 1px solid var(--studio-border);
       border-radius: 16px;
       background:
-        radial-gradient(120% 180% at 100% 100%, rgba(14, 116, 144, 0.05), transparent 62%),
         #ffffff;
       padding: 13px;
       display: grid;
@@ -731,7 +723,7 @@
     .course-review-feedback {
       border: 1px solid #d9e4f0;
       border-radius: 16px;
-      background: linear-gradient(180deg, #ffffff, #f8fbff);
+      background: #ffffff;
       padding: 14px;
       display: grid;
       gap: 10px;
@@ -765,19 +757,19 @@
     }
     .course-review-feedback.is-pending {
       border-color: rgba(245, 158, 11, 0.28);
-      background: linear-gradient(180deg, rgba(255, 251, 235, 0.96), #ffffff);
+      background: rgba(255, 251, 235, 0.96);
     }
     .course-review-feedback.is-approved {
       border-color: rgba(22, 163, 74, 0.24);
-      background: linear-gradient(180deg, rgba(240, 253, 244, 0.98), #ffffff);
+      background: rgba(240, 253, 244, 0.98);
     }
     .course-review-feedback.is-changes_requested {
       border-color: rgba(245, 158, 11, 0.3);
-      background: linear-gradient(180deg, rgba(255, 247, 237, 0.98), #ffffff);
+      background: rgba(255, 247, 237, 0.98);
     }
     .course-review-feedback.is-denied {
       border-color: rgba(220, 38, 38, 0.24);
-      background: linear-gradient(180deg, rgba(254, 242, 242, 0.98), #ffffff);
+      background: rgba(254, 242, 242, 0.98);
     }
     .pill.review-approved {
       color: #166534;
@@ -932,7 +924,6 @@
       border-radius: 20px;
       padding: 12px;
       background:
-        radial-gradient(130% 120% at 100% 0%, rgba(14, 116, 144, 0.08), transparent 70%),
         #f8fbff;
     }
     .wizard-progress-track {
@@ -947,7 +938,7 @@
       height: 100%;
       width: 20%;
       border-radius: inherit;
-      background: linear-gradient(90deg, #0e7490, #0284c7, #ea580c);
+      background: #0e7490;
       transition: width 0.35s ease;
     }
     .wizard-steps {
@@ -998,7 +989,7 @@
     }
     .wizard-step.active span,
     .wizard-step.complete span {
-      background: linear-gradient(135deg, #0e7490, #0284c7);
+      background: #0e7490;
       color: #ffffff;
     }
     .wizard-inline-message {
@@ -1564,21 +1555,12 @@
                     <div class="banner-preview">
                       <img src="<%= editingCourse.banner.url %>" alt="Current banner">
                       <button type="button" class="banner-remove-btn" onclick="removeBanner()" aria-label="Remove banner" title="Remove banner">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                          <path d="M3 6h18"/>
-                          <path d="M8 6V4h8v2"/>
-                          <path d="M19 6l-1 14H6L5 6"/>
-                          <path d="M10 11v6M14 11v6"/>
-                        </svg>
+                        <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M14.6 2.2L9.4 2.2A1.2 1.2 0 0 0 8.2 3.4A1.2 1.2 0 0 0 9.4 4.6L14.6 4.6A1.2 1.2 0 0 0 15.8 3.4A1.2 1.2 0 0 0 14.6 2.2ZM4.2 4.85L19.8 4.85A1.15 1.15 0 0 1 20.95 6A1.15 1.15 0 0 1 19.8 7.15L4.2 7.15A1.15 1.15 0 0 1 3.05 6A1.15 1.15 0 0 1 4.2 4.85ZM6 7.6L18 7.6A1 1 0 0 1 19 8.6A1 1 0 0 1 19 8.68L18.2 19.08A1 1 0 0 1 18.19 19.11Q17.9 21.8 15.2 21.8L8.8 21.8Q6.1 21.8 5.81 19.11A1 1 0 0 1 5.8 19.08L5 8.68A1 1 0 0 1 5.92 7.6A1 1 0 0 1 6 7.6ZM10.9 17L10.9 12A.9 .9 0 0 0 10 11.1A.9 .9 0 0 0 9.1 12L9.1 17A.9 .9 0 0 0 10 17.9A.9 .9 0 0 0 10.9 17ZM14.9 17L14.9 12A.9 .9 0 0 0 14 11.1A.9 .9 0 0 0 13.1 12L13.1 17A.9 .9 0 0 0 14 17.9A.9 .9 0 0 0 14.9 17Z"/></svg>
                       </button>
                     </div>
                   <% } else { %>
                     <div class="banner-upload-placeholder">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-                        <circle cx="8.5" cy="8.5" r="1.5"/>
-                        <polyline points="21 15 16 10 5 21"/>
-                      </svg>
+                      <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M16.35 3.4L7.65 3.4C3.97 3.4 2.4 4.97 2.4 8.65L2.4 15.35C2.4 19.02 3.97 20.6 7.65 20.6L16.35 20.6C20.02 20.6 21.6 19.02 21.6 15.35L21.6 8.65C21.6 4.97 20.02 3.4 16.35 3.4ZM8.2 10.6A1.8 1.8 0 0 1 6.4 8.8A1.8 1.8 0 0 1 8.2 7A1.8 1.8 0 0 1 10 8.8A1.8 1.8 0 0 1 8.2 10.6ZM9.74 11.91L5.14 16.31A.95 .95 0 0 0 5.11 17.66A.95 .95 0 0 0 5.78 17.95A.95 .95 0 0 0 6.46 17.69L10.41 13.9L12.36 15.7A.95 .95 0 0 0 13.04 15.95A.95 .95 0 0 0 13.7 15.64A.95 .95 0 0 0 13.71 15.63L15.82 13.22L17.7 15.25A.95 .95 0 0 0 19.05 15.3A.95 .95 0 0 0 19.35 14.64A.95 .95 0 0 0 19.1 13.95L16.5 11.15A.95 .95 0 0 0 16.43 11.09A.95 .95 0 0 0 15.74 10.85A.95 .95 0 0 0 15.09 11.17L12.93 13.64L11.04 11.9A.95 .95 0 0 0 9.74 11.91Z"/></svg>
                       <p>Click or drag to upload banner image</p>
                       <span>Recommended: 1200x630px, max 5MB</span>
                     </div>
@@ -1780,11 +1762,7 @@
                   <label>Course Banner</label>
                   <div class="banner-upload-area" id="create-banner-upload-area">
                     <div class="banner-upload-placeholder">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-                        <circle cx="8.5" cy="8.5" r="1.5"/>
-                        <polyline points="21 15 16 10 5 21"/>
-                      </svg>
+                      <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M16.35 3.4L7.65 3.4C3.97 3.4 2.4 4.97 2.4 8.65L2.4 15.35C2.4 19.02 3.97 20.6 7.65 20.6L16.35 20.6C20.02 20.6 21.6 19.02 21.6 15.35L21.6 8.65C21.6 4.97 20.02 3.4 16.35 3.4ZM8.2 10.6A1.8 1.8 0 0 1 6.4 8.8A1.8 1.8 0 0 1 8.2 7A1.8 1.8 0 0 1 10 8.8A1.8 1.8 0 0 1 8.2 10.6ZM9.74 11.91L5.14 16.31A.95 .95 0 0 0 5.11 17.66A.95 .95 0 0 0 5.78 17.95A.95 .95 0 0 0 6.46 17.69L10.41 13.9L12.36 15.7A.95 .95 0 0 0 13.04 15.95A.95 .95 0 0 0 13.7 15.64A.95 .95 0 0 0 13.71 15.63L15.82 13.22L17.7 15.25A.95 .95 0 0 0 19.05 15.3A.95 .95 0 0 0 19.35 14.64A.95 .95 0 0 0 19.1 13.95L16.5 11.15A.95 .95 0 0 0 16.43 11.09A.95 .95 0 0 0 15.74 10.85A.95 .95 0 0 0 15.09 11.17L12.93 13.64L11.04 11.9A.95 .95 0 0 0 9.74 11.91Z"/></svg>
                       <p>Click or drag to upload banner image</p>
                       <span>Recommended: 1200x630px, max 5MB</span>
                     </div>
@@ -2596,12 +2574,7 @@
       const bannerHeightInput = document.getElementById('banner-height-input')
       const bannerUploadEndpoint = '/api/simple-lms/upload/banner'
       const bannerRemoveIcon = `
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <path d="M3 6h18"/>
-          <path d="M8 6V4h8v2"/>
-          <path d="M19 6l-1 14H6L5 6"/>
-          <path d="M10 11v6M14 11v6"/>
-        </svg>
+        <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M14.6 2.2L9.4 2.2A1.2 1.2 0 0 0 8.2 3.4A1.2 1.2 0 0 0 9.4 4.6L14.6 4.6A1.2 1.2 0 0 0 15.8 3.4A1.2 1.2 0 0 0 14.6 2.2ZM4.2 4.85L19.8 4.85A1.15 1.15 0 0 1 20.95 6A1.15 1.15 0 0 1 19.8 7.15L4.2 7.15A1.15 1.15 0 0 1 3.05 6A1.15 1.15 0 0 1 4.2 4.85ZM6 7.6L18 7.6A1 1 0 0 1 19 8.6A1 1 0 0 1 19 8.68L18.2 19.08A1 1 0 0 1 18.19 19.11Q17.9 21.8 15.2 21.8L8.8 21.8Q6.1 21.8 5.81 19.11A1 1 0 0 1 5.8 19.08L5 8.68A1 1 0 0 1 5.92 7.6A1 1 0 0 1 6 7.6ZM10.9 17L10.9 12A.9 .9 0 0 0 10 11.1A.9 .9 0 0 0 9.1 12L9.1 17A.9 .9 0 0 0 10 17.9A.9 .9 0 0 0 10.9 17ZM14.9 17L14.9 12A.9 .9 0 0 0 14 11.1A.9 .9 0 0 0 13.1 12L13.1 17A.9 .9 0 0 0 14 17.9A.9 .9 0 0 0 14.9 17Z"/></svg>
       `
 
       if (bannerUploadArea && bannerFileInput) {
@@ -2710,11 +2683,7 @@
         // Reset upload area
         bannerUploadArea.innerHTML = `
           <div class="banner-upload-placeholder">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-              <circle cx="8.5" cy="8.5" r="1.5"/>
-              <polyline points="21 15 16 10 5 21"/>
-            </svg>
+            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M16.35 3.4L7.65 3.4C3.97 3.4 2.4 4.97 2.4 8.65L2.4 15.35C2.4 19.02 3.97 20.6 7.65 20.6L16.35 20.6C20.02 20.6 21.6 19.02 21.6 15.35L21.6 8.65C21.6 4.97 20.02 3.4 16.35 3.4ZM8.2 10.6A1.8 1.8 0 0 1 6.4 8.8A1.8 1.8 0 0 1 8.2 7A1.8 1.8 0 0 1 10 8.8A1.8 1.8 0 0 1 8.2 10.6ZM9.74 11.91L5.14 16.31A.95 .95 0 0 0 5.11 17.66A.95 .95 0 0 0 5.78 17.95A.95 .95 0 0 0 6.46 17.69L10.41 13.9L12.36 15.7A.95 .95 0 0 0 13.04 15.95A.95 .95 0 0 0 13.7 15.64A.95 .95 0 0 0 13.71 15.63L15.82 13.22L17.7 15.25A.95 .95 0 0 0 19.05 15.3A.95 .95 0 0 0 19.35 14.64A.95 .95 0 0 0 19.1 13.95L16.5 11.15A.95 .95 0 0 0 16.43 11.09A.95 .95 0 0 0 15.74 10.85A.95 .95 0 0 0 15.09 11.17L12.93 13.64L11.04 11.9A.95 .95 0 0 0 9.74 11.91Z"/></svg>
             <p>Click or drag to upload banner image</p>
             <span>Recommended: 1200x630px, max 5MB</span>
           </div>
@@ -2824,11 +2793,7 @@
 
         createBannerUploadArea.innerHTML = `
           <div class="banner-upload-placeholder">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-              <circle cx="8.5" cy="8.5" r="1.5"/>
-              <polyline points="21 15 16 10 5 21"/>
-            </svg>
+            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M16.35 3.4L7.65 3.4C3.97 3.4 2.4 4.97 2.4 8.65L2.4 15.35C2.4 19.02 3.97 20.6 7.65 20.6L16.35 20.6C20.02 20.6 21.6 19.02 21.6 15.35L21.6 8.65C21.6 4.97 20.02 3.4 16.35 3.4ZM8.2 10.6A1.8 1.8 0 0 1 6.4 8.8A1.8 1.8 0 0 1 8.2 7A1.8 1.8 0 0 1 10 8.8A1.8 1.8 0 0 1 8.2 10.6ZM9.74 11.91L5.14 16.31A.95 .95 0 0 0 5.11 17.66A.95 .95 0 0 0 5.78 17.95A.95 .95 0 0 0 6.46 17.69L10.41 13.9L12.36 15.7A.95 .95 0 0 0 13.04 15.95A.95 .95 0 0 0 13.7 15.64A.95 .95 0 0 0 13.71 15.63L15.82 13.22L17.7 15.25A.95 .95 0 0 0 19.05 15.3A.95 .95 0 0 0 19.35 14.64A.95 .95 0 0 0 19.1 13.95L16.5 11.15A.95 .95 0 0 0 16.43 11.09A.95 .95 0 0 0 15.74 10.85A.95 .95 0 0 0 15.09 11.17L12.93 13.64L11.04 11.9A.95 .95 0 0 0 9.74 11.91Z"/></svg>
             <p>Click or drag to upload banner image</p>
             <span>Recommended: 1200x630px, max 5MB</span>
           </div>

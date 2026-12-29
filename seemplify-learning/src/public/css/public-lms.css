@@ -53,7 +53,7 @@
   position: relative;
   min-height: 560px;
   box-shadow: var(--card-shadow);
-  background: linear-gradient(145deg, var(--public-hero-glow-1), var(--public-media-end));
+  background: var(--public-hero-glow-1);
 }
 
 .home-hero-media {
@@ -86,14 +86,12 @@
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(112deg, var(--home-overlay-dark) 0%, var(--home-overlay-dark) 30%, rgba(2, 6, 23, 0.2) 62%, rgba(2, 6, 23, 0.7) 100%),
-    radial-gradient(110% 120% at 0% 0%, rgba(56, 189, 248, 0.28), rgba(56, 189, 248, 0) 45%);
+    var(--home-overlay-dark);
 }
 
 [data-theme="light"] .home-hero-overlay {
   background:
-    linear-gradient(112deg, var(--home-overlay-dark) 0%, rgba(248, 250, 252, 0.88) 30%, rgba(248, 250, 252, 0.48) 62%, rgba(241, 245, 249, 0.84) 100%),
-    radial-gradient(110% 120% at 0% 0%, rgba(56, 189, 248, 0.2), rgba(56, 189, 248, 0) 45%);
+    var(--home-overlay-dark);
 }
 
 .home-hero-layout {
@@ -270,7 +268,6 @@
   border: 1px solid var(--border);
   border-radius: 14px;
   background:
-    radial-gradient(130% 110% at 0% 0%, rgba(56, 189, 248, 0.14), rgba(56, 189, 248, 0) 52%),
     var(--public-surface-soft);
   box-shadow: var(--card-shadow);
   padding: 14px;
@@ -296,7 +293,6 @@
   border: 1px solid var(--border);
   border-radius: 16px;
   background:
-    radial-gradient(130% 130% at 100% 0%, rgba(34, 197, 94, 0.14), rgba(34, 197, 94, 0) 50%),
     var(--card-bg);
   box-shadow: var(--card-shadow);
   padding: 16px;
@@ -325,7 +321,7 @@
   border: 1px solid var(--border);
   border-radius: 14px;
   overflow: hidden;
-  background: linear-gradient(145deg, var(--public-hero-glow-1), var(--public-media-end));
+  background: var(--public-hero-glow-1);
 }
 
 .home-story-media img {
@@ -398,7 +394,7 @@
   border: 1px solid var(--border);
   border-radius: 14px;
   overflow: hidden;
-  background: linear-gradient(170deg, var(--public-surface), var(--public-surface-muted));
+  background: var(--public-surface);
   display: grid;
   grid-template-columns: minmax(210px, 0.95fr) minmax(0, 1.05fr);
 }
@@ -406,7 +402,7 @@
 .home-course-media {
   position: relative;
   min-height: 200px;
-  background: linear-gradient(140deg, var(--public-hero-glow-1), var(--public-media-end));
+  background: var(--public-hero-glow-1);
 }
 
 .home-course-media img {
@@ -420,11 +416,11 @@
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(2, 6, 23, 0.12) 0%, rgba(2, 6, 23, 0.62) 100%);
+  background: rgba(2, 6, 23, 0.12);
 }
 
 [data-theme="light"] .home-course-media::after {
-  background: linear-gradient(180deg, rgba(15, 23, 42, 0.08) 0%, rgba(15, 23, 42, 0.3) 100%);
+  background: rgba(15, 23, 42, 0.08);
 }
 
 .home-course-badge,
@@ -509,7 +505,7 @@
   border: 1px solid var(--border);
   border-radius: 16px;
   overflow: hidden;
-  background: linear-gradient(170deg, var(--public-surface), var(--public-surface-muted));
+  background: var(--public-surface);
   box-shadow: var(--card-shadow);
   display: grid;
   grid-template-columns: minmax(190px, 0.85fr) minmax(0, 1.15fr);
@@ -517,7 +513,7 @@
 
 .home-persona-media {
   border-right: 1px solid var(--border);
-  background: linear-gradient(145deg, var(--public-hero-glow-1), var(--public-media-end));
+  background: var(--public-hero-glow-1);
 }
 
 .home-persona-media img {
@@ -575,7 +571,7 @@
   box-shadow: var(--card-shadow);
   display: grid;
   align-items: end;
-  background: linear-gradient(140deg, var(--public-hero-glow-1), var(--public-media-end));
+  background: var(--public-hero-glow-1);
 }
 
 .marketplace-hero-image,
@@ -593,15 +589,13 @@
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(110deg, rgba(2, 6, 23, 0.86) 0%, rgba(2, 6, 23, 0.72) 36%, rgba(2, 6, 23, 0.28) 62%, rgba(2, 6, 23, 0.52) 100%),
-    radial-gradient(120% 160% at 0% 0%, rgba(14, 165, 233, 0.34), rgba(14, 165, 233, 0) 44%);
+    rgba(2, 6, 23, 0.86);
 }
 
 [data-theme="light"] .marketplace-hero-layer,
 [data-theme="light"] .catalog-hero-layer {
   background:
-    linear-gradient(110deg, rgba(248, 250, 252, 0.96) 0%, rgba(248, 250, 252, 0.9) 36%, rgba(248, 250, 252, 0.45) 62%, rgba(241, 245, 249, 0.74) 100%),
-    radial-gradient(120% 160% at 0% 0%, rgba(56, 189, 248, 0.24), rgba(56, 189, 248, 0) 44%);
+    rgba(248, 250, 252, 0.96);
 }
 
 .marketplace-hero-card,
@@ -703,9 +697,7 @@
   border-radius: 18px;
   padding: 26px;
   background:
-    radial-gradient(140% 170% at 0% 0%, var(--public-hero-glow-1), rgba(14, 165, 233, 0) 44%),
-    radial-gradient(130% 150% at 100% 0%, var(--public-hero-glow-2), rgba(34, 197, 94, 0) 42%),
-    linear-gradient(165deg, var(--public-hero-base), var(--card-bg));
+    var(--public-hero-base);
   box-shadow: var(--card-shadow);
   display: grid;
   gap: 14px;
@@ -814,7 +806,6 @@
   border-radius: 16px;
   padding: 18px;
   background:
-    radial-gradient(120% 150% at 0% 0%, rgba(14, 165, 233, 0.08), rgba(14, 165, 233, 0) 40%),
     var(--card-bg);
   box-shadow: var(--card-shadow);
   display: grid;
@@ -873,7 +864,7 @@
 .course-card {
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: linear-gradient(175deg, var(--public-surface), var(--public-surface-muted));
+  background: var(--public-surface);
   overflow: hidden;
   display: grid;
   align-content: start;
@@ -882,7 +873,7 @@
 .course-card-media {
   height: 182px;
   border-bottom: 1px solid var(--border);
-  background: linear-gradient(140deg, var(--public-hero-glow-1), var(--public-media-end));
+  background: var(--public-hero-glow-1);
   position: relative;
   display: flex;
   align-items: center;
@@ -1104,7 +1095,7 @@
   border: 1px solid var(--border);
   border-radius: 14px;
   overflow: hidden;
-  background: linear-gradient(140deg, var(--public-hero-glow-1), var(--public-media-end));
+  background: var(--public-hero-glow-1);
   min-height: 240px;
   display: flex;
   align-items: center;
@@ -1236,7 +1227,7 @@
 .audience-card {
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: linear-gradient(160deg, var(--public-surface), var(--public-surface-muted));
+  background: var(--public-surface);
   overflow: hidden;
   display: grid;
   grid-template-columns: minmax(150px, 190px) minmax(0, 1fr);
@@ -1244,7 +1235,7 @@
 
 .audience-media {
   border-right: 1px solid var(--border);
-  background: linear-gradient(145deg, var(--public-hero-glow-1), var(--public-media-end));
+  background: var(--public-hero-glow-1);
 }
 
 .audience-media img {
@@ -1278,9 +1269,7 @@
   border: 1px solid var(--border);
   border-radius: 18px;
   background:
-    radial-gradient(140% 170% at 0% 0%, var(--public-hero-glow-1), rgba(14, 165, 233, 0) 46%),
-    radial-gradient(120% 140% at 100% 0%, var(--public-hero-glow-2), rgba(34, 197, 94, 0) 45%),
-    linear-gradient(160deg, var(--public-hero-base), var(--card-bg));
+    var(--public-hero-base);
   box-shadow: var(--card-shadow);
   padding: 20px;
   display: grid;
@@ -1298,7 +1287,7 @@
   border: 1px solid var(--border);
   border-radius: 14px;
   overflow: hidden;
-  background: linear-gradient(145deg, var(--public-hero-glow-1), var(--public-media-end));
+  background: var(--public-hero-glow-1);
   min-height: 250px;
 }
 
@@ -1318,7 +1307,7 @@
 .teach-feature-card {
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: linear-gradient(170deg, var(--public-surface), var(--public-surface-muted));
+  background: var(--public-surface);
   overflow: hidden;
   display: grid;
 }

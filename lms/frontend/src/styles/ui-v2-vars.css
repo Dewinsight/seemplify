@@ -76,7 +76,7 @@ html[data-theme='dark'] .ui-skin-v2 {
 }
 
 .ui-skin-v2 .bg-surface-menu-bar {
-	background: linear-gradient(180deg, var(--v2-sidebar-start), var(--v2-sidebar-end)) !important;
+	background: var(--v2-sidebar-start) !important;
 }
 
 .ui-skin-v2 .bg-surface-gray-2 {

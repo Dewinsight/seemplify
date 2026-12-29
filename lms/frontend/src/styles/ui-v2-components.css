@@ -177,7 +177,7 @@
 }
 
 .ui-skin-v2 .lms-lesson-outline-header {
-	background: linear-gradient(165deg, var(--v2-sidebar-start), var(--v2-sidebar-end)) !important;
+	background: var(--v2-sidebar-start) !important;
 	border-bottom-color: rgba(255, 255, 255, 0.35) !important;
 	padding: 1rem 0.95rem !important;
 }
@@ -279,11 +279,7 @@
 }
 
 .ui-skin-v2 .lms-outline-lesson-active {
-	background: linear-gradient(
-		90deg,
-		rgba(95, 99, 234, 0.21),
-		rgba(194, 77, 191, 0.17)
-	) !important;
+	background: rgba(95, 99, 234, 0.21) !important;
 }
 
 @media (max-width: 768px) {
@@ -307,7 +303,6 @@
 
 .ui-skin-v2 .lms-course-detail-page {
 	background:
-		radial-gradient(circle at 8% 4%, rgba(255, 255, 255, 0.46) 0, rgba(255, 255, 255, 0) 23rem),
 		var(--v2-page-bg);
 	min-height: 100%;
 }
@@ -570,7 +565,7 @@ html[data-theme='dark'] .ui-skin-v2 .lms-course-detail-tags .badge {
 .ui-skin-v2 .lms-program-card-cover-overlay {
 	position: absolute;
 	inset: 0;
-	background: linear-gradient(160deg, rgba(0, 30, 76, 0.1), rgba(0, 30, 76, 0.56));
+	background: rgba(0, 30, 76, 0.1);
 }
 
 .ui-skin-v2 .lms-program-card-title {
@@ -684,11 +679,7 @@ html[data-theme='dark'] .ui-skin-v2 .lms-course-detail-tags .badge {
 .ui-skin-v2 .lms-program-detail-cover-overlay {
 	position: absolute;
 	inset: 0;
-	background: linear-gradient(
-		145deg,
-		rgba(16, 24, 48, 0.12) 15%,
-		rgba(16, 24, 48, 0.72) 100%
-	);
+	background: rgba(16, 24, 48, 0.12);
 }
 
 .ui-skin-v2 .lms-program-detail-cover-title {

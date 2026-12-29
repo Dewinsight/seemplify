@@ -25,8 +25,7 @@
 	z-index: 0;
 	border-color: rgba(0, 35, 91, 0.28) !important;
 	background:
-		linear-gradient(180deg, rgba(0, 38, 102, 0.52) 0%, rgba(0, 14, 54, 0.76) 100%),
-		url('/assets/lms/images/stanbic/stanbic-sidebar-bg.png') right center / cover no-repeat !important;
+		url('/assets/lms/images/stanbic/stanbic-sidebar-bg.png') right center / cover no-repeat, rgba(0, 38, 102, 0.52) !important;
 	box-shadow: var(--lms-nav-shadow);
 }
 
@@ -48,7 +47,7 @@
 	right: 0;
 	bottom: 0;
 	height: 4px;
-	background: linear-gradient(90deg, #f6b21a, #00a1e4);
+	background: #f6b21a;
 	opacity: 1;
 	pointer-events: none;
 }
@@ -305,8 +304,7 @@ html[data-theme='dark'] .lms-app-root .lms-desktop-sidebar-wrap.bg-surface-menu-
 
 	border-color: rgba(233, 236, 255, 0.18) !important;
 	background:
-		linear-gradient(180deg, rgba(0, 38, 102, 0.56) 0%, rgba(0, 14, 54, 0.78) 100%),
-		url('/assets/lms/images/stanbic/stanbic-sidebar-bg.png') right center / cover no-repeat !important;
+		url('/assets/lms/images/stanbic/stanbic-sidebar-bg.png') right center / cover no-repeat, rgba(0, 38, 102, 0.56) !important;
 	box-shadow: 0 20px 44px rgba(6, 10, 19, 0.38);
 }
 
@@ -430,8 +428,7 @@ html[data-theme='dark'] .lms-app-root .lms-app-sidebar .lms-sidebar-user-dropdow
 
 .ui-skin-v2 .lms-mobile-menu-sheet {
 	background:
-		linear-gradient(180deg, rgba(0, 45, 115, 0.92), rgba(0, 26, 77, 0.96)),
-		url('/assets/lms/images/stanbic/stanbic-sidebar-bg.png') center / cover no-repeat;
+		url('/assets/lms/images/stanbic/stanbic-sidebar-bg.png') center / cover no-repeat, rgba(0, 45, 115, 0.92);
 	border: 1px solid rgba(255, 255, 255, 0.24);
 	border-radius: 1.2rem;
 	box-shadow: var(--v2-shadow);

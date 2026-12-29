@@ -32,10 +32,8 @@
       max-width: none !important;
       min-height: 100vh;
       color: var(--admin-text);
-      font-family: "IBM Plex Sans", "Segoe UI", Tahoma, sans-serif;
+      font-family: var(--suite-font);
       background:
-        radial-gradient(circle at 90% 8%, rgba(168, 85, 247, 0.12), transparent 34%),
-        radial-gradient(circle at 8% 22%, rgba(124, 58, 237, 0.1), transparent 28%),
         #f4edff;
       overflow-x: hidden;
       letter-spacing: -0.01em;
@@ -65,9 +63,7 @@
       padding: 18px 16px 16px;
       color: #cbd5e1;
       background:
-        radial-gradient(circle at 14% 8%, rgba(168, 85, 247, 0.24), transparent 34%),
-        radial-gradient(circle at 94% 86%, rgba(76, 29, 149, 0.22), transparent 40%),
-        linear-gradient(180deg, #241046 0%, #2f165b 52%, #1f123d 100%);
+        #241046;
       border-right: 1px solid rgba(148, 163, 184, 0.18);
       box-shadow: 12px 0 28px -30px rgba(2, 6, 23, 0.96);
       z-index: 5;
@@ -79,14 +75,14 @@
       right: 0;
       width: 1px;
       height: 100%;
-      background: linear-gradient(to bottom, rgba(148, 163, 184, 0.02), rgba(148, 163, 184, 0.4), rgba(148, 163, 184, 0.02));
+      background: rgba(148, 163, 184, 0.02);
       pointer-events: none;
     }
     .side-head {
       border: 1px solid rgba(148, 163, 184, 0.28);
       border-radius: 16px;
       padding: 14px 13px;
-      background: linear-gradient(150deg, rgba(30, 41, 59, 0.58), rgba(15, 23, 42, 0.32));
+      background: rgba(30, 41, 59, 0.58);
       display: grid;
       gap: 6px;
       box-shadow: inset 0 0 0 1px rgba(191, 219, 254, 0.05);
@@ -234,7 +230,7 @@
     .side nav a.active {
       border-color: rgba(196, 181, 253, 0.58);
       color: #ffffff;
-      background: linear-gradient(130deg, rgba(124, 58, 237, 0.36), rgba(36, 16, 70, 0.96));
+      background: rgba(124, 58, 237, 0.36);
       box-shadow: 0 14px 30px -24px rgba(124, 58, 237, 0.82);
     }
     .side nav a.active::before {
@@ -311,7 +307,7 @@
     }
     .admin-tab.is-active {
       border-color: rgba(124, 58, 237, 0.28);
-      background: linear-gradient(135deg, rgba(124, 58, 237, 0.16), rgba(196, 181, 253, 0.14));
+      background: rgba(124, 58, 237, 0.16);
       color: var(--admin-accent-strong);
       box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6);
     }
@@ -330,7 +326,7 @@
       line-height: 1.5;
     }
     .page-header {
-      background: linear-gradient(130deg, rgba(255, 255, 255, 0.95), rgba(244, 249, 255, 0.84));
+      background: rgba(255, 255, 255, 0.95);
       border-color: var(--admin-border-strong);
       position: relative;
     }
@@ -342,7 +338,7 @@
       width: 100%;
       height: 3px;
       border-radius: 16px 16px 0 0;
-      background: linear-gradient(90deg, var(--admin-accent-strong), #8b5cf6, #c084fc);
+      background: var(--admin-accent-strong);
       opacity: 0.95;
     }
     .head {
@@ -358,7 +354,7 @@
       line-height: 1.05;
       letter-spacing: -0.03em;
       color: var(--admin-text);
-      font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+      font-family: var(--suite-font);
     }
     .mini {
       margin: 0;
@@ -515,7 +511,7 @@
       border: 1px solid rgba(109, 40, 217, 0.12);
       border-radius: 12px;
       padding: 8px 10px;
-      background: linear-gradient(180deg, #ffffff 0%, #faf5ff 100%);
+      background: #ffffff;
       display: grid;
       gap: 2px;
     }
@@ -674,7 +670,7 @@
       font-weight: 700;
       font-size: 14px;
       color: #0f172a;
-      background: linear-gradient(180deg, #f8fbff 0%, #f0f6ff 100%);
+      background: #f8fbff;
       border-bottom: 1px solid transparent;
     }
     .course-compose-shell[open] > summary {
@@ -711,7 +707,7 @@
       border: 1px solid #ddd6fe;
       border-radius: 16px;
       padding: 16px;
-      background: linear-gradient(145deg, rgba(255, 255, 255, 0.98), rgba(245, 243, 255, 0.92));
+      background: rgba(255, 255, 255, 0.98);
       box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
       display: grid;
       gap: 8px;
@@ -724,7 +720,7 @@
     }
     .course-mode-card.active {
       border-color: rgba(109, 40, 217, 0.34);
-      background: linear-gradient(145deg, rgba(245, 243, 255, 0.98), rgba(237, 233, 254, 0.92));
+      background: rgba(245, 243, 255, 0.98);
       box-shadow: 0 18px 30px -30px rgba(109, 40, 217, 0.64);
     }
     .course-mode-card small {
@@ -779,7 +775,7 @@
       padding: 12px;
       border: 1px solid #e5ddff;
       border-radius: 16px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(248, 245, 255, 0.9));
+      background: rgba(255, 255, 255, 0.94);
       display: grid;
       gap: 10px;
     }
@@ -802,7 +798,7 @@
       min-width: 900px;
     }
     .course-management-table th, .admin-data-table th {
-      background: linear-gradient(180deg, rgba(248, 245, 255, 0.95), rgba(243, 238, 255, 0.8));
+      background: rgba(248, 245, 255, 0.95);
       position: sticky;
       top: 0;
       z-index: 10;
@@ -907,7 +903,7 @@
       border: 1px solid rgba(109, 40, 217, 0.12);
       border-radius: 18px;
       padding: 16px;
-      background: linear-gradient(165deg, rgba(255, 255, 255, 0.98), rgba(249, 247, 255, 0.92));
+      background: rgba(255, 255, 255, 0.98);
       display: grid;
       gap: 12px;
       box-shadow: 0 18px 36px -32px rgba(15, 23, 42, 0.34);
@@ -1099,7 +1095,7 @@
     }
     .creator-detail-card {
       border-color: #d3e2f5;
-      background: linear-gradient(160deg, rgba(255, 255, 255, 0.95), rgba(241, 248, 255, 0.88));
+      background: rgba(255, 255, 255, 0.95);
       box-shadow: inset 0 0 0 1px rgba(219, 234, 254, 0.45);
     }
     .creator-detail-top {
@@ -1315,9 +1311,7 @@
     .overview-hero {
       gap: 14px;
       background:
-        radial-gradient(circle at top right, rgba(168, 85, 247, 0.18), transparent 32%),
-        radial-gradient(circle at bottom left, rgba(124, 58, 237, 0.12), transparent 30%),
-        linear-gradient(145deg, rgba(255, 255, 255, 0.98), rgba(247, 240, 255, 0.94));
+        rgba(255, 255, 255, 0.98);
       border-color: rgba(109, 40, 217, 0.14);
     }
     .overview-hero-grid {
@@ -1353,7 +1347,7 @@
       line-height: 1.05;
       letter-spacing: -0.03em;
       color: #0f172a;
-      font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+      font-family: var(--suite-font);
     }
     .overview-badges,
     .meta-list {
@@ -1373,8 +1367,7 @@
       border: 1px solid rgba(196, 181, 253, 0.34);
       border-radius: 16px;
       background:
-        radial-gradient(circle at top right, rgba(192, 132, 252, 0.26), transparent 34%),
-        linear-gradient(160deg, rgba(44, 20, 84, 0.98), rgba(68, 25, 128, 0.92) 56%, rgba(33, 17, 61, 0.98));
+        rgba(44, 20, 84, 0.98);
       color: #f3e8ff;
       padding: 14px;
       display: grid;
@@ -1461,7 +1454,7 @@
     .analytics-panel {
       border: 1px solid rgba(109, 40, 217, 0.12);
       border-radius: 14px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 240, 255, 0.9));
+      background: rgba(255, 255, 255, 0.98);
       padding: 14px;
       display: grid;
       gap: 10px;
@@ -1511,8 +1504,7 @@
     .partner-overview-shell {
       gap: 16px;
       background:
-        radial-gradient(circle at top right, rgba(168, 85, 247, 0.14), transparent 32%),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 240, 255, 0.94));
+        rgba(255, 255, 255, 0.98);
     }
     .partner-lane-toolbar {
       display: flex;
@@ -1527,7 +1519,7 @@
       line-height: 1.02;
       letter-spacing: -0.04em;
       color: #0f172a;
-      font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+      font-family: var(--suite-font);
     }
     .partner-lane-toolbar .mini {
       max-width: 760px;
@@ -1560,7 +1552,7 @@
       line-height: 1.08;
       letter-spacing: -0.03em;
       color: #0f172a;
-      font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+      font-family: var(--suite-font);
     }
     .partner-lane-meta-row {
       display: flex;
@@ -1578,7 +1570,7 @@
       border: 1px solid rgba(196, 181, 253, 0.34);
       border-radius: 16px;
       padding: 14px;
-      background: linear-gradient(160deg, rgba(44, 20, 84, 0.98), rgba(68, 25, 128, 0.92) 56%, rgba(33, 17, 61, 0.98));
+      background: rgba(44, 20, 84, 0.98);
       color: #f3e8ff;
       display: grid;
       gap: 12px;
@@ -1638,7 +1630,7 @@
       color: #0f172a;
       border: 1px solid rgba(109, 40, 217, 0.14);
       border-radius: 16px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 240, 255, 0.92));
+      background: rgba(255, 255, 255, 0.98);
       padding: 15px;
       display: grid;
       gap: 10px;
@@ -1649,11 +1641,11 @@
       transform: translateY(-2px);
       border-color: rgba(109, 40, 217, 0.24);
       box-shadow: 0 22px 36px -30px rgba(76, 29, 149, 0.36);
-      background: linear-gradient(180deg, rgba(255, 255, 255, 1), rgba(243, 232, 255, 0.94));
+      background: rgba(255, 255, 255, 1);
     }
     .partner-nav-card.active {
       border-color: rgba(109, 40, 217, 0.32);
-      background: linear-gradient(180deg, rgba(245, 243, 255, 0.98), rgba(237, 233, 254, 0.96));
+      background: rgba(245, 243, 255, 0.98);
       box-shadow: 0 26px 42px -34px rgba(76, 29, 149, 0.42);
     }
     .partner-nav-card-head,
@@ -1680,7 +1672,7 @@
       line-height: 1.14;
       letter-spacing: -0.02em;
       color: #0f172a;
-      font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+      font-family: var(--suite-font);
     }
     .partner-nav-card-metric {
       border: 1px solid rgba(109, 40, 217, 0.14);
@@ -1726,7 +1718,7 @@
       line-height: 1.08;
       letter-spacing: -0.03em;
       color: #0f172a;
-      font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+      font-family: var(--suite-font);
     }
     .partner-subnav {
       display: flex;
@@ -1752,7 +1744,7 @@
     }
     .partner-subnav-link.active {
       border-color: rgba(109, 40, 217, 0.28);
-      background: linear-gradient(135deg, rgba(109, 40, 217, 0.12), rgba(168, 85, 247, 0.18));
+      background: rgba(109, 40, 217, 0.12);
       color: #4c1d95;
     }
     .partner-record-grid,
@@ -1764,7 +1756,7 @@
     .partner-record-card {
       border: 1px solid rgba(109, 40, 217, 0.12);
       border-radius: 15px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 240, 255, 0.94));
+      background: rgba(255, 255, 255, 0.98);
       padding: 14px;
       display: grid;
       gap: 10px;
@@ -1912,7 +1904,7 @@
     }
     .partner-record-card.is-selected {
       border-color: rgba(109, 40, 217, 0.28);
-      background: linear-gradient(180deg, rgba(245, 243, 255, 0.98), rgba(237, 233, 254, 0.92));
+      background: rgba(245, 243, 255, 0.98);
       box-shadow: 0 22px 36px -30px rgba(76, 29, 149, 0.4);
     }
     .partner-record-card-head {
@@ -1988,7 +1980,7 @@
       gap: 10px;
     }
     .partner-panel.is-emphasis {
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(242, 235, 255, 0.95));
+      background: rgba(255, 255, 255, 0.98);
       border-color: rgba(109, 40, 217, 0.18);
     }
     .partner-list {
@@ -2041,7 +2033,7 @@
     .role-account-card {
       border: 1px solid rgba(109, 40, 217, 0.12);
       border-radius: 15px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 240, 255, 0.94));
+      background: rgba(255, 255, 255, 0.98);
       padding: 14px;
       display: grid;
       gap: 10px;
@@ -2243,8 +2235,7 @@
     .analytics-hero {
       gap: 12px;
       background:
-        radial-gradient(circle at top right, rgba(168, 85, 247, 0.16), transparent 28%),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 240, 255, 0.94));
+        rgba(255, 255, 255, 0.98);
     }
     .analytics-hero-top {
       display: grid;
@@ -2300,7 +2291,7 @@
       display: block;
       height: 100%;
       border-radius: inherit;
-      background: linear-gradient(90deg, #7c3aed, #a855f7);
+      background: #7c3aed;
     }
     .rank-value {
       font-size: 11px;
@@ -2327,8 +2318,7 @@
     .audit-log-card {
       gap: 14px;
       background:
-        radial-gradient(circle at top right, rgba(14, 165, 233, 0.1), transparent 26%),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(244, 249, 255, 0.94));
+        rgba(255, 255, 255, 0.98);
     }
     .audit-log-shell {
       display: grid;
@@ -2346,7 +2336,7 @@
       line-height: 1.05;
       letter-spacing: -0.03em;
       color: #0f172a;
-      font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+      font-family: var(--suite-font);
     }
     .audit-summary-strip {
       display: grid;
@@ -2404,7 +2394,7 @@
       gap: 14px;
       align-items: start;
       padding: 14px 16px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(247, 240, 255, 0.92));
+      background: rgba(255, 255, 255, 0.96);
     }
     .audit-entry-main {
       min-width: 0;
@@ -2518,8 +2508,7 @@
       border-radius: 24px;
       padding: 22px;
       background:
-        radial-gradient(circle at 0% 0%, rgba(139, 92, 246, 0.12), transparent 44%),
-        linear-gradient(145deg, #ffffff, #f8f5ff);
+        #ffffff;
       display: grid;
       gap: 16px;
     }
@@ -2583,7 +2572,7 @@
       border: 1px solid rgba(139, 92, 246, 0.14);
       border-radius: 22px;
       padding: 18px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(251, 248, 255, 0.98));
+      background: rgba(255, 255, 255, 0.98);
       display: grid;
       gap: 14px;
       box-shadow: 0 20px 38px -34px rgba(76, 29, 149, 0.45);
