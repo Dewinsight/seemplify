@@ -112,7 +112,7 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       overflow: hidden;
-      background: linear-gradient(145deg, var(--player-hero-start), var(--player-hero-end));
+      background: var(--player-hero-start);
       min-height: 320px;
       display: flex;
       align-items: center;
@@ -192,7 +192,7 @@
       display: block;
       height: 100%;
       width: var(--progress, 0%);
-      background: linear-gradient(90deg, #22d3ee, #14b8a6);
+      background: #22d3ee;
     }
     .curriculum {
       display: grid;
@@ -734,9 +734,7 @@
       <aside class="player-side" id="course-curriculum" aria-label="Course curriculum">
         <article class="player-card">
           <button type="button" class="player-side-close" data-curriculum-close aria-label="Close curriculum">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M18 6L6 18M6 6l12 12" />
-            </svg>
+            <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/></svg>
           </button>
           <div class="player-headline">
             <h2 style="margin:0;font-size:22px;letter-spacing:-0.02em;">Curriculum</h2>
