@@ -21,6 +21,7 @@ const OnboardingFormTemplate = require('../models/OnboardingFormTemplate');
 const OnboardingHandoff = require('../models/OnboardingHandoff');
 const OnboardingTemplate = require('../models/OnboardingTemplate');
 const OnboardingAuditEvent = require('../models/OnboardingAuditEvent');
+const { withActorNames } = require('../services/transitionActorNames');
 const OnboardingWorkflowItem = require('../models/OnboardingWorkflowItem');
 const onboardingStorageService = require('../services/onboardingStorageService');
 const onboardingPdfService = require('../services/onboardingPdfService');
@@ -42,11 +43,17 @@ const {
   reviewFormSubmission,
   serializeWorkflowItem,
   serializeOnboardingPlatform,
+  skipEmptyDocumentSteps,
   tryCompleteOnboarding,
   updateProgress
 } = require('../services/onboardingWorkflowService');
 const { serializeSubmission } = require('../services/onboardingSecurityService');
 const { performIdentityAction } = require('../services/idpMembershipLifecycleService');
+const { findEmployee } = require('../services/employeeRecordsClient');
+const { EMPLOYEE_PROCESSES, startCandidateTransition } = require('../services/candidateTransitionStartService');
+const { requireTransitionManager, transitionAccess } = require('../services/transitionAccess');
+const { searchPattern } = require('../utils/searchPattern');
+const { sendFile } = require('../services/onboardingFormFiles');
 
 const ACTIVE_SIGNING_ENVELOPE_STATUSES = ['sent', 'viewed', 'partially_signed'];
 const VIEWABLE_SIGNING_ENVELOPE_STATUSES = [...ACTIVE_SIGNING_ENVELOPE_STATUSES, 'completed'];
@@ -86,6 +93,43 @@ const upload = multer({
 });
 
 router.use(authMiddleware, requireOrganization);
+
+// People Transitions holds bank details, identity documents and reasons for
+// leaving, so it is for HR. Two things stay open to everyone else: the
+// documents they were asked to sign, and the tasks assigned to them.
+router.use(async (req, res, next) => {
+  try {
+    const access = await transitionAccess(req);
+    req.user.email = req.user.email || access.user.email;
+    if (access.canManage) return next();
+    if (/^\/envelopes\/my-/.test(req.path)) return next();
+    const envelope = /^\/envelopes\/([a-f0-9]{24})(\/countersign|\/download|\/documents\/[a-f0-9]{24}\/(preview|download))?$/i.exec(req.path);
+    if (envelope && (await isInternalSigner(req, envelope[1], access.user))) return next();
+    if (req.method === 'GET' && req.path === '/tasks') {
+      req.query.owner = 'me';
+      return next();
+    }
+    const task = /^\/[a-f0-9]{24}\/workflow-items\/([a-f0-9]{24})$/i.exec(req.path);
+    if (task && req.method === 'PATCH') {
+      const mine = await OnboardingWorkflowItem.exists({ _id: task[1], organization: organizationId(req), ownerUser: req.user.id });
+      // The person doing the work reports on it; HR decides who does it and when.
+      if (mine) {
+        req.body = Object.fromEntries(Object.entries(req.body || {}).filter(([key]) => ['status', 'notes'].includes(key)));
+        return next();
+      }
+    }
+    return res.status(403).json({ msg: 'People Transitions is for HR. Ask HR if you need something changed.', code: 'PEOPLE_TRANSITIONS_ACCESS_REQUIRED' });
+  } catch (error) {
+    console.error('People transition permission check failed:', error);
+    return res.status(500).json({ msg: 'Could not check your access' });
+  }
+});
+
+async function isInternalSigner(req, envelopeId, user) {
+  const signers = signerQueryForCurrentUser(user, req.user);
+  if (!signers.length) return false;
+  return Boolean(await OnboardingEnvelope.exists({ _id: envelopeId, organization: organizationId(req), signers: { $elemMatch: { $or: signers } } }));
+}
 
 function organizationId(req) {
   return req.activeOrganization || req.user.currentOrganization;
@@ -894,20 +938,6 @@ async function getCurrentUser(req) {
   return User.findById(req.user.id);
 }
 
-async function requireTransitionAdministrator(req, res, next) {
-  try {
-    const user = await getCurrentUser(req);
-    const role = user?.getOrganizationRole(organizationId(req));
-    if (!['owner', 'admin', 'hr_manager'].includes(role)) {
-      return res.status(403).json({ msg: 'Owner, administrator or HR manager access is required' });
-    }
-    req.transitionAdministratorRole = role;
-    next();
-  } catch (error) {
-    res.status(500).json({ msg: 'Could not verify transition permissions' });
-  }
-}
-
 async function findDocumentForOrg(req, id, { includeArchived = false } = {}) {
   const query = { _id: id, organization: organizationId(req) };
   if (!includeArchived) query.status = { $ne: 'archived' };
@@ -1244,9 +1274,9 @@ router.get('/', async (req, res) => {
     const candidateFilter = search
       ? {
           $or: [
-            { firstName: new RegExp(search, 'i') },
-            { lastName: new RegExp(search, 'i') },
-            { email: new RegExp(search, 'i') }
+            { firstName: searchPattern(search) },
+            { lastName: searchPattern(search) },
+            { email: searchPattern(search) }
           ]
         }
       : null;
@@ -1256,7 +1286,12 @@ router.get('/', async (req, res) => {
         organization: organizationId(req),
         ...candidateFilter
       }).select('_id');
-      query.candidate = { $in: candidates.map((candidate) => candidate._id) };
+      // Employees have no candidate record, so their own name and email count too.
+      query.$and = [{ $or: [
+        { candidate: { $in: candidates.map((candidate) => candidate._id) } },
+        { 'subject.name': searchPattern(search) },
+        { 'subject.email': searchPattern(search) }
+      ] }];
     }
 
     const onboardings = await CandidateOnboarding.find(query)
@@ -1277,7 +1312,7 @@ router.get('/', async (req, res) => {
       .sort({ createdAt: -1 })
       .limit(20);
 
-    res.json({ data: onboardings, recentEvents });
+    res.json({ data: onboardings, recentEvents: await withActorNames(recentEvents) });
   } catch (error) {
     console.error('Get onboarding list failed:', error);
     res.status(500).json({ msg: 'Failed to load onboarding records', error: error.message });
@@ -1287,7 +1322,6 @@ router.get('/', async (req, res) => {
 router.post('/candidates/:candidateId/start', async (req, res) => {
   try {
     const processType = processTypeFromRequest(req);
-    const copy = processCopy(processType);
     const candidate = await Candidate.findOne({
       _id: req.params.candidateId,
       organization: organizationId(req)
@@ -1303,137 +1337,38 @@ router.post('/candidates/:candidateId/start', async (req, res) => {
       return res.status(400).json({ msg: 'Add at least one compliance document with a valid expiry date' });
     }
 
-    const organization = await getOrganization(req);
-    const { account, created: createdCandidateAccount } = await ensureCandidateAccount(candidate, organization);
-    const title = req.body.title || `${candidateDisplayName(candidate)} ${copy.label.toLowerCase()}`;
-    const packetTemplate = req.body.templateId
-      ? await OnboardingTemplate.findOne({
-          _id: req.body.templateId,
-          organization: organizationId(req),
-          ...processTypeFilter(processType),
-          status: 'active'
-        })
-      : null;
-
-    const onboarding = await CandidateOnboarding.create({
-      organization: organizationId(req),
-      candidate: candidate._id,
-      candidateAccount: account._id,
-      job: candidate.jobAppliedFor,
+    const { onboarding, invitation } = await startCandidateTransition({
+      candidate,
+      organization: await getOrganization(req),
       processType,
-      template: packetTemplate?._id,
-      templateSnapshot: packetTemplate ? {
-        _id: packetTemplate._id,
-        name: packetTemplate.name,
-        processType: packetTemplate.processType || processType,
-        version: packetTemplate.version,
-        documents: packetTemplate.documents,
-        formTemplates: packetTemplate.formTemplates,
-        workflowItems: packetTemplate.workflowItems,
-        reminderRules: packetTemplate.reminderRules,
-        completionActions: packetTemplate.completionActions,
-        capturedAt: new Date()
-      } : undefined,
-      title,
-      notes: req.body.notes || '',
-      startedBy: req.user.id
-    });
-
-    account.linkCandidate(candidate._id, organization._id);
-    await account.save();
-
-    const transitionPath = `/public/candidate/transitions/${onboarding._id}`;
-    const loginPath = `/login?email=${encodeURIComponent(candidate.email || '')}&next=${encodeURIComponent(transitionPath)}`;
-    let portalPath = loginPath;
-    if (createdCandidateAccount) {
-      const inviteToken = crypto.randomBytes(32).toString('base64url');
-      onboarding.inviteTokenHash = sha256(inviteToken);
-      onboarding.inviteTokenExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-      portalPath = `/signup?token=${encodeURIComponent(inviteToken)}`;
-    }
-
-    // Every new transition sends a notification. Existing candidate accounts
-    // receive a login link; newly-created accounts receive the one-time signup
-    // token. Previously the existing-account branch silently sent no email.
-    const portalInviteUrl = await onboardingEmailService.sendCandidateInvite({
-      candidate,
-      organization,
-      onboarding,
-      portalPath,
-      request: req
-    }).catch((error) => {
-      console.error('Failed to send onboarding invite email:', error);
-      return onboardingEmailService.candidatePortalUrl(portalPath, { organization, request: req });
-    });
-
-    onboarding.portalInviteUrl = portalInviteUrl;
-    await onboarding.save();
-
-    if (processType === 'compliance_documents') {
-      await createComplianceWorkflowItems({
-        req,
-        onboarding,
-        documents: complianceDocuments
-      });
-    } else {
-      await initializeDefaultWorkflow({
-        onboarding,
-        candidate,
-        userId: req.user.id,
-        req,
-        packetTemplate,
-        candidateForm: req.body.candidateForm
-      });
-    }
-
-    await logOnboardingEvent({
+      userId: req.user.id,
       req,
-      organization: organizationId(req),
-      onboarding: onboarding._id,
-      candidate: candidate._id,
-      actorType: 'user',
-      actorUser: req.user.id,
-      actorEmail: req.user.email,
-      action: `${processType}_started`,
-      metadata: { inviteEmail: candidate.email, processType, reusedCandidateAccount: !createdCandidateAccount }
+      options: req.body || {},
+      afterCreate: processType === 'compliance_documents'
+        ? (record) => createComplianceWorkflowItems({ req, onboarding: record, documents: complianceDocuments })
+        : undefined
     });
-
-    await createPeopleTransitionNotifications({
-      organization: organizationId(req),
-      onboarding,
-      candidate,
-      notificationType: 'people_transition_started',
-      title: `${copy.label} started`,
-      message: `${candidateDisplayName(candidate)} has a new ${copy.label.toLowerCase()} process.`,
-      priority: 'medium',
-      actorUserId: req.user.id
-    });
-
-    res.status(201).json({ data: await serializeOnboarding(onboarding), inviteUrl: portalInviteUrl });
+    res.status(201).json({ data: await serializeOnboarding(onboarding), inviteUrl: invitation.url, emailed: invitation.emailed });
   } catch (error) {
+    if (error.statusCode) return res.status(error.statusCode).json({ msg: error.message, code: error.code, transitionId: error.transitionId });
     console.error('Start onboarding failed:', error);
     res.status(500).json({ msg: 'Failed to start onboarding', error: error.message });
   }
 });
 
-router.post('/members/:idpAccountId/start', requireTransitionAdministrator, async (req, res) => {
+router.post('/members/:idpAccountId/start', requireTransitionManager, async (req, res) => {
   try {
     const processType = processTypeFromRequest(req);
     const copy = processCopy(processType);
     const organization = await getOrganization(req);
     if (!organization) return res.status(404).json({ msg: 'Organization not found' });
     if (!organization.idpOrganizationId) return res.status(409).json({ msg: 'Organization must be linked to IDP before assigning member transitions' });
-    const email = String(req.body.email || '').trim().toLowerCase();
-    const name = String(req.body.name || email || req.params.idpAccountId).trim();
-    const isExit = ['exit', 'retirement'].includes(processType);
-    const mode = isExit ? (req.body.deactivationMode || 'scheduled_at') : 'manual';
-    if (isExit && !['scheduled_at', 'on_workflow_completion', 'manual'].includes(mode)) {
-      return res.status(400).json({ msg: 'deactivationMode must be scheduled_at, on_workflow_completion or manual' });
+    if (EMPLOYEE_PROCESSES.includes(processType)) {
+      return res.status(400).json({ msg: `Use the ${copy.label.toLowerCase()} request form, which needs approval.`, code: 'EMPLOYEE_CHANGE_REQUIRED' });
     }
-    const lastWorkingAt = req.body.lastWorkingAt ? new Date(req.body.lastWorkingAt) : undefined;
-    if (mode === 'scheduled_at' && (!lastWorkingAt || Number.isNaN(lastWorkingAt.getTime()))) {
-      return res.status(400).json({ msg: 'A valid lastWorkingAt is required for scheduled deactivation' });
-    }
+    const { employee } = await findEmployee(organization, req.params.idpAccountId);
+    if (!employee) return res.status(404).json({ msg: 'Choose an active employee.', code: 'EMPLOYEE_NOT_ELIGIBLE' });
+    const { email, name } = employee;
     const packetTemplate = req.body.templateId
       ? await OnboardingTemplate.findOne({ _id: req.body.templateId, organization: organizationId(req), ...processTypeFilter(processType), status: 'active' })
       : null;
@@ -1442,9 +1377,7 @@ router.post('/members/:idpAccountId/start', requireTransitionAdministrator, asyn
       member: {
         email,
         name,
-        phone: req.body.phone,
-        position: req.body.position,
-        designation: req.body.designation
+        designation: employee.designation
       },
       userId: req.user.id
     });
@@ -1455,11 +1388,11 @@ router.post('/members/:idpAccountId/start', requireTransitionAdministrator, asyn
       subject: {
         type: 'idp_member',
         candidateId: memberCandidate.candidate._id,
-        idpAccountId: req.params.idpAccountId,
+        idpAccountId: employee.userId,
         email,
         name,
-        employeeId: req.body.employeeId,
-        snapshot: req.body.memberSnapshot || {}
+        employeeId: employee.employeeId,
+        snapshot: { designation: employee.designation, departmentName: employee.departmentName, managerName: employee.managerName }
       },
       processType,
       template: packetTemplate?._id,
@@ -1476,22 +1409,8 @@ router.post('/members/:idpAccountId/start', requireTransitionAdministrator, asyn
       title: req.body.title || `${name} ${copy.label.toLowerCase()}`,
       notes: req.body.notes || '',
       startedBy: req.user.id,
-      identityAction: {
-        mode,
-        effectiveAt: lastWorkingAt,
-        action: isExit ? 'deactivate' : (req.body.identityAction || undefined),
-        status: isExit && mode === 'scheduled_at' ? 'pending' : 'not_ready'
-      },
-      employment: {
-        role: req.body.role || 'staff',
-        managerId: req.body.managerId,
-        departmentId: req.body.departmentId,
-        employeeId: req.body.employeeId,
-        appAccess: req.body.appAccess || { mode: 'all', appIds: [] },
-        jurisdiction: req.body.jurisdiction,
-        startAt: req.body.startAt,
-        lastWorkingAt
-      }
+      identityAction: { mode: 'manual', status: 'not_ready' },
+      employment: { role: employee.role, departmentId: employee.departmentId, employeeId: employee.employeeId, startAt: employee.joinedAt }
     });
     const transitionPath = `/transitions/${transition._id}`;
     let portalPath = `/login?email=${encodeURIComponent(email)}&next=${encodeURIComponent(transitionPath)}`;
@@ -1520,9 +1439,6 @@ router.post('/members/:idpAccountId/start', requireTransitionAdministrator, asyn
       packetTemplate,
       candidateForm: req.body.memberForm || req.body.candidateForm
     });
-    if (isExit && mode === 'scheduled_at') {
-      await performIdentityAction({ transition, organization, action: 'deactivate', actorId: req.user.id, reason: `${processType}_scheduled` });
-    }
     await logOnboardingEvent({
       req,
       organization: organizationId(req),
@@ -1531,7 +1447,7 @@ router.post('/members/:idpAccountId/start', requireTransitionAdministrator, asyn
       actorUser: req.user.id,
       actorEmail: req.user.email,
       action: `${processType}_started`,
-      metadata: { subjectType: 'idp_member', idpAccountId: req.params.idpAccountId, deactivationMode: mode }
+      metadata: { subjectType: 'idp_member', idpAccountId: employee.userId }
     });
     res.status(201).json({
       data: await serializeOnboarding(transition),
@@ -1544,7 +1460,11 @@ router.post('/members/:idpAccountId/start', requireTransitionAdministrator, asyn
   }
 });
 
-router.post('/:onboardingId/identity-actions/:action', requireTransitionAdministrator, async (req, res) => {
+// A failed activation was ready when it was first tried, so it may be repeated.
+const readyToActivate = (transition) => transition.status === 'ready_to_provision'
+  || (transition.status === 'failed' && transition.identityAction?.action === 'provision');
+
+router.post('/:onboardingId/identity-actions/:action', requireTransitionManager, async (req, res) => {
   try {
     const actionParam = String(req.params.action || '');
     const emergency = actionParam === 'emergency-revoke';
@@ -1552,11 +1472,17 @@ router.post('/:onboardingId/identity-actions/:action', requireTransitionAdminist
     if (!['provision', 'deactivate', 'reactivate'].includes(action)) return res.status(400).json({ msg: 'Unsupported identity action' });
     const transition = await CandidateOnboarding.findOne({ _id: req.params.onboardingId, organization: organizationId(req) }).populate('candidate');
     if (!transition) return res.status(404).json({ msg: 'People transition not found' });
-    if (action === 'provision' && transition.status !== 'ready_to_provision' && req.body.confirmOverride !== true) {
+    if (transition.decision?.status && !emergency) {
+      return res.status(409).json({ msg: 'This change is made when it is approved.', code: 'EMPLOYEE_CHANGE_REQUIRED' });
+    }
+    if (action === 'provision' && ['provisioned', 'completed'].includes(transition.status)) {
+      return res.status(409).json({ msg: 'This person is already an employee.', code: 'ALREADY_EMPLOYEE' });
+    }
+    if (action === 'provision' && !readyToActivate(transition) && req.body.confirmOverride !== true) {
       return res.status(409).json({ msg: 'Required workflow and approvals must be complete before provisioning' });
     }
     if (req.body.employment && typeof req.body.employment === 'object') {
-      for (const field of ['role', 'managerId', 'departmentId', 'employeeId', 'appAccess', 'jurisdiction', 'startAt', 'lastWorkingAt']) {
+      for (const field of ['role', 'managerId', 'departmentId', 'employeeId', 'designation', 'appAccess', 'jurisdiction', 'startAt', 'lastWorkingAt']) {
         if (req.body.employment[field] !== undefined) transition.employment[field] = req.body.employment[field];
       }
     }
@@ -1583,7 +1509,11 @@ router.post('/:onboardingId/identity-actions/:action', requireTransitionAdminist
         { $set: { status: 'completed', completedAt: new Date(), completedBy: req.user.id } }
       );
       if (action === 'provision' && transition.candidate) {
-        await Candidate.findByIdAndUpdate(transition.candidate._id, { status: 'Hired', hireDate: transition.employment?.startAt || new Date() });
+        await Candidate.findByIdAndUpdate(transition.candidate._id, {
+          status: 'Hired',
+          hireDate: transition.employment?.startAt || new Date(),
+          employment: { idpAccountId: transition.identityAction.idpAccountId, onboarding: transition._id, activatedAt: new Date() }
+        });
       }
     }
     await logOnboardingEvent({
@@ -1600,13 +1530,15 @@ router.post('/:onboardingId/identity-actions/:action', requireTransitionAdminist
     res.json({ data: await serializeOnboarding(transition), integration: result });
   } catch (error) {
     console.error('Identity action failed:', error);
-    res.status(error.statusCode || 500).json({ msg: 'Identity action failed', error: error.message, details: error.response });
+    const refused = error.statusCode >= 400 && error.statusCode < 500;
+    res.status(error.statusCode || 500).json({ msg: refused ? error.message : 'Seemplify Identity did not make the change. Please try again.', code: error.code });
   }
 });
 
-router.post('/:onboardingId/cancel', requireTransitionAdministrator, async (req, res) => {
+router.post('/:onboardingId/cancel', requireTransitionManager, async (req, res) => {
   const transition = await CandidateOnboarding.findOne({ _id: req.params.onboardingId, organization: organizationId(req) });
   if (!transition) return res.status(404).json({ msg: 'People transition not found' });
+  if (transition.decision?.status) return res.status(409).json({ msg: 'Cancel this from the request itself.', code: 'EMPLOYEE_CHANGE_REQUIRED' });
   if (['completed', 'provisioned'].includes(transition.status)) return res.status(409).json({ msg: 'Completed transitions cannot be cancelled' });
   if (transition.identityAction?.mode === 'scheduled_at' && transition.identityAction?.status === 'pending') {
     const organization = await getOrganization(req);
@@ -1810,6 +1742,21 @@ router.post('/form-submissions/:id/reveal', async (req, res) => {
     res.json({ data: serializeSubmission(submission, { reveal: true }) });
   } catch (error) {
     res.status(500).json({ msg: 'Failed to reveal form submission', error: error.message });
+  }
+});
+
+router.get('/form-submissions/:id/files/:fieldKey/:index', async (req, res) => {
+  try {
+    const submission = await OnboardingFormSubmission.findOne({ _id: req.params.id, organization: organizationId(req) });
+    await sendFile({ submission, fieldKey: req.params.fieldKey, index: Number(req.params.index), res });
+    await logOnboardingEvent({
+      req, organization: submission.organization, onboarding: submission.onboarding, candidate: submission.candidate,
+      actorType: 'user', actorUser: req.user.id, actorEmail: req.user.email,
+      action: 'form_file_opened', metadata: { formSubmission: submission._id, fieldKey: req.params.fieldKey }
+    });
+  } catch (error) {
+    if (!error.statusCode) console.error('Open onboarding file failed:', error);
+    if (!res.headersSent) res.status(error.statusCode || 500).json({ msg: error.statusCode ? error.message : 'The file could not be opened.' });
   }
 });
 
@@ -3018,7 +2965,7 @@ router.get('/envelopes/:id/audit', async (req, res) => {
       envelope: envelope._id,
       organization: organizationId(req)
     }).sort({ createdAt: 1 });
-    res.json({ data: events });
+    res.json({ data: await withActorNames(events) });
   } catch (error) {
     res.status(500).json({ msg: 'Failed to load audit trail', error: error.message });
   }
@@ -3102,6 +3049,10 @@ router.patch('/:onboardingId/workflow-items/:itemId', async (req, res) => {
     const protectedSystemHandoffs = new Set(['identity_provider', 'internal_employee_profile', 'exit_closeout', 'retirement_closeout']);
     if (req.body.status === 'completed' && item.metadata?.handoffTarget && protectedSystemHandoffs.has(item.metadata.handoffTarget)) {
       return res.status(409).json({ msg: 'This system handoff can only be completed by the confirmed IDP identity action' });
+    }
+
+    if (req.body.status === 'completed' && item.metadata?.handoffTarget === 'asset_return' && (onboarding.assets || []).some((asset) => asset.status === 'outstanding')) {
+      return res.status(409).json({ msg: 'Some assets are still outstanding. Update the asset list first.', code: 'ASSETS_OUTSTANDING' });
     }
 
     if (allowedOwnerTypes.includes(req.body.ownerType)) item.ownerType = req.body.ownerType;
@@ -3212,6 +3163,7 @@ router.get('/:onboardingId', async (req, res) => {
       organization: organizationId(req)
     });
     if (!onboarding) return res.status(404).json({ msg: 'Onboarding not found' });
+    await skipEmptyDocumentSteps(onboarding);
 
     const populated = await serializeOnboarding(onboarding);
     const events = await OnboardingAuditEvent.find({
@@ -3219,7 +3171,7 @@ router.get('/:onboardingId', async (req, res) => {
       organization: organizationId(req)
     }).sort({ createdAt: -1 }).limit(100);
 
-    res.json({ data: populated, events });
+    res.json({ data: populated, events: await withActorNames(events) });
   } catch (error) {
     res.status(500).json({ msg: 'Failed to load onboarding', error: error.message });
   }

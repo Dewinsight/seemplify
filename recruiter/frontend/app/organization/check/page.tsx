@@ -24,6 +24,9 @@ export default function OrganizationCheckPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    // Organization data can arrive more than once. Only the latest run may move
+    // on: a second move to the dashboard would cancel the page opened from it.
+    let current = true;
     const checkOrganizationStatus = async () => {
       if (authLoading || orgLoading || !hasInitialized) {
         setLoadingMessage('Loading your account…');
@@ -43,6 +46,7 @@ export default function OrganizationCheckPage() {
           sessionStorage.removeItem(IDP_REDIRECT_GUARD_KEY);
           setLoadingMessage(`Opening ${workspaceName}…`);
           await new Promise((resolve) => setTimeout(resolve, 500));
+          if (!current) return;
           router.push(destination);
           return;
         }
@@ -62,6 +66,7 @@ export default function OrganizationCheckPage() {
         sessionStorage.setItem(IDP_REDIRECT_GUARD_KEY, String(now));
         setLoadingMessage('Opening the Seemplify App Hub…');
         await new Promise((resolve) => setTimeout(resolve, 1000));
+        if (!current) return;
 
         window.location.href = `${getIdpBaseUrl().replace(/\/$/, '')}/organizations`;
       } catch (caughtError) {
@@ -71,6 +76,9 @@ export default function OrganizationCheckPage() {
     };
 
     void checkOrganizationStatus();
+    return () => {
+      current = false;
+    };
   }, [
     authLoading,
     orgLoading,

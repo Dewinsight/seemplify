@@ -2,11 +2,19 @@
 
 import { useState, useEffect } from 'react';
 import { useAdmin } from '@/context/AdminContext';
-import { 
-  Plus, Check, X, Edit, Trash2, TestTube, 
-  AlertCircle, Server, Activity, TrendingUp,
-  Star
-} from 'lucide-react';
+import {
+  Plus,
+  Check,
+  X,
+  Edit,
+  Trash2,
+  TestTube,
+  AlertCircle,
+  Server,
+  Activity,
+  TrendingUp,
+  Star,
+} from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -23,6 +31,7 @@ import AdminSidebar from '@/components/AdminSidebar';
 import AdminHeader from '@/components/AdminHeader';
 import { NylasAccountModal } from '@/components/NylasAccountModal';
 import { apiRequest } from '@/services/apiConfig';
+import { BusyMark } from '@/components/BusyMark';
 
 interface NylasAccount {
   _id: string;
@@ -215,7 +224,7 @@ export default function NylasAccountsPage() {
           </div>
 
           {/* Capacity Overview Card */}
-          <Card className="p-6 mb-6 bg-gradient-to-r from-blue-50 to-indigo-50 border-blue-200">
+          <Card className="p-6 mb-6 bg-blue-50 border-blue-200">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-gray-600 mb-1">System-Wide Capacity</p>
@@ -245,7 +254,7 @@ export default function NylasAccountsPage() {
                 className={`h-full transition-all duration-500 ${
                   totalCapacity.utilizationPercentage > 90 ? 'bg-red-500' :
                   totalCapacity.utilizationPercentage > 75 ? 'bg-amber-500' :
-                  'bg-gradient-to-r from-blue-500 to-indigo-600'
+                  'bg-blue-500'
                 }`}
                 style={{ width: `${totalCapacity.utilizationPercentage}%` }}
               />
@@ -275,7 +284,7 @@ export default function NylasAccountsPage() {
                     <TableRow>
                       <TableCell colSpan={7} className="h-64 text-center">
                         <div className="flex flex-col items-center justify-center">
-                          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mb-3"></div>
+                          <BusyMark className="h-8 w-8 mb-3 text-primary" />
                           <p className="text-gray-500">Loading accounts...</p>
                         </div>
                       </TableCell>
@@ -396,7 +405,7 @@ export default function NylasAccountsPage() {
                               className="hover:bg-red-50 text-red-600"
                             >
                               {deletingId === account._id ? (
-                                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-red-600" />
+                                <BusyMark className="h-4 w-4 text-primary" />
                               ) : (
                                 <Trash2 className="w-4 h-4" />
                               )}

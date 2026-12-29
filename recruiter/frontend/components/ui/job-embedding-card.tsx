@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Progress } from "@/components/ui/progress"
-import { Loader2, Users, CheckCircle, XCircle, RefreshCw, User, Mail, Phone, MapPin, ChevronDown, ChevronUp, MessageSquare, AlertTriangle, ThumbsUp, Target, ExternalLink, UserPlus, Brain, Zap, Clock, Search } from "lucide-react"
+import { Users, CheckCircle, XCircle, RefreshCw, User, Mail, Phone, MapPin, ChevronDown, ChevronUp, MessageSquare, AlertTriangle, ThumbsUp, Target, ExternalLink, UserPlus, Brain, Zap, Search } from "@/components/SeemplifyIcons"
 import { HRLogo } from "@/components/ui/HRLogo"
 import { toast } from "@/components/ui/use-toast"
 import jobEmbeddingService from "@/services/jobEmbeddingService"
@@ -27,6 +27,7 @@ import {
 import { useCreditError } from "@/hooks/useCreditError"
 import { CreditErrorDialog } from "@/components/ui/credit-error-dialog"
 import { useFeatureFlags } from "@/context/FeatureFlagsContext"
+import { BusyMark } from "@/components/BusyMark"
 
 interface JobEmbeddingCardProps {
   jobId: string
@@ -582,7 +583,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
 
   if (loading) {
     return (
-      <Card className="border-0 bg-white/60 dark:bg-slate-800/60 backdrop-blur-xl shadow-lg dark:shadow-2xl dark:border-slate-700">
+      <Card className="border-0 bg-white dark:bg-slate-800 shadow-lg dark:shadow-2xl dark:border-slate-700">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-gray-900 dark:text-gray-100">
             <HRLogo size="sm" />
@@ -591,7 +592,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
         </CardHeader>
         <CardContent>
           <div className="flex items-center justify-center py-8">
-            <Loader2 className="animate-spin h-6 w-6 text-primary" />
+            <BusyMark className="h-6 w-6 text-primary" />
           </div>
         </CardContent>
       </Card>
@@ -599,8 +600,8 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
   }
 
   return (
-    <Card className="border-0 bg-white/60 dark:bg-slate-800/60 backdrop-blur-xl shadow-lg dark:shadow-2xl dark:border-slate-700">
-      <CardHeader className="bg-gradient-to-r from-purple-600 to-purple-700 text-white rounded-t-lg">
+    <Card className="border-0 bg-white dark:bg-slate-800 shadow-lg dark:shadow-2xl dark:border-slate-700">
+      <CardHeader className="bg-purple-600 text-white rounded-t-lg">
         <CardTitle className="text-xl font-semibold flex items-center gap-2">
           <HRLogo size="sm" />
           AI Matching System
@@ -620,7 +621,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
       </CardHeader>
       <CardContent className="p-6 space-y-6">
         {/* Embedding Status */}
-        <div className="flex items-center justify-between p-4 rounded-lg bg-gradient-to-r from-gray-50 to-gray-100 dark:from-slate-700 dark:to-slate-600">
+        <div className="flex items-center justify-between p-4 rounded-lg bg-gray-50 dark:bg-slate-700">
           <div className="flex items-center gap-3">
             {embeddingStatus?.isEmbedded ? (
               <CheckCircle className="h-5 w-5 text-green-600" />
@@ -648,7 +649,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
             >
               {creating ? (
                 <>
-                  <Loader2 className="animate-spin h-4 w-4 mr-2" />
+                  <BusyMark className="h-4 w-4 mr-2" />
                   Creating...
                 </>
               ) : (
@@ -676,7 +677,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
               >
                 {invalidatingCache || loadingMatches ? (
                   <>
-                    <Loader2 className="animate-spin h-4 w-4 mr-2" />
+                    <BusyMark className="h-4 w-4 mr-2" />
                     {invalidatingCache ? 'Refreshing...' : 'Loading...'}
                   </>
                 ) : (
@@ -775,7 +776,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                   >
                     {bulkAddingToShortlist ? (
                       <>
-                        <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                        <BusyMark className="h-3 w-3 mr-1" />
                         Adding...
                       </>
                     ) : (
@@ -812,7 +813,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                   <div className="flex-1 space-y-1 text-xs text-muted-foreground">
                     {enrichmentLoadingEstimate ? (
                       <span className="inline-flex items-center gap-1">
-                        <Loader2 className="h-3 w-3 animate-spin" />
+                        <BusyMark className="h-3 w-3" />
                         Calculating credits and time...
                       </span>
                     ) : enrichmentEstimate ? (
@@ -864,7 +865,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                   >
                     {enrichmentStarting || isEnrichmentProcessing ? (
                       <>
-                        <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                        <BusyMark className="h-3 w-3 mr-1" />
                         Enriching...
                       </>
                     ) : (
@@ -880,13 +881,13 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
             
             {loadingMatches ? (
               <div className="flex items-center justify-center py-8">
-                <Loader2 className="animate-spin h-6 w-6 text-primary" />
+                <BusyMark className="h-6 w-6 text-primary" />
               </div>
             ) : isEnrichmentProcessing && enrichmentStatus ? (
               <div className="space-y-4 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/20 p-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                    <BusyMark className="h-4 w-4 text-blue-600" />
                     <span className="text-sm font-medium text-blue-800 dark:text-blue-300">Background enrichment in progress</span>
                   </div>
                   <Badge variant="secondary">{enrichmentStatus.progressPercent}%</Badge>
@@ -1056,7 +1057,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                                 >
                                   {isAddingThisCandidate ? (
                                     <>
-                                      <Loader2 className="animate-spin h-3 w-3 mr-1" />
+                                      <BusyMark className="h-3 w-3 mr-1" />
                                       <span className="sm:inline hidden">Adding...</span>
                                       <span className="sm:hidden">Add</span>
                                     </>
@@ -1116,7 +1117,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                                     className="h-8 px-2 text-xs flex-1"
                                   >
                                     {isLoadingExplanation ? (
-                                      <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                                      <BusyMark className="h-3 w-3 mr-1" />
                                     ) : (
                                       <MessageSquare className="h-3 w-3 mr-1 sm:mr-0" />
                                     )}
@@ -1145,7 +1146,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                       {/* Loading explanation spinner */}
                       {isExpanded && isLoadingExplanation && (
                         <div className="border-t border-gray-200 dark:border-slate-600 bg-gray-50 dark:bg-slate-700 p-8 flex flex-col items-center gap-3">
-                          <Loader2 className="h-6 w-6 animate-spin text-blue-500" />
+                          <BusyMark className="h-6 w-6 text-blue-500" />
                           <p className="text-sm text-muted-foreground">{workspace.copy("Generating AI analysis for this candidate...")}</p>
                         </div>
                       )}
@@ -1323,7 +1324,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                               <div className="flex items-center gap-2">
                                 <div className="flex-1 bg-gray-200 dark:bg-slate-700 rounded-full h-2">
                                   <div 
-                                    className="h-2 rounded-full bg-gradient-to-r from-blue-500 to-purple-500"
+                                    className="h-2 rounded-full bg-blue-500"
                                     style={{ width: `${explanation.dataQuality.completeness}%` }}
                                   ></div>
                                 </div>
@@ -1354,7 +1355,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
 
                           {/* LLM-enhanced insights */}
                           {explanation.gptEnhanced && (
-                            <div className="space-y-3 bg-gradient-to-br from-purple-50 to-blue-50 dark:from-purple-900/20 dark:to-blue-900/20 p-4 rounded-lg border border-purple-200 dark:border-purple-700">
+                            <div className="space-y-3 bg-purple-50 dark:bg-purple-900/20 p-4 rounded-lg border border-purple-200 dark:border-purple-700">
                               <h5 className="font-semibold text-purple-800 dark:text-purple-300 flex items-center gap-2 text-sm">
                                 <Brain className="h-4 w-4" />
                                 🧠 AI-enhanced analysis
@@ -1380,7 +1381,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                                   <div className="flex items-center gap-2">
                                     <div className="flex-1 bg-purple-200 dark:bg-purple-700 rounded-full h-2">
                                       <div 
-                                        className="h-2 rounded-full bg-gradient-to-r from-purple-500 to-blue-500"
+                                        className="h-2 rounded-full bg-purple-500"
                                         style={{ width: `${explanation.gptEnhanced.skillMatchPercentage}%` }}
                                       ></div>
                                     </div>
@@ -1395,7 +1396,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                                   <div className="flex items-center gap-2">
                                     <div className="flex-1 bg-purple-200 dark:bg-purple-700 rounded-full h-2">
                                       <div 
-                                        className="h-2 rounded-full bg-gradient-to-r from-purple-500 to-blue-500"
+                                        className="h-2 rounded-full bg-purple-500"
                                         style={{ width: `${explanation.gptEnhanced.experienceFit * 10}%` }}
                                       ></div>
                                     </div>
@@ -1410,7 +1411,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                                   <div className="flex items-center gap-2">
                                     <div className="flex-1 bg-purple-200 dark:bg-purple-700 rounded-full h-2">
                                       <div 
-                                        className="h-2 rounded-full bg-gradient-to-r from-purple-500 to-blue-500"
+                                        className="h-2 rounded-full bg-purple-500"
                                         style={{ width: `${explanation.gptEnhanced.culturalAlignment * 10}%` }}
                                       ></div>
                                     </div>
@@ -1425,7 +1426,7 @@ export function JobEmbeddingCard({ jobId, onCandidateAdded, pipelineCandidateIds
                                   <div className="flex items-center gap-2">
                                     <div className="flex-1 bg-purple-200 dark:bg-purple-700 rounded-full h-2">
                                       <div 
-                                        className="h-2 rounded-full bg-gradient-to-r from-purple-500 to-blue-500"
+                                        className="h-2 rounded-full bg-purple-500"
                                         style={{ width: `${explanation.gptEnhanced.growthPotential * 10}%` }}
                                       ></div>
                                     </div>

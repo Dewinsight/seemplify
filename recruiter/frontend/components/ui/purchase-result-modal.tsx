@@ -9,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { CheckCircle2, AlertCircle } from 'lucide-react';
+import { CheckCircle2, AlertCircle } from '@/components/SeemplifyIcons';
 
 interface PurchaseResultModalProps {
   isOpen: boolean;

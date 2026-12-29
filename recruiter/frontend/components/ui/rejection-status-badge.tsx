@@ -2,7 +2,7 @@
 
 import React from 'react'
 import { Badge } from '@/components/ui/badge'
-import { XCircle, Clock, AlertTriangle } from 'lucide-react'
+import { XCircle, Clock, AlertTriangle } from '@/components/SeemplifyIcons'
 
 interface RejectionStatusBadgeProps {
   status?: 'rejected' | 'moved_to_pipeline' | 'shortlisted' | string

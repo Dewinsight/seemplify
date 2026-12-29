@@ -4,7 +4,7 @@ import { useState, useEffect, ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import AdminSidebar from '@/components/AdminSidebar';
 import AdminHeader from '@/components/AdminHeader';
-import { X, Menu } from 'lucide-react';
+import { X, Menu } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 
 interface AdminResponsiveLayoutProps {

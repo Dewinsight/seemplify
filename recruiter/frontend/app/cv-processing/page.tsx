@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation"
-import { AlertCircle, Ban, CheckCircle2, Clock3, FileText, Loader2, RefreshCw, RotateCcw, Search, Upload } from "lucide-react"
+import { AlertCircle, Ban, CheckCircle2, Clock3, FileText, RefreshCw, RotateCcw, Search, Upload } from "@/components/SeemplifyIcons"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -12,6 +12,7 @@ import { replaceCVIngestionJob, retryCVIngestionJob, type CVIngestionJob } from 
 import { getCVIngestionJob, getCVIngestionJobs, type CVIngestionJobList, type CVIngestionState } from "@/services/cvIngestionService"
 import { toast } from "sonner"
 import { CvProcessingTimeline } from "@/components/cv-processing/CvProcessingTimeline"
+import { BusyMark } from "@/components/BusyMark"
 
 function formatDate(value?: string | null) {
   if (!value) return "—"
@@ -295,7 +296,7 @@ export default function CvProcessingPage() {
           <span className="text-muted-foreground">Page {page} of {pages}</span>
         </div>
         {loading ? (
-          <div className="flex min-h-52 items-center justify-center text-sm text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" />Loading history…</div>
+          <div className="flex min-h-52 items-center justify-center text-sm text-muted-foreground"><BusyMark className="mr-2 h-4 w-4" />Loading history…</div>
         ) : jobs.length === 0 ? (
           <div className="min-h-52 px-6 py-14 text-center text-sm text-muted-foreground"><FileText className="mx-auto mb-3 h-6 w-6" />No CV processing records match these filters.</div>
         ) : (
@@ -329,14 +330,14 @@ export default function CvProcessingPage() {
             <SheetTitle>CV processing detail</SheetTitle>
             <SheetDescription>Durable ingestion history, attempts, and failure information.</SheetDescription>
           </SheetHeader>
-          {detailLoading && !selected ? <div className="flex py-12 justify-center"><Loader2 className="h-5 w-5 animate-spin" /></div> : selected ? (
+          {detailLoading && !selected ? <div className="flex py-12 justify-center"><BusyMark className="h-5 w-5" /></div> : selected ? (
             <div className="mt-6 space-y-6">
               <div className="border p-4">
                 <div className="flex items-start justify-between gap-4"><div><p className="font-medium">{fileName(selected)}</p><p className="mt-1 font-mono text-xs text-muted-foreground">{selected.jobId}</p>{selected.revision ? <p className="mt-1 text-xs text-muted-foreground">Revision {selected.revision}</p> : null}</div><div className="flex items-center gap-2 text-sm"><StateMark job={selected} />{stateLabel(selected)}</div></div>
                 {isReanalysis(selected) && !["completed", "failed", "cancelled", "deleted"].includes(selected.state) ? <p className="mt-3 text-sm text-muted-foreground">This is a re-analysis attempt. {selected.jobId === processingSummary?.currentJobId ? "It is running now." : "It will run when it reaches the front of the one-at-a-time queue."}</p> : null}
-                {selected.state === "waiting_for_chatgpt" && selected.retry?.canRunNow ? <Button className="mt-4" size="sm" onClick={() => void retrySelected("analysis")} disabled={retrying}>{retrying ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RotateCcw className="mr-2 h-4 w-4" />}Run analysis now</Button> : null}
-                {selected.retry?.available ? <Button className="mt-4" size="sm" onClick={() => void retrySelected()} disabled={retrying}>{retrying ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RotateCcw className="mr-2 h-4 w-4" />}Retry processing</Button> : null}
-                {selected.retry?.replacementAvailable && !selected.retry.available ? <><Button className="mt-4" size="sm" variant="outline" onClick={() => replacementInputRef.current?.click()} disabled={replacing}>{replacing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}Upload corrected CV</Button><input ref={replacementInputRef} type="file" className="hidden" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.tif,.tiff" aria-label={`Choose a corrected CV for ${fileName(selected)}`} onChange={(event) => { const file = event.target.files?.[0]; if (file) void replaceSelected(file); event.target.value = "" }} /></> : null}
+                {selected.state === "waiting_for_chatgpt" && selected.retry?.canRunNow ? <Button className="mt-4" size="sm" onClick={() => void retrySelected("analysis")} disabled={retrying}>{retrying ? <BusyMark className="mr-2 h-4 w-4" /> : <RotateCcw className="mr-2 h-4 w-4" />}Run analysis now</Button> : null}
+                {selected.retry?.available ? <Button className="mt-4" size="sm" onClick={() => void retrySelected()} disabled={retrying}>{retrying ? <BusyMark className="mr-2 h-4 w-4" /> : <RotateCcw className="mr-2 h-4 w-4" />}Retry processing</Button> : null}
+                {selected.retry?.replacementAvailable && !selected.retry.available ? <><Button className="mt-4" size="sm" variant="outline" onClick={() => replacementInputRef.current?.click()} disabled={replacing}>{replacing ? <BusyMark className="mr-2 h-4 w-4" /> : <Upload className="mr-2 h-4 w-4" />}Upload corrected CV</Button><input ref={replacementInputRef} type="file" className="hidden" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.tif,.tiff" aria-label={`Choose a corrected CV for ${fileName(selected)}`} onChange={(event) => { const file = event.target.files?.[0]; if (file) void replaceSelected(file); event.target.value = "" }} /></> : null}
               </div>
               <CvProcessingTimeline job={selected} />
               <div>

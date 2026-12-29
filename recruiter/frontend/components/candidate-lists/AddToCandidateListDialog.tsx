@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ListPlus } from "lucide-react";
+import { ListPlus } from "@/components/SeemplifyIcons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,

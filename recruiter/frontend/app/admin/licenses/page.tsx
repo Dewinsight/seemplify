@@ -4,7 +4,7 @@ import { useAdmin } from '@/context/AdminContext';
 import AdminSidebar from '@/components/AdminSidebar';
 import AdminHeader from '@/components/AdminHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Key } from 'lucide-react';
+import { Key } from '@/components/SeemplifyIcons';
 
 export default function AdminLicensesPage() {
   const { checkPermission } = useAdmin();

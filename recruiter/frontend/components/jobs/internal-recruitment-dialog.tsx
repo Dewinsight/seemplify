@@ -8,8 +8,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Switch } from '@/components/ui/switch'
-import { AlertCircle, Loader2, CreditCard, TrendingUp, Building } from 'lucide-react'
+import { AlertCircle, CreditCard, TrendingUp, Building } from '@/components/SeemplifyIcons'
 import Link from 'next/link'
+import { BusyMark } from '@/components/BusyMark'
 
 interface CreditInfo {
   remainingCredits: number
@@ -302,7 +303,7 @@ export function InternalRecruitmentDialog({
             >
               {isLoading ? (
                 <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  <BusyMark className="mr-2 h-4 w-4" />
                   Enabling...
                 </>
               ) : (
@@ -406,7 +407,7 @@ export function InternalRecruitmentDialog({
           >
             {isLoading ? (
               <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                <BusyMark className="mr-2 h-4 w-4" />
                 Processing...
               </>
             ) : (

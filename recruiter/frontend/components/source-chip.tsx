@@ -3,7 +3,8 @@
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { ChevronDown, Linkedin, Globe, Users, Mail } from "lucide-react"
+import { Linkedin } from "lucide-react"
+import { ChevronDown, Globe, Users, Mail } from "@/components/SeemplifyIcons"
 
 interface SourceChipProps {
   source: string

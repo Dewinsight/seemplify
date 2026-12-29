@@ -5,13 +5,14 @@ import { jobRecordPath } from "@/lib/jobWorkspace";
 import { useJobWorkspace } from "@/hooks/use-job-workspace";
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { Users } from 'lucide-react';
+import { Users } from '@/components/SeemplifyIcons';
 import { MultiStepInterviewScheduler } from '@/components/ui/multi-step-interview-scheduler';
 import { toast } from 'sonner';
 import { getJobById, type JobData } from '@/services/jobService';
 import { useCreditError } from '@/hooks/useCreditError';
 import { CreditErrorDialog } from '@/components/ui/credit-error-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function ScheduleMultiCandidatePage() {
   const workspace = useJobWorkspace();
@@ -61,7 +62,7 @@ export default function ScheduleMultiCandidatePage() {
     return (
       <div className="min-h-screen bg-gray-50/50 flex items-center justify-center">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
+          <BusyMark className="h-12 w-12 mx-auto mb-4 text-primary" />
           <p className="text-muted-foreground">{workspace.copy("Loading job details...")}</p>
         </div>
       </div>

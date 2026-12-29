@@ -4,7 +4,7 @@ import React from 'react';
 import { FunnelChart } from '@/components/charts/funnel-chart';
 import { DonutChart } from '@/components/charts/donut-chart';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Users, Briefcase, FileText, TrendingUp } from 'lucide-react';
+import { Users, Briefcase, FileText, TrendingUp } from '@/components/SeemplifyIcons';
 
 interface PipelineTabProps {
   analytics: any;

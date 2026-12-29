@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, CalendarClock, Loader2, RefreshCw } from "lucide-react";
+import { ArrowRight, CalendarClock, RefreshCw } from "@/components/SeemplifyIcons";
 import {
   getPeopleTransitionTasks,
   updatePeopleTransitionWorkflowItem,
@@ -10,6 +10,7 @@ import {
   type ProcessType,
   type WorkflowItemStatus,
 } from "@/services/onboardingService";
+import { BusyMark } from "@/components/BusyMark";
 
 const processOptions: Array<ProcessType | "all"> = ["all", "onboarding", "exit", "retirement"];
 const statusOptions: Array<WorkflowItemStatus | "all"> = ["all", "pending", "in_progress", "blocked", "failed", "completed", "skipped"];
@@ -112,7 +113,7 @@ export default function PeopleTransitionTasksPage() {
       <div className="overflow-hidden rounded-md border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-950">
         {loading ? (
           <div className="flex items-center gap-2 p-5 text-sm text-gray-600 dark:text-gray-400">
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <BusyMark className="h-4 w-4" />
             Loading tasks...
           </div>
         ) : error ? (

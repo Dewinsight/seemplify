@@ -4,6 +4,7 @@ const Candidate = require('../models/Candidate');
 const CandidateList = require('../models/CandidateList');
 const authMiddleware = require('../middleware/authMiddleware');
 const { requireOrganization } = require('../middleware/organizationMiddleware');
+const { candidateQuery } = require('../services/candidateSearchService');
 
 const router = express.Router();
 
@@ -12,44 +13,6 @@ router.use(requireOrganization);
 
 const candidateSelect = 'firstName lastName email phone position status source skills location createdAt updatedAt';
 const MAX_QUERY_LIST_SIZE = 5000;
-
-function escapeRegex(value = '') {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function buildCandidateQuery(organizationId, { search, status } = {}) {
-  const query = {
-    organization: organizationId,
-    publicApplicationCommitState: { $nin: ['provisional', 'committing'] },
-    deletionState: { $ne: 'tombstoned' }
-  };
-
-  if (status && status !== 'all') {
-    query.status = status;
-  }
-
-  if (search && search.trim()) {
-    const terms = search.trim().split(/\s+/).filter(Boolean).map(escapeRegex);
-    const searchRegex = new RegExp(terms.join('|'), 'i');
-    query.$or = [
-      { firstName: searchRegex },
-      { lastName: searchRegex },
-      { email: searchRegex },
-      { phone: searchRegex },
-      { position: searchRegex },
-      { skills: searchRegex },
-      { experience: searchRegex },
-      { education: searchRegex },
-      { location: searchRegex },
-      { resumeText: searchRegex },
-      { coverLetter: searchRegex },
-      { source: searchRegex },
-      { status: searchRegex },
-    ];
-  }
-
-  return query;
-}
 
 function normalizeCandidateId(value) {
   const id = typeof value === 'object' && value !== null
@@ -259,7 +222,7 @@ router.post('/from-query', async (req, res) => {
     }
 
     const safeLimit = Math.min(Math.max(Number(limit) || MAX_QUERY_LIST_SIZE, 1), MAX_QUERY_LIST_SIZE);
-    const candidates = await Candidate.find(buildCandidateQuery(organizationId, { search, status }))
+    const candidates = await Candidate.find(await candidateQuery(organizationId, { search, status: status === 'all' ? '' : status }))
       .sort({ createdAt: -1 })
       .limit(safeLimit)
       .select('_id')

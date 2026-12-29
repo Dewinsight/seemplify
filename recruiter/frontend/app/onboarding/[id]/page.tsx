@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { ArrowRight, CheckCircle2, Clock, Download, Eye, FileSignature, ListChecks, Plus, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
+import { useParams, useRouter } from "next/navigation";
+import { ArrowRight, CheckCircle2, Clock, Download, Eye, FileSignature, ListChecks, Plus, RefreshCw, ShieldCheck, XCircle } from "@/components/SeemplifyIcons";
 import { Button } from "@/components/ui/button";
 import { PdfDocumentPreview } from "@/components/onboarding/pdf-document-preview";
 import { OnboardingStatusBadge } from "@/components/onboarding/status-badge";
@@ -19,6 +19,11 @@ import {
   type OnboardingEnvelopeDocument,
   type OnboardingFormSubmission,
 } from "@/services/onboardingService";
+import { ActivateEmployee } from "@/components/people-transitions/activate-employee";
+import { Field, LoadingLine, Notice } from "@/components/people-transitions/parts";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
+import { openFormFile, resendInvitation } from "@/services/employeeTransitionService";
 import { toast } from "sonner";
 
 type SignedReviewDocument = {
@@ -29,8 +34,9 @@ type SignedReviewDocument = {
 };
 
 function candidateName(onboarding?: CandidateOnboarding | null) {
+  if (onboarding?.subject?.name) return onboarding.subject.name;
   const candidate = onboarding?.candidate || {};
-  return `${candidate.firstName || ""} ${candidate.lastName || ""}`.trim() || candidate.email || "Candidate";
+  return `${candidate.firstName || ""} ${candidate.lastName || ""}`.trim() || candidate.email || "New hire";
 }
 
 function processLabel(onboarding?: CandidateOnboarding | null) {
@@ -42,6 +48,12 @@ function processLabel(onboarding?: CandidateOnboarding | null) {
 
 export default function OnboardingWorkspacePage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
+  const [loadError, setLoadError] = useState("");
+  const [inviting, setInviting] = useState(false);
+  const [inviteUrl, setInviteUrl] = useState("");
+  const [returningFormId, setReturningFormId] = useState("");
+  const [returnReason, setReturnReason] = useState("");
   const [onboarding, setOnboarding] = useState<CandidateOnboarding | null>(null);
   const [events, setEvents] = useState<OnboardingAuditEvent[]>([]);
   const [selectedReviewKey, setSelectedReviewKey] = useState("");
@@ -57,10 +69,40 @@ export default function OnboardingWorkspacePage() {
   async function load() {
     try {
       const onboardingResult = await getOnboarding(params.id);
+      // Exits, retirements, promotions and transfers have their own page.
+      if (onboardingResult.data.decision?.status) return router.replace(`/people-transitions/changes/${params.id}`);
       setOnboarding(onboardingResult.data);
       setEvents(onboardingResult.events || []);
     } catch (error: any) {
-      toast.error(error.message || "Failed to load transition");
+      setLoadError(error.message || "This process could not be loaded.");
+    }
+  }
+
+  async function invite() {
+    try {
+      setInviting(true);
+      const result = await resendInvitation(params.id);
+      setInviteUrl(result.url);
+      if (result.emailed) toast.success("Invitation sent. The earlier link no longer works");
+      else toast.warning("The email was not sent. Copy the link and share it yourself");
+      await load();
+    } catch (error: any) {
+      toast.error(error.message);
+    } finally {
+      setInviting(false);
+    }
+  }
+
+  async function openFile(formId: string, fieldKey: string, index: number) {
+    // Opened straight away so the browser does not treat it as a pop-up.
+    const tab = window.open("", "_blank");
+    try {
+      const url = URL.createObjectURL(await openFormFile(formId, fieldKey, index));
+      if (tab) tab.location.href = url;
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (error: any) {
+      tab?.close();
+      toast.error(error.message);
     }
   }
 
@@ -74,11 +116,13 @@ export default function OnboardingWorkspacePage() {
     }
   }
 
-  async function reviewSubmission(formId: string, decision: "approved" | "rejected") {
+  async function reviewSubmission(formId: string, decision: "approved" | "rejected", reason = "") {
     try {
       setReviewingFormId(formId);
-      await reviewFormSubmission(formId, decision);
-      toast.success(decision === "approved" ? "Form approved" : "Form sent back to candidate");
+      await reviewFormSubmission(formId, decision, reason);
+      toast.success(decision === "approved" ? "Form approved" : "Form sent back to the new hire");
+      setReturningFormId("");
+      setReturnReason("");
       setRevealedForms((current) => {
         const next = { ...current };
         delete next[formId];
@@ -200,8 +244,12 @@ export default function OnboardingWorkspacePage() {
   }, [selectedReviewDocument?.envelopeId, selectedReviewDocument?.document._id, reviewReloadKey]);
 
   if (!onboarding) {
-    return <div className="p-8 text-sm text-slate-500">Loading transition...</div>;
+    return <div className="mx-auto max-w-5xl p-8">{loadError ? <Notice tone="danger">{loadError}</Notice> : <LoadingLine>Loading this process</LoadingLine>}</div>;
   }
+  const isOnboarding = (onboarding.processType || "onboarding") === "onboarding";
+  const name = candidateName(onboarding);
+  const stillOnboarding = isOnboarding && ["pending", "in_progress", "draft"].includes(onboarding.status);
+  const canActivate = isOnboarding && (onboarding.status === "ready_to_provision" || (onboarding.status === "failed" && onboarding.identityAction?.status === "failed"));
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -213,13 +261,27 @@ export default function OnboardingWorkspacePage() {
               <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600">{processLabel(onboarding)}</span>
               <span className="text-xs text-slate-500">{onboarding.candidate?.email}</span>
             </div>
-            <h1 className="text-3xl font-semibold text-slate-950">{candidateName(onboarding)}</h1>
+            <h1 className="text-2xl font-semibold text-suite-ink">{name}</h1>
             <p className="mt-2 text-sm text-slate-600">{onboarding.title}</p>
           </div>
-          {onboarding.portalInviteUrl && (
-            <Button asChild variant="outline">
-              <a href={onboarding.portalInviteUrl} target="_blank" rel="noreferrer">Share invite link</a>
-            </Button>
+          <div className="flex flex-wrap gap-2">
+            {stillOnboarding && <Button variant="outline" busy={inviting} onClick={invite}>Send invitation again</Button>}
+            {canActivate && <ActivateEmployee onboardingId={onboarding._id} name={name} employment={onboarding.employment} jobTitle={onboarding.candidate?.position} onDone={load} />}
+          </div>
+        </div>
+        <div className="mb-5 space-y-3 empty:hidden">
+          {canActivate && <Notice tone={onboarding.status === "failed" ? "warning" : "positive"}>{onboarding.status === "failed" ? `The employee account was not created. ${onboarding.identityAction?.lastError || ""} You can try again.` : `Everything ${name} had to do is finished and approved. Make them an employee when you are ready.`}</Notice>}
+          {["provisioned", "completed"].includes(onboarding.status) && isOnboarding && <Notice tone="positive">{name} is an employee. This record stays here as their onboarding history.</Notice>}
+          {inviteUrl && (
+            <Notice>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="min-w-0 break-all">Private link for {name}: {inviteUrl}</span>
+                <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(inviteUrl).then(() => toast.success("Link copied"), () => toast.error("The link could not be copied. Select it and copy it yourself"))}>Copy link</Button>
+              </div>
+            </Notice>
+          )}
+          {stillOnboarding && onboarding.inviteTokenExpiresAt && !inviteUrl && (
+            <Notice tone={new Date(onboarding.inviteTokenExpiresAt) < new Date() ? "warning" : "plain"}>{new Date(onboarding.inviteTokenExpiresAt) < new Date() ? "The invitation link has expired. If they have not signed up yet, send it again." : `The invitation link works until ${new Date(onboarding.inviteTokenExpiresAt).toLocaleDateString()}.`}</Notice>
           )}
         </div>
 
@@ -257,8 +319,8 @@ export default function OnboardingWorkspacePage() {
         <main className="space-y-5">
             <section className="rounded-md border bg-white">
               <div className="border-b p-4">
-                <h2 className="text-lg font-semibold text-slate-950">Timeline</h2>
-                <p className="text-sm text-slate-500">Workflow items for forms, signatures, HR review, and completion handoff.</p>
+                <h2 className="text-lg font-semibold text-slate-950">Steps</h2>
+                <p className="text-sm text-slate-500">What has to happen before this is finished, and who does it.</p>
               </div>
               <div className="divide-y">
                 {(onboarding.workflowItems || []).length === 0 ? (
@@ -268,8 +330,8 @@ export default function OnboardingWorkspacePage() {
                     <div>
                       <div className="font-medium text-slate-950">{item.title}</div>
                       <div className="mt-1 text-sm text-slate-500">
-                        {item.type} item owned by {item.ownerType}
-                        {item.dueAt ? ` - due ${new Date(item.dueAt).toLocaleDateString()}` : ""}
+                        {item.ownerType === "candidate" ? `For ${name}` : item.ownerType === "system" ? "Done by Seemplify" : `For ${item.ownerName || "HR"}`}
+                        {item.dueAt ? `, due ${new Date(item.dueAt).toLocaleDateString()}` : ""}
                       </div>
                     </div>
                     <OnboardingStatusBadge status={item.status} />
@@ -281,8 +343,8 @@ export default function OnboardingWorkspacePage() {
             <section className="rounded-md border bg-white">
               <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h2 className="text-lg font-semibold text-slate-950">Candidate forms</h2>
-                  <p className="text-sm text-slate-500">Masked by default. Revealing sensitive values is audited.</p>
+                  <h2 className="text-lg font-semibold text-slate-950">Their details</h2>
+                  <p className="text-sm text-slate-500">Bank and tax values are hidden. Showing them is recorded in the activity below.</p>
                 </div>
                 {(onboarding.handoffs || []).some((handoff) => handoff.status === "failed") && (
                   <Button type="button" variant="outline" onClick={retryHandoff} disabled={retryingHandoff}>
@@ -293,7 +355,7 @@ export default function OnboardingWorkspacePage() {
               </div>
               <div className="divide-y">
                 {(onboarding.forms || []).length === 0 ? (
-                  <div className="p-6 text-sm text-slate-500">No candidate forms have been assigned.</div>
+                  <div className="p-6 text-sm text-slate-500">No form has been set for this process.</div>
                 ) : (onboarding.forms || []).map((form) => {
                   const visibleForm = revealedForms[form._id] || form;
                   return (
@@ -305,7 +367,7 @@ export default function OnboardingWorkspacePage() {
                             <h3 className="font-semibold text-slate-950">{form.title}</h3>
                           </div>
                           <div className="mt-1 text-sm text-slate-500">
-                            {form.hasSensitiveValues ? "Contains encrypted fields" : "No sensitive fields"} - {form.values?.length || 0} fields
+                            {form.values?.length || 0} answers{form.hasSensitiveValues ? ", some hidden" : ""}
                           </div>
                         </div>
                         <div className="flex flex-wrap gap-2">
@@ -313,7 +375,7 @@ export default function OnboardingWorkspacePage() {
                           {form.hasSensitiveValues && (
                             <Button type="button" size="sm" variant="outline" onClick={() => revealSubmission(form._id)}>
                               <Eye className="h-4 w-4" />
-                              Reveal
+                              Show hidden values
                             </Button>
                           )}
                           {form.status === "under_review" && (
@@ -322,21 +384,21 @@ export default function OnboardingWorkspacePage() {
                                 <CheckCircle2 className="h-4 w-4" />
                                 Approve
                               </Button>
-                              <Button type="button" size="sm" variant="outline" onClick={() => reviewSubmission(form._id, "rejected")} disabled={reviewingFormId === form._id}>
+                              <Button type="button" size="sm" variant="outline" onClick={() => setReturningFormId(form._id)} disabled={reviewingFormId === form._id}>
                                 <XCircle className="h-4 w-4" />
-                                Reject
+                                Send back
                               </Button>
                             </>
                           )}
                         </div>
                       </div>
-                      <div className="mt-4 overflow-hidden rounded-md border">
+                      {form.rejectionReason && form.status === "rejected" && <p className="mt-3 text-sm text-suite-danger">Sent back: {form.rejectionReason}</p>}
+                      <div className="mt-4 overflow-x-auto rounded-md border">
                         <table className="w-full min-w-[720px] text-sm">
-                          <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500">
+                          <thead className="bg-slate-50 text-left text-[0.8125rem] text-slate-500">
                             <tr>
-                              <th className="px-3 py-2 font-semibold">Field</th>
-                              <th className="px-3 py-2 font-semibold">Value</th>
-                              <th className="px-3 py-2 font-semibold">Security</th>
+                              <th className="px-3 py-2 font-medium">Question</th>
+                              <th className="px-3 py-2 font-medium">Answer</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y">
@@ -344,9 +406,14 @@ export default function OnboardingWorkspacePage() {
                               <tr key={value.key}>
                                 <td className="px-3 py-2 font-medium text-slate-900">{value.label}</td>
                                 <td className="px-3 py-2 text-slate-600">
-                                  {value.revealedValue !== undefined ? String(value.revealedValue) : value.valuePreview || String(value.value || "") || "Not provided"}
+                                  {value.files?.length ? (
+                                    <span className="flex flex-wrap gap-2">
+                                      {value.files.map((file, index) => (
+                                        <Button key={index} type="button" size="sm" variant="outline" onClick={() => openFile(form._id, value.key, index)}><Eye className="h-4 w-4" />{file.originalName || "Open file"}</Button>
+                                      ))}
+                                    </span>
+                                  ) : value.revealedValue !== undefined ? String(value.revealedValue) : value.valuePreview || String(value.value ?? "") || "Not given"}
                                 </td>
-                                <td className="px-3 py-2 text-slate-500">{value.sensitive ? "Encrypted" : "Standard"}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -362,7 +429,7 @@ export default function OnboardingWorkspacePage() {
               <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h2 className="text-lg font-semibold text-slate-950">Signed documents</h2>
-                  <p className="text-sm text-slate-500">Review completed candidate documents without leaving Recruiter.</p>
+                  <p className="text-sm text-slate-500">Documents everyone has signed.</p>
                 </div>
                 {selectedReviewDocument && (
                   <div className="flex flex-wrap gap-2">
@@ -427,7 +494,7 @@ export default function OnboardingWorkspacePage() {
               <div className="flex items-center justify-between border-b p-4">
                 <div>
                   <h2 className="text-lg font-semibold text-slate-950">Envelopes</h2>
-                  <p className="text-sm text-slate-500">Signature packets created for this candidate.</p>
+                  <p className="text-sm text-slate-500">Groups of documents sent for signing.</p>
                 </div>
                 <Button asChild variant="outline">
                   <Link href="/people-transitions/documents/new"><Plus className="h-4 w-4" /> New document</Link>
@@ -458,13 +525,23 @@ export default function OnboardingWorkspacePage() {
                 ) : events.map((event) => (
                   <div key={event._id} className="p-4">
                     <div className="text-sm font-medium text-slate-950">{event.action.replace(/_/g, " ")}</div>
-                    <div className="text-xs text-slate-500">{event.actorEmail || event.actorType} - {new Date(event.createdAt).toLocaleString()}</div>
+                    <div className="text-xs text-slate-500">{event.actorName || event.actorEmail || event.actorType} - {new Date(event.createdAt).toLocaleString()}</div>
                   </div>
                 ))}
               </div>
             </section>
         </main>
       </div>
+      <Dialog open={Boolean(returningFormId)} onOpenChange={(open) => !open && !reviewingFormId && setReturningFormId("")}>
+        <DialogContent className="people-transitions-theme">
+          <DialogHeader><DialogTitle>Send the form back to {name}?</DialogTitle><DialogDescription>They can correct it and submit it again. Their other answers are kept.</DialogDescription></DialogHeader>
+          <Field label="What should they change?" required>{(id) => <Textarea id={id} rows={3} maxLength={2000} value={returnReason} onChange={(event) => setReturnReason(event.target.value)} />}</Field>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setReturningFormId("")}>Keep it</Button>
+            <Button busy={Boolean(reviewingFormId)} disabled={!returnReason.trim()} onClick={() => reviewSubmission(returningFormId, "rejected", returnReason)}>Send back</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

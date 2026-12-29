@@ -3,7 +3,7 @@
 import Link from "next/link"
 import type { ReactNode } from "react"
 import { usePathname } from "next/navigation"
-import { Check, FileSignature, Files, LayoutDashboard, LogOut, UserRound } from "lucide-react"
+import { Check, FileSignature, Files, LayoutDashboard, LogOut, UserRound } from "@/components/SeemplifyIcons"
 import { CandidateBrandMark } from "@/components/candidate-brand-mark"
 import { type CandidateBrand } from "@/lib/brand"
 import { fullName } from "@/lib/api"

@@ -28,23 +28,28 @@ function signedHeaders(body, idempotencyKey) {
   };
 }
 
-async function callIdp(operation, body, idempotencyKey) {
-  const serialized = JSON.stringify({ ...body, idempotencyKey });
+async function callIdentity(path, body, idempotencyKey = '') {
+  const serialized = JSON.stringify(body);
   try {
     const response = await axios.post(
-      `${baseUrl()}/api/internal/v1/memberships/${operation}`,
+      `${baseUrl()}${path}`,
       serialized,
       { headers: signedHeaders(JSON.parse(serialized), idempotencyKey), timeout: Number(process.env.IDP_INTERNAL_API_TIMEOUT_MS || 15000) }
     );
     return response.data;
   } catch (error) {
-    const detail = error.response?.data?.error || error.message || 'IDP membership request failed';
+    const detail = error.response?.data?.error || error.message || 'Seemplify Identity did not answer';
     const wrapped = new Error(detail);
     wrapped.statusCode = error.response?.status || 502;
+    wrapped.code = error.response?.data?.code;
     wrapped.response = error.response?.data;
     throw wrapped;
   }
 }
+
+const callIdp = (operation, body, idempotencyKey) => callIdentity(
+  `/api/internal/v1/memberships/${operation}`, { ...body, idempotencyKey }, idempotencyKey
+);
 
 function transitionSubject(transition) {
   const candidate = transition.candidate;
@@ -71,7 +76,9 @@ async function performIdentityAction({ transition, organization, action, actorId
   const subject = transitionSubject(transition);
   if (action === 'provision' && !subject.email) throw new Error('An employee email is required before provisioning');
   if (action !== 'provision' && !subject.idpAccountId && !subject.email) throw new Error('An IDP account identifier or email is required');
-  const idempotencyKey = transition.identityAction?.idempotencyKey || `people-transition:${transition._id}:${action}:${transition.identityAction?.effectiveAt?.toISOString?.() || 'now'}`;
+  // One key per action and date: a retry repeats it, while cancelling or moving
+  // a planned departure is a new request.
+  const idempotencyKey = `people-transition:${transition._id}:${action}:${transition.identityAction?.effectiveAt?.toISOString?.() || 'now'}${emergency ? ':emergency' : ''}`;
   const occurredAt = new Date().toISOString();
   const payrollSync = action === 'provision'
     ? await buildApprovedPayrollSync(transition)
@@ -93,6 +100,8 @@ async function performIdentityAction({ transition, organization, action, actorId
     managerId: transition.employment?.managerId,
     departmentId: transition.employment?.departmentId,
     employeeId: transition.employment?.employeeId || transition.subject?.employeeId,
+    designation: transition.employment?.designation,
+    processType: transition.processType,
     appAccess: transition.employment?.appAccess,
     jurisdiction: transition.employment?.jurisdiction,
     startAt: transition.employment?.startAt,
@@ -132,4 +141,4 @@ async function performIdentityAction({ transition, organization, action, actorId
   }
 }
 
-module.exports = { buildIdentityProfileSync, callIdp, performIdentityAction, transitionSubject };
+module.exports = { buildIdentityProfileSync, callIdentity, callIdp, performIdentityAction, transitionSubject };

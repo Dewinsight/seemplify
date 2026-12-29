@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Coins, TrendingDown, AlertTriangle, ArrowRight } from 'lucide-react';
+import { Coins, TrendingDown, AlertTriangle, ArrowRight } from '@/components/SeemplifyIcons';
 import { getCreditStatus, CreditStatus } from '@/services/creditsService';
 import { useRouter } from 'next/navigation';
 import {

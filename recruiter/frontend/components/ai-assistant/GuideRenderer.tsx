@@ -4,7 +4,7 @@ import React from 'react'
 import Link from 'next/link'
 import { GuideCard } from './GuideCard'
 import { TutorialSteps } from './TutorialSteps'
-import { ArrowRight, Sparkles } from 'lucide-react'
+import { ArrowRight, Lightbulb } from '@/components/SeemplifyIcons'
 
 interface GuideResponse {
   type: string
@@ -68,9 +68,9 @@ export function GuideRenderer({ guide }: GuideRendererProps) {
       
       {/* Pro Tips Section */}
       {guide.tips && guide.tips.length > 0 && (
-        <div className="bg-gradient-to-r from-yellow-50 to-amber-50 dark:from-yellow-900/20 dark:to-amber-900/20 border-l-4 border-yellow-400 p-4 rounded-r-lg">
+        <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-400 p-4 rounded-lg">
           <div className="flex items-center gap-2 mb-3">
-            <Sparkles className="h-5 w-5 text-yellow-600 dark:text-yellow-400" />
+            <Lightbulb className="h-5 w-5 text-yellow-600 dark:text-yellow-400" />
             <h4 className="font-semibold text-gray-900 dark:text-gray-100">
               💡 Pro Tips:
             </h4>

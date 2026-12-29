@@ -15,16 +15,15 @@ import {
   ChevronRight,
   Clock3,
   Coins,
-  Loader2,
   Mail,
   Menu,
   RefreshCw,
   Search,
   ShieldAlert,
-  Sparkles,
   UserRound,
-  UsersRound
-} from 'lucide-react';
+  UsersRound,
+  Lightbulb,
+} from '@/components/SeemplifyIcons';
 import {
   Area,
   AreaChart,
@@ -68,6 +67,7 @@ import {
   TableRow
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { BusyMark } from '@/components/BusyMark';
 
 type RangeKey = '7d' | '30d' | '90d' | 'all';
 
@@ -524,7 +524,7 @@ export default function AdminAnalyticsPage() {
     { label: 'Interviews', value: number(analytics.totals.interviews), icon: Bot, tone: 'text-blue-300' },
     { label: 'Candidate sessions', value: number(analytics.totals.sessions), icon: UsersRound, tone: 'text-cyan-300' },
     { label: 'Completion rate', value: `${number(analytics.totals.completionRate, 1)}%`, icon: CheckCircle2, tone: 'text-emerald-300' },
-    { label: 'Average score', value: analytics.totals.averageScore == null ? 'N/A' : `${number(analytics.totals.averageScore, 1)}%`, icon: Sparkles, tone: 'text-amber-300' },
+    { label: 'Average score', value: analytics.totals.averageScore == null ? 'N/A' : `${number(analytics.totals.averageScore, 1)}%`, icon: Lightbulb, tone: 'text-amber-300' },
     { label: 'Credits charged', value: number(analytics.totals.creditsCharged, 1), icon: Coins, tone: 'text-violet-300' },
     { label: 'Organizations', value: number(analytics.totals.organizations), icon: Building2, tone: 'text-rose-300' }
   ] : [];
@@ -684,7 +684,7 @@ export default function AdminAnalyticsPage() {
             <section className="py-5" aria-label="AI interview totals">
               {loadingOverview && !analytics ? (
                 <div className="flex h-32 items-center justify-center text-gray-400">
-                  <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading analytics
+                  <BusyMark className="mr-2 h-5 w-5" /> Loading analytics
                 </div>
               ) : (
                 <div className="grid grid-cols-2 border-l border-t border-gray-800 sm:grid-cols-3 xl:grid-cols-6">
@@ -728,7 +728,7 @@ export default function AdminAnalyticsPage() {
                         { label: 'Overdue invites', value: analytics.monitoring.overdueInvites, icon: Mail },
                         { label: 'Stale sessions', value: analytics.monitoring.staleSessions, icon: Clock3 },
                         { label: 'Failures, 24h', value: analytics.monitoring.failuresLast24Hours, icon: AlertTriangle },
-                        { label: 'Scoring failures', value: analytics.monitoring.scoringFailures, icon: Sparkles },
+                        { label: 'Scoring failures', value: analytics.monitoring.scoringFailures, icon: Lightbulb },
                         { label: 'Due next 24h', value: analytics.monitoring.scheduledNext24Hours, icon: CalendarClock }
                       ].map((item) => {
                         const Icon = item.icon;
@@ -885,7 +885,7 @@ export default function AdminAnalyticsPage() {
                     {loadingList ? (
                       <TableRow className="border-gray-800">
                         <TableCell colSpan={9} className="h-32 text-center text-gray-400">
-                          <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" /> Loading interviews
+                          <BusyMark className="mx-auto mb-2 h-5 w-5" /> Loading interviews
                         </TableCell>
                       </TableRow>
                     ) : interviews.length ? interviews.map((interview) => (
@@ -965,7 +965,7 @@ export default function AdminAnalyticsPage() {
         <SheetContent side="right" className="w-full overflow-y-auto border-gray-700 bg-gray-950 p-0 text-gray-100 sm:max-w-4xl">
           {loadingDetail || !detail ? (
             <div className="flex h-full items-center justify-center text-gray-400">
-              <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading interview
+              <BusyMark className="mr-2 h-5 w-5" /> Loading interview
             </div>
           ) : (
             <>

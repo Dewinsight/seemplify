@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowRight, KeyRound } from 'lucide-react'
+import { ArrowRight, KeyRound } from '@/components/SeemplifyIcons'
 import { getIdpBaseUrl } from '@/utils/env'
 import {
   IdentityHandoff,

@@ -89,7 +89,7 @@ async function ensureCandidateAndAccount({ organization, member, actor }) {
       experience: '0-2',
       education: 'not-provided',
       source: 'Payroll People Transition',
-      status: 'Offered',
+      status: 'Hired',
       createdBy: actor._id,
     });
   }

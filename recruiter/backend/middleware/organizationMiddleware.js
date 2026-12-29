@@ -1,5 +1,6 @@
 const User = require('../models/User');
 const { recruiterOrganizationAuthorized } = require('../services/sharedAIUserSecurity');
+const { recruitingRefusal } = require('../services/recruitingAccess');
 const { updateAIRequestContext } = require('../services/aiRuntime/requestContext');
 
 function requestedOrganizationId(req) {
@@ -65,6 +66,13 @@ async function setRequestOrganization(req, user, organizationId, { persist = fal
   return localOrganizationId;
 }
 
+// Every signed-in Recruiter route comes through here with its organization
+// settled, so this is where the permission for that part of the app is checked.
+async function enterRecruiter(req, res, next, user) {
+  const refused = await recruitingRefusal(req, user, req.user.currentOrganization);
+  return refused ? res.status(refused.status).json(refused.body) : next();
+}
+
 // Ensure user has a current organization.
 exports.requireOrganization = async (req, res, next) => {
   try {
@@ -84,7 +92,7 @@ exports.requireOrganization = async (req, res, next) => {
       }
 
       console.log('Organization middleware - using requested organization:', requestedOrg);
-      return next();
+      return await enterRecruiter(req, res, next, user);
     }
 
     if (!user.currentOrganization) {
@@ -95,7 +103,7 @@ exports.requireOrganization = async (req, res, next) => {
         console.log('User has organization memberships but no currentOrganization set, fixing...');
         await setRequestOrganization(req, user, memberships[0].organization, { persist: true });
         console.log('Set currentOrganization to:', user.currentOrganization);
-        return next();
+        return await enterRecruiter(req, res, next, user);
       }
 
       return res.status(400).json({
@@ -115,7 +123,7 @@ exports.requireOrganization = async (req, res, next) => {
     }
 
     console.log('Organization middleware - user has organization:', currentOrg);
-    return next();
+    return await enterRecruiter(req, res, next, user);
   } catch (error) {
     console.error('Organization middleware error:', error);
     return res.status(500).json({ msg: 'Server error', error: error.message });
@@ -181,12 +189,12 @@ exports.enforceOrganizationIsolation = (req, res, next) => {
 const ROLE_PERMISSIONS = {
   owner: ['all'],
   admin: ['all'],
-  hr_manager: ['manage_users', 'manage_settings', 'view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
-  recruiter: ['view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
-  interviewer: ['view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
-  employee: ['view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
-  member: ['view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
-  staff: ['view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics']
+  hr_manager: ['manage_people_transitions', 'request_employee_changes', 'request_hire', 'view_hiring_requests', 'review_hiring_requests', 'manage_hiring_form', 'manage_users', 'manage_settings', 'view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
+  recruiter: ['view_hiring_requests', 'view_jobs', 'manage_jobs', 'view_candidates', 'manage_candidates', 'manage_interviews', 'submit_interview_feedback', 'view_analytics'],
+  interviewer: ['submit_interview_feedback'],
+  employee: [],
+  member: [],
+  staff: []
 };
 
 exports.hasPermission = (role, permission) => {

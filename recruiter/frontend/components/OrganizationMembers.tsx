@@ -3,8 +3,6 @@
 import React, { useState, useEffect } from 'react';
 import { useOrganization } from '@/context/OrganizationContext';
 import organizationService from '@/services/organizationService';
-import { getAllJobs } from '@/services/jobService';
-import { getAllCandidates } from '@/services/candidateService';
 import { RemoveMemberDialog } from './remove-member-dialog';
 import { ChangeRoleDialog } from './change-role-dialog';
 import { TransferOwnershipDialog } from './transfer-ownership-dialog';
@@ -41,25 +39,25 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { toast } from 'sonner';
 import { getIdpBaseUrl } from '@/utils/env';
-import { 
-  Users, 
-  UserPlus, 
-  Mail, 
-  MoreVertical, 
-  Crown, 
-  Shield, 
-  UserCheck, 
-  User, 
+import {
+  Users,
+  UserPlus,
+  Mail,
+  MoreVertical,
+  Crown,
+  Shield,
+  UserCheck,
+  User,
   Eye,
   Copy,
   Trash2,
   AlertCircle,
   CheckCircle2,
-  Loader2,
   RefreshCw,
   UserCog,
-  UserMinus
-} from 'lucide-react';
+  UserMinus,
+} from '@/components/SeemplifyIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 interface OrganizationMembersProps {
   className?: string;
@@ -85,10 +83,6 @@ const OrganizationMembers: React.FC<OrganizationMembersProps> = ({ className = "
   const [members, setMembers] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [formKey, setFormKey] = useState(Date.now());
-  const [organizationUsage, setOrganizationUsage] = useState({
-    jobCount: 0,
-    candidateCount: 0
-  });
   const [memberSource, setMemberSource] = useState<'idp'>('idp');
   const [idpManagementUrl, setIdpManagementUrl] = useState<string | null>(null);
   
@@ -100,31 +94,6 @@ const OrganizationMembers: React.FC<OrganizationMembersProps> = ({ className = "
   const [showErrorModal, setShowErrorModal] = useState(false);
   const [errorModalMessage, setErrorModalMessage] = useState('');
   const [errorModalDetails, setErrorModalDetails] = useState<{limit?: number, current?: number}>({});
-
-  // Load organization usage data
-  const loadOrganizationUsage = async () => {
-    if (!currentOrganization) return;
-    
-    try {
-      // Fetch all jobs and candidates for the organization
-      const [jobs, candidates] = await Promise.all([
-        getAllJobs({}), // Get all jobs
-        getAllCandidates(1000) // Get candidates with high limit
-      ]);
-      
-      setOrganizationUsage({
-        jobCount: jobs.length,
-        candidateCount: candidates.length
-      });
-    } catch (error) {
-      console.error('Failed to load organization usage:', error);
-      // Just use 0 as fallback
-      setOrganizationUsage({
-        jobCount: 0,
-        candidateCount: 0
-      });
-    }
-  };
 
   // Load organization members
   useEffect(() => {
@@ -190,7 +159,6 @@ const OrganizationMembers: React.FC<OrganizationMembersProps> = ({ className = "
     };
     
     loadMembers();
-    loadOrganizationUsage();
   }, [currentOrganization]);
 
   // Reset form and errors when modal opens
@@ -388,9 +356,6 @@ const OrganizationMembers: React.FC<OrganizationMembersProps> = ({ className = "
       } catch (error) {
         console.error('Failed to reload members after invite:', error);
       }
-      
-      // Reload usage data
-      await loadOrganizationUsage();
       
       // Call the success callback to keep us on the team tab
       onInviteSuccess?.();
@@ -732,7 +697,7 @@ const OrganizationMembers: React.FC<OrganizationMembersProps> = ({ className = "
                   >
                     {isInviting ? (
                       <div className="flex items-center space-x-2">
-                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <BusyMark className="w-4 h-4" />
                         <span>Sending...</span>
                       </div>
                     ) : (
@@ -863,7 +828,7 @@ const OrganizationMembers: React.FC<OrganizationMembersProps> = ({ className = "
                             src={member.user?.profile?.avatar} 
                             alt={`${member.user?.profile?.firstName || ''} ${member.user?.profile?.lastName || ''}`}
                           />
-                          <AvatarFallback className="text-sm font-medium bg-gradient-to-br from-blue-500 to-purple-600 text-white">
+                          <AvatarFallback className="text-sm font-medium bg-blue-600 text-white">
                             {(member.user?.profile?.firstName?.charAt(0)?.toUpperCase()) || 
                              (member.user?.email?.charAt(0)?.toUpperCase()) || 'U'}
                             {(member.user?.profile?.lastName?.charAt(0)?.toUpperCase()) || ''}
@@ -952,9 +917,6 @@ const OrganizationMembers: React.FC<OrganizationMembersProps> = ({ className = "
                 // Refresh organization context as fallback
                 await loadOrganizations();
               }
-              
-              // Reload usage data
-              await loadOrganizationUsage();
             } catch (error: any) {
               console.error('Error removing member:', error);
               toast.error(error.message || 'Failed to remove member');
@@ -1048,7 +1010,7 @@ const OrganizationMembers: React.FC<OrganizationMembersProps> = ({ className = "
           <div className="flex items-center gap-4 py-4 border-b">
             <Avatar className="w-16 h-16">
                 <AvatarImage src={selectedMemberForActions?.user?.profile?.avatar} />
-              <AvatarFallback className="bg-gradient-to-br from-blue-500 to-purple-600 text-white text-lg">
+              <AvatarFallback className="bg-blue-600 text-white text-lg">
                   {selectedMemberForActions?.user?.profile?.firstName?.charAt(0) || 
                    selectedMemberForActions?.user?.email?.charAt(0) || 'U'}
                 </AvatarFallback>
@@ -1248,8 +1210,6 @@ const OrganizationMembers: React.FC<OrganizationMembersProps> = ({ className = "
                 } catch (error) {
                   console.error('Failed to reload members:', error);
                 }
-                // Reload usage data
-                await loadOrganizationUsage();
               }}
               className="flex items-center gap-2"
             >
@@ -1306,7 +1266,7 @@ const OrganizationMembers: React.FC<OrganizationMembersProps> = ({ className = "
                 currentOrganization.subscription?.plan === 'free' ? 'bg-gray-500' :
                 currentOrganization.subscription?.plan === 'basic' ? 'bg-blue-500' :
                 currentOrganization.subscription?.plan === 'pro' ? 'bg-purple-500' :
-                'bg-gradient-to-r from-yellow-500 to-orange-500'
+                'bg-yellow-500'
               } text-white`}>
                 {currentOrganization.subscription?.planName || currentOrganization.subscription?.plan || 'Free'}
               </Badge>

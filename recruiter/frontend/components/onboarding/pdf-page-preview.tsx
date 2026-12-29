@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { FileWarning, Loader2 } from "lucide-react";
+import { FileWarning } from "@/components/SeemplifyIcons";
+import { BusyMark } from "@/components/BusyMark";
 
 interface RenderedPage {
   dataUrl: string;
@@ -103,7 +104,7 @@ export function PdfPagePreview({ blob, pageNumber, title, onPageCount, onPageRen
   if (loading) {
     return (
       <div className="flex h-full items-center justify-center gap-3 text-sm text-slate-500">
-        <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
+        <BusyMark className="h-5 w-5 text-blue-600" />
         Rendering document preview...
       </div>
     );

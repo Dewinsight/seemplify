@@ -40,7 +40,7 @@ export default function SpotlightCard({
       ref={ref}
       onMouseMove={onMouseMove}
       className={cn(
-        'group relative overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] shadow-lg backdrop-blur-xl transition-colors duration-300 hover:border-white/25',
+        'group relative overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] shadow-lg transition-colors duration-300 hover:border-white/25',
         className,
       )}
       initial="idle"

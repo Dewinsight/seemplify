@@ -11,7 +11,6 @@ import {
   Clock3,
   Eye,
   FileText,
-  Loader2,
   PauseCircle,
   Plus,
   RefreshCw,
@@ -20,7 +19,7 @@ import {
   Users,
   WifiOff,
   X,
-} from "lucide-react"
+} from "@/components/SeemplifyIcons"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
@@ -47,6 +46,7 @@ import {
 } from "@/utils/cvUploadProgress"
 import { getCVIngestionJobs } from "@/services/cvIngestionService"
 import type { CVIngestionJob } from "@/services/candidateService"
+import { BusyMark } from "@/components/BusyMark"
 
 type UploadMode = "history" | "select" | "uploading"
 
@@ -520,7 +520,7 @@ export default function BulkUploadPage() {
   if (!historyReady || loadedStorageKey !== storageKey || organizationLoading || userState.isLoading || !storageKey) {
     return (
       <div className="mx-auto flex min-h-[360px] max-w-6xl items-center justify-center px-5">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        <BusyMark className="h-5 w-5 text-muted-foreground" />
         <span className="ml-2 text-sm text-muted-foreground">Loading upload history…</span>
       </div>
     )
@@ -563,7 +563,7 @@ export default function BulkUploadPage() {
               onClick={() => fileInputRef.current?.click()}
               disabled={mode === "uploading"}
             >
-              {mode === "uploading" ? <Loader2 className="mb-3 h-7 w-7 animate-spin text-muted-foreground" />
+              {mode === "uploading" ? <BusyMark className="mb-3 h-7 w-7 text-muted-foreground" />
                 : <Upload className="mb-3 h-7 w-7 text-muted-foreground" />}
               <span className="font-medium">{mode === "uploading" ? "Securing files for background processing…" : "Choose files or drop them here"}</span>
               <span className="mt-1 text-sm text-muted-foreground">Analysis begins after every file is durably accepted.</span>
@@ -617,7 +617,7 @@ export default function BulkUploadPage() {
             <div className="flex justify-end gap-2">
               {uploads.length > 0 ? <Button variant="ghost" onClick={() => setMode("history")} disabled={mode === "uploading"}>Cancel</Button> : null}
               <Button onClick={() => void startUpload()} disabled={selectedFiles.length === 0 || mode === "uploading"}>
-                {mode === "uploading" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
+                {mode === "uploading" ? <BusyMark className="mr-2 h-4 w-4" /> : <Upload className="mr-2 h-4 w-4" />}
                 {mode === "uploading" ? "Securing files" : `Upload ${selectedFiles.length || ""} CV${selectedFiles.length === 1 ? "" : "s"}`}
               </Button>
             </div>
@@ -667,7 +667,7 @@ export default function BulkUploadPage() {
           <main className="min-w-0 space-y-4">
             {!activeStatus ? (
               <div className="flex min-h-52 items-center justify-center border text-sm text-muted-foreground">
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />Restoring batch status…
+                <BusyMark className="mr-2 h-4 w-4" />Restoring batch status…
               </div>
             ) : (
               <>
@@ -681,7 +681,7 @@ export default function BulkUploadPage() {
                             ? <PauseCircle className="h-5 w-5 text-muted-foreground" />
                             : isParked ? <PauseCircle className="h-5 w-5 text-amber-600" />
                             : activeStatus.state === "completed" ? <AlertCircle className="h-5 w-5 text-red-600" />
-                              : <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />}
+                              : <BusyMark className="h-5 w-5 text-muted-foreground" />}
                         <h2 className="font-semibold">
                           {activeStatus.state === "completed"
                             ? activeStatus.failed > 0
@@ -736,7 +736,7 @@ export default function BulkUploadPage() {
                     {activeStatus.waitingReason ? <p className="mt-1 text-amber-800 dark:text-amber-200">{activeStatus.waitingReason}</p> : null}
                     <div className="mt-3 flex flex-wrap gap-2">
                       <Button size="sm" onClick={() => void retryBatch()} disabled={Boolean(retrying)}>
-                        {retrying ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RotateCcw className="mr-2 h-4 w-4" />}
+                        {retrying ? <BusyMark className="mr-2 h-4 w-4" /> : <RotateCcw className="mr-2 h-4 w-4" />}
                         Verify connection and retry
                       </Button>
                       <Button size="sm" variant="outline" onClick={() => router.push("/settings/ai-account")}>ChatGPT settings</Button>
@@ -752,7 +752,7 @@ export default function BulkUploadPage() {
                     </div>
                     {activeStatus.state === "completed" && activeStatus.failed > 0 ? (
                       <Button variant="outline" size="sm" onClick={() => void retryBatch()} disabled={Boolean(retrying)}>
-                        {retrying === activeStatus.batchId ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="mr-2 h-3.5 w-3.5" />}
+                        {retrying === activeStatus.batchId ? <BusyMark className="mr-2 h-3.5 w-3.5" /> : <RotateCcw className="mr-2 h-3.5 w-3.5" />}
                         Retry all failed
                       </Button>
                     ) : null}
@@ -791,7 +791,7 @@ export default function BulkUploadPage() {
                             {row.state === "failed" && row.canRetry ? (
                               <Button variant="outline" size="sm" onClick={() => void retryFile(row)} disabled={Boolean(retrying)}>
                                 {retrying === (row.jobId || activeStatus.batchId)
-                                  ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                                  ? <BusyMark className="mr-2 h-3.5 w-3.5" />
                                   : <RotateCcw className="mr-2 h-3.5 w-3.5" />}
                                 Retry
                               </Button>

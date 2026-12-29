@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useEffect, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { ArrowLeft, ArrowRight, CheckCircle2, Download, FileSignature } from "lucide-react"
+import { ArrowLeft, ArrowRight, CheckCircle2, Download, FileSignature } from "@/components/SeemplifyIcons"
 import { toast } from "sonner"
 import { CandidateShell, StatusPill } from "@/components/candidate-ui"
 import { TransitionFlowNav, TransitionFlowTopNav } from "@/components/transition-flow-nav"

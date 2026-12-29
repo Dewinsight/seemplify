@@ -7,9 +7,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Loader2, Plus, Minus, RefreshCw } from 'lucide-react';
+import { Plus, Minus, RefreshCw } from '@/components/SeemplifyIcons';
 import { useToast } from "@/components/ui/use-toast";
 import { apiRequest } from "@/services/apiConfig";
+import { BusyMark } from '@/components/BusyMark';
 
 interface CreditTransaction {
   action: string;
@@ -314,7 +315,7 @@ export default function OrganizationCreditsModal({
               className="bg-gray-700 hover:bg-gray-600 text-gray-300 border-gray-600"
             >
               {transactionsLoading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <BusyMark className="h-4 w-4" />
               ) : (
                 <RefreshCw className="h-4 w-4" />
               )}
@@ -325,7 +326,7 @@ export default function OrganizationCreditsModal({
         <div className="mt-4">
           {loading && !creditInfo ? (
             <div className="flex justify-center py-8">
-              <Loader2 className="h-8 w-8 animate-spin text-blue-500" />
+              <BusyMark className="h-8 w-8 text-blue-500" />
             </div>
           ) : (
             <>
@@ -470,7 +471,7 @@ export default function OrganizationCreditsModal({
                       }
                     >
                       {loading ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        <BusyMark className="mr-2 h-4 w-4" />
                       ) : adjustmentType === 'add' ? (
                         <Plus className="mr-2 h-4 w-4" />
                       ) : (
@@ -487,7 +488,7 @@ export default function OrganizationCreditsModal({
                 <div className="bg-gray-900 border border-gray-700 rounded-lg p-4 overflow-x-auto">
                   {transactionsLoading ? (
                     <div className="flex justify-center py-4">
-                      <Loader2 className="h-6 w-6 animate-spin text-blue-500" />
+                      <BusyMark className="h-6 w-6 text-blue-500" />
                     </div>
                   ) : transactions.length > 0 ? (
                     <table className="w-full text-left">

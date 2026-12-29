@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Check, Copy, ExternalLink, Loader2, RefreshCw, Unplug } from "lucide-react"
+import { Check, Copy, ExternalLink, RefreshCw, Unplug } from "@/components/SeemplifyIcons"
 import { OpenAILogo } from "@/components/ui/openai-logo"
 import { ChatGptPlanLimits } from "@/components/ui/chatgpt-plan-limits"
 import { AiActivityPreferences } from "@/components/settings/AiActivityPreferences"
@@ -25,6 +25,7 @@ import {
   type AiRuntimeAccount,
   type AiRuntimePolicy
 } from "@/services/aiAccountService"
+import { BusyMark } from "@/components/BusyMark"
 
 const POLL_INTERVAL_MS = 2000
 const POLL_TIMEOUT_MS = 120000
@@ -371,7 +372,7 @@ export default function AiAccountPage() {
         <CardContent className="space-y-4">
           {loading ? (
             <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-              <Loader2 className="h-4 w-4 animate-spin" />Checking your connection…
+              <BusyMark className="h-4 w-4" />Checking your connection…
             </p>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
@@ -383,7 +384,7 @@ export default function AiAccountPage() {
                   data-testid="ai-account-connect"
                 >
                   {working === "connect"
-                    ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ? <BusyMark className="mr-2 h-4 w-4" />
                     : <OpenAILogo className="mr-2 h-4 w-4" />}
                   {cooling ? `Try again in ${countdown}` : "Sign in with OpenAI"}
                 </Button>
@@ -399,7 +400,7 @@ export default function AiAccountPage() {
                   data-testid="ai-account-reset"
                 >
                   {working === "reset"
-                    ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ? <BusyMark className="mr-2 h-4 w-4" />
                     : <RefreshCw className="mr-2 h-4 w-4" />}
                   Reset sign-in
                 </Button>
@@ -411,7 +412,7 @@ export default function AiAccountPage() {
                   disabled={Boolean(working)}
                   data-testid="ai-account-disconnect"
                 >
-                  {working === "disconnect" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Unplug className="mr-2 h-4 w-4" />}
+                  {working === "disconnect" ? <BusyMark className="mr-2 h-4 w-4" /> : <Unplug className="mr-2 h-4 w-4" />}
                   Disconnect
                 </Button>
               )}
@@ -495,7 +496,7 @@ export default function AiAccountPage() {
               onClick={() => void disconnect()}
               disabled={working === "disconnect"}
             >
-              {working === "disconnect" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {working === "disconnect" && <BusyMark className="mr-2 h-4 w-4" />}
               Disconnect everywhere
             </Button>
           </DialogFooter>
@@ -544,7 +545,7 @@ export default function AiAccountPage() {
                 </Button>
               </div>
               <p className="mt-3 flex items-center justify-center gap-2 text-xs text-muted-foreground" role="status">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />Waiting for you to finish on OpenAI…
+                <BusyMark className="h-3.5 w-3.5" />Waiting for you to finish on OpenAI…
               </p>
             </div>
           </div>

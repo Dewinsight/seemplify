@@ -7,13 +7,14 @@ import { Button } from './button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './tabs';
 import { ScrollArea } from './scroll-area';
 import { Separator } from './separator';
-import { FileText, Download, Users, Clock, Search, MessageSquare, Hash, Calendar, Copy, CheckCircle, UserCheck, ToggleLeft, ToggleRight, AlertTriangle } from 'lucide-react';
+import { FileText, Download, Users, Clock, Search, MessageSquare, Hash, Calendar, Copy, CheckCircle, UserCheck, ToggleLeft, ToggleRight, AlertTriangle } from '@/components/SeemplifyIcons';
 import { Input } from './input';
 import { Switch } from './switch';
 import { Label } from './label';
 import { toast } from 'sonner';
 import { InterviewSummary } from './interview-summary';
 import { interviewService } from '@/services/interviewService';
+import { BusyMark } from '@/components/BusyMark';
 
 interface TranscriptViewerProps {
   transcript: {
@@ -354,7 +355,7 @@ export function TranscriptViewer({
     <div className="space-y-6">
       {/* Multi-Candidate Interview Controls */}
       {isMultiCandidate && (
-        <Card className="bg-gradient-to-r from-purple-50 to-pink-50 border-purple-200 mb-4">
+        <Card className="bg-purple-50 border-purple-200 mb-4">
           <CardHeader>
             <div className="flex items-center justify-between">
               <div>
@@ -418,7 +419,7 @@ export function TranscriptViewer({
                   >
                     {loadingAnalysis ? (
                       <>
-                        <Clock className="h-4 w-4 mr-1 animate-spin" />
+                        <BusyMark className="h-4 w-4 mr-1" />
                         Analyzing...
                       </>
                     ) : (
@@ -436,7 +437,7 @@ export function TranscriptViewer({
       )}
 
       {/* Status Header */}
-      <Card className="bg-gradient-to-r from-blue-50 to-indigo-50 border-blue-200">
+      <Card className="bg-blue-50 border-blue-200">
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
@@ -739,7 +740,7 @@ export function TranscriptViewer({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {transcript.participants && transcript.participants.length > 0 ? (
                   transcript.participants.map((participant, index) => (
-                    <Card key={index} className="border-l-4 border-l-blue-500">
+                    <Card key={index}>
                       <CardContent className="pt-6">
                         <div className="space-y-3">
                           <div>
@@ -766,7 +767,7 @@ export function TranscriptViewer({
                   ))
                 ) : speakers.length > 0 ? (
                   speakers.map((speaker, index) => (
-                    <Card key={index} className="border-l-4 border-l-blue-500">
+                    <Card key={index}>
                       <CardContent className="pt-6">
                         <div className="space-y-3">
                           <div>
@@ -821,7 +822,7 @@ export function TranscriptViewer({
                     >
                       {loadingAnalysis ? (
                         <>
-                          <Clock className="h-4 w-4 mr-2 animate-spin" />
+                          <BusyMark className="h-4 w-4 mr-2" />
                           Generating Analysis...
                         </>
                       ) : (
@@ -836,7 +837,7 @@ export function TranscriptViewer({
 
                 {loadingAnalysis && (
                   <div className="text-center py-8">
-                    <Clock className="h-8 w-8 text-purple-600 mx-auto mb-4 animate-spin" />
+                    <BusyMark className="h-8 w-8 text-purple-600 mx-auto mb-4" />
                     <h3 className="text-lg font-medium text-gray-900 mb-2">
                       Analyzing Interview Session...
                     </h3>
@@ -850,7 +851,7 @@ export function TranscriptViewer({
                   <div className="space-y-6">
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                       {multiCandidateAnalysis.interviews?.map((interview: any) => (
-                        <Card key={interview.interviewId} className="border-l-4 border-l-purple-500">
+                        <Card key={interview.interviewId}>
                           <CardHeader className="pb-3">
                             <CardTitle className="text-base flex items-center gap-2">
                               <UserCheck className="h-4 w-4" />
@@ -887,7 +888,7 @@ export function TranscriptViewer({
                     </div>
 
                     {multiCandidateAnalysis.hasComparativeAnalysis && (
-                      <Card className="bg-gradient-to-r from-purple-50 to-pink-50 border-purple-200">
+                      <Card className="bg-purple-50 border-purple-200">
                         <CardHeader>
                           <CardTitle className="text-lg text-purple-900">
                             🏆 Session Summary

@@ -1,4 +1,6 @@
 const express = require('express');
+const onboardingFormFiles = require('../services/onboardingFormFiles');
+
 const router = express.Router();
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
@@ -686,60 +688,69 @@ router.post('/forms/:id/submit', candidateAuthMiddleware, async (req, res) => {
   }
 });
 
+const openForm = async (req) => {
+  const submission = await findCandidateFormSubmission(req, req.params.id);
+  if (!submission) throw Object.assign(new Error('Onboarding form not found'), { statusCode: 404 });
+  return submission;
+};
+const editableForm = async (req) => {
+  const submission = await openForm(req);
+  if (['approved', 'under_review'].includes(submission.status)) {
+    throw Object.assign(new Error('This form was already sent to HR, so it cannot be changed.'), { statusCode: 409 });
+  }
+  return submission;
+};
+const formFileError = (res, error) => {
+  if (!error.statusCode) console.error('Onboarding form file failed:', error);
+  return res.status(error.statusCode || 500).json({ msg: error.statusCode ? error.message : 'The file could not be handled. Please try again.' });
+};
+const logFormFile = (req, submission, action, metadata) => logOnboardingEvent({
+  req,
+  organization: submission.organization,
+  onboarding: submission.onboarding,
+  candidate: submission.candidate,
+  actorType: 'candidate',
+  actorCandidateAccount: req.candidateAccount._id,
+  actorEmail: req.candidateAccount.email,
+  action,
+  metadata: { formSubmission: submission._id, ...metadata }
+});
+
 router.post('/forms/:id/files', candidateAuthMiddleware, upload.single('file'), async (req, res) => {
   try {
-    const submission = await findCandidateFormSubmission(req, req.params.id);
-    if (!submission) return res.status(404).json({ msg: 'Onboarding form not found' });
+    const submission = await editableForm(req);
     if (!req.file) return res.status(400).json({ msg: 'A file is required' });
-
     const fieldKey = req.body.fieldKey || req.body.key;
     const field = (submission.templateSnapshot?.fields || []).find((item) => item.key === fieldKey || item.id === fieldKey);
-    if (!field) return res.status(400).json({ msg: 'A valid form field key is required' });
-    if (field.type === 'image' && !String(req.file.mimetype || '').startsWith('image/')) {
-      return res.status(400).json({ msg: 'This field requires an image upload' });
-    }
-    if (field.sensitive) {
-      return res.status(400).json({ msg: 'Sensitive file uploads require private storage before they can be accepted' });
-    }
-
-    const file = await onboardingStorageService.uploadBuffer(req.file.buffer, {
-      folder: 'onboarding/forms',
-      fileName: `${field.key}-${Date.now()}-${req.file.originalname}`,
-      mimeType: req.file.mimetype,
-      resourceType: field.type === 'image' ? 'image' : 'raw'
-    });
-
-    const existing = submission.values.find((value) => value.key === field.key);
-    if (existing) {
-      existing.files = [...(existing.files || []), file];
-      existing.valuePreview = field.type === 'image' ? `${existing.files.length} image(s)` : `${existing.files.length} file(s)`;
-      existing.updatedAt = new Date();
-    }
-    await submission.save();
-
-    await logOnboardingEvent({
-      req,
-      organization: submission.organization,
-      onboarding: submission.onboarding,
-      candidate: submission.candidate,
-      actorType: 'candidate',
-      actorCandidateAccount: req.candidateAccount._id,
-      actorEmail: req.candidateAccount.email,
-      action: 'form_file_uploaded',
-      metadata: {
-        formSubmission: submission._id,
-        fieldKey: field.key,
-        fileName: req.file.originalname
-      }
-    });
-
-    res.status(201).json({
+    if (!field || !['file', 'image'].includes(field.type)) return res.status(400).json({ msg: 'A valid form field key is required' });
+    const file = await onboardingFormFiles.addFile({ submission, field, file: req.file });
+    await logFormFile(req, submission, 'form_file_uploaded', { fieldKey: field.key, fileName: file.originalName });
+    return res.status(201).json({
       data: file,
       form: serializeSubmission(submission),
       transition: await serializeCandidateTransitionForAccount(req, submission.onboarding)
     });
   } catch (error) {
-    res.status(500).json({ msg: 'Failed to upload onboarding form file', error: error.message });
+    return formFileError(res, error);
+  }
+});
+
+router.get('/forms/:id/files/:fieldKey/:index', candidateAuthMiddleware, async (req, res) => {
+  try {
+    await onboardingFormFiles.sendFile({ submission: await openForm(req), fieldKey: req.params.fieldKey, index: Number(req.params.index), res });
+  } catch (error) {
+    formFileError(res, error);
+  }
+});
+
+router.delete('/forms/:id/files/:fieldKey/:index', candidateAuthMiddleware, async (req, res) => {
+  try {
+    const submission = await editableForm(req);
+    await onboardingFormFiles.removeFile({ submission, fieldKey: req.params.fieldKey, index: Number(req.params.index) });
+    await logFormFile(req, submission, 'form_file_removed', { fieldKey: req.params.fieldKey });
+    res.json({ form: serializeSubmission(submission), transition: await serializeCandidateTransitionForAccount(req, submission.onboarding) });
+  } catch (error) {
+    formFileError(res, error);
   }
 });
 

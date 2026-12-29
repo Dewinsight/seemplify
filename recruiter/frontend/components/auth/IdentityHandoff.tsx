@@ -38,7 +38,7 @@ export function IdentityHandoff({
             {isGovernment ? (
               <img className={styles.governmentLogo} src="/logoakwa.png" alt="Government of Akwa Ibom State" />
             ) : (
-              <img className={styles.wordmark} src="https://seemplifyai.com/images/seemplifylogo.png" alt="Seemplify" />
+              <img className={styles.wordmark} src="/seemplify-wordmark.svg" alt="Seemplify" />
             )}
             <span className={styles.productName}>Recruiter</span>
           </a>

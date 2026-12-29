@@ -3,7 +3,7 @@
 import React from 'react';
 import { ActivityFeed } from '@/components/activity-feed';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { MessageSquare, TrendingUp, Calendar, Briefcase } from 'lucide-react';
+import { MessageSquare, TrendingUp, Calendar, Briefcase } from '@/components/SeemplifyIcons';
 import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 
 interface ActivityTabProps {

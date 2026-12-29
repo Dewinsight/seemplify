@@ -5,6 +5,9 @@ import { cn } from "@/lib/utils";
 
 const statusClass: Record<string, string> = {
   draft: "border-slate-200 bg-slate-50 text-slate-700",
+  awaiting_approval: "border-suite-warning/40 bg-suite-warning-soft text-suite-warning",
+  ready_to_provision: "border-suite-warning/40 bg-suite-warning-soft text-suite-warning",
+  provisioned: "border-suite-positive/40 bg-suite-positive-soft text-suite-positive",
   pending: "border-amber-200 bg-amber-50 text-amber-700",
   in_progress: "border-blue-200 bg-blue-50 text-blue-700",
   not_started: "border-slate-200 bg-slate-50 text-slate-700",
@@ -26,11 +29,23 @@ const statusClass: Record<string, string> = {
   archived: "border-zinc-200 bg-zinc-50 text-zinc-700",
 };
 
+// Where the stored word would puzzle a reader.
+const statusLabel: Record<string, string> = {
+  ready_to_provision: "Ready to activate",
+  provisioned: "Employee",
+  blocked: "Waiting for an earlier step",
+};
+
+function labelFor(value: string) {
+  const words = value.replace(/_/g, " ");
+  return statusLabel[value] || words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export function OnboardingStatusBadge({ status, className }: { status?: string; className?: string }) {
   const value = status || "draft";
   return (
-    <Badge variant="outline" className={cn("capitalize", statusClass[value] || statusClass.draft, className)}>
-      {value.replace(/_/g, " ")}
+    <Badge variant="outline" className={cn(statusClass[value] || statusClass.draft, className)}>
+      {labelFor(value)}
     </Badge>
   );
 }

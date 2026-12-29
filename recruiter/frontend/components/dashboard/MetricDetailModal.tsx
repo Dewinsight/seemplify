@@ -26,7 +26,7 @@ import {
   Tooltip,
   Legend
 } from 'recharts';
-import { Download, TrendingUp, Calendar, Filter } from 'lucide-react';
+import { Download, TrendingUp, Calendar, Filter } from '@/components/SeemplifyIcons';
 import { useDashboardState } from '@/app/dashboard/hooks/useDashboardState';
 
 interface MetricDetailModalProps {

@@ -121,4 +121,32 @@ async function applyIdentityClaimsChanged(data = {}, dependencies = {}) {
   return { applied: true, revoked: true, userId: id(user) };
 }
 
-module.exports = { applyMemberAppAccessChanged, applyMemberRemoved, applyIdentityClaimsChanged };
+const RECRUITER_APP_IDS = new Set(['smarthr', 'identity', 'payroll-management']);
+
+/**
+ * Roles or permissions changed in Identity. Recruiter keeps a copy from the
+ * last sign-in, so the people affected sign in again and get the new one.
+ */
+async function applyAccessControlUpdated(data = {}, dependencies = {}) {
+  if (Array.isArray(data.appIds) && !data.appIds.some((appId) => RECRUITER_APP_IDS.has(String(appId)))) {
+    return { applied: false, reason: 'no_recruiter_permission_changed' };
+  }
+  const subject = String(data.subject || '').trim();
+  if (data.scope === 'member' && subject) return applyIdentityClaimsChanged({ subject }, dependencies);
+  const findOrganization = dependencies.findOrganization || ((value) => (
+    Organization.findOne({ idpOrganizationId: value }).select('_id').lean()
+  ));
+  const findMembers = dependencies.findMembers || ((organizationId) => (
+    User.find({ organizationMemberships: { $elemMatch: { organization: organizationId, isActive: true } } }).select('_id').lean()
+  ));
+  const revokeSessions = dependencies.revokeSessions || ((userId, reason) => (
+    sessionService.revokeSessionsForUser(userId, reason)
+  ));
+  const organization = await findOrganization(id(data.organizationId));
+  if (!organization) return { applied: false, reason: 'local_organization_unresolved' };
+  const members = await findMembers(organization._id);
+  for (const member of members) await revokeSessions(member._id, 'idp_access_control_updated');
+  return { applied: true, revoked: members.length, organizationId: id(organization) };
+}
+
+module.exports = { applyAccessControlUpdated, applyMemberAppAccessChanged, applyMemberRemoved, applyIdentityClaimsChanged };

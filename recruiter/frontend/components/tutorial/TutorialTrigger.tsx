@@ -1,7 +1,7 @@
 "use client"
 
 import React from "react"
-import { HelpCircle, PlayCircle, RefreshCw } from "lucide-react"
+import { HelpCircle, PlayCircle, RefreshCw } from "@/components/SeemplifyIcons"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"

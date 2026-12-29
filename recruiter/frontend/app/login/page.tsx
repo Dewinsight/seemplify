@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowRight, ShieldCheck } from 'lucide-react'
+import { ArrowRight, ShieldCheck } from '@/components/SeemplifyIcons'
 import { useAuth } from '@/context/AuthContext'
 import { getApiBaseUrl, getIdpBaseUrl } from '@/utils/env'
 import { markCentralSessionEstablished } from '@/utils/centralSession'

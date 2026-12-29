@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { FormEvent, useState } from "react"
 import { useParams } from "next/navigation"
-import { ArrowRight, CheckCircle2, Lock } from "lucide-react"
+import { ArrowRight, CheckCircle2, Lock } from "@/components/SeemplifyIcons"
 import { AuthShell } from "@/components/candidate-ui"
 import { resetCandidatePassword } from "@/lib/api"
 import { useCandidateBrand } from "@/lib/use-candidate-brand"

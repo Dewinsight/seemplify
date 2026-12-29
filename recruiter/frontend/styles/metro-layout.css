@@ -54,24 +54,6 @@
   gap: 16px;
 }
 
-.recruiter-action-icon {
-  display: inline-flex;
-  width: 40px;
-  height: 40px;
-  flex: 0 0 40px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid color-mix(in srgb, var(--suite-accent, hsl(var(--primary))) 28%, transparent);
-  border-radius: 10px;
-  background: var(--suite-accent-soft, hsl(var(--primary) / 0.08));
-  color: var(--suite-accent, hsl(var(--primary)));
-}
-
-.recruiter-action-icon svg {
-  width: 19px;
-  height: 19px;
-}
-
 .recruiter-action-arrow,
 .recruiter-action-row-arrow {
   width: 17px;
@@ -154,13 +136,6 @@
 
 .recruiter-action-row:hover {
   background: var(--suite-surface-muted, hsl(var(--muted) / 0.5));
-}
-
-.recruiter-action-row-icon {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
-  color: var(--suite-accent, hsl(var(--primary)));
 }
 
 .recruiter-action-row-copy {

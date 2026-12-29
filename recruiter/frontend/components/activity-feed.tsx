@@ -3,7 +3,7 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Bell, Clock, Users, Briefcase, Calendar, FileText, User } from "lucide-react"
+import { Bell, Users, Briefcase, Calendar, FileText, User } from "@/components/SeemplifyIcons"
 import { useEffect, useState } from "react"
 import notificationService, { Notification } from "@/services/notificationService"
 import { Skeleton } from "@/components/ui/skeleton"

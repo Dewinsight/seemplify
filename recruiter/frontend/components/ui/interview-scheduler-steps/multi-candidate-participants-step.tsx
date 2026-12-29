@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import { UserPlus, Trash2, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { UserPlus, Trash2, ChevronLeft, ChevronRight } from '@/components/SeemplifyIcons';
 import { Button } from '../button';
 import { Input } from '../input';
 import { Label } from '../label';
@@ -16,6 +16,7 @@ import { InterviewSchedulerData } from '../multi-step-interview-scheduler';
 import organizationService from '@/services/organizationService';
 import { toast } from 'sonner';
 import { useUser } from '@/context/UserContext';
+import { BusyMark } from '@/components/BusyMark';
 
 interface MultiCandidateParticipantsStepProps {
   data: InterviewSchedulerData;
@@ -388,7 +389,7 @@ export function MultiCandidateParticipantsStep({ data, updateData, onNext, onPre
             <TabsContent value="team" className="space-y-4">
               {loadingMembers ? (
                 <div className="flex items-center justify-center py-8">
-                  <Loader2 className="h-6 w-6 animate-spin" />
+                  <BusyMark className="h-6 w-6" />
                 </div>
               ) : organizationMembers.length > 0 ? (
                 <>

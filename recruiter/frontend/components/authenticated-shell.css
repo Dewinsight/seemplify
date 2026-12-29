@@ -62,16 +62,7 @@
   text-decoration: none;
 }
 
-.people-transitions-lockup__wordmark {
-  display: block;
-  width: 112px;
-  height: 34px;
-  object-fit: contain;
-}
-
 .people-transitions-lockup__product {
-  border-left: 1px solid var(--suite-line-strong);
-  padding-left: 12px;
   color: var(--suite-ink);
   font-size: 13px;
   font-weight: 650;
@@ -454,10 +445,6 @@
 }
 
 @media (max-width: 760px) {
-  .people-transitions-lockup__wordmark {
-    width: 100px;
-  }
-
   .people-transitions-lockup__product {
     display: none;
   }

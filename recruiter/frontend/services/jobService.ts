@@ -1,6 +1,7 @@
 import { apiRequest, getAuthHeaders } from './apiConfig';
 import { handleApiError } from '../utils/errorHandlers';
 import type { JobWorkflowType } from '@/lib/jobWorkspace';
+import { decodeObjectHtmlEntities } from '@/utils/htmlDecode';
 
 export interface JobData {
   workflowType?: JobWorkflowType;
@@ -176,33 +177,24 @@ export const createJob = async (data: JobFormData): Promise<CreateJobResponse> =
   return response.json();
 };
 
-// Get all jobs
-export const getAllJobs = async (params?: {
-  workflowType?: JobWorkflowType;
-  status?: string;
-  department?: string;
-  type?: string;
-  search?: string;
-  limit?: number;
-}): Promise<JobData[]> => {
-  const searchParams = new URLSearchParams();
-  if (params?.workflowType) searchParams.append('workflowType', params.workflowType);
-  
-  if (params?.status) searchParams.append('status', params.status);
-  if (params?.department) searchParams.append('department', params.department);
-  if (params?.type) searchParams.append('type', params.type);
-  if (params?.search) searchParams.append('search', params.search);
-  if (params?.limit) searchParams.append('limit', params.limit.toString());
+export type JobSummary = Pick<JobData, '_id' | 'title' | 'location' | 'type' | 'status' | 'priority'> & Partial<Pick<JobData, 'level' | 'openings'>> & {
+  department: { _id: string; name: string } | null;
+  remote?: boolean;
+  isPublic?: boolean;
+  applicationDeadline?: string;
+  createdAt: string;
+  applicantCount: number;
+};
 
-  const response = await apiRequest(`/api/jobs?${searchParams.toString()}`, {
-    method: "GET",
-  });
-
+// Every job in the company, with counts but without descriptions or applicants.
+export const getJobSummaries = async (workflowType: JobWorkflowType, status?: JobData['status']): Promise<JobSummary[]> => {
+  const response = await apiRequest(`/api/jobs?${new URLSearchParams({ view: 'summary', workflowType, ...(status && { status }) })}`, { method: "GET" });
   if (!response.ok) {
     const errorResult: ApiError = await response.json();
     handleOrganizationError(errorResult);
   }
-  return response.json();
+  const jobs: JobSummary[] = await response.json();
+  return jobs.map((job) => decodeObjectHtmlEntities(job));
 };
 
 // Get job by ID

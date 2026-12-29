@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus, Trash2, Clock, Users, ChevronLeft, ChevronRight, UserPlus, Loader2, GripVertical } from 'lucide-react';
+import { Plus, Trash2, Clock, Users, ChevronLeft, ChevronRight, UserPlus, GripVertical } from '@/components/SeemplifyIcons';
 import { Button } from '../button';
 import { Input } from '../input';
 import { Label } from '../label';
@@ -15,7 +15,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../tabs';
 import { ScrollArea } from '../scroll-area';
 import { InterviewSchedulerData, MultiCandidateSlot } from '../multi-step-interview-scheduler';
 import { toast } from 'sonner';
-import { getJobInterviewCandidates, getAllJobs } from '@/services/jobService';
+import { getJobInterviewCandidates, getJobSummaries, type JobSummary } from '@/services/jobService';
+import { useJobWorkspace } from '@/hooks/use-job-workspace';
+import { BusyMark } from '@/components/BusyMark';
 
 interface MultiCandidateSlotsStepProps {
   data: InterviewSchedulerData;
@@ -31,8 +33,9 @@ export function MultiCandidateSlotsStep({ data, updateData, onNext, onPrevious, 
   const [activeTab, setActiveTab] = useState<'pipeline' | 'shortlist'>('pipeline');
   
   // Candidates data
+  const workspace = useJobWorkspace();
   const [allCandidates, setAllCandidates] = useState<any[]>([]);
-  const [systemJobs, setSystemJobs] = useState<any[]>([]);
+  const [systemJobs, setSystemJobs] = useState<JobSummary[]>([]);
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<Set<string>>(new Set());
   const [selectedJobId, setSelectedJobId] = useState(data.jobId || 'all');
@@ -57,7 +60,7 @@ export function MultiCandidateSlotsStep({ data, updateData, onNext, onPrevious, 
         setSystemJobs([]);
       } else {
         // Load all jobs for job selection
-        const jobsData = await getAllJobs();
+        const jobsData = await getJobSummaries(workspace.workflowType);
         setSystemJobs(jobsData || []);
         setAllCandidates([]);
       }
@@ -358,7 +361,7 @@ export function MultiCandidateSlotsStep({ data, updateData, onNext, onPrevious, 
             <TabsContent value="pipeline" className="space-y-4 mt-4">
               {loadingCandidates ? (
                 <div className="py-8 text-center">
-                  <Loader2 className="h-8 w-8 animate-spin mx-auto" />
+                  <BusyMark className="h-8 w-8 mx-auto" />
                   <p className="mt-2 text-muted-foreground">Loading candidates...</p>
                 </div>
               ) : (
@@ -504,7 +507,7 @@ export function MultiCandidateSlotsStep({ data, updateData, onNext, onPrevious, 
             <TabsContent value="shortlist" className="space-y-4 mt-4">
               {loadingCandidates ? (
                 <div className="py-8 text-center">
-                  <Loader2 className="h-8 w-8 animate-spin mx-auto" />
+                  <BusyMark className="h-8 w-8 mx-auto" />
                   <p className="mt-2 text-muted-foreground">Loading candidates...</p>
                 </div>
               ) : (

@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ArrowRight, CheckCircle2, Download, FileSignature, PenLine } from "lucide-react"
+import { ArrowRight, CheckCircle2, Download, FileSignature, PenLine } from "@/components/SeemplifyIcons"
 import { toast } from "sonner"
 import { CandidateShell, EmptyState, MetricCard, StatusPill } from "@/components/candidate-ui"
 import { getAccessToken, getOnboardingList, getStoredAccount, logout } from "@/lib/api"

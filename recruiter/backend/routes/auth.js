@@ -25,6 +25,7 @@ const {
   recruiterAuthorizedClaims
 } = require('../services/sharedAIUserSecurity');
 const { materializeRecruiterOrganizations } = require('../services/recruiterOrganizationSync');
+const { payAccessFrom } = require('../services/transitionAccess');
 
 const router = express.Router();
 
@@ -875,8 +876,12 @@ router.get('/oidc/callback', async (req, res) => {
             syncedMembership.idpPermissions = Array.isArray(centralPermissions)
               ? centralPermissions
               : (Array.isArray(orgClaim.appPermissions?.smarthr) ? orgClaim.appPermissions.smarthr : undefined);
+            syncedMembership.idpPayAccess = payAccessFrom(
+              orgClaim.authorization?.permissionsByApp?.['payroll-management'] || orgClaim.appPermissions?.['payroll-management']
+            );
             syncedMembership.idpPermissionScopes = orgClaim.authorization?.permissionScopesByApp?.smarthr || undefined;
             syncedMembership.idpAccessRoleKeys = orgClaim.authorization?.roleKeys || undefined;
+            syncedMembership.idpAuthorizationSchema = orgClaim.authorization?.schemaVersion || null;
             syncedMembership.idpAuthorizationRevision = orgClaim.authorization?.organizationRevision || null;
           }
           shouldSaveUser = true;
@@ -963,6 +968,14 @@ router.get('/oidc/callback', async (req, res) => {
 
     if (userinfo.sub && user.idpSubject !== userinfo.sub) {
       user.idpSubject = userinfo.sub;
+      shouldSaveUser = true;
+    }
+
+    // People manage their name in Seemplify Identity. Fill it in here when it is
+    // missing, so colleagues see a name instead of an email address.
+    const identityName = String(userinfo.name || '').trim().slice(0, 100);
+    if (identityName && identityName !== email && !user.profile?.firstName && !user.profile?.displayName) {
+      user.set('profile.displayName', identityName);
       shouldSaveUser = true;
     }
 

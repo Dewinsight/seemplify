@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
+import { Github, Linkedin } from "lucide-react"
 import {
   ArrowLeft,
   Calendar,
@@ -24,7 +25,6 @@ import {
   FileSpreadsheet,
   Lock,
   Trash,
-  Sparkles,
   BarChart3,
   Brain,
   Users,
@@ -36,7 +36,6 @@ import {
   Briefcase,
   Clock,
   AlertCircle,
-  Loader2,
   Video,
   Award,
   Globe,
@@ -45,9 +44,8 @@ import {
   BookOpen,
   Heart,
   Link as LinkIcon,
-  Github,
-  Linkedin,
-} from "lucide-react"
+  Lightbulb,
+} from "@/components/SeemplifyIcons"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -64,11 +62,14 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { CardFooter } from "@/components/ui/card"
 import { getCandidateById, getAccessibleResumeUrl, type CandidateData } from "@/services/candidateService"
 import { getOnboardingRecords, type CandidateOnboarding } from "@/services/onboardingService"
+import { OfferPanel } from "@/components/people-transitions/offer-panel"
+import { OnboardingStatusBadge } from "@/components/onboarding/status-badge"
 import { embeddingService } from "@/services/embeddingService"
 import interviewService, { Interview } from "@/services/interviewService"
 import { toast } from "sonner"
 import { CandidateEmbeddingCard } from "@/components/ui/candidate-embedding-card"
 import { useFeatureFlags } from "@/context/FeatureFlagsContext"
+import { BusyMark } from "@/components/BusyMark"
 // Removed: import { InterviewComments } from "@/components/ui/interview-comments"
 // Tour functionality removed
 
@@ -419,9 +420,9 @@ function CandidateDetailInnerPage() {
   const matchScore = calculateMatchScore(candidate)
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100 text-foreground dark:from-slate-950 dark:via-slate-950 dark:to-slate-900">
+    <div className="min-h-screen bg-slate-50 text-foreground dark:bg-slate-950">
       {/* Stunning Hero Header */}
-      <div className="relative overflow-hidden bg-gradient-to-r from-blue-600 via-blue-700 to-gray-800 text-white">
+      <div className="relative overflow-hidden bg-blue-600 text-white">
         <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGRlZnM+CjxwYXR0ZXJuIGlkPSJncmlkIiB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHBhdHRlcm5Vbml0cz0idXNlclNwYWNlT25Vc2UiPgo8cGF0aCBkPSJNIDYwIDAgTCAwIDAgMCA2MCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJyZ2JhKDI1NSwyNTUsMjU1LDAuMSkiIHN0cm9rZS13aWR0aD0iMSIvPgo8L3BhdHRlcm4+CjwvZGVmcz4KPHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsbD0idXJsKCNncmlkKSIvPgo8L3N2Zz4=')] opacity-20" />
         
         <div className="relative px-4 py-12 sm:px-6 lg:px-8">
@@ -430,13 +431,13 @@ function CandidateDetailInnerPage() {
               <Button 
                 variant="outline" 
                 size="icon" 
-                className="bg-white/10 border-white/20 text-white hover:bg-white/20 backdrop-blur-sm"
+                className="bg-white/10 border-white/20 text-white hover:bg-white/20"
                 onClick={handleBackNavigation}
               >
                 <ArrowLeft className="h-4 w-4" />
               </Button>
               <h1 className="text-4xl font-bold tracking-tight">
-                <span className="bg-gradient-to-r from-white to-blue-200 bg-clip-text text-transparent">
+                <span className="text-white">
                   Candidate Profile
                 </span>
               </h1>
@@ -444,7 +445,7 @@ function CandidateDetailInnerPage() {
             
             {/* Candidate Header Info */}
             <div className="flex flex-col md:flex-row items-start md:items-center gap-6 mb-8">
-              <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center text-white font-bold text-3xl shadow-lg">
+              <div className="w-20 h-20 rounded-2xl bg-blue-600 flex items-center justify-center text-white font-bold text-3xl shadow-lg">
                 {candidate.firstName?.[0] || ""}{candidate.lastName?.[0] || ""}
               </div>
               <div className="flex-1">
@@ -455,7 +456,7 @@ function CandidateDetailInnerPage() {
                 </div>
                 <p className="text-xl text-blue-100 mb-3">{candidate.position || "Position not specified"}</p>
                 <div className="flex flex-wrap items-center gap-4">
-                  <div className="inline-flex items-center rounded-full bg-white/10 px-4 py-2 text-sm font-medium backdrop-blur-sm">
+                  <div className="inline-flex items-center rounded-full bg-white/10 px-4 py-2 text-sm font-medium">
                     <Mail className="mr-2 h-4 w-4" />
                     {candidate.email}
                   </div>
@@ -472,7 +473,7 @@ function CandidateDetailInnerPage() {
         {/* Sidebar */}
         <div className="space-y-6">
           <Card className="border border-slate-200 bg-white/80 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            <CardHeader className="bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-t-lg">
+            <CardHeader className="bg-blue-600 text-white rounded-t-lg">
               <CardTitle className="text-xl font-semibold flex items-center gap-2">
                 <User className="h-5 w-5" />
                 Candidate Details
@@ -480,7 +481,7 @@ function CandidateDetailInnerPage() {
             </CardHeader>
             <CardContent className="p-6 space-y-6">
               <div className="space-y-4">
-                <div className="p-4 rounded-xl bg-gradient-to-br from-blue-50 to-blue-100 hover:from-blue-100 hover:to-blue-200 transition-colors duration-200 dark:from-slate-800 dark:to-slate-800 dark:hover:from-slate-700 dark:hover:to-slate-700">
+                <div className="p-4 rounded-xl bg-blue-50 hover:bg-blue-100 transition-colors duration-200 dark:bg-slate-800 dark:hover:bg-slate-700">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-lg bg-blue-600 flex items-center justify-center">
                       <Mail className="h-5 w-5 text-white" />
@@ -492,7 +493,7 @@ function CandidateDetailInnerPage() {
                   </div>
                 </div>
                 
-                <div className="p-4 rounded-xl bg-gradient-to-br from-gray-50 to-gray-100 hover:from-gray-100 hover:to-gray-200 transition-colors duration-200 dark:from-slate-800 dark:to-slate-800 dark:hover:from-slate-700 dark:hover:to-slate-700">
+                <div className="p-4 rounded-xl bg-gray-50 hover:bg-gray-100 transition-colors duration-200 dark:bg-slate-800 dark:hover:bg-slate-700">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-lg bg-gray-600 flex items-center justify-center">
                       <Phone className="h-5 w-5 text-white" />
@@ -504,7 +505,7 @@ function CandidateDetailInnerPage() {
                   </div>
                 </div>
                 
-                <div className="p-4 rounded-xl bg-gradient-to-br from-blue-50 to-blue-100 hover:from-blue-100 hover:to-blue-200 transition-colors duration-200 dark:from-slate-800 dark:to-slate-800 dark:hover:from-slate-700 dark:hover:to-slate-700">
+                <div className="p-4 rounded-xl bg-blue-50 hover:bg-blue-100 transition-colors duration-200 dark:bg-slate-800 dark:hover:bg-slate-700">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-lg bg-blue-600 flex items-center justify-center">
                       <Calendar className="h-5 w-5 text-white" />
@@ -516,7 +517,7 @@ function CandidateDetailInnerPage() {
                   </div>
                 </div>
                 
-                <div className="p-4 rounded-xl bg-gradient-to-br from-gray-50 to-gray-100 hover:from-gray-100 hover:to-gray-200 transition-colors duration-200 dark:from-slate-800 dark:to-slate-800 dark:hover:from-slate-700 dark:hover:to-slate-700">
+                <div className="p-4 rounded-xl bg-gray-50 hover:bg-gray-100 transition-colors duration-200 dark:bg-slate-800 dark:hover:bg-slate-700">
                   <div className="flex items-center">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-lg bg-gray-600 flex items-center justify-center">
@@ -532,7 +533,7 @@ function CandidateDetailInnerPage() {
                   </div>
                 </div>
                 
-                <div className="p-4 rounded-xl bg-gradient-to-br from-blue-50 to-blue-100 hover:from-blue-100 hover:to-blue-200 transition-colors duration-200 dark:from-slate-800 dark:to-slate-800 dark:hover:from-slate-700 dark:hover:to-slate-700">
+                <div className="p-4 rounded-xl bg-blue-50 hover:bg-blue-100 transition-colors duration-200 dark:bg-slate-800 dark:hover:bg-slate-700">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-lg bg-blue-600 flex items-center justify-center">
@@ -547,7 +548,7 @@ function CandidateDetailInnerPage() {
                 </div>
                 
                 {(candidate.skills && ((typeof candidate.skills === 'string' && candidate.skills.trim()) || (Array.isArray(candidate.skills) && candidate.skills.length > 0))) && (
-                  <div className="p-4 rounded-xl bg-gradient-to-br from-gray-50 to-gray-100 hover:from-gray-100 hover:to-gray-200 transition-colors duration-200 dark:from-slate-800 dark:to-slate-800 dark:hover:from-slate-700 dark:hover:to-slate-700">
+                  <div className="p-4 rounded-xl bg-gray-50 hover:bg-gray-100 transition-colors duration-200 dark:bg-slate-800 dark:hover:bg-slate-700">
                     <div className="flex items-start gap-3">
                       <div className="w-10 h-10 rounded-lg bg-gray-600 flex items-center justify-center">
                         <Star className="h-5 w-5 text-white" />
@@ -580,7 +581,7 @@ function CandidateDetailInnerPage() {
 
           {/* Embedding Status Card */}
           <Card className="border border-slate-200 bg-white/80 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            <CardHeader className="bg-gradient-to-r from-purple-600 to-purple-700 text-white rounded-t-lg">
+            <CardHeader className="bg-purple-600 text-white rounded-t-lg">
               <CardTitle className="text-xl font-semibold flex items-center gap-2">
                 <Brain className="h-5 w-5" />
                 AI Embedding Status
@@ -608,7 +609,7 @@ function CandidateDetailInnerPage() {
                   {/* Modern Tab Navigation */}
                   <div className="relative">
                     {/* Background decoration */}
-                    <div className="absolute inset-0 rounded-xl bg-gradient-to-r from-blue-50 via-purple-50 to-pink-50 opacity-50 dark:from-slate-800 dark:via-slate-800 dark:to-slate-800" />
+                    <div className="absolute inset-0 rounded-xl bg-blue-50 opacity-50 dark:bg-slate-800" />
                     
                     {isMobile ? (
                       /* Mobile Dropdown Navigation */
@@ -621,7 +622,7 @@ function CandidateDetailInnerPage() {
                           <SelectItem value="ai-insights" className="text-base py-3 cursor-pointer">✨ AI Insights</SelectItem>
                           <SelectItem value="cv" className="text-base py-3 cursor-pointer">📄 CV</SelectItem>
                           {peopleTransitionsEnabled && (
-                            <SelectItem value="onboarding" className="text-base py-3 cursor-pointer">Transitions</SelectItem>
+                            <SelectItem value="onboarding" className="text-base py-3 cursor-pointer">Offer and onboarding</SelectItem>
                           )}
                         </SelectContent>
                       </Select>
@@ -634,7 +635,6 @@ function CandidateDetailInnerPage() {
                         className="group relative flex flex-col items-center gap-1 sm:gap-1.5 px-2 py-2 sm:px-3 sm:py-3 data-[state=active]:bg-blue-600 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-lg font-medium transition-colors duration-200 hover:bg-blue-50 dark:hover:bg-slate-700"
                       >
                         <div className="relative">
-                          <div className="absolute inset-0 bg-blue-400 blur-xl opacity-0 group-data-[state=active]:opacity-50 transition-opacity duration-300" />
                           <User className="relative h-4 w-4 sm:h-5 sm:w-5 mb-0.5 text-blue-600 group-data-[state=active]:text-white transition-colors" />
                         </div>
                         <span className="text-[10px] sm:text-xs font-semibold">Overview</span>
@@ -649,13 +649,11 @@ function CandidateDetailInnerPage() {
                         className="group relative flex flex-col items-center gap-1 sm:gap-1.5 px-2 py-2 sm:px-3 sm:py-3 data-[state=active]:bg-purple-600 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-lg font-medium transition-colors duration-200 hover:bg-purple-50 dark:hover:bg-slate-700"
                       >
                         <div className="relative">
-                          <div className="absolute inset-0 bg-purple-400 blur-xl opacity-0 group-data-[state=active]:opacity-50 transition-opacity duration-300" />
                           <div className="relative flex items-center justify-center">
-                            <Sparkles className="h-4 w-4 sm:h-5 sm:w-5 mb-0.5 text-purple-600 group-data-[state=active]:text-white transition-colors" />
+                            <Lightbulb className="h-4 w-4 sm:h-5 sm:w-5 mb-0.5 text-purple-600 group-data-[state=active]:text-white transition-colors" />
                             {candidate.aiAnalysis && (
                               <div className="absolute -top-1 -right-1">
                                 <span className="relative flex h-1.5 w-1.5 sm:h-2 sm:w-2">
-                                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-purple-400 opacity-75"></span>
                                   <span className="relative inline-flex rounded-full h-1.5 w-1.5 sm:h-2 sm:w-2 bg-purple-500"></span>
                                 </span>
                               </div>
@@ -671,7 +669,6 @@ function CandidateDetailInnerPage() {
                         className="group relative flex flex-col items-center gap-1 sm:gap-1.5 px-2 py-2 sm:px-3 sm:py-3 data-[state=active]:bg-emerald-600 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-lg font-medium transition-colors duration-200 hover:bg-emerald-50 dark:hover:bg-slate-700"
                       >
                         <div className="relative">
-                          <div className="absolute inset-0 bg-emerald-400 blur-xl opacity-0 group-data-[state=active]:opacity-50 transition-opacity duration-300" />
                           <FileText className="relative h-4 w-4 sm:h-5 sm:w-5 mb-0.5 text-emerald-600 group-data-[state=active]:text-white transition-colors" />
                         </div>
                         <span className="text-[10px] sm:text-xs font-semibold">CV</span>
@@ -685,10 +682,9 @@ function CandidateDetailInnerPage() {
                         className="group relative flex flex-col items-center gap-1 sm:gap-1.5 px-2 py-2 sm:px-3 sm:py-3 data-[state=active]:bg-amber-600 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-lg font-medium transition-colors duration-200 hover:bg-amber-50 dark:hover:bg-slate-700"
                       >
                         <div className="relative">
-                          <div className="absolute inset-0 bg-amber-400 blur-xl opacity-0 group-data-[state=active]:opacity-50 transition-opacity duration-300" />
                           <GraduationCap className="relative h-4 w-4 sm:h-5 sm:w-5 mb-0.5 text-amber-600 group-data-[state=active]:text-white transition-colors" />
                         </div>
-                        <span className="text-[10px] sm:text-xs font-semibold">Transitions</span>
+                        <span className="text-[10px] sm:text-xs font-semibold">Offer</span>
                         {onboardingRecords.length > 0 && (
                           <span className="absolute -top-1 -right-1 h-1.5 w-1.5 sm:h-2 sm:w-2 rounded-full bg-amber-500 ring-1 sm:ring-2 ring-white" />
                         )}
@@ -719,7 +715,7 @@ function CandidateDetailInnerPage() {
                     )}
                     {peopleTransitionsEnabled && activeTab === "onboarding" && (
                       <p className="text-sm text-gray-600 animate-in fade-in duration-300 dark:text-gray-400">
-                        <span className="font-medium">People Transitions</span> - documents, signatures, and candidate portal activity
+                        <span className="font-medium">Offer and onboarding</span> - the offer, and what follows once it is accepted
                       </p>
                     )}
                     {activeTab === "feedback" && (
@@ -747,7 +743,7 @@ function CandidateDetailInnerPage() {
                   <CardContent className="space-y-6">
                     {/* Experience Summary */}
                     {candidate.workExperience.experienceSummary && (
-                      <div className="rounded-lg border bg-gradient-to-r from-blue-50 to-indigo-50 p-4 dark:from-blue-950/20 dark:to-indigo-950/20">
+                      <div className="rounded-lg border bg-blue-50 p-4 dark:bg-blue-950/20">
                         <h3 className="font-semibold text-blue-900 dark:text-blue-100 mb-2">Career Summary</h3>
                         <p className="text-blue-800 dark:text-blue-200 leading-relaxed">
                           {candidate.workExperience.experienceSummary}
@@ -912,7 +908,7 @@ function CandidateDetailInnerPage() {
                           <GraduationCap className="h-4 w-4 text-indigo-600" />
                           Technical Expertise Assessment
                         </h3>
-                        <div className="rounded-lg border bg-gradient-to-r from-indigo-50 to-purple-50 p-4 dark:from-indigo-950/20 dark:to-purple-950/20">
+                        <div className="rounded-lg border bg-indigo-50 p-4 dark:bg-indigo-950/20">
                           <p className="text-indigo-800 dark:text-indigo-200 leading-relaxed">
                             {candidate.workExperience.technicalDepth}
                           </p>
@@ -969,7 +965,7 @@ function CandidateDetailInnerPage() {
                   </CardHeader>
                   <CardContent className="pt-6 space-y-4">
                     {candidate.educationHistory.map((edu: any, index: number) => (
-                      <div key={index} className="border-l-4 border-emerald-500 pl-4 py-2">
+                      <div key={index} className="border-b border-border py-2 last:border-b-0">
                         <h4 className="font-semibold text-foreground">
                           {edu.degree} {edu.fieldOfStudy && `in ${edu.fieldOfStudy}`}
                         </h4>
@@ -1131,7 +1127,7 @@ function CandidateDetailInnerPage() {
                   </CardHeader>
                   <CardContent className="pt-6 space-y-4">
                     {candidate.publications.map((pub: any, index: number) => (
-                      <div key={index} className="border-l-4 border-rose-500 pl-4 py-2">
+                      <div key={index} className="border-b border-border py-2 last:border-b-0">
                         <h4 className="font-semibold text-foreground">{pub.title}</h4>
                         {pub.publication && <p className="text-sm text-foreground/90 italic">{pub.publication}</p>}
                         {pub.authors && pub.authors.length > 0 && (
@@ -1273,7 +1269,7 @@ function CandidateDetailInnerPage() {
                   </CardHeader>
                   <CardContent className="pt-6 space-y-4">
                     {Object.entries(candidate.additionalSections).map(([sectionName, sectionContent]: [string, any], index: number) => (
-                      <div key={index} className="border-l-4 border-violet-500 pl-4 py-2">
+                      <div key={index} className="border-b border-border py-2 last:border-b-0">
                         <h4 className="font-semibold text-foreground mb-2">{sectionName}</h4>
                         <p className="text-sm text-foreground/90 whitespace-pre-wrap">{sectionContent}</p>
                       </div>
@@ -1310,7 +1306,7 @@ function CandidateDetailInnerPage() {
                     </CardHeader>
                     <CardContent className="pt-6">
                       <div className="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2">
-                        <div className="space-y-2 sm:space-y-3 rounded-xl bg-gradient-to-br from-green-50 to-emerald-50 p-3 sm:p-5 border border-green-100 dark:border-green-900 dark:from-green-950/30 dark:to-emerald-950/30">
+                        <div className="space-y-2 sm:space-y-3 rounded-xl bg-green-50 p-3 sm:p-5 border border-green-100 dark:border-green-900 dark:bg-green-950/30">
                           <h3 className="font-semibold text-green-800 flex items-center gap-2 dark:text-green-300">
                             <CheckCircle className="h-4 w-4 sm:h-5 sm:w-5" />
                             Key Strengths
@@ -1321,7 +1317,7 @@ function CandidateDetailInnerPage() {
                             )) || <li>No strengths identified</li>}
                           </ul>
                         </div>
-                        <div className="space-y-2 sm:space-y-3 rounded-xl bg-gradient-to-br from-amber-50 to-orange-50 p-3 sm:p-5 border border-amber-100 dark:border-amber-900 dark:from-amber-950/30 dark:to-orange-950/30">
+                        <div className="space-y-2 sm:space-y-3 rounded-xl bg-amber-50 p-3 sm:p-5 border border-amber-100 dark:border-amber-900 dark:bg-amber-950/30">
                           <h3 className="font-semibold text-amber-800 flex items-center gap-2 dark:text-amber-300">
                             <AlertCircle className="h-4 w-4 sm:h-5 sm:w-5" />
                             Areas to Consider
@@ -1377,7 +1373,7 @@ function CandidateDetailInnerPage() {
                               )}
                               {isLoadingPdfUrls && (
                                 <div className="flex items-center gap-1 mt-1">
-                                  <Loader2 className="h-3 w-3 animate-spin text-blue-500" />
+                                  <BusyMark className="h-3 w-3 text-blue-500" />
                                   <span className="text-xs text-blue-600">Generating accessible links...</span>
                                 </div>
                               )}
@@ -1428,32 +1424,29 @@ function CandidateDetailInnerPage() {
             </TabsContent>
 
             {peopleTransitionsEnabled && <TabsContent value="onboarding" className="space-y-6 animate-in fade-in-50 duration-500">
-              <div className="rounded-md border bg-white p-4 dark:border-slate-700 dark:bg-slate-900 sm:p-5">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <h3 className="text-lg font-semibold text-foreground">People transitions</h3>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      Start an onboarding, exit, or retirement workflow or open an existing transition record.
-                    </p>
-                  </div>
-                  <Button asChild>
-                    <Link href={`/people-transitions/new?candidateId=${candidate._id}`}>
-                      <GraduationCap className="mr-2 h-4 w-4" />
-                      Start transition
-                    </Link>
-                  </Button>
-                </div>
-
+              <OfferPanel
+                candidateId={candidate._id}
+                name={candidate.firstName || "this candidate"}
+                status={candidate.status}
+                offer={(candidate as any).offer}
+                onboardingStarted={onboardingRecords.length > 0}
+                onChange={(offer, status) => {
+                  setCandidate((current: any) => (current ? { ...current, offer, status } : current))
+                  loadCandidateOnboarding(candidate._id)
+                }}
+              />
+              <div className="rounded-lg border border-suite-line bg-suite-surface p-5">
+                <h3 className="text-lg font-semibold text-foreground">Onboarding</h3>
                 <div className="mt-5 space-y-3">
                   {loadingOnboarding && (
-                    <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">Loading transition history...</div>
+                    <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">Loading onboarding</div>
                   )}
                   {!loadingOnboarding && onboardingRecords.length === 0 && (
                     <div className="rounded-md border border-dashed p-6 text-center">
                       <GraduationCap className="mx-auto h-8 w-8 text-amber-600" />
-                      <h4 className="mt-3 font-semibold text-foreground">No transitions started yet</h4>
+                      <h4 className="mt-3 font-semibold text-foreground">Not started yet</h4>
                       <p className="mt-1 text-sm text-muted-foreground">
-                        Starting a transition creates their candidate portal invitation.
+                        Onboarding starts after they accept an offer.
                       </p>
                     </div>
                   )}
@@ -1469,7 +1462,7 @@ function CandidateDetailInnerPage() {
                           Started {record.createdAt ? new Date(record.createdAt).toLocaleDateString() : "recently"} - {record.envelopes?.length || 0} signing packet(s)
                         </div>
                       </div>
-                      <Badge variant="outline" className="w-fit capitalize">{record.status.replace("_", " ")}</Badge>
+                      <OnboardingStatusBadge status={record.status} className="w-fit" />
                     </Link>
                   ))}
                 </div>

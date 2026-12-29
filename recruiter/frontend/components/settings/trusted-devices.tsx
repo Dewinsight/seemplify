@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { apiRequest } from '@/services/apiConfig'
-import { Loader2, Monitor, Smartphone, Tablet, AlertCircle, Check, Trash2, Shield } from 'lucide-react'
+import { Monitor, Smartphone, Tablet, AlertCircle, Check, Trash2, Shield } from '@/components/SeemplifyIcons'
 import { format, formatDistanceToNow } from 'date-fns'
 import { useToast } from '@/hooks/use-toast'
 import {
@@ -19,6 +19,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { BusyMark } from '@/components/BusyMark'
 
 interface TrustedDevice {
   id: string
@@ -165,7 +166,7 @@ export function TrustedDevices() {
     return (
       <Card>
         <CardContent className="flex items-center justify-center py-8">
-          <Loader2 className="w-6 h-6 animate-spin" />
+          <BusyMark className="w-6 h-6" />
         </CardContent>
       </Card>
     )
@@ -253,7 +254,7 @@ export function TrustedDevices() {
                       disabled={removingDevice === device.id}
                     >
                       {removingDevice === device.id ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <BusyMark className="w-4 h-4" />
                       ) : (
                         <Trash2 className="w-4 h-4" />
                       )}

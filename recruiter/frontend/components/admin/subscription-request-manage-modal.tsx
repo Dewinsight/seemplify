@@ -30,20 +30,20 @@ import { useForm } from "react-hook-form";
 import * as z from "zod";
 import { apiRequest } from "@/services/apiConfig";
 import { generateInvoice, sendInvoiceEmail, getInvoicePdfUrl } from "@/services/subscriptionService";
-import { 
-  Clock, 
-  Check, 
-  X, 
-  FileText, 
-  Loader2, 
-  User, 
+import {
+  Clock,
+  Check,
+  X,
+  FileText,
+  User,
   Building2,
   Calendar,
   DollarSign,
   AlertCircle,
   Download,
-  Mail
-} from "lucide-react";
+  Mail,
+} from "@/components/SeemplifyIcons";
+import { BusyMark } from "@/components/BusyMark";
 
 // Form schema for updating request
 const updateRequestSchema = z.object({
@@ -482,7 +482,7 @@ export function SubscriptionRequestManageModal({
                 Cancel
               </Button>
               <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {isSubmitting && <BusyMark className="mr-2 h-4 w-4" />}
                 Update Request
               </Button>
             </DialogFooter>
@@ -537,7 +537,7 @@ export function SubscriptionRequestManageModal({
                     disabled={isSendingEmail}
                   >
                     {isSendingEmail ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <BusyMark className="h-4 w-4" />
                     ) : (
                       <Mail className="h-4 w-4" />
                     )}
@@ -569,7 +569,7 @@ export function SubscriptionRequestManageModal({
                     </div>
                     <Button type="submit" variant="default" disabled={isSubmitting}>
                       {isSubmitting ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        <BusyMark className="mr-2 h-4 w-4" />
                       ) : (
                         <DollarSign className="mr-2 h-4 w-4" />
                       )}

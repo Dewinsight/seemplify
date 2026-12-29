@@ -12,7 +12,7 @@ import {
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
-import { Shield, Edit, Eye } from "lucide-react"
+import { Shield, Edit, Eye } from "@/components/SeemplifyIcons"
 import { useToast } from "@/hooks/use-toast"
 
 interface ChangeRoleDialogProps {

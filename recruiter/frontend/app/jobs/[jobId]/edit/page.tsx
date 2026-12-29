@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm, useWatch, type Resolver } from "react-hook-form"
 import { z } from "zod"
-import { ChevronRight, Check, Loader2, ArrowLeft, Settings, Briefcase, FileText, CheckSquare, DollarSign, Info } from "lucide-react"
+import { ChevronRight, Check, ArrowLeft, Settings, Briefcase, FileText, CheckSquare, DollarSign, Info } from "@/components/SeemplifyIcons"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -28,6 +28,7 @@ import { CurrencySelector } from "@/components/ui/currency-selector"
 import { getCurrencySymbol, DEFAULT_CURRENCY } from "@/lib/currencies"
 import { CurrencyManagementDialog } from "@/components/settings/currency-management-dialog"
 import { getCurrencies } from "@/services/currencyService"
+import { BusyMark } from "@/components/BusyMark"
 
 const jobFormSchema = z.object({
   title: z.string().min(2, {
@@ -235,7 +236,7 @@ export default function EditJobPage({ params }: EditJobPageProps) {
       <div className="container mx-auto p-6">
         <div className="flex items-center justify-center h-64">
           <div className="flex items-center gap-2">
-            <Loader2 className="h-6 w-6 animate-spin" />
+            <BusyMark className="h-6 w-6" />
             <span>{workspace.copy("Loading job data...")}</span>
           </div>
         </div>
@@ -268,7 +269,7 @@ export default function EditJobPage({ params }: EditJobPageProps) {
             </Button>
           </Link>
           <div className="min-w-0 flex-1">
-            <h1 className="text-3xl sm:text-4xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+            <h1 className="text-3xl sm:text-4xl font-bold text-blue-600">
               {workspace.copy(" Edit Job ")}</h1>
             <p className="text-muted-foreground text-lg mt-1 truncate">
               Updating: "{jobData.title}"
@@ -278,7 +279,7 @@ export default function EditJobPage({ params }: EditJobPageProps) {
         {/* Progress Indicator */}
         <div className="w-full bg-gray-100 rounded-full h-1.5">
           <div 
-            className="bg-gradient-to-r from-blue-500 to-purple-500 h-1.5 rounded-full transition-all duration-300"
+            className="bg-blue-500 h-1.5 rounded-full transition-all duration-300"
             style={{ width: activeTab === 'basic' ? '25%' : activeTab === 'description' ? '50%' : activeTab === 'requirements' ? '75%' : '100%' }}
           />
         </div>
@@ -320,8 +321,8 @@ export default function EditJobPage({ params }: EditJobPageProps) {
 
             {/* Basic Information Tab */}
             <TabsContent value="basic" className="space-y-6 mt-6">
-              <Card className="border-0 shadow-xl bg-gradient-to-br from-white to-gray-50/50">
-                <CardHeader className="bg-gradient-to-r from-blue-50 to-purple-50 rounded-t-lg border-b">
+              <Card className="border-0 shadow-xl bg-white">
+                <CardHeader className="bg-blue-50 rounded-t-lg border-b">
                   <CardTitle className="text-xl flex items-center gap-2">
                     <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
                     Basic Information
@@ -517,8 +518,8 @@ export default function EditJobPage({ params }: EditJobPageProps) {
 
             {/* Description Tab */}
             <TabsContent value="description" className="space-y-6 mt-6">
-              <Card className="border-0 shadow-xl bg-gradient-to-br from-white to-gray-50/50">
-                <CardHeader className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-t-lg border-b">
+              <Card className="border-0 shadow-xl bg-white">
+                <CardHeader className="bg-green-50 rounded-t-lg border-b">
                   <CardTitle className="text-xl flex items-center gap-2">
                     <div className="w-2 h-2 bg-green-500 rounded-full"></div>
                     {workspace.copy(" Job Description ")}</CardTitle>
@@ -594,8 +595,8 @@ export default function EditJobPage({ params }: EditJobPageProps) {
 
             {/* Requirements Tab */}
             <TabsContent value="requirements" className="space-y-6 mt-6">
-              <Card className="border-0 shadow-xl bg-gradient-to-br from-white to-gray-50/50">
-                <CardHeader className="bg-gradient-to-r from-orange-50 to-amber-50 rounded-t-lg border-b">
+              <Card className="border-0 shadow-xl bg-white">
+                <CardHeader className="bg-orange-50 rounded-t-lg border-b">
                   <CardTitle className="text-xl flex items-center gap-2">
                     <div className="w-2 h-2 bg-orange-500 rounded-full"></div>
                     {workspace.copy(" Job Requirements ")}</CardTitle>
@@ -702,8 +703,8 @@ export default function EditJobPage({ params }: EditJobPageProps) {
 
             {/* Compensation Tab */}
             <TabsContent value="compensation" className="space-y-6 mt-6">
-              <Card className="border-0 shadow-xl bg-gradient-to-br from-white to-gray-50/50">
-                <CardHeader className="bg-gradient-to-r from-purple-50 to-pink-50 rounded-t-lg border-b">
+              <Card className="border-0 shadow-xl bg-white">
+                <CardHeader className="bg-purple-50 rounded-t-lg border-b">
                   <CardTitle className="text-xl flex items-center gap-2">
                     <div className="w-2 h-2 bg-purple-500 rounded-full"></div>
                     Compensation & Benefits
@@ -938,7 +939,7 @@ export default function EditJobPage({ params }: EditJobPageProps) {
               >
                 {isSubmitting ? (
                   <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    <BusyMark className="mr-2 h-4 w-4" />
                     {workspace.copy(" Updating Job... ")}</>
                 ) : (
                   <>

@@ -250,6 +250,7 @@ app.use('/api/candidate-lists', require('./routes/candidateLists')); // Saved ca
 app.use('/api/bulk-upload', requireFeature('bulkCvUpload'), require('./routes/bulkUpload')); // Bulk CV upload with BullMQ
 app.use('/api/cv-ingestion', require('./routes/cvIngestion')); // Organization-scoped CV processing operations
 app.use('/api/jobs', require('./routes/job')); // Job routes
+app.use('/api/hiring', require('./routes/hiring')); // Hiring requests and the form each organization configures
 app.use('/api/feedback-forms', require('./routes/feedbackForm')); // Feedback form templates and custom fields
 app.use('/api/embeddings', require('./routes/embeddingRoutes')); // Embedding management routes
 app.use('/api/sessions', sessionMiddleware, require('./routes/sessionRoutes')); // Session routes with session middleware
@@ -280,6 +281,7 @@ app.use('/api/candidate-emails', require('./routes/candidateEmails')); // Candid
 app.use('/api/candidate-shortlists', require('./routes/candidateShortlists')); // Candidate shortlist information routes
 const onboardingRoutes = require('./routes/onboarding');
 app.use('/api/onboarding', requireFeature('peopleTransitions'), onboardingRoutes); // Backward-compatible onboarding routes
+app.use('/api/people-transitions', requireFeature('peopleTransitions'), require('./routes/employeeTransitions'));
 app.use('/api/people-transitions', requireFeature('peopleTransitions'), onboardingRoutes); // Recruiter people transitions routes
 app.use('/api/candidate-portal', require('./routes/candidatePortal')); // External candidate portal routes
 app.use('/api/enrichment', requireFeature('candidateEnrichment'), require('./routes/enrichment')); // Background enrichment and ranking routes

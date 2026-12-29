@@ -22,8 +22,8 @@ import {
   ListOrdered,
   Link2,
   Undo2,
-  Redo2
-} from 'lucide-react';
+  Redo2,
+} from '@/components/SeemplifyIcons';
 import { Button } from './button';
 import { Label } from './label';
 import { Textarea } from './textarea';

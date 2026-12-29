@@ -5,7 +5,7 @@ import { PipelineEmailControls } from '@/components/ui/pipeline-email-controls'
 import pipelineService from '@/services/pipelineService'
 import { toast } from '@/components/ui/use-toast'
 import { Card, CardContent } from '@/components/ui/card'
-import { Loader2 } from 'lucide-react'
+import { BusyMark } from '@/components/BusyMark'
 
 interface PipelineStage {
   _id: string
@@ -80,7 +80,7 @@ export function PipelineEmailManagementTab({
       <Card>
         <CardContent className="flex items-center justify-center py-12">
           <div className="flex items-center gap-2 text-muted-foreground">
-            <Loader2 className="h-5 w-5 animate-spin" />
+            <BusyMark className="h-5 w-5" />
             <span>Loading pipeline data...</span>
           </div>
         </CardContent>

@@ -13,6 +13,7 @@ const gptAnalysisService = require('../services/gptAnalysisService');
 const websocketService = require('../services/websocketService');
 const RetryHelper = require('../utils/retryHelper');
 const { decodeObjectHtmlEntities } = require('../utils/htmlDecode');
+const { candidateQuery, listCandidates } = require('../services/candidateSearchService');
 const { CHATGPT_MODEL } = require('../config/aiRuntimeCatalog');
 const publicApplicationCapability = require('../services/publicApplicationCapabilityService');
 
@@ -564,7 +565,7 @@ exports.createPublicCandidate = async (req, res) => {
     const Job = require('../models/Job');
     const publicApplicationCapacityService = require('../services/publicApplicationCapacityService');
     const job = await Job.findById(jobId)
-      .select('_id title organization isPublic status candidateApplyLimit publicApplicationCount reservedCredits publicApplicationCreditUnitCost')
+      .select('_id title organization isPublic status candidateApplyLimit publicApplicationCount reservedCredits publicApplicationCreditUnitCost applicationDeadline')
       .lean();
     if (!job) {
       return res.status(404).json({ msg: 'Job not found' });
@@ -818,6 +819,14 @@ exports.createPublicCandidate = async (req, res) => {
       });
     }
 
+    // Someone who applied in time can still finish sending their CV; that is handled above.
+    if (require('../services/publicJobListing').deadlinePassed(job)) {
+      return res.status(409).json({
+        msg: 'Applications for this job have closed',
+        code: 'PUBLIC_JOB_DEADLINE_PASSED'
+      });
+    }
+
     const reconciliation = await publicApplicationCapacityService.reconcileInflatedCount({
       jobId: job._id,
       organizationId: job.organization
@@ -1034,38 +1043,12 @@ exports.exportCandidates = async (req, res) => {
     const organizationId = req.user.currentOrganization;
     const { status, search } = req.query;
 
-    // reuse the same query logic as getAllCandidates but without pagination
-    const query = {
-      organization: organizationId,
-      publicApplicationCommitState: { $nin: ['provisional', 'committing'] },
-      deletionState: { $ne: 'tombstoned' }
-    };
-
-    if (status) query.status = status;
-    if (search) {
-      const searchTerms = search.trim().split(/\s+/).filter(term => term.length > 0);
-      const searchRegex = new RegExp(searchTerms.join('|'), 'i');
-      query.$or = [
-        { firstName: searchRegex },
-        { lastName: searchRegex },
-        { email: searchRegex },
-        { phone: searchRegex },
-        { position: searchRegex },
-        { skills: searchRegex },
-        { experience: searchRegex },
-        { education: searchRegex },
-        { location: searchRegex },
-        { resumeText: searchRegex },
-        { coverLetter: searchRegex },
-        { source: searchRegex },
-        { status: searchRegex }
-      ];
-    }
-
-    // Fetch all matching candidates
-    const candidates = await Candidate.find(query)
+    // Only the columns in the file: loading every CV made large exports run out of memory
+    const candidates = await Candidate.find(await candidateQuery(organizationId, { status, search }))
+      .select('firstName lastName email phone location position status source experience education skills createdAt createdBy aiAnalysis.overallScore resumeUrl')
       .populate('createdBy', 'profile.firstName profile.lastName')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
 
     // Prepare data for Excel
     const XLSX = require('xlsx');
@@ -1150,66 +1133,9 @@ exports.exportCandidates = async (req, res) => {
 
 exports.getAllCandidates = async (req, res) => {
   try {
-    const organizationId = req.user.currentOrganization;
-    const { page = 1, limit = 10, status, search } = req.query;
-
-    const query = {
-      organization: organizationId,
-      publicApplicationCommitState: { $nin: ['provisional', 'committing'] },
-      deletionState: { $ne: 'tombstoned' }
-    };
-
-    if (status) query.status = status;
-    if (search) {
-      // Create flexible search pattern - split search terms for better matching
-      const searchTerms = search.trim().split(/\s+/).filter(term => term.length > 0);
-
-      // Create a single regex that matches any of the search terms
-      const searchRegex = new RegExp(searchTerms.join('|'), 'i');
-
-      // Log for debugging
-      console.log('Search query:', search);
-      console.log('Search terms:', searchTerms);
-      console.log('Search regex:', searchRegex);
-
-      query.$or = [
-        // Basic info
-        { firstName: searchRegex },
-        { lastName: searchRegex },
-        { email: searchRegex },
-        { phone: searchRegex },
-
-        // Professional info - NOW POSITION SEARCH WILL WORK!
-        { position: searchRegex },
-        { skills: searchRegex },
-        { experience: searchRegex },
-        { education: searchRegex },
-        { location: searchRegex },
-
-        // Resume content
-        { resumeText: searchRegex },
-        { coverLetter: searchRegex },
-
-        // Source and status
-        { source: searchRegex },
-        { status: searchRegex }
-      ];
-    }
-
-    const candidates = await Candidate.find(query)
-      .populate('createdBy', 'profile.firstName profile.lastName')
-      .sort({ createdAt: -1 })
-      .limit(limit * 1)
-      .skip((page - 1) * limit);
-
-    const total = await Candidate.countDocuments(query);
-
-    res.json({
-      candidates,
-      totalPages: Math.ceil(total / limit),
-      currentPage: page,
-      total
-    });
+    const { page = 1, limit, status, search } = req.query;
+    const result = await listCandidates(req.user.currentOrganization, { page, limit, status, search });
+    res.json({ ...result, currentPage: page });
   } catch (error) {
     console.error('Error fetching candidates:', error);
     res.status(500).json({ msg: 'Server error' });

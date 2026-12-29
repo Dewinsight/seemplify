@@ -4,7 +4,7 @@ import { useAdmin } from '@/context/AdminContext';
 import AdminSidebar from '@/components/AdminSidebar';
 import AdminHeader from '@/components/AdminHeader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { CreditCard } from 'lucide-react';
+import { CreditCard } from '@/components/SeemplifyIcons';
 
 export default function AdminBillingPage() {
   const { checkPermission } = useAdmin();

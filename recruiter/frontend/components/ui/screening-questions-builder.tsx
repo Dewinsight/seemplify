@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Badge } from '@/components/ui/badge'
-import { Trash2, GripVertical, Plus, Check } from 'lucide-react'
+import { Trash2, GripVertical, Plus, Check } from '@/components/SeemplifyIcons'
 import { toast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
 

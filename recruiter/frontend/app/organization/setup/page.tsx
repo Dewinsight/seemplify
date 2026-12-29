@@ -7,9 +7,10 @@ import { useAuth } from '@/context/AuthContext';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { getIdpBaseUrl } from '@/utils/env';
-import { Building2, ExternalLink, LogOut, ArrowRight } from 'lucide-react';
+import { Building2, ExternalLink, LogOut, ArrowRight } from '@/components/SeemplifyIcons';
 import { motion } from 'framer-motion';
 import { BrandedLoadingScreen } from '@/components/BrandedLoadingScreen';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function OrganizationSetupPage() {
   const { currentOrganization, isLoading, organizations } = useOrganization();
@@ -44,16 +45,13 @@ export default function OrganizationSetupPage() {
       <BrandedLoadingScreen
         inAppShell
         message="Checking whether your Recruiter workspace is ready…"
-        stages={[{ label: 'Loading organization setup', icon: Building2 }]}
       />
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 relative overflow-hidden flex items-center justify-center p-4">
+    <div className="min-h-screen bg-slate-900 relative overflow-hidden flex items-center justify-center p-4">
       {/* Animated Background */}
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-blue-500/20 rounded-full blur-3xl animate-pulse"></div>
-      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-purple-500/20 rounded-full blur-3xl animate-pulse delay-1000"></div>
 
       <div className="relative z-10 w-full max-w-lg">
         <motion.div
@@ -61,13 +59,13 @@ export default function OrganizationSetupPage() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5 }}
         >
-          <Card className="bg-white/10 backdrop-blur-2xl border-white/20 shadow-2xl">
+          <Card className="bg-white/10 border-white/20 shadow-2xl">
             <CardHeader className="text-center pb-6">
               <motion.div
                 initial={{ scale: 0 }}
                 animate={{ scale: 1 }}
                 transition={{ delay: 0.2, type: "spring" }}
-                className="mx-auto w-20 h-20 bg-gradient-to-br from-blue-500 to-purple-600 rounded-2xl flex items-center justify-center mb-6 shadow-xl"
+                className="mx-auto w-20 h-20 bg-blue-500 rounded-2xl flex items-center justify-center mb-6 shadow-xl"
               >
                 <Building2 className="w-10 h-10 text-white" />
               </motion.div>
@@ -84,7 +82,7 @@ export default function OrganizationSetupPage() {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.3 }}
-                className="bg-white/5 backdrop-blur-sm rounded-xl border border-white/10 p-6"
+                className="bg-white/5 rounded-xl border border-white/10 p-6"
               >
                 <h3 className="text-white font-semibold text-lg mb-3 flex items-center gap-2">
                   <Building2 className="w-5 h-5 text-blue-400" />
@@ -99,12 +97,12 @@ export default function OrganizationSetupPage() {
                 <Button
                   onClick={handleRedirectToIdP}
                   disabled={redirecting}
-                  className="w-full bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 text-white font-semibold h-12 rounded-xl shadow-lg"
+                  className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold h-12 rounded-xl shadow-lg"
                   size="lg"
                 >
                   {redirecting ? (
                     <>
-                      <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
+                      <BusyMark className="w-5 h-5 mr-2 text-white" />
                       Redirecting...
                     </>
                   ) : (

@@ -22,8 +22,8 @@ import {
   AudioLines,
   Activity,
   Cpu,
-  FileClock
-} from 'lucide-react';
+  FileClock,
+} from '@/components/SeemplifyIcons';
 import { cn } from '@/lib/utils';
 
 interface AdminSidebarProps {
@@ -173,7 +173,7 @@ const AdminSidebar = ({ collapsed = false, onToggle }: AdminSidebarProps) => {
             <span className={cn(
               "inline-flex items-center px-2 py-1 rounded-full text-xs font-medium",
               admin.role === 'super_admin' 
-                ? "bg-gradient-to-r from-yellow-500 to-orange-500 text-white"
+                ? "bg-yellow-600 text-white"
                 : admin.role === 'admin'
                 ? "bg-blue-500 text-white"
                 : "bg-gray-600 text-gray-200"

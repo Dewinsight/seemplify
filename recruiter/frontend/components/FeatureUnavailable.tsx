@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowLeft, Ban } from 'lucide-react';
+import { ArrowLeft, Ban } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import { PLATFORM_FEATURE_LABELS, type PlatformFeatureKey } from '@/lib/platformFeatures';
 

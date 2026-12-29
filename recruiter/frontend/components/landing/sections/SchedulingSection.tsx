@@ -1,7 +1,7 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Clock, Globe2 } from 'lucide-react';
+import { Clock, Globe2 } from '@/components/SeemplifyIcons';
 import SchedulerVisual from '@/components/landing/three/SchedulerVisual';
 import { CalendarIcon, UsersIcon, ZapIcon } from '@/components/landing/icons/AnimatedIcons';
 
@@ -46,7 +46,7 @@ export default function SchedulingSection() {
           </span>
           <h2 className="mb-6 text-3xl font-bold md:text-5xl">
             Schedule around the world,{' '}
-            <span className="bg-gradient-to-r from-cyan-300 to-purple-400 bg-clip-text text-transparent">
+            <span className="text-cyan-300">
               not around the clock
             </span>
           </h2>

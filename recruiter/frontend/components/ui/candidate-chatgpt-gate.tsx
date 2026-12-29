@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { AlertCircle, Check, Copy, ExternalLink, Loader2, RefreshCw, ShieldCheck } from "lucide-react"
+import { AlertCircle, Check, Copy, ExternalLink, RefreshCw, ShieldCheck } from "@/components/SeemplifyIcons"
 import { OpenAILogo } from "@/components/ui/openai-logo"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -10,6 +10,7 @@ import aiInterviewService, {
   type CandidateChatgptAccount,
   type CandidateChatgptLogin
 } from "@/services/aiInterviewService"
+import { BusyMark } from "@/components/BusyMark"
 
 const POLL_INTERVAL_MS = 2000
 
@@ -227,7 +228,7 @@ export function CandidateChatgptGate({
               className="mt-2 h-8 w-full text-xs font-normal text-slate-500 hover:bg-slate-50 hover:text-slate-950"
               onClick={() => void disconnect()}
             >
-              {working === "disconnect" && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+              {working === "disconnect" && <BusyMark className="mr-1.5 h-3.5 w-3.5" />}
               Disconnect ChatGPT
             </Button>
           </div>
@@ -261,7 +262,7 @@ export function CandidateChatgptGate({
               </Button>
             </div>
             <p className="mt-3 flex items-center justify-center gap-2 text-xs text-slate-600" role="status">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />Waiting for you to finish on OpenAI…
+              <BusyMark className="h-3.5 w-3.5" />Waiting for you to finish on OpenAI…
             </p>
           </div>
         )}
@@ -306,7 +307,7 @@ export function CandidateChatgptGate({
               onClick={() => void connect(true)}
             >
               {working === "restart"
-                ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ? <BusyMark className="mr-1.5 h-3.5 w-3.5" />
                 : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
               Start over
             </Button>
@@ -320,7 +321,7 @@ export function CandidateChatgptGate({
             data-testid="candidate-chatgpt-connect"
           >
             {working === "connect"
-              ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ? <BusyMark className="mr-2 h-4 w-4" />
               : <OpenAILogo className="mr-2 h-4 w-4" />}
             {cooling ? `Try again in ${countdown}` : "Sign in with OpenAI"}
           </Button>

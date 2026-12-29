@@ -17,18 +17,18 @@ import { Progress } from './progress';
 import { Separator } from './separator';
 import { Switch } from './switch';
 import { Slider } from './slider';
-import { 
-  Wand2, 
-  Loader2, 
-  Target, 
-  Brain, 
-  Shield, 
+import {
+  Target,
+  Brain,
+  Shield,
   TrendingUp,
   CheckCircle,
   AlertTriangle,
-  Info
-} from 'lucide-react';
+  Info,
+  PenLine,
+} from '@/components/SeemplifyIcons';
 import { GenerateQuestionsOptions, OptimizedGenerationOptions, InterviewQuestion } from '../../services/interviewService';
+import { BusyMark } from '@/components/BusyMark';
 
 interface AdvancedQuestionGeneratorProps {
   isOpen: boolean;
@@ -159,7 +159,7 @@ export function AdvancedQuestionGenerator({
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="standard" className="flex items-center gap-2">
-              <Wand2 className="h-4 w-4" />
+              <PenLine className="h-4 w-4" />
               Standard Generation
             </TabsTrigger>
             <TabsTrigger value="optimized" className="flex items-center gap-2">
@@ -455,7 +455,7 @@ export function AdvancedQuestionGenerator({
                 </div>
 
                 {/* Optimization Preview */}
-                <Card className="bg-gradient-to-r from-blue-50 to-purple-50">
+                <Card className="bg-blue-50">
                   <CardContent className="p-4">
                     <div className="flex items-center gap-2 mb-2">
                       <TrendingUp className="h-4 w-4 text-blue-600" />
@@ -496,7 +496,7 @@ export function AdvancedQuestionGenerator({
             >
               {isGenerating ? (
                 <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  <BusyMark className="mr-2 h-4 w-4" />
                   Generating...
                 </>
               ) : (

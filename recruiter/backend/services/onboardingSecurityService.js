@@ -73,7 +73,7 @@ function serializeSubmission(submission, { reveal = false } = {}) {
         value: entry.sensitive ? undefined : entry.value,
         revealedValue,
         valuePreview: canReveal ? valuePreview(revealedValue, entry) : entry.valuePreview,
-        files: entry.files || [],
+        files: (entry.files || []).map((file, index) => ({ index, originalName: file.originalName || 'File', mimeType: file.mimeType || '', bytes: file.bytes || 0 })),
         updatedAt: entry.updatedAt
       };
     })

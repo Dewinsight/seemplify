@@ -6,9 +6,10 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Brain, Loader2, RefreshCw, TrendingUp, AlertTriangle, CheckCircle, AlertCircle, Sparkles } from 'lucide-react';
+import { Brain, RefreshCw, TrendingUp, AlertTriangle, CheckCircle, AlertCircle, Lightbulb } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import interviewService from '@/services/interviewService';
+import { BusyMark } from '@/components/BusyMark';
 
 interface InterviewSummaryProps {
   interviewId: string;
@@ -148,12 +149,12 @@ export function InterviewSummary({
             >
               {generating ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <BusyMark className="h-4 w-4" />
                   Generating AI Summary...
                 </>
               ) : (
                 <>
-                  <Sparkles className="h-4 w-4" />
+                  <Lightbulb className="h-4 w-4" />
                   Generate AI Summary
                 </>
               )}
@@ -204,7 +205,7 @@ export function InterviewSummary({
             >
               {generating ? (
                 <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  <BusyMark className="h-4 w-4 mr-2" />
                   Regenerating...
                 </>
               ) : (

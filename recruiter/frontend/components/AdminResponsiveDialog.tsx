@@ -1,7 +1,7 @@
 "use client";
 
 import { ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { X } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,

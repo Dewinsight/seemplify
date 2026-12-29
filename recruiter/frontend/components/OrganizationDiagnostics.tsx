@@ -6,8 +6,9 @@ import { useOrganization } from '@/context/OrganizationContext';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { RefreshCw, AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
+import { RefreshCw, AlertCircle, CheckCircle2 } from '@/components/SeemplifyIcons';
 import { apiRequest } from '@/services/apiConfig';
+import { BusyMark } from '@/components/BusyMark';
 
 const OrganizationDiagnostics: React.FC = () => {
   const auth = useAuth();
@@ -130,7 +131,7 @@ const OrganizationDiagnostics: React.FC = () => {
           >
             {testing ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <BusyMark className="w-4 h-4" />
                 Testing...
               </>
             ) : (

@@ -3,8 +3,8 @@ const mongoose = require('mongoose');
 const FileSnapshotSchema = new mongoose.Schema({
   url: String,
   downloadUrl: String,
-  provider: { type: String, enum: ['cloudinary', 'azure-blob'], default: 'cloudinary' },
-  storageProvider: { type: String, enum: ['cloudinary', 'azure-blob'], default: 'cloudinary' },
+  provider: { type: String, enum: ['cloudinary', 'azure-blob', 'local'], default: 'cloudinary' },
+  storageProvider: { type: String, enum: ['cloudinary', 'azure-blob', 'local'], default: 'cloudinary' },
   storageKey: String,
   storageContainer: String,
   publicId: String,

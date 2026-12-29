@@ -33,7 +33,7 @@
   padding: 44px max(32px, calc((100vw - 1216px) / 2));
   border-bottom: 1px solid var(--rd-line);
   background-color: var(--rd-canvas);
-  background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--rd-ink) 10%, transparent) 1px, transparent 0);
+  background-image: none;
   background-size: 5px 5px;
 }
 
@@ -62,10 +62,10 @@
   max-width: 650px;
   margin: 0;
   color: var(--rd-ink);
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: clamp(40px, 4.2vw, 58px);
-  font-weight: 400;
-  letter-spacing: -0.04em;
+  font-family: var(--suite-font);
+  font-size: clamp(30px, 3.2vw, 40px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
   line-height: 0.98;
 }
 
@@ -211,7 +211,7 @@
 }
 
 .recruiter-notice--attention {
-  border-left: 3px solid var(--rd-attention);
+  border: 1px solid var(--rd-attention);
 }
 
 .recruiter-notice > svg {

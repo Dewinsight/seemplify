@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { FormEvent, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ArrowRight, Lock, Mail } from "lucide-react"
+import { ArrowRight, Lock, Mail } from "@/components/SeemplifyIcons"
 import { toast } from "sonner"
 import { AuthShell } from "@/components/candidate-ui"
 import { login } from "@/lib/api"

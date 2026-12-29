@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion, useScroll } from 'framer-motion';
-import { Award, ChartPie, Radar } from 'lucide-react';
+import { Award, ChartPie, Radar } from '@/components/SeemplifyIcons';
 import BorderBeam from '@/components/landing/motion/BorderBeam';
 
 /** Static stand-in: SSR, reduced motion, or no WebGL. A paper stack and a score chip, in CSS only. */
@@ -44,7 +44,7 @@ function supportsWebGL() {
 }
 
 const chip =
-  'absolute overflow-hidden rounded-xl border border-white/15 bg-slate-900/70 px-4 py-3 shadow-xl shadow-black/30 backdrop-blur-md';
+  'absolute overflow-hidden rounded-xl border border-white/15 bg-slate-900 px-4 py-3 shadow-xl shadow-black/30';
 
 /**
  * The hero's 3D stage: a pile of CVs read by the AI, with the strongest five

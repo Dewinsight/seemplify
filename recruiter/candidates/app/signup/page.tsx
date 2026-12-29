@@ -3,7 +3,7 @@
 import { FormEvent, Suspense, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { ArrowRight, KeyRound, Lock } from "lucide-react"
+import { ArrowRight, KeyRound, Lock } from "@/components/SeemplifyIcons"
 import { toast } from "sonner"
 import { AuthShell } from "@/components/candidate-ui"
 import { acceptInvite } from "@/lib/api"

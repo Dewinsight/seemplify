@@ -141,7 +141,7 @@
   }
   
   .btn-md,
-  button:not(.btn-sm):not(.btn-xs) {
+  button:not(.btn-sm):not(.btn-xs):not(:where([role="checkbox"], [role="radio"], [role="switch"])) {
     padding: 0.375rem 0.75rem !important;
     font-size: 0.875rem !important;
   }
@@ -197,12 +197,12 @@
   }
   
   /* Icon size adjustments */
-  .lucide {
+  .seemplify-icon {
     width: 1rem !important;
     height: 1rem !important;
   }
   
-  .lucide-lg {
+  .seemplify-icon-lg {
     width: 1.25rem !important;
     height: 1.25rem !important;
   }

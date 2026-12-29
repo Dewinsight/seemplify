@@ -12,7 +12,7 @@ const connectDB = async () => {
     
     const conn = await mongoose.connect(process.env.MONGO_URI, {
       // Connection options for security
-      serverSelectionTimeoutMS: 5000,
+      serverSelectionTimeoutMS: Number(process.env.MONGO_SERVER_SELECTION_TIMEOUT_MS) || 5000,
       maxPoolSize: 10
     });
     

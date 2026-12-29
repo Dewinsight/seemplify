@@ -2,14 +2,23 @@
 
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { 
-  Coins, TrendingDown, TrendingUp, Calendar, ShoppingCart, 
-  History, BarChart3, AlertCircle, CheckCircle, ArrowRight 
-} from 'lucide-react';
+import {
+  Coins,
+  TrendingDown,
+  TrendingUp,
+  Calendar,
+  ShoppingCart,
+  History,
+  BarChart3,
+  AlertCircle,
+  CheckCircle,
+  ArrowRight,
+} from '@/components/SeemplifyIcons';
 import { getCreditStatus, getCreditTransactions, getCreditPacks, CreditStatus, CreditTransaction, CreditPack } from '@/services/creditsService';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function CreditsAnalyticsPage() {
   const [credits, setCredits] = useState<CreditStatus | null>(null);
@@ -48,7 +57,7 @@ export default function CreditsAnalyticsPage() {
     return (
       <div className="flex items-center justify-center min-h-screen bg-gray-50 dark:bg-slate-900">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 dark:border-blue-400 mx-auto mb-4"></div>
+          <BusyMark className="h-12 w-12 mx-auto mb-4 text-primary" />
           <p className="text-gray-600 dark:text-slate-400">Loading credits data...</p>
         </div>
       </div>
@@ -73,7 +82,7 @@ export default function CreditsAnalyticsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-slate-900 dark:to-slate-800 p-6">
+    <div className="min-h-screen bg-gray-50 dark:bg-slate-900 p-6">
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Header */}
         <div className="flex items-center justify-between">

@@ -4,12 +4,12 @@ import React from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './card';
 import { Badge } from './badge';
 import { Progress } from './progress';
-import { 
-  CheckCircle, 
-  AlertTriangle, 
-  XCircle, 
-  Shield, 
-  Target, 
+import {
+  CheckCircle,
+  AlertTriangle,
+  XCircle,
+  Shield,
+  Target,
   BarChart3,
   TrendingUp,
   Users,
@@ -21,8 +21,8 @@ import {
   Eye,
   AlertCircle,
   Info,
-  Search
-} from 'lucide-react';
+  Search,
+} from '@/components/SeemplifyIcons';
 import { InterviewQuestion, QuestionQualityAnalysis, BiasDetectionFactor } from '../../services/interviewService';
 import { Button } from './button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './collapsible';
@@ -145,7 +145,7 @@ export function QuestionQualityDisplay({
   const metrics = getQualityMetrics();
 
   return (
-    <Card className="border-l-4 border-l-purple-500">
+    <Card>
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between">
           <div className="flex-1">
@@ -426,7 +426,7 @@ export function QuestionQualityDisplay({
                     </h4>
                     <div className="space-y-1">
                       {qualityAnalysis.recommendations.map((rec, index) => (
-                        <div key={index} className="text-sm p-2 bg-blue-50 dark:bg-blue-900/20 border-l-2 border-blue-200 dark:border-blue-700 rounded">
+                        <div key={index} className="text-sm p-2 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded">
                           {rec}
                         </div>
                       ))}

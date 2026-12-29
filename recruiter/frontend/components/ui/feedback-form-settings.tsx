@@ -19,18 +19,14 @@ import {
   TabsTrigger,
 } from '@/components/ui/tabs';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { 
-  Save, 
-  Loader2, 
-  Settings as SettingsIcon,
-  FolderOpen
-} from 'lucide-react';
+import { Save, Settings as SettingsIcon, FolderOpen } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import feedbackFormService, { 
   FeedbackFormConfig,
   FeedbackFormTemplate
 } from '@/services/feedbackFormService';
 import { FeedbackFormTemplateManager } from './feedback-form-template-manager';
+import { BusyMark } from '@/components/BusyMark';
 
 interface FeedbackFormSettingsProps {
   jobId: string;
@@ -116,7 +112,7 @@ export function FeedbackFormSettings({ jobId }: FeedbackFormSettingsProps) {
   if (loading) {
     return (
       <div className="flex items-center justify-center p-8">
-        <Loader2 className="h-6 w-6 animate-spin" />
+        <BusyMark className="h-6 w-6" />
       </div>
     );
   }
@@ -169,7 +165,7 @@ export function FeedbackFormSettings({ jobId }: FeedbackFormSettingsProps) {
             <Button onClick={handleSave} disabled={saving || !selectedTemplateId}>
               {saving ? (
                 <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  <BusyMark className="h-4 w-4 mr-2" />
                   Saving...
                 </>
               ) : (

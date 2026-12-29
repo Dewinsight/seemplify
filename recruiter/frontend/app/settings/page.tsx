@@ -20,11 +20,11 @@ import { Progress } from "@/components/ui/progress";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { 
-  User, 
-  Settings as SettingsIcon, 
-  Upload, 
-  Save, 
+import {
+  User,
+  Settings as SettingsIcon,
+  Upload,
+  Save,
   AlertCircle,
   Camera,
   Mail,
@@ -33,7 +33,6 @@ import {
   Shield,
   Bell,
   Eye,
-  Clock,
   Trash2,
   CheckCircle,
   Database,
@@ -44,8 +43,8 @@ import {
   Users,
   Calendar,
   BarChart3,
-  MessageSquare
-} from "lucide-react";
+  MessageSquare,
+} from "@/components/SeemplifyIcons";
 import { useUser } from "@/context/UserContext";
 import { toast } from "@/hooks/use-toast";
 import { PageLoader, LoadingOverlay, LoadingButton } from "@/components/ui/loading";
@@ -53,6 +52,7 @@ import { InactivitySettings } from "@/components/InactivitySettings";
 import UserPendingInvitationsSection from "@/components/UserPendingInvitationsSection";
 import { TrustedDevices } from "@/components/settings/trusted-devices";
 import { useFeatureFlags } from "@/context/FeatureFlagsContext";
+import { BusyMark } from "@/components/BusyMark";
 
 
 
@@ -506,7 +506,7 @@ export default function SettingsPage() {
                     disabled={uploading}
                   >
                     {uploading ? (
-                      <div className="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600" />
+                      <BusyMark className="h-4 w-4 text-gray-600" />
                     ) : (
                       <Camera className="h-4 w-4" />
                     )}
@@ -782,7 +782,7 @@ export default function SettingsPage() {
               <Button onClick={handleSavePreferences} disabled={saving}>
                 {saving ? (
                   <>
-                    <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600" />
+                    <BusyMark className="mr-2 h-4 w-4 text-gray-600" />
                     Saving...
                   </>
                 ) : (
@@ -846,7 +846,7 @@ export default function SettingsPage() {
                 <Button onClick={handlePasswordChange} disabled={saving}>
                   {saving ? (
                     <>
-                      <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600" />
+                      <BusyMark className="mr-2 h-4 w-4 text-gray-600" />
                       Updating...
                     </>
                   ) : (

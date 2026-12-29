@@ -2,10 +2,16 @@
 
 import { useRef, useMemo } from 'react';
 import { motion, useInView } from 'framer-motion';
-import { 
-  FileUp, BrainCircuit, Filter, Calendar, Video, Mic,
-  MessageSquareText, CheckCircle2
-} from 'lucide-react';
+import {
+  FileUp,
+  BrainCircuit,
+  Filter,
+  Calendar,
+  Video,
+  Mic,
+  MessageSquareText,
+  CheckCircle2,
+} from '@/components/SeemplifyIcons';
 import WorkflowStepCard from './WorkflowStepCard';
 import WorkflowNode from './WorkflowNode';
 import { ReactFlow, Background, MarkerType, Edge, Node } from '@xyflow/react';
@@ -162,9 +168,6 @@ export default function WorkflowSection() {
       ref={sectionRef} 
       className="relative z-10 container mx-auto px-4 py-16 sm:py-20 lg:py-24 overflow-hidden"
     >
-      {/* Background decoration */}
-      <div className={`absolute top-1/3 right-0 w-full max-w-[400px] aspect-square rounded-full blur-3xl pointer-events-none ${isJetstone ? 'bg-green-500/5' : 'bg-blue-500/5'}`}></div>
-      <div className={`absolute bottom-1/4 left-0 w-full max-w-[300px] aspect-square rounded-full blur-3xl pointer-events-none ${isJetstone ? 'bg-amber-500/10' : 'bg-purple-500/10'}`}></div>
 
       {/* Section header */}
       <motion.div 
@@ -176,7 +179,7 @@ export default function WorkflowSection() {
         <span className={`inline-flex items-center px-2.5 sm:px-3 py-1 rounded-full text-xs sm:text-sm font-medium mb-3 sm:mb-4 ${isJetstone ? 'bg-green-500/10 text-green-700' : 'bg-blue-500/10 text-blue-400'}`}>
           Complete Workflow
         </span>
-        <h2 className={`text-2xl sm:text-3xl md:text-5xl font-bold mb-4 sm:mb-6 bg-clip-text text-transparent ${isJetstone ? 'bg-gradient-to-r from-green-900 to-amber-800' : 'bg-gradient-to-r from-white to-blue-200'}`}>
+        <h2 className={`text-2xl sm:text-3xl md:text-5xl font-bold mb-4 sm:mb-6 ${isJetstone ? 'text-green-900' : 'text-white'}`}>
           Streamlined Hiring Journey
         </h2>
         <p className={`text-base sm:text-lg max-w-3xl mx-auto ${isJetstone ? 'text-slate-700' : 'text-slate-300'}`}>
@@ -221,12 +224,12 @@ export default function WorkflowSection() {
       {/* Workflow visualization - Mobile & Tablet version */}
       <div className="lg:hidden">
         <div className="relative">
-          <div className={`absolute left-4 top-0 bottom-0 w-1 opacity-30 ${isJetstone ? 'bg-gradient-to-b from-green-500 via-amber-500 to-green-700' : 'bg-gradient-to-b from-blue-500 via-purple-500 to-green-500'}`}></div>
+          <div className={`absolute left-4 top-0 bottom-0 w-1 opacity-30 ${isJetstone ? 'bg-green-500' : 'bg-blue-500'}`}></div>
           
           <div className="space-y-12 pl-12">
             {workflowSteps.map((step, idx) => (
               <div key={step.id} className="relative">
-                <div className={`absolute left-[-36px] top-2 w-8 h-8 rounded-full flex items-center justify-center text-white font-bold ${isJetstone ? 'bg-gradient-to-br from-green-500 to-amber-500' : 'bg-gradient-to-br from-blue-500 to-purple-500'}`}>
+                <div className={`absolute left-[-36px] top-2 w-8 h-8 rounded-full flex items-center justify-center text-white font-bold ${isJetstone ? 'bg-green-500' : 'bg-blue-500'}`}>
                   {step.id}
                 </div>
                 <WorkflowStepCard

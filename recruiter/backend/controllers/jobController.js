@@ -70,6 +70,29 @@ async function refundReservedCredits(organizationId, jobId, creditsToRefund, rea
   return creditsToRefund;
 }
 
+/** Tells the organization about a new job and prepares it for candidate matching. */
+async function announceNewJob(job, userId) {
+  // Create activity notification for all organization members
+  try {
+    await Notification.createJobCreatedNotification(userId, job);
+    console.log(`📢 Job creation notifications sent to organization for: ${job.title}`);
+  } catch (notificationError) {
+    console.error(`⚠️ Failed to create notifications for job ${job._id}:`, notificationError.message);
+    // Don't fail job creation if notification fails
+  }
+
+  embeddingService.createJobEmbedding(job).then(() => {
+    job.isEmbedded = true;
+    job.embeddingCreatedAt = new Date();
+    return job.save();
+  }).then(() => {
+    console.log(`✅ Job embedding created for: ${job.title}`);
+  }).catch(embeddingError => {
+    console.error(`⚠️ Failed to create embedding for job ${job._id}:`, embeddingError.message);
+  });
+}
+exports.announceNewJob = announceNewJob;
+
 exports.createJob = async (req, res) => {
   try {
     // Decode HTML entities from request body before saving
@@ -123,24 +146,7 @@ exports.createJob = async (req, res) => {
       : await new Job(jobData).save();
     console.log(`✅ Job created successfully: ${job.title}`);
 
-    // Create activity notification for all organization members
-    try {
-      await Notification.createJobCreatedNotification(req.user.id, job);
-      console.log(`📢 Job creation notifications sent to organization for: ${job.title}`);
-    } catch (notificationError) {
-      console.error(`⚠️ Failed to create notifications for job ${job._id}:`, notificationError.message);
-      // Don't fail job creation if notification fails
-    }
-
-    embeddingService.createJobEmbedding(job).then(() => {
-      job.isEmbedded = true;
-      job.embeddingCreatedAt = new Date();
-      return job.save();
-    }).then(() => {
-      console.log(`✅ Job embedding created for: ${job.title}`);
-    }).catch(embeddingError => {
-      console.error(`⚠️ Failed to create embedding for job ${job._id}:`, embeddingError.message);
-    });
+    await announceNewJob(job, req.user.id);
 
     res.status(201).json({ msg: 'Job created successfully', job });
   } catch (error) {
@@ -155,6 +161,10 @@ exports.createJob = async (req, res) => {
 exports.getAllJobs = async (req, res) => {
   try {
     const organizationId = req.user.currentOrganization;
+    if (req.query.view === 'summary') {
+      const { listJobSummaries } = require('../services/jobSummaryService');
+      return res.json(await listJobSummaries({ organizationId, workflowType: req.query.workflowType, status: req.query.status }));
+    }
     const { status, department, type, search } = req.query;
     const filter = { organization: organizationId, ...jobWorkflowFilter(req.query.workflowType) };
     

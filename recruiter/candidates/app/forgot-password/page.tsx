@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { FormEvent, useState } from "react"
-import { ArrowLeft, ArrowRight, CheckCircle2, Mail } from "lucide-react"
+import { ArrowLeft, ArrowRight, CheckCircle2, Mail } from "@/components/SeemplifyIcons"
 import { toast } from "sonner"
 import { AuthShell } from "@/components/candidate-ui"
 import { requestCandidatePasswordReset } from "@/lib/api"

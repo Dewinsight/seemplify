@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ShieldCheck } from 'lucide-react'
+import { ShieldCheck } from '@/components/SeemplifyIcons'
 import { tokenManager } from '@/utils/tokenManager'
 import { markCentralSessionEstablished } from '@/utils/centralSession'
 import {

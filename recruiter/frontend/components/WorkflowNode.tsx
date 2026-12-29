@@ -2,13 +2,27 @@
 
 import { Handle, Position } from '@xyflow/react';
 import { motion } from 'framer-motion';
-import { 
-  BrainCircuit, Files, Globe, Search, 
-  ListChecks, PanelLeft, CalendarCheck, 
-  Users, ArrowUpRight, FileText, HelpCircle, 
-  BarChart, ClipboardCheck, FileStack, AreaChart, 
-  ArrowDownToLine, Chrome, MessageSquare, Video
-} from 'lucide-react';
+import { Chrome } from 'lucide-react';
+import {
+  BrainCircuit,
+  Files,
+  Globe,
+  Search,
+  ListChecks,
+  PanelLeft,
+  CalendarCheck,
+  Users,
+  ArrowUpRight,
+  FileText,
+  HelpCircle,
+  BarChart,
+  ClipboardCheck,
+  FileStack,
+  AreaChart,
+  ArrowDownToLine,
+  MessageSquare,
+  Video,
+} from '@/components/SeemplifyIcons';
 import { useBrandConfig } from '@/context/BrandContext';
 
 interface WorkflowNodeData {
@@ -109,7 +123,7 @@ export default function WorkflowNode({ data }: WorkflowNodeProps) {
       className={
         jet
           ? 'bg-white border border-slate-200 shadow-lg rounded-xl overflow-hidden w-full max-w-[500px]'
-          : `bg-white/5 backdrop-blur-sm rounded-xl border ${getColorClass(data.color, 'border')} overflow-hidden w-full max-w-[500px]`
+          : `bg-white/5 rounded-xl border ${getColorClass(data.color, 'border')} overflow-hidden w-full max-w-[500px]`
       }
     >
       {/* Connection handles */}
@@ -162,8 +176,8 @@ export default function WorkflowNode({ data }: WorkflowNodeProps) {
         <div
           className={
             jet
-              ? 'relative h-40 rounded-lg overflow-hidden border border-slate-200 bg-gradient-to-br from-white via-slate-50 to-slate-100 p-3'
-              : 'relative h-40 rounded-lg overflow-hidden border border-white/10 bg-gradient-to-br from-gray-900/70 to-gray-900/50 p-3'
+              ? 'relative h-40 rounded-lg overflow-hidden border border-slate-200 bg-white p-3'
+              : 'relative h-40 rounded-lg overflow-hidden border border-white/10 bg-gray-900/70 p-3'
           }
         >
           {data.id === 1 && (

@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AlertCircle, CheckCircle2, ExternalLink, Shield } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ExternalLink, Shield } from '@/components/SeemplifyIcons';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useAdmin } from '@/context/AdminContext';
+import { BusyMark } from '@/components/BusyMark';
 
 type ExchangeState = 'loading' | 'success' | 'error';
 
@@ -83,11 +84,11 @@ export default function AdminSsoPage() {
   }, [isLoading, login, router, searchParams]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 px-4">
-      <Card className="w-full max-w-lg border-gray-700 bg-gray-800/70 backdrop-blur-xl">
+    <div className="min-h-screen flex items-center justify-center bg-gray-900 px-4">
+      <Card className="w-full max-w-lg border-gray-700 bg-gray-800">
         <CardHeader className="space-y-3">
           <div className="flex items-center justify-center">
-            <div className="rounded-full bg-gradient-to-br from-blue-500 to-purple-600 p-3">
+            <div className="rounded-full bg-blue-500 p-3">
               <Shield className="h-8 w-8 text-white" />
             </div>
           </div>
@@ -102,7 +103,7 @@ export default function AdminSsoPage() {
         <CardContent className="space-y-4">
           {state === 'loading' && (
             <div className="flex flex-col items-center gap-4 py-6 text-center text-gray-300">
-              <div className="h-12 w-12 animate-spin rounded-full border-2 border-gray-600 border-t-white" />
+              <BusyMark className="h-12 w-12 text-white" />
               <p>{message}</p>
             </div>
           )}

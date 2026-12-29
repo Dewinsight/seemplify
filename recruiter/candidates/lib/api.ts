@@ -269,6 +269,17 @@ export async function uploadOnboardingFormFile(id: string, fieldKey: string, fil
   })
 }
 
+const formFilePath = (id: string, fieldKey: string, index: number) =>
+  `/api/candidate-portal/forms/${id}/files/${encodeURIComponent(fieldKey)}/${index}`
+
+export async function openOnboardingFormFile(id: string, fieldKey: string, index: number) {
+  return (await candidateFileRequest(formFilePath(id, fieldKey, index))).blob()
+}
+
+export async function removeOnboardingFormFile(id: string, fieldKey: string, index: number) {
+  return candidateRequest<{ form: OnboardingFormSubmission; transition?: CandidateOnboarding | null }>(formFilePath(id, fieldKey, index), { method: "DELETE" })
+}
+
 export async function downloadDocumentBlob(id: string) {
   const response = await candidateFileRequest(`/api/candidate-portal/documents/${id}/download`)
   const fallbackName = `transition-document-${id}.pdf`

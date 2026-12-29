@@ -1,6 +1,6 @@
 "use client"
 
-import { AlertCircle, Check, Circle } from "lucide-react"
+import { AlertCircle, Check, Circle } from "@/components/SeemplifyIcons"
 import type { CVIngestionJob } from "@/services/candidateService"
 import { buildCvStageTimeline, reconcileUploadFiles } from "@/utils/cvUploadProgress"
 

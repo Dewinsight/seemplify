@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SubscriptionUpgradeModal } from '@/components/subscription-upgrade-modal';
 import { SubscriptionRequestsStatus } from '@/components/subscription-requests-status';
 import { getPublishedPlans, getPlanByCode, Plan } from '@/services/planService';
-import { 
+import {
   Building2,
   Users,
   Check,
@@ -20,8 +20,8 @@ import {
   CreditCard,
   FileText,
   Settings,
-  Briefcase
-} from 'lucide-react';
+  Briefcase,
+} from '@/components/SeemplifyIcons';
 
 // Organization subscription interface
 interface ExtendedOrganization {
@@ -294,7 +294,7 @@ export default function SubscriptionPage() {
                     key={plan.code}
                     className={`relative group overflow-hidden transition-all duration-300 hover:shadow-xl hover:-translate-y-1 ${
                       orgPlan === plan.code
-                        ? 'ring-2 ring-blue-500 shadow-lg bg-gradient-to-br from-blue-50 to-indigo-50' 
+                        ? 'ring-2 ring-blue-500 shadow-lg bg-blue-50' 
                         : 'hover:ring-1 hover:ring-gray-300 bg-white'
                     }`}
                   >
@@ -308,7 +308,7 @@ export default function SubscriptionPage() {
                     )}
                     
                     {/* Plan Header */}
-                    <CardHeader className="text-center pb-4 bg-gradient-to-r from-gray-50 to-gray-100">
+                    <CardHeader className="text-center pb-4 bg-gray-50">
                       <div className="space-y-2">
                         <CardTitle className="text-2xl font-bold text-gray-900">{plan.name}</CardTitle>
                         <div className="flex items-baseline justify-center gap-1">
@@ -369,8 +369,8 @@ export default function SubscriptionPage() {
                         <Button 
                           className={`w-full h-12 font-semibold transition-all duration-200 ${
                             orgPlan === plan.code
-                              ? 'bg-gradient-to-r from-blue-500 to-blue-600 text-white cursor-default ring-2 ring-blue-200' 
-                              : 'bg-gradient-to-r from-green-600 to-green-700 hover:from-green-700 hover:to-green-800 text-white shadow-lg hover:shadow-xl'
+                              ? 'bg-blue-600 text-white cursor-default ring-2 ring-blue-200' 
+                              : 'bg-green-600 hover:bg-green-700 text-white shadow-lg hover:shadow-xl'
                           }`}
                           disabled={orgPlan === plan.code}
                           onClick={() => {
@@ -395,7 +395,7 @@ export default function SubscriptionPage() {
                 ))
               ) : (
                 <div className="col-span-full">
-                  <Card className="bg-gradient-to-br from-gray-50 to-gray-100 border-2 border-dashed border-gray-300">
+                  <Card className="bg-gray-50 border-2 border-dashed border-gray-300">
                     <CardContent className="flex flex-col justify-center items-center py-12">
                       <CreditCard className="w-16 h-16 text-gray-400 mb-4" />
                       <h3 className="text-lg font-semibold text-gray-700 mb-2">No Plans Available</h3>

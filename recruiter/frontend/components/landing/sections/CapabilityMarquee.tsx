@@ -1,6 +1,6 @@
 'use client';
 
-import type { LucideIcon } from 'lucide-react';
+import type { SeemplifyIcon } from '@/components/SeemplifyIcons';
 import {
   BarChart3,
   Calendar,
@@ -10,15 +10,15 @@ import {
   Kanban,
   Mail,
   Shield,
-  Sparkles,
+  Scale,
   Upload,
   Users,
   Video,
-} from 'lucide-react';
+} from '@/components/SeemplifyIcons';
 import Marquee from '@/components/landing/motion/Marquee';
 
 // Every item maps to a real surface in the product (routes, sections, or copy already on this page).
-const ROW_A: [string, LucideIcon][] = [
+const ROW_A: [string, SeemplifyIcon][] = [
   ['AI candidate matching', Cpu],
   ['Automated interview scheduling', Calendar],
   ['Bulk CV upload & parsing', Upload],
@@ -27,19 +27,19 @@ const ROW_A: [string, LucideIcon][] = [
   ['Multi-stage pipeline board', Kanban],
 ];
 
-const ROW_B: [string, LucideIcon][] = [
+const ROW_B: [string, SeemplifyIcon][] = [
   ['Analytics dashboard', BarChart3],
   ['Team collaboration', Users],
   ['Calendar sync', Calendar],
   ['Candidate email templates', Mail],
   ['AI interviews', Video],
   ['Enterprise-grade security', Shield],
-  ['Bias-aware ranking', Sparkles],
+  ['Bias-aware ranking', Scale],
 ];
 
-function Chip({ label, Icon }: { label: string; Icon: LucideIcon }) {
+function Chip({ label, Icon }: { label: string; Icon: SeemplifyIcon }) {
   return (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-white/10 bg-white/[0.04] px-4 py-2 text-sm text-slate-200 backdrop-blur">
+    <span className="inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-white/10 bg-white/[0.04] px-4 py-2 text-sm text-slate-200">
       <Icon className="h-4 w-4 text-purple-300" />
       {label}
     </span>

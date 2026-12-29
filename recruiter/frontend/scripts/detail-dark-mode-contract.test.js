@@ -11,17 +11,17 @@ const jobDetail = read("app", "jobs", "[jobId]", "page.tsx");
 const tabNavigation = read("components", "ui", "simple-tab-navigation.tsx");
 
 test("candidate detail keeps its canvas and primary cards readable in dark mode", () => {
-  assert.match(candidateDetail, /dark:from-slate-950 dark:via-slate-950 dark:to-slate-900/);
+  assert.match(candidateDetail, /min-h-screen bg-slate-50 text-foreground dark:bg-slate-950/);
   assert.match(candidateDetail, /dark:border-slate-800 dark:bg-slate-900/);
   assert.match(candidateDetail, /rounded-t-lg border-b bg-muted\/40/);
   assert.match(candidateDetail, /dark:border-blue-800 dark:bg-blue-950\/40 dark:text-blue-300/);
-  assert.match(candidateDetail, /dark:border-slate-700 dark:bg-slate-900 sm:p-5/);
+  assert.match(candidateDetail, /border-suite-line bg-suite-surface p-5/);
 });
 
 test("job detail public application controls remain legible in dark mode", () => {
   assert.match(jobDetail, /dark:border-green-800 dark:bg-slate-900/);
   assert.match(jobDetail, /break-all dark:text-gray-200/);
-  assert.match(jobDetail, /Public Job Link:<\/label>/);
+  assert.match(jobDetail, /workspace\.copy\("Public Job Link:?"\)/);
   assert.match(jobDetail, /text-gray-700 dark:text-gray-300/);
 });
 

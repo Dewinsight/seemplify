@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { getIdpBaseUrl } from "@/utils/env";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, CheckCircle2, ClipboardList, Download, FileSignature, Files, Loader2, PenLine } from "lucide-react";
+import { ArrowRight, CheckCircle2, ClipboardList, Download, FileSignature, Files, PenLine } from "@/components/SeemplifyIcons";
 import { toast } from "sonner";
 import { EmptyState, MetricCard, StatusPill } from "@/components/candidate-portal/candidate-ui";
 import { useCandidateBrand } from "@/lib/candidate-portal/use-candidate-brand";
@@ -11,6 +12,7 @@ import {
   type InternalSigningQueueItem,
   type MySigningDocuments,
 } from "@/services/onboardingService";
+import { BusyMark } from "@/components/BusyMark";
 
 const emptyDocuments: MySigningDocuments = {
   pending: [],
@@ -107,7 +109,7 @@ export default function MyDocumentsPage() {
   const signedRows = useMemo(() => rows.filter((row) => documentComplete(row.document) || row.mode === "signed"), [rows]);
 
   return (
-    <main className={`min-h-[calc(100vh-76px)] bg-gradient-to-br ${brand.softGradientClass}`}>
+    <main className={`min-h-[calc(100vh-76px)] ${brand.softGradientClass}`}>
       <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -116,9 +118,9 @@ export default function MyDocumentsPage() {
               Open documents assigned to you for signing, download completed PDFs, and track your packet status.
             </p>
           </div>
-          <Link href="/dashboard" className="inline-flex h-10 items-center justify-center rounded-md border border-border bg-white px-4 text-sm font-semibold text-foreground hover:bg-muted">
-            Back to dashboard
-          </Link>
+          <a href={getIdpBaseUrl()} className="inline-flex h-10 items-center justify-center rounded-md border border-border bg-white px-4 text-sm font-semibold text-foreground hover:bg-muted">
+            Go to your apps
+          </a>
         </div>
 
         <div className="mt-6 grid gap-4 md:grid-cols-3">
@@ -129,7 +131,7 @@ export default function MyDocumentsPage() {
 
         {loading ? (
           <div className="mt-6 rounded-md border border-border bg-white p-6 text-sm text-muted-foreground shadow-sm">
-            <Loader2 className={`mr-2 inline h-4 w-4 animate-spin ${brand.accentTextClass}`} />
+            <BusyMark className={`mr-2 inline h-4 w-4 ${brand.accentTextClass}`} />
             Loading documents...
           </div>
         ) : (

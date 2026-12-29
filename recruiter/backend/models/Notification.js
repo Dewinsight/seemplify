@@ -24,7 +24,8 @@ const NotificationSchema = new mongoose.Schema({
       'people_transition_completed',
       'people_transition_task_assigned',
       'people_transition_due_soon',
-      'people_transition_overdue'
+      'people_transition_overdue',
+      'hiring_request'
     ],
     required: true
   },
@@ -162,6 +163,10 @@ NotificationSchema.statics.createJobCreatedNotification = async function(userId,
     const Organization = require('./Organization');
     const creator = await User.findById(userId);
     if (!creator) return;
+    // Jobs store a department id; people need its name.
+    let department = jobData.department?.name || String(jobData.department || '');
+    if (/^[a-f0-9]{24}$/i.test(department)) department = (await require('./Department').findById(department).select('name').lean())?.name || '';
+    const inDepartment = department ? ` in ${department}` : '';
 
     // Get organization info for embedding
     let orgName = null;
@@ -186,11 +191,11 @@ NotificationSchema.statics.createJobCreatedNotification = async function(userId,
       user: userId,
       type: 'job_created',
       title: decodeHtmlEntities(`${assessment ? 'Assessment created' : 'Job created'}: ${jobData.title}`),
-      message: decodeHtmlEntities(`You created a new ${recordType} for ${jobData.title} in ${jobData.department}`),
+      message: decodeHtmlEntities(`You created a new ${recordType} for ${jobData.title}${inDepartment}`),
       data: {
         jobId: jobData._id,
         jobTitle: decodeHtmlEntities(jobData.title),
-        department: decodeHtmlEntities(jobData.department),
+        department: decodeHtmlEntities(department),
         location: decodeHtmlEntities(jobData.location),
         type: decodeHtmlEntities(jobData.type),
         creatorId: userId,
@@ -209,11 +214,11 @@ NotificationSchema.statics.createJobCreatedNotification = async function(userId,
         user: orgUser._id,
         type: 'job_created',
         title: decodeHtmlEntities(`${assessment ? 'New assessment created' : 'New job posted'}: ${jobData.title}`),
-        message: decodeHtmlEntities(`${creator.name || creator.email} created a new ${recordType} for ${jobData.title} in ${jobData.department}`),
+        message: decodeHtmlEntities(`${creator.name || creator.email} created a new ${recordType} for ${jobData.title}${inDepartment}`),
         data: {
           jobId: jobData._id,
           jobTitle: decodeHtmlEntities(jobData.title),
-          department: decodeHtmlEntities(jobData.department),
+          department: decodeHtmlEntities(department),
           location: decodeHtmlEntities(jobData.location),
           type: decodeHtmlEntities(jobData.type),
           creatorId: userId,

@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { RotateCcw, Save, Search } from "lucide-react"
+import { RotateCcw, Save, Search } from "@/components/SeemplifyIcons"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {

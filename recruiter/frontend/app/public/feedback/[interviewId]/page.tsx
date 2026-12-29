@@ -19,7 +19,6 @@ import {
   FileText,
   Heart,
   ExternalLink,
-  Loader2,
   Download,
   AlertCircle,
   CheckCircle,
@@ -31,15 +30,16 @@ import {
   TrendingUp,
   Users,
   Briefcase,
-  Sparkles,
   CheckCircle2,
   ArrowRight,
-  Zap
-} from 'lucide-react';
+  Zap,
+  Lightbulb,
+} from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import interviewService from '@/services/interviewService';
 import { apiRequest } from '@/services/apiConfig';
 import { evaluateFormula } from '@/utils/formulaEvaluator';
+import { BusyMark } from '@/components/BusyMark';
 
 interface InterviewQuestion {
   _id: string;
@@ -822,11 +822,11 @@ export default function PublicFeedbackPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-800 p-4 flex items-center justify-center">
+      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 p-4 flex items-center justify-center">
         <Card className="w-full max-w-2xl">
           <CardContent className="p-6">
             <div className="flex items-center justify-center space-x-2">
-              <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600"></div>
+              <BusyMark className="h-6 w-6 text-primary" />
               <span>Loading interview details...</span>
             </div>
           </CardContent>
@@ -837,7 +837,7 @@ export default function PublicFeedbackPage() {
 
   if (error) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-800 p-4 flex items-center justify-center">
+      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 p-4 flex items-center justify-center">
         <Card className="w-full max-w-2xl">
           <CardContent className="p-6">
             <Alert variant="destructive">
@@ -855,7 +855,7 @@ export default function PublicFeedbackPage() {
   // Success screen after feedback submission
   if (feedbackSubmitted) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-green-50 to-blue-50 dark:from-green-900 dark:to-blue-900 p-4 flex items-center justify-center">
+      <div className="min-h-screen bg-green-50 dark:bg-green-900 p-4 flex items-center justify-center">
         <div className="max-w-2xl mx-auto text-center">
           <Card className="shadow-2xl bg-white dark:bg-gray-800 border-green-200 dark:border-green-700">
             <CardContent className="pt-8 pb-8 px-8">
@@ -924,20 +924,16 @@ export default function PublicFeedbackPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900">
-      {/* Background Pattern */}
-      <div className="absolute inset-0 opacity-40">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,rgba(156,146,172,0.3)_1px,transparent_0)] bg-[length:20px_20px]"></div>
-      </div>
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-900">
       
       <div className="relative max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-16">
         {/* Enhanced Header */}
         <div className="text-center mb-12">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-2xl mb-6 shadow-lg">
+          <div className="inline-flex items-center justify-center w-16 h-16 bg-blue-500 rounded-2xl mb-6 shadow-lg">
             <MessageSquare className="h-8 w-8 text-white" />
           </div>
           
-          <h1 className="text-4xl sm:text-5xl font-bold bg-gradient-to-r from-slate-900 via-blue-900 to-indigo-900 dark:from-white dark:via-blue-100 dark:to-indigo-100 bg-clip-text text-transparent mb-4">
+          <h1 className="text-4xl sm:text-5xl font-bold text-slate-900 dark:text-white mb-4">
             {candidateInfo ? `Feedback for ${candidateInfo.name}` : 'Interview Feedback'}
           </h1>
           
@@ -951,7 +947,7 @@ export default function PublicFeedbackPage() {
             </p>
             
             {jobInfo && (
-              <div className="inline-flex items-center gap-2 px-4 py-2 bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm rounded-full border border-blue-200 dark:border-blue-700 shadow-sm">
+              <div className="inline-flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 rounded-full border border-blue-200 dark:border-blue-700 shadow-sm">
                 <Briefcase className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                 <span className="text-blue-700 dark:text-blue-300 font-medium">{jobInfo.title}</span>
               </div>
@@ -961,8 +957,8 @@ export default function PublicFeedbackPage() {
 
         {/* Enhanced Interview & Candidate Information */}
         {(candidateInfo || jobInfo || stageInfo || interviewInfo) && (
-          <Card className="shadow-xl mb-8 bg-white/90 dark:bg-slate-800/90 backdrop-blur-sm border-0 rounded-2xl overflow-hidden">
-            <div className="bg-gradient-to-r from-blue-500/10 via-indigo-500/10 to-purple-500/10 p-6 border-b border-slate-200/50 dark:border-slate-700/50">
+          <Card className="shadow-xl mb-8 bg-white dark:bg-slate-800 border-0 rounded-2xl overflow-hidden">
+            <div className="bg-blue-500/10 p-6 border-b border-slate-200/50 dark:border-slate-700/50">
               <CardTitle className="flex items-center gap-3 text-slate-900 dark:text-white text-xl">
                 <div className="p-2 bg-blue-100 dark:bg-blue-900/50 rounded-lg">
                   <FileText className="h-5 w-5 text-blue-600 dark:text-blue-400" />
@@ -978,14 +974,14 @@ export default function PublicFeedbackPage() {
                 {candidateInfo && (
                   <div className="group">
                     <div className="flex items-center gap-3 mb-4">
-                      <div className="p-2 bg-gradient-to-br from-emerald-100 to-emerald-200 dark:from-emerald-900/50 dark:to-emerald-800/50 rounded-lg group-hover:scale-105 transition-transform duration-200">
+                      <div className="p-2 bg-emerald-100 dark:bg-emerald-900/50 rounded-lg group-hover:scale-105 transition-transform duration-200">
                         <User className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
                       </div>
                       <h4 className="font-semibold text-slate-900 dark:text-white text-lg">Candidate</h4>
                     </div>
-                    <div className="bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-700 dark:to-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-600 hover:shadow-md transition-all duration-200">
+                    <div className="bg-slate-50 dark:bg-slate-700 rounded-xl p-4 border border-slate-200 dark:border-slate-600 hover:shadow-md transition-all duration-200">
                       <div className="flex items-center gap-3 mb-3">
-                        <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full flex items-center justify-center text-white font-semibold text-sm">
+                        <div className="w-10 h-10 bg-blue-600 rounded-full flex items-center justify-center text-white font-semibold text-sm">
                           {candidateInfo.name.split(' ').map(n => n[0]).join('').toUpperCase()}
                         </div>
                         <div>
@@ -1027,7 +1023,7 @@ export default function PublicFeedbackPage() {
                               )}
                               {loadingUrls && (
                                 <div className="flex items-center gap-1 px-2 py-1 bg-blue-50 dark:bg-blue-900/20 rounded-md">
-                                  <Loader2 className="h-3 w-3 animate-spin text-blue-500" />
+                                  <BusyMark className="h-3 w-3 text-blue-500" />
                                   <span className="text-xs text-blue-600 dark:text-blue-400">Loading...</span>
                                 </div>
                               )}
@@ -1042,14 +1038,14 @@ export default function PublicFeedbackPage() {
                 {jobInfo && (
                   <div className="group">
                     <div className="flex items-center gap-3 mb-4">
-                      <div className="p-2 bg-gradient-to-br from-blue-100 to-blue-200 dark:from-blue-900/50 dark:to-blue-800/50 rounded-lg group-hover:scale-105 transition-transform duration-200">
+                      <div className="p-2 bg-blue-100 dark:bg-blue-900/50 rounded-lg group-hover:scale-105 transition-transform duration-200">
                         <Briefcase className="h-5 w-5 text-blue-600 dark:text-blue-400" />
                       </div>
                       <h4 className="font-semibold text-slate-900 dark:text-white text-lg">Position</h4>
                     </div>
-                    <div className="bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-700 dark:to-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-600 hover:shadow-md transition-all duration-200">
+                    <div className="bg-slate-50 dark:bg-slate-700 rounded-xl p-4 border border-slate-200 dark:border-slate-600 hover:shadow-md transition-all duration-200">
                       <div className="flex items-center gap-3 mb-2">
-                        <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center">
+                        <div className="w-10 h-10 bg-blue-500 rounded-full flex items-center justify-center">
                           <Briefcase className="h-5 w-5 text-white" />
                         </div>
                         <div>
@@ -1066,14 +1062,14 @@ export default function PublicFeedbackPage() {
                 {stageInfo && (
                   <div className="group">
                     <div className="flex items-center gap-3 mb-4">
-                      <div className="p-2 bg-gradient-to-br from-purple-100 to-purple-200 dark:from-purple-900/50 dark:to-purple-800/50 rounded-lg group-hover:scale-105 transition-transform duration-200">
+                      <div className="p-2 bg-purple-100 dark:bg-purple-900/50 rounded-lg group-hover:scale-105 transition-transform duration-200">
                         <Award className="h-5 w-5 text-purple-600 dark:text-purple-400" />
                       </div>
                       <h4 className="font-semibold text-slate-900 dark:text-white text-lg">Interview Stage</h4>
                     </div>
-                    <div className="bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-700 dark:to-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-600 hover:shadow-md transition-all duration-200">
+                    <div className="bg-slate-50 dark:bg-slate-700 rounded-xl p-4 border border-slate-200 dark:border-slate-600 hover:shadow-md transition-all duration-200">
                       <div className="flex items-center gap-3 mb-2">
-                        <div className="w-10 h-10 bg-gradient-to-br from-purple-500 to-pink-600 rounded-full flex items-center justify-center">
+                        <div className="w-10 h-10 bg-purple-500 rounded-full flex items-center justify-center">
                           <Award className="h-5 w-5 text-white" />
                         </div>
                         <div>
@@ -1090,12 +1086,12 @@ export default function PublicFeedbackPage() {
                 {interviewInfo && (
                   <div className="group">
                     <div className="flex items-center gap-3 mb-4">
-                      <div className="p-2 bg-gradient-to-br from-indigo-100 to-indigo-200 dark:from-indigo-900/50 dark:to-indigo-800/50 rounded-lg group-hover:scale-105 transition-transform duration-200">
+                      <div className="p-2 bg-indigo-100 dark:bg-indigo-900/50 rounded-lg group-hover:scale-105 transition-transform duration-200">
                         <Calendar className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
                       </div>
                       <h4 className="font-semibold text-slate-900 dark:text-white text-lg">Interview Details</h4>
                     </div>
-                    <div className="bg-gradient-to-br from-slate-50 to-slate-100 dark:from-slate-700 dark:to-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-600 hover:shadow-md transition-all duration-200">
+                    <div className="bg-slate-50 dark:bg-slate-700 rounded-xl p-4 border border-slate-200 dark:border-slate-600 hover:shadow-md transition-all duration-200">
                       <div className="space-y-3">
                         <div className="flex items-center gap-3">
                           <Calendar className="h-4 w-4 text-slate-500 dark:text-slate-400" />
@@ -1129,8 +1125,8 @@ export default function PublicFeedbackPage() {
 
         {/* Enhanced User Information Card - Only show for public users */}
         {!isAuthenticatedInternalAccess && (
-          <Card className="shadow-xl mb-8 bg-white/90 dark:bg-slate-800/90 backdrop-blur-sm border-0 rounded-2xl overflow-hidden">
-            <div className="bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-cyan-500/10 p-6 border-b border-slate-200/50 dark:border-slate-700/50">
+          <Card className="shadow-xl mb-8 bg-white dark:bg-slate-800 border-0 rounded-2xl overflow-hidden">
+            <div className="bg-emerald-500/10 p-6 border-b border-slate-200/50 dark:border-slate-700/50">
               <CardTitle className="flex items-center gap-3 text-slate-900 dark:text-white text-xl">
                 <div className="p-2 bg-emerald-100 dark:bg-emerald-900/50 rounded-lg">
                   <User className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
@@ -1236,10 +1232,10 @@ export default function PublicFeedbackPage() {
 
         {/* Enhanced logged in user info for internal users */}
         {isAuthenticatedInternalAccess && (
-          <Card className="shadow-xl mb-8 bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-900/20 dark:to-teal-900/20 border-emerald-200 dark:border-emerald-700 rounded-2xl overflow-hidden">
+          <Card className="shadow-xl mb-8 bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-700 rounded-2xl overflow-hidden">
             <CardContent className="p-6">
               <div className="flex items-center gap-4">
-                <div className="p-3 bg-gradient-to-br from-emerald-100 to-emerald-200 dark:from-emerald-900/50 dark:to-emerald-800/50 rounded-xl">
+                <div className="p-3 bg-emerald-100 dark:bg-emerald-900/50 rounded-xl">
                   <Shield className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
                 </div>
                 <div className="flex-1">
@@ -1255,8 +1251,8 @@ export default function PublicFeedbackPage() {
         )}
 
         {/* Enhanced Consolidated Feedback Form */}
-        <Card className="shadow-xl mb-8 bg-white/90 dark:bg-slate-800/90 backdrop-blur-sm border-0 rounded-2xl overflow-hidden">
-          <div className="bg-gradient-to-r from-blue-500/10 via-indigo-500/10 to-purple-500/10 p-6 border-b border-slate-200/50 dark:border-slate-700/50">
+        <Card className="shadow-xl mb-8 bg-white dark:bg-slate-800 border-0 rounded-2xl overflow-hidden">
+          <div className="bg-blue-500/10 p-6 border-b border-slate-200/50 dark:border-slate-700/50">
             <CardTitle className="flex items-center gap-3 text-slate-900 dark:text-white text-xl">
               <div className="p-2 bg-blue-100 dark:bg-blue-900/50 rounded-lg">
                 <MessageSquare className="h-5 w-5 text-blue-600 dark:text-blue-400" />
@@ -1270,9 +1266,9 @@ export default function PublicFeedbackPage() {
           <CardContent className="p-6 space-y-8">
             {/* Enhanced General Feedback Section */}
             <div className="space-y-6">
-              <div className="bg-gradient-to-r from-slate-50 to-blue-50 dark:from-slate-700 dark:to-slate-800 rounded-xl p-6 border border-slate-200 dark:border-slate-600">
+              <div className="bg-slate-50 dark:bg-slate-700 rounded-xl p-6 border border-slate-200 dark:border-slate-600">
                 <div className="flex items-center gap-3 mb-6">
-                  <div className="p-2 bg-gradient-to-br from-blue-100 to-indigo-200 dark:from-blue-900/50 dark:to-indigo-800/50 rounded-lg">
+                  <div className="p-2 bg-blue-100 dark:bg-blue-900/50 rounded-lg">
                     <TrendingUp className="h-5 w-5 text-blue-600 dark:text-blue-400" />
                   </div>
                   <h4 className="font-semibold text-xl text-slate-900 dark:text-white">Overall Interview Assessment</h4>
@@ -1297,7 +1293,7 @@ export default function PublicFeedbackPage() {
                               size="sm"
                               className={`h-10 w-10 p-0 font-semibold transition-all duration-200 ${
                                 overallFeedback.generalRating === num 
-                                  ? 'bg-gradient-to-br from-yellow-400 to-orange-500 hover:from-yellow-500 hover:to-orange-600 text-white shadow-lg scale-105' 
+                                  ? 'bg-yellow-600 hover:bg-yellow-500 text-white shadow-lg scale-105' 
                                   : 'hover:bg-yellow-50 dark:hover:bg-yellow-900/20 hover:border-yellow-300 dark:hover:border-yellow-600'
                               } ${
                                 !validationState.ratings.overall.isValid ? 'border-red-500 dark:border-red-400' : ''
@@ -1341,7 +1337,7 @@ export default function PublicFeedbackPage() {
                               size="sm"
                               className={`h-10 w-10 p-0 font-semibold transition-all duration-200 ${
                                 overallFeedback.technicalRating === num 
-                                  ? 'bg-gradient-to-br from-blue-400 to-blue-600 hover:from-blue-500 hover:to-blue-700 text-white shadow-lg scale-105' 
+                                  ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-lg scale-105' 
                                   : 'hover:bg-blue-50 dark:hover:bg-blue-900/20 hover:border-blue-300 dark:hover:border-blue-600'
                               } ${
                                 !validationState.ratings.technical.isValid ? 'border-red-500 dark:border-red-400' : ''
@@ -1385,7 +1381,7 @@ export default function PublicFeedbackPage() {
                               size="sm"
                               className={`h-10 w-10 p-0 font-semibold transition-all duration-200 ${
                                 overallFeedback.communicationRating === num 
-                                  ? 'bg-gradient-to-br from-green-400 to-green-600 hover:from-green-500 hover:to-green-700 text-white shadow-lg scale-105' 
+                                  ? 'bg-green-600 hover:bg-green-500 text-white shadow-lg scale-105' 
                                   : 'hover:bg-green-50 dark:hover:bg-green-900/20 hover:border-green-300 dark:hover:border-green-600'
                               } ${
                                 !validationState.ratings.communication.isValid ? 'border-red-500 dark:border-red-400' : ''
@@ -1429,7 +1425,7 @@ export default function PublicFeedbackPage() {
                               size="sm"
                               className={`h-10 w-10 p-0 font-semibold transition-all duration-200 ${
                                 overallFeedback.culturalRating === num 
-                                  ? 'bg-gradient-to-br from-purple-400 to-purple-600 hover:from-purple-500 hover:to-purple-700 text-white shadow-lg scale-105' 
+                                  ? 'bg-purple-600 hover:bg-purple-500 text-white shadow-lg scale-105' 
                                   : 'hover:bg-purple-50 dark:hover:bg-purple-900/20 hover:border-purple-300 dark:hover:border-purple-600'
                               } ${
                                 !validationState.ratings.cultural.isValid ? 'border-red-500 dark:border-red-400' : ''
@@ -1586,7 +1582,7 @@ export default function PublicFeedbackPage() {
                                       size="sm"
                                       className={`h-10 w-10 p-0 font-semibold transition-all duration-200 ${
                                         customFieldResponses[customField._id] === num
-                                          ? 'bg-gradient-to-br from-blue-400 to-blue-600 text-white shadow-lg scale-105'
+                                          ? 'bg-blue-600 text-white shadow-lg scale-105'
                                           : 'hover:bg-blue-50 dark:hover:bg-blue-900/20'
                                       }`}
                                       onClick={() => updateCustomField(customField._id, customFieldResponses[customField._id] === num ? undefined : num)}
@@ -1653,9 +1649,9 @@ export default function PublicFeedbackPage() {
 
                             {/* Calculated Field - Read-Only Display with Live Preview */}
                             {customField.type === 'calculated' && (
-                              <div className="p-4 bg-gradient-to-r from-slate-50 to-blue-50 dark:from-slate-700 dark:to-slate-800 rounded-lg border border-slate-200 dark:border-slate-600">
+                              <div className="p-4 bg-slate-50 dark:bg-slate-700 rounded-lg border border-slate-200 dark:border-slate-600">
                                 <div className="text-sm text-slate-600 dark:text-slate-400 mb-2 flex items-center gap-2">
-                                  <Sparkles className="h-4 w-4" />
+                                  <Lightbulb className="h-4 w-4" />
                                   This value is calculated automatically
                                 </div>
                                 <div className="text-3xl font-bold text-slate-900 dark:text-white">
@@ -1757,13 +1753,13 @@ export default function PublicFeedbackPage() {
             disabled={isSubmitting || !validationState.form.canSubmit}
             className={`h-14 px-12 font-semibold text-lg shadow-xl transition-all duration-200 ${
               validationState.form.canSubmit && !isSubmitting
-                ? 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white hover:shadow-2xl transform hover:scale-105'
+                ? 'bg-blue-600 hover:bg-blue-700 text-white hover:shadow-2xl transform hover:scale-105'
                 : 'bg-slate-300 dark:bg-slate-600 text-slate-500 dark:text-slate-400 cursor-not-allowed transform-none'
             }`}
           >
             {isSubmitting ? (
               <>
-                <Loader2 className="h-6 w-6 mr-3 animate-spin" />
+                <BusyMark className="h-6 w-6 mr-3" />
                 Submitting Feedback...
               </>
             ) : !validationState.form.canSubmit ? (
@@ -1783,8 +1779,8 @@ export default function PublicFeedbackPage() {
 
 
         {/* Enhanced Privacy Notice */}
-        <Alert className="mb-8 bg-gradient-to-r from-slate-50 to-blue-50 dark:from-slate-800 dark:to-slate-700 border-slate-200 dark:border-slate-600 rounded-xl">
-          <div className="p-2 bg-gradient-to-br from-blue-100 to-indigo-200 dark:from-blue-900/50 dark:to-indigo-800/50 rounded-lg">
+        <Alert className="mb-8 bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-600 rounded-xl">
+          <div className="p-2 bg-blue-100 dark:bg-blue-900/50 rounded-lg">
             <Heart className="h-5 w-5 text-blue-600 dark:text-blue-400" />
           </div>
           <AlertDescription className="text-slate-700 dark:text-slate-300">
@@ -1800,8 +1796,8 @@ export default function PublicFeedbackPage() {
         {/* Enhanced Footer */}
         <div className="text-center mt-12 pt-8 border-t border-slate-200 dark:border-slate-700">
           <div className="flex items-center justify-center gap-2 mb-4">
-            <div className="w-8 h-8 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-lg flex items-center justify-center">
-              <Sparkles className="h-4 w-4 text-white" />
+            <div className="w-8 h-8 bg-blue-500 rounded-lg flex items-center justify-center">
+              <Lightbulb className="h-4 w-4 text-white" />
             </div>
             <span className="text-slate-600 dark:text-slate-400 font-medium">Powered by SmartHR</span>
           </div>

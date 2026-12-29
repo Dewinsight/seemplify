@@ -33,9 +33,9 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { apiRequest } from '@/services/apiConfig';
-import { 
-  Search, 
-  Users, 
+import {
+  Search,
+  Users,
   Mail,
   Building2,
   Calendar,
@@ -46,8 +46,8 @@ import {
   Eye,
   X,
   Trash2,
-  AlertTriangle
-} from 'lucide-react';
+  AlertTriangle,
+} from '@/components/SeemplifyIcons';
 import { format } from 'date-fns';
 
 interface User {
@@ -265,7 +265,7 @@ export default function AdminUsersPage() {
 
   const getUserRoleBadge = (role: string) => {
     const roleColors: Record<string, string> = {
-      owner: 'bg-gradient-to-r from-yellow-500 to-orange-500',
+      owner: 'bg-yellow-500',
       admin: 'bg-blue-500',
       hr_manager: 'bg-purple-500',
       recruiter: 'bg-green-500',

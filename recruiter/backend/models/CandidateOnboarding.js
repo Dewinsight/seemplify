@@ -37,13 +37,13 @@ const CandidateOnboardingSchema = new mongoose.Schema({
   },
   processType: {
     type: String,
-    enum: ['onboarding', 'exit', 'retirement', 'agreement', 'policy', 'general', 'team_signing', 'compliance_documents'],
+    enum: ['onboarding', 'exit', 'retirement', 'promotion', 'transfer', 'agreement', 'policy', 'general', 'team_signing', 'compliance_documents'],
     default: 'onboarding',
     index: true
   },
   status: {
     type: String,
-    enum: ['draft', 'pending', 'in_progress', 'ready_to_provision', 'provisioned', 'completed', 'cancelled', 'failed'],
+    enum: ['draft', 'awaiting_approval', 'pending', 'in_progress', 'ready_to_provision', 'provisioned', 'completed', 'rejected', 'cancelled', 'failed'],
     default: 'pending',
     index: true
   },
@@ -150,10 +150,56 @@ const CandidateOnboardingSchema = new mongoose.Schema({
     managerId: String,
     departmentId: String,
     employeeId: String,
+    designation: String,
     appAccess: { type: mongoose.Schema.Types.Mixed, default: { mode: 'all', appIds: [] } },
     jurisdiction: { countryCode: String, subdivisionCode: String },
     startAt: Date,
     lastWorkingAt: Date
+  },
+  // Exits, retirements, promotions and transfers: these start from an employee
+  // record, and nothing happens until someone else in HR approves.
+  decision: {
+    status: { type: String, enum: ['pending', 'approved', 'rejected'] },
+    decidedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    decidedAt: Date,
+    notes: { type: String, trim: true, maxlength: 2000 },
+    // True when the requester approved because no one else could.
+    soleApprover: { type: Boolean, default: undefined }
+  },
+  exitDetails: {
+    exitType: { type: String, enum: ['resignation', 'dismissal', 'redundancy', 'end_of_contract', 'retirement', 'death', 'other'] },
+    reason: { type: String, trim: true, maxlength: 2000 },
+    finalWorkingDay: Date,
+    forwardingEmail: { type: String, trim: true, lowercase: true, maxlength: 254 },
+    forwardingPhone: { type: String, trim: true, maxlength: 40 },
+    forwardingAddress: { type: String, trim: true, maxlength: 500 }
+  },
+  assets: [{
+    name: { type: String, trim: true, required: true, maxlength: 160 },
+    reference: { type: String, trim: true, maxlength: 120 },
+    status: { type: String, enum: ['outstanding', 'returned', 'written_off'], default: 'outstanding' },
+    notes: { type: String, trim: true, maxlength: 1000 },
+    settledAt: Date,
+    settledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
+  }],
+  positionChange: {
+    current: { type: mongoose.Schema.Types.Mixed },
+    proposed: { type: mongoose.Schema.Types.Mixed },
+    reason: { type: String, trim: true, maxlength: 2000 },
+    effectiveAt: Date
+  },
+  // Left out of every read unless asked for by name: only people with pay
+  // access see the amounts. Payroll keeps, approves and applies the salary.
+  salaryChange: {
+    type: new mongoose.Schema({
+      employeeIds: [String],
+      current: Number,
+      proposed: { type: Number, min: 0 },
+      currency: { type: String, maxlength: 3 },
+      status: { type: String, enum: ['pending', 'sent', 'failed', 'cancelled'], default: 'pending' },
+      lastError: String
+    }, { _id: false }),
+    select: false
   },
   migration: {
     sourceSystem: { type: String, enum: ['recruiter', 'idp'] },
@@ -177,6 +223,7 @@ CandidateOnboardingSchema.index(
 );
 
 CandidateOnboardingSchema.pre('validate', function(next) {
+  if (this.decision && !this.decision.status) this.decision = undefined;
   if (!this.subject?.type) this.subject = { ...(this.subject || {}), type: this.candidate ? 'candidate' : 'idp_member' };
   if (this.candidate && !this.subject.candidateId) this.subject.candidateId = this.candidate;
   if (this.subject.type === 'candidate' && !this.candidate && !this.subject.candidateId) {

@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { toast } from "@/components/ui/use-toast"
 import { createCurrency, updateCurrency, type Currency } from "@/services/currencyService"
-import { Loader2 } from "lucide-react"
+import { BusyMark } from "@/components/BusyMark"
 
 interface CurrencyModalProps {
   open: boolean
@@ -200,7 +200,7 @@ export function CurrencyModal({
               Cancel
             </Button>
             <Button type="submit" disabled={loading}>
-              {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {loading && <BusyMark className="mr-2 h-4 w-4" />}
               {isEdit ? "Update Currency" : "Create Currency"}
             </Button>
           </DialogFooter>

@@ -13,11 +13,12 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
-import { Building2, ChevronDown, Check, Settings, Plus, Coins, TrendingUp } from 'lucide-react';
+import { Building2, ChevronDown, Check, Settings, Plus, Coins, TrendingUp } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { getCreditStatus, CreditStatus } from '@/services/creditsService';
 import { useRouter } from 'next/navigation';
 import { getIdpBaseUrl } from '@/utils/env';
+import { BusyMark } from '@/components/BusyMark';
 
 interface OrganizationSwitcherProps {
   className?: string;
@@ -268,7 +269,7 @@ const OrganizationSwitcher: React.FC<OrganizationSwitcherProps> = ({
                   <Check className="w-4 h-4 text-green-600" />
                 )}
                 {switchingToId === org._id && (
-                  <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+                  <BusyMark className="w-4 h-4 text-blue-600" />
                 )}
               </div>
               <div className="flex items-center space-x-2 mt-1">

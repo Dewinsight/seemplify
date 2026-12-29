@@ -25,7 +25,7 @@ class InterviewStatusService {
     // Then run every hour (3600000 ms)
     setInterval(() => {
       this.checkAndUpdateMissedInterviews();
-    }, 3600000); // 1 hour
+    }, 3600000).unref(); // 1 hour
 
     console.log('🕐 Interview Status Service: Scheduler started (checks every hour)');
   }
