@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Clock3, Download, Eye, FileCheck2, Loader2, RefreshCw, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, Clock3, Download, Eye, FileCheck2, RefreshCw, TriangleAlert } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import { PdfPreviewDialog } from '@/components/esign/PdfPreviewDialog';
 import { api } from '@/lib/api';
@@ -11,6 +11,7 @@ import type {
   RecipientDocumentActivityEvent,
   RecipientDocumentLibrary as RecipientDocumentLibraryData
 } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 type DocumentFilter = 'all' | RecipientDocument['accessState'];
 
@@ -88,7 +89,7 @@ function DocumentActivity({ document, presentation }: { document: RecipientDocum
       <div><dt className="text-muted-foreground">Last updated</dt><dd className="mt-1 font-medium">{formatDate(document.updatedAt)}</dd></div>
     </dl>
     <div className="mt-4 border-t pt-3">
-      {loading ? <div className="flex items-center text-xs text-muted-foreground" role="status"><Loader2 className="mr-2 h-4 w-4 animate-spin" />Loading signing activity…</div>
+      {loading ? <div className="flex items-center text-xs text-muted-foreground" role="status"><BusyMark className="mr-2 h-4 w-4" />Loading signing activity…</div>
         : error ? <p className="text-xs text-destructive" role="alert">{error}</p>
           : activity?.length ? <ol className="divide-y border">{activity.map((event) => <li className="flex items-start justify-between gap-4 px-3 py-2.5" key={event.id}><span className="text-xs font-medium capitalize">{activityLabel(event)}</span><time className="shrink-0 text-[11px] text-muted-foreground" dateTime={event.createdAt}>{formatDate(event.createdAt)}</time></li>)}</ol>
             : activity ? <p className="text-xs text-muted-foreground">No recipient activity has been recorded for this document.</p> : null}
@@ -133,7 +134,7 @@ export function RecipientDocumentLibrary({ accountEmail, showRefresh = true }: R
     <Button className="mt-3" size="sm" variant="outline" onClick={() => void load()}>Try again</Button>
   </div>;
 
-  if (!library) return <div className="flex min-h-64 items-center justify-center" role="status"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /><span className="ml-2 text-sm text-muted-foreground">Loading signed documents…</span></div>;
+  if (!library) return <div className="flex min-h-64 items-center justify-center" role="status"><BusyMark className="h-5 w-5 text-muted-foreground" /><span className="ml-2 text-sm text-muted-foreground">Loading signed documents…</span></div>;
 
   return <div>
     <div className="flex flex-col gap-3 border-b sm:flex-row sm:items-end sm:justify-between">

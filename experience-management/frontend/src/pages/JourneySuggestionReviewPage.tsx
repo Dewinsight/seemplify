@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Check, LoaderCircle, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, RefreshCw, ShieldCheck, X } from '@/components/SeemplifyIcons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -11,6 +11,7 @@ import {
   type JourneySuggestionChange, type JourneySuggestionDecisionValue, type JourneySuggestionDetail,
   type JourneySuggestionEvidence, type JourneySuggestionState
 } from '@/lib/journeySuggestions';
+import { BusyMark } from '@/components/BusyMark';
 
 type ReviewDraft = { decision: JourneySuggestionDecisionValue | ''; reason: string };
 
@@ -134,7 +135,7 @@ function ChangeReview({ change, evidence, draft, canManage, busy, onDraft, onSav
           disabled={!editable || busy} value={draft.reason}
           onChange={(event) => onDraft({ ...draft, reason: event.target.value })} />
         <Button type="button" size="sm" className="mt-3 w-full" variant="secondary" disabled={!editable || busy || !draft.decision || draft.reason.trim().length < 3}
-          onClick={onSave}>{busy && <LoaderCircle className="animate-spin" />} Save decision</Button>
+          onClick={onSave}>{busy && <BusyMark className="" />} Save decision</Button>
       </div>
     </div>
   </article>;
@@ -207,7 +208,7 @@ export function JourneySuggestionReviewPage() {
   }
 
   if (loading) return <div className="flex min-h-64 items-center justify-center text-sm text-muted-foreground" role="status">
-    <LoaderCircle className="mr-2 animate-spin" /> Loading suggestion review…
+    <BusyMark className="mr-2" /> Loading suggestion review…
   </div>;
   if (!detail) return <div className="mx-auto max-w-3xl space-y-4 py-10">
     <Link to="/journey-maps" className="inline-flex items-center gap-2 text-sm font-medium text-primary"><ArrowLeft /> Journey maps</Link>
@@ -258,7 +259,7 @@ export function JourneySuggestionReviewPage() {
     </section>
 
     {generating ? <section className="border bg-card px-5 py-12 text-center" aria-live="polite">
-      <LoaderCircle className="mx-auto size-5 animate-spin text-muted-foreground" />
+      <BusyMark className="mx-auto size-5 text-muted-foreground" />
       <h2 className="mt-3 text-sm font-semibold">Generating reviewable changes</h2>
       <p className="mt-1 text-sm text-muted-foreground">You can leave this page. The durable request will continue in the AI queue.</p>
     </section> : <div className="space-y-4">
@@ -271,7 +272,7 @@ export function JourneySuggestionReviewPage() {
     {detail.run.state === 'ready_to_apply' && <div className="sticky bottom-4 border bg-background px-4 py-4 shadow-panel sm:flex sm:items-center sm:justify-between">
       <div><p className="text-sm font-semibold">Every proposed change has a decision.</p><p className="mt-1 text-xs text-muted-foreground">Accepted changes create a new draft version atomically. Rejected changes remain in the audit.</p></div>
       <Button className="mt-3 w-full sm:mt-0 sm:w-auto" disabled={!canManage || busy !== ''} onClick={() => void applyReview()}>
-        {busy === 'apply' && <LoaderCircle className="animate-spin" />} Apply reviewed changes
+        {busy === 'apply' && <BusyMark className="" />} Apply reviewed changes
       </Button>
     </div>}
     {detail.run.state === 'applied' && <div className="border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BarChart3, Bug, Code2, Inbox, KeyRound, ListChecks, LoaderCircle, Plus, ScrollText, Settings2 } from 'lucide-react';
+import { BarChart3, Bug, Code2, Inbox, KeyRound, ListChecks, Plus, ScrollText, Settings2 } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/EmptyState';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -20,6 +20,7 @@ import {
   type JourneyIssuedCredential
 } from '@/lib/journeyEventControlPlane';
 import { cn } from '@/lib/utils';
+import { BusyMark } from '@/components/BusyMark';
 
 export function JourneyEventSourcesPage() {
   const session = useAuthSession();
@@ -85,7 +86,7 @@ export function JourneyEventSourcesPage() {
     {!canManage && <div className="border bg-muted/35 px-4 py-3 text-sm">You have viewer access. Space owners and admins can change source policies, credentials, and tracking plans.</div>}
     {error && <div className="border border-red-200 bg-red-50 px-4 py-3 text-sm text-destructive" role="alert">{error}</div>}
 
-    {loading && sources.length === 0 ? <div className="flex min-h-64 items-center justify-center gap-2 border bg-card text-sm text-muted-foreground"><LoaderCircle className="h-4 w-4 animate-spin" />Loading event sources…</div>
+    {loading && sources.length === 0 ? <div className="flex min-h-64 items-center justify-center gap-2 border bg-card text-sm text-muted-foreground"><BusyMark className="h-4 w-4" />Loading event sources…</div>
       : sources.length === 0 ? <EmptyState icon={Code2} title="No event sources" description="Create a source for a web, mobile, or server application. Credentials and the tracking plan are managed after the source exists." action={canManage && !quotaReached ? <Button onClick={() => setCreateOpen(true)}><Plus />Create source</Button> : undefined} />
         : <div className="grid items-start gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
           <aside className="border bg-card" aria-label="Event sources">

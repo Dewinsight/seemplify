@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Pencil, RefreshCw, RotateCcw, Save } from 'lucide-react';
+import { Pencil, RefreshCw, RotateCcw, Save } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { usePlatformAdminAccess } from '@/components/platform-admin/PlatformAdminShell';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { platformAdminApi, platformAdminErrorMessage, platformAdminJson } from '@/lib/platformAdminApi';
 import { platformAdminHasPermission, type PlatformManagedPlan } from './types';
 import { AdminError, AdminLoading, AdminPageHeader, formatAdminDate, formatBytes } from './shared';
+import { BusyMark } from '@/components/BusyMark';
 
 const featureOptions: Array<{ key: keyof PlatformManagedPlan['features']; label: string; description: string }> = [
   { key: 'surveys', label: 'Surveys', description: 'Create, publish, and collect survey responses.' },
@@ -204,8 +205,8 @@ export function PlatformAdminPlansPage() {
           <div><label className="field-label" htmlFor="plan-change-reason">Reason for this change</label><Textarea id="plan-change-reason" rows={3} minLength={5} maxLength={1000} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Required for the administrator audit log" /></div>
         </div>}
         <DialogFooter className="sm:items-center sm:justify-between">
-          <Button variant="outline" disabled={working !== '' || reason.trim().length < 5} onClick={() => void reset()}>{working === 'reset' ? <Loader2 className="animate-spin" /> : <RotateCcw />}Restore defaults</Button>
-          <div className="flex flex-col-reverse gap-2 sm:flex-row"><Button variant="outline" disabled={working !== ''} onClick={() => setEditing(null)}>Cancel</Button><Button disabled={working !== '' || reason.trim().length < 5 || !editing || editing.name.trim().length < 2} onClick={() => void save()}>{working === 'save' ? <Loader2 className="animate-spin" /> : <Save />}Save plan</Button></div>
+          <Button variant="outline" disabled={working !== '' || reason.trim().length < 5} onClick={() => void reset()}>{working === 'reset' ? <BusyMark className="" /> : <RotateCcw />}Restore defaults</Button>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row"><Button variant="outline" disabled={working !== ''} onClick={() => setEditing(null)}>Cancel</Button><Button disabled={working !== '' || reason.trim().length < 5 || !editing || editing.name.trim().length < 2} onClick={() => void save()}>{working === 'save' ? <BusyMark className="" /> : <Save />}Save plan</Button></div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

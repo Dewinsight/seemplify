@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Copy, CreditCard, Loader2, Plus, Settings2, Trash2, UserPlus, Users } from 'lucide-react';
+import { Check, Copy, CreditCard, Plus, Settings2, Trash2, UserPlus, Users } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { activeSpaceId, api, json, storeActiveSpaceId } from '@/lib/api';
 import { allowConfirmedSpaceSwitchUnload, confirmDiscardForSpaceSwitch } from '@/lib/unsavedChanges';
@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AiProviderSettings } from '@/components/settings/AiProviderSettings';
 import type { AuthSession, SpaceInvitation, SpaceMember, SpaceRole, SpaceSummary } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 const mediumDateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
@@ -222,7 +223,7 @@ export function SpaceSettingsPage() {
   }
 
   if (error) return <div className="border border-destructive/40 bg-card p-5 text-sm text-destructive" role="alert">{error}</div>;
-  if (!session || !active) return <div className="flex items-center gap-2 py-10 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading space settings…</div>;
+  if (!session || !active) return <div className="flex items-center gap-2 py-10 text-sm text-muted-foreground"><BusyMark className="h-4 w-4" />Loading space settings…</div>;
 
   return <div className="mx-auto max-w-6xl">
     <div className="mb-6"><h1 className="page-title">Space settings</h1><p className="page-description">Manage who can access this space and keep each team’s research separate.</p></div>
@@ -238,7 +239,7 @@ export function SpaceSettingsPage() {
         <form className="border-t p-4" onSubmit={createNewSpace}>
           <Label className="field-label" htmlFor="new-space-name">New space</Label>
           <Input id="new-space-name" value={newSpaceName} onChange={(event) => setNewSpaceName(event.target.value)} placeholder="Research team" minLength={2} maxLength={100} required />
-          <Button className="mt-2 w-full" size="sm" variant="outline" disabled={working === 'create'}>{working === 'create' ? <Loader2 className="animate-spin" /> : <Plus />}Create space</Button>
+          <Button className="mt-2 w-full" size="sm" variant="outline" disabled={working === 'create'}>{working === 'create' ? <BusyMark className="" /> : <Plus />}Create space</Button>
         </form>
       </aside>
 
@@ -247,7 +248,7 @@ export function SpaceSettingsPage() {
           <div className="flex items-start gap-3 border-b px-5 py-4"><Settings2 className="mt-0.5 h-4 w-4 text-muted-foreground" /><div><h2 id="space-general-heading" className="text-sm font-semibold">General</h2><p className="mt-1 text-xs text-muted-foreground">Space ID: {active.id}</p></div></div>
           <form className="flex flex-col gap-3 p-5 sm:flex-row sm:items-end" onSubmit={rename}>
             <div className="max-w-md flex-1"><Label className="field-label" htmlFor="space-name">Space name</Label><Input id="space-name" value={name} onChange={(event) => setName(event.target.value)} disabled={!canManage} minLength={2} maxLength={100} required /></div>
-            {canManage && <Button variant="outline" disabled={working === 'rename' || name.trim() === active.name}>{working === 'rename' ? <Loader2 className="animate-spin" /> : <Check />}Save name</Button>}
+            {canManage && <Button variant="outline" disabled={working === 'rename' || name.trim() === active.name}>{working === 'rename' ? <BusyMark className="" /> : <Check />}Save name</Button>}
           </form>
         </section>
 
@@ -265,13 +266,13 @@ export function SpaceSettingsPage() {
           </div>
           {pendingSubscriptionRequest ? <div className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
             <div><p className="text-sm font-medium">{pendingSubscriptionRequest.requestType === 'cancel' ? 'Cancellation' : pendingSubscriptionRequest.requestedPlan?.name || pendingSubscriptionRequest.requestedPlanCode} request</p><p className="mt-1 text-xs text-muted-foreground">Submitted {formatDate(pendingSubscriptionRequest.createdAt)} · {pendingSubscriptionRequest.requestNote}</p></div>
-            {canManage && <Button type="button" variant="outline" disabled={working === 'subscription-withdraw'} onClick={() => void cancelPendingSubscriptionRequest()}>{working === 'subscription-withdraw' ? <Loader2 className="animate-spin" /> : null}Cancel request</Button>}
+            {canManage && <Button type="button" variant="outline" disabled={working === 'subscription-withdraw'} onClick={() => void cancelPendingSubscriptionRequest()}>{working === 'subscription-withdraw' ? <BusyMark className="" /> : null}Cancel request</Button>}
           </div> : canManage ? <form className="grid gap-4 p-5" onSubmit={requestSubscriptionChange}>
             <div className="grid gap-4 sm:grid-cols-[220px_minmax(0,1fr)]">
               <div><Label className="field-label" htmlFor="subscription-plan">Requested plan</Label><select id="subscription-plan" value={requestPlan} onChange={(event) => setRequestPlan(event.target.value as SubscriptionPlan['code'])} className="h-9 w-full rounded-md border-input bg-background px-3 text-sm focus:border-ring focus:ring-1 focus:ring-ring">{plans.filter((plan) => plan.requestable).map((plan) => <option key={plan.code} value={plan.code}>{plan.name}</option>)}</select></div>
               <div><Label className="field-label" htmlFor="subscription-note">Reason for the request</Label><Input id="subscription-note" value={requestNote} onChange={(event) => setRequestNote(event.target.value)} minLength={5} maxLength={2000} placeholder="Tell the billing team what your space needs" required /></div>
             </div>
-            <div className="flex flex-wrap gap-2"><Button disabled={working === 'subscription-request' || working === 'subscription-cancel'}>{working === 'subscription-request' ? <Loader2 className="animate-spin" /> : null}Request plan change</Button>{subscription && subscription.status !== 'cancelled' && <Button type="button" variant="outline" disabled={working === 'subscription-request' || working === 'subscription-cancel' || requestNote.trim().length < 5} onClick={() => void requestSubscriptionCancellation()}>{working === 'subscription-cancel' ? <Loader2 className="animate-spin" /> : null}Request cancellation</Button>}</div>
+            <div className="flex flex-wrap gap-2"><Button disabled={working === 'subscription-request' || working === 'subscription-cancel'}>{working === 'subscription-request' ? <BusyMark className="" /> : null}Request plan change</Button>{subscription && subscription.status !== 'cancelled' && <Button type="button" variant="outline" disabled={working === 'subscription-request' || working === 'subscription-cancel' || requestNote.trim().length < 5} onClick={() => void requestSubscriptionCancellation()}>{working === 'subscription-cancel' ? <BusyMark className="" /> : null}Request cancellation</Button>}</div>
           </form> : <p className="p-5 text-sm text-muted-foreground">Space owners and administrators can submit subscription requests.</p>}
           {subscriptionRequests.length > 0 && <div className="overflow-x-auto border-t"><table className="data-table"><thead><tr><th>Request</th><th>Status</th><th>Submitted</th><th>Decision</th></tr></thead><tbody>{subscriptionRequests.slice(0, 8).map((item) => <tr key={item.id}><td><span className="font-medium capitalize">{item.requestType}</span>{item.requestedPlan && <span className="ml-1 text-muted-foreground">· {item.requestedPlan.name}</span>}</td><td className="capitalize">{item.status}</td><td className="whitespace-nowrap text-xs text-muted-foreground">{formatDate(item.createdAt)}</td><td className="max-w-xs text-xs text-muted-foreground">{item.reviewNote || (item.decisionAt ? formatDate(item.decisionAt) : 'Awaiting review')}</td></tr>)}</tbody></table></div>}
         </section>
@@ -288,7 +289,7 @@ export function SpaceSettingsPage() {
           <form className="grid gap-3 border-b p-5 sm:grid-cols-[minmax(0,1fr)_150px_auto] sm:items-end" onSubmit={invite}>
             <div><Label className="field-label" htmlFor="invite-email">Email address</Label><Input id="invite-email" type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="colleague@example.com" required /></div>
             <div><Label className="field-label" htmlFor="invite-role">Role</Label><select id="invite-role" value={inviteRole} onChange={(event) => setInviteRole(event.target.value as 'admin' | 'member')} className="h-9 w-full rounded-md border-input bg-background py-1 pl-3 pr-8 text-sm focus:border-ring focus:ring-1 focus:ring-ring"><option value="member">Member</option><option value="admin">Admin</option></select></div>
-            <Button disabled={working === 'invite'}>{working === 'invite' ? <Loader2 className="animate-spin" /> : <UserPlus />}Invite</Button>
+            <Button disabled={working === 'invite'}>{working === 'invite' ? <BusyMark className="" /> : <UserPlus />}Invite</Button>
           </form>
           {inviteUrl && <div className="border-b bg-muted/25 p-5"><Label className="field-label" htmlFor="invite-link">Share this invitation link</Label><div className="flex gap-2"><Input id="invite-link" readOnly value={inviteUrl} onFocus={(event) => event.currentTarget.select()} /><Button type="button" variant="outline" onClick={() => void copyInvite()}><Copy />Copy</Button></div></div>}
           {invitations.length > 0 ? <div className="overflow-x-auto"><table className="data-table"><thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Expires</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>{invitations.map((invitation) => { const state = invitationState(invitation); return <tr key={invitation.id}><td className="font-medium">{invitation.email}</td><td className="capitalize">{invitation.role}</td><td className={state === 'Pending' ? 'text-amber-700' : 'text-muted-foreground'}>{state}</td><td className="whitespace-nowrap text-xs text-muted-foreground">{formatDate(invitation.expiresAt)}</td><td className="text-right">{state === 'Pending' && <Button size="sm" variant="ghost" disabled={working === `invite:${invitation.id}`} onClick={() => void revokeInvitation(invitation)}>Revoke</Button>}</td></tr>; })}</tbody></table></div> : <p className="p-5 text-sm text-muted-foreground">No invitations have been created for this space.</p>}

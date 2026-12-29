@@ -54,7 +54,7 @@
   }
   * { @apply border-border; }
   html { @apply bg-background; }
-  body { @apply m-0 min-w-[320px] bg-background font-sans text-foreground antialiased; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+  body { @apply m-0 min-w-[320px] bg-background font-sans text-foreground antialiased; font-family: var(--suite-font); }
   button, input, textarea, select { font: inherit; }
   a { @apply text-inherit no-underline; }
   ::selection { background: hsl(var(--primary) / 0.22); }
@@ -124,3 +124,6 @@
 .email-editor .tiptap blockquote { margin: 0.75rem 0; border-left: 2px solid hsl(var(--border)); padding-left: 0.85rem; color: hsl(var(--muted-foreground)); }
 .email-editor .tiptap a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 2px; }
 .email-editor .tiptap p.is-editor-empty:first-child::before { color: hsl(var(--muted-foreground)); content: attr(data-placeholder); float: left; height: 0; pointer-events: none; }
+
+/* Experience is denser than the other apps: 36px controls. See DESIGN.md. */
+html:root:root { --suite-control: 2.25rem; }

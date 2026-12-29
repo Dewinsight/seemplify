@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, FileSignature, Plus, Search } from 'lucide-react';
+import { ArrowRight, FileSignature, Plus, Search } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { esignStatusLabel } from '@/lib/esign';

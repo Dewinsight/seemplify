@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, Copy, Download, Eye, Loader2, RotateCcw, Settings2, Trash2 } from 'lucide-react';
+import { Bookmark, Copy, Download, Eye, RotateCcw, Settings2, Trash2 } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -16,6 +16,7 @@ import {
   type JourneySavedViewEvidenceOption, type JourneySavedViewList, type JourneySavedViewResolved,
   type JourneySavedViewVisibility
 } from '@/lib/journeySavedViews';
+import { BusyMark } from '@/components/BusyMark';
 
 type Props = {
   map: JourneyMapReadModel;
@@ -307,7 +308,7 @@ export function JourneySavedViewBar({
           </option>)}
         </select>
         <Button type="button" size="sm" variant="outline" disabled={!availableSelected || Boolean(busy)} onClick={() => void applySelected()}>
-          {busy === 'apply' ? <Loader2 className="animate-spin" /> : <Eye />}Apply
+          {busy === 'apply' ? <BusyMark className="" /> : <Eye />}Apply
         </Button>
         <Button type="button" size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => openEditor('new')}>
           <Bookmark />Save current
@@ -468,10 +469,10 @@ export function JourneySavedViewBar({
           {mode === 'edit' && availableSelected && canManageSelected
             ? <Button type="button" data-testid="journey-saved-view-submit" disabled={!name.trim() || Boolean(busy)}
               onClick={() => void saveChanges()}>
-              {busy === 'update' && <Loader2 className="animate-spin" />}Save changes</Button>
+              {busy === 'update' && <BusyMark className="" />}Save changes</Button>
             : <Button type="button" data-testid="journey-saved-view-submit" disabled={!name.trim() || Boolean(busy)}
               onClick={() => void saveNew()}>
-              {busy === 'save' && <Loader2 className="animate-spin" />}Create view</Button>}
+              {busy === 'save' && <BusyMark className="" />}Create view</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

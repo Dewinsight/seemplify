@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { LoaderCircle, RefreshCw, RotateCcw, ShieldCheck } from 'lucide-react';
+import { RefreshCw, RotateCcw, ShieldCheck } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import {
   type JourneyEventDeadLetter,
   type JourneyEventSource
 } from '@/lib/journeyEventControlPlane';
+import { BusyMark } from '@/components/BusyMark';
 
 const stateOptions = [
   { value: '', label: 'All states' },
@@ -100,7 +101,7 @@ export function EventSourceDeadLetters({ source, canManage }: { source: JourneyE
         <select className={controlSelectClass} value={state} onChange={(event) => setState(event.target.value)}>{stateOptions.map((option) => <option key={option.value || 'all'} value={option.value}>{option.label}</option>)}</select>
       </label></div>
       {error && <div className="border-b bg-red-50 px-4 py-3 text-sm text-destructive" role="alert">{error}</div>}
-      {loading ? <div className="flex items-center gap-2 px-5 py-8 text-sm text-muted-foreground"><LoaderCircle className="h-4 w-4 animate-spin" />Loading dead letters…</div>
+      {loading ? <div className="flex items-center gap-2 px-5 py-8 text-sm text-muted-foreground"><BusyMark className="h-4 w-4" />Loading dead letters…</div>
         : deadLetters.length === 0 ? <p className="px-5 py-8 text-sm text-muted-foreground">No dead letters match this source and state.</p>
           : <>
             <div className="hidden overflow-x-auto md:block">

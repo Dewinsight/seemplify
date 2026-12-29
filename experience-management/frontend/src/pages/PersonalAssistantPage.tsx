@@ -1,9 +1,35 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, BookOpenCheck, CalendarDays, CheckSquare, ChevronRight, CircleAlert, Clock3, Copy, FilePenLine,
-  FileText, House, Inbox, ListTodo, Loader2, MailCheck, MailOpen, MailPlus, MessageSquareText, PanelRightClose,
-  Paperclip, Plus, RefreshCw, Save, Search, Send, ShieldCheck, Sparkles, Square, Star, Users
-} from 'lucide-react';
+  ArrowLeft,
+  BookOpenCheck,
+  CalendarDays,
+  CheckSquare,
+  ChevronRight,
+  CircleAlert,
+  Clock3,
+  Copy,
+  FilePenLine,
+  FileText,
+  House,
+  Inbox,
+  ListTodo,
+  MailCheck,
+  MailOpen,
+  MailPlus,
+  MessageSquareText,
+  PanelRightClose,
+  Paperclip,
+  Plus,
+  RefreshCw,
+  Save,
+  Search,
+  Send,
+  ShieldCheck,
+  Square,
+  Star,
+  Users,
+  Lightbulb,
+} from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { api, ApiError, json } from '@/lib/api';
 import { getKnowledgeBases } from '@/lib/knowledgeBases';
@@ -24,6 +50,7 @@ import type {
   AssistantConnection, AssistantDocumentType, AssistantMessage, AssistantOverview, AssistantReminder,
   AssistantRun, AssistantThread, AssistantThreadDetail, AssistantThreadPage, IntelligenceSource, KnowledgeBase
 } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 type WorkspaceTab = 'mailbox' | 'work-products' | 'actions' | 'calendar' | 'knowledge' | 'history' | 'audit';
 type MobileMailboxView = 'threads' | 'conversation';
@@ -993,7 +1020,7 @@ export function PersonalAssistantPage() {
 
     {error && <div className="border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950" role="status">{error}</div>}
     {oauthNotice && <div className={cn('border px-4 py-3 text-sm', oauthNotice.tone === 'success' ? 'border-emerald-300 bg-emerald-50 text-emerald-950' : oauthNotice.tone === 'warning' ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-destructive/40 bg-destructive/5 text-destructive')} role="status">{oauthNotice.text}</div>}
-    {loading || !overview ? <div className="flex min-h-[360px] items-center justify-center border bg-card text-sm text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" />Checking mailbox connection</div>
+    {loading || !overview ? <div className="flex min-h-[360px] items-center justify-center border bg-card text-sm text-muted-foreground"><BusyMark className="mr-2 h-4 w-4" />Checking mailbox connection</div>
       : connectedCount === 0 ? <MailboxConnectGate overview={overview} connect={connect} working={working} />
       : <>
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-y py-2.5 text-xs text-muted-foreground">
@@ -1118,7 +1145,7 @@ export function PersonalAssistantPage() {
                   disabled={working !== '' || !question.trim() || (sourceRefs.length < 1 && knowledgeAnswerKnowledgeIds.length < 1)}
                   onClick={() => void startRun('knowledge-answer')}
                 >
-                  {working === 'knowledge-answer' ? <Loader2 className="animate-spin" /> : <BookOpenCheck />}Ask from evidence
+                  {working === 'knowledge-answer' ? <BusyMark className="" /> : <BookOpenCheck />}Ask from evidence
                 </Button>
               </div>
             </CardContent>
@@ -1152,7 +1179,7 @@ export function PersonalAssistantPage() {
         </div>
         <DialogFooter>
           <Button variant="outline" disabled={working === 'send-reply'} onClick={() => setSendConfirmOpen(false)}>Keep editing</Button>
-          <Button disabled={working === 'send-reply' || !sendRecipients.length} onClick={() => void sendSavedReply()}>{working === 'send-reply' ? <Loader2 className="animate-spin" /> : <Send />}Send reply</Button>
+          <Button disabled={working === 'send-reply' || !sendRecipients.length} onClick={() => void sendSavedReply()}>{working === 'send-reply' ? <BusyMark className="" /> : <Send />}Send reply</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -1190,19 +1217,19 @@ export function PersonalAssistantPage() {
           {composedRecipients.invalid.length > 0 && <p className="text-xs text-destructive" role="alert">Check: {composedRecipients.invalid.join(', ')}</p>}
           <div><Label htmlFor="assistant-compose-subject">Subject</Label><Input id="assistant-compose-subject" className="mt-2" value={composeSubject} maxLength={500} onChange={(event) => setComposeSubject(event.target.value)} /></div>
           <section className="border bg-muted/10 p-4" aria-labelledby="assistant-compose-ai-title">
-            <div className="flex items-center gap-2"><Sparkles className="h-4 w-4" /><h3 id="assistant-compose-ai-title" className="text-sm font-semibold">Draft with AI</h3></div>
+            <div className="flex items-center gap-2"><Lightbulb className="h-4 w-4" /><h3 id="assistant-compose-ai-title" className="text-sm font-semibold">Draft with AI</h3></div>
             <div className="mt-3 grid gap-3 sm:grid-cols-[150px_minmax(0,1fr)]">
               <div><Label htmlFor="assistant-compose-tone">Tone</Label><select id="assistant-compose-tone" className="mt-2 h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={composeTone} onChange={(event) => setComposeTone(event.target.value)}><option value="professional">Professional</option><option value="warm">Warm</option><option value="concise">Concise</option><option value="direct">Direct</option><option value="empathetic">Empathetic</option></select></div>
               <div><Label htmlFor="assistant-compose-instructions">What should the email achieve?</Label><Textarea id="assistant-compose-instructions" className="mt-2 min-h-20" value={composeInstructions} maxLength={2_000} onChange={(event) => setComposeInstructions(event.target.value)} placeholder="Explain the purpose, relevant facts, and the response you need." /></div>
             </div>
-            <div className="mt-3 flex justify-end"><Button type="button" size="sm" variant="outline" disabled={working !== '' || !composeInstructions.trim() || !composedRecipients.to.length || composedRecipients.invalid.length > 0} onClick={() => void draftComposeWithAi()}>{working === 'compose-ai' ? <Loader2 className="animate-spin" /> : <Sparkles />}Draft with AI</Button></div>
+            <div className="mt-3 flex justify-end"><Button type="button" size="sm" variant="outline" disabled={working !== '' || !composeInstructions.trim() || !composedRecipients.to.length || composedRecipients.invalid.length > 0} onClick={() => void draftComposeWithAi()}>{working === 'compose-ai' ? <BusyMark className="" /> : <Lightbulb />}Draft with AI</Button></div>
           </section>
           <div><Label className="mb-2 block" htmlFor="assistant-compose-body">Email body</Label><RichEmailEditor id="assistant-compose-body" ariaLabel="Email body" value={composeBody} onChange={setComposeBody} maxLength={12_000} placeholder="Write your email…" /></div>
         </div>}
         <DialogFooter>
           {composeReview ? <>
             <Button variant="outline" disabled={working === 'compose-send'} onClick={() => setComposeReview(false)}>Back to editing</Button>
-            <Button disabled={working === 'compose-send'} onClick={() => void sendComposedEmail()}>{working === 'compose-send' ? <Loader2 className="animate-spin" /> : <Send />}Send email</Button>
+            <Button disabled={working === 'compose-send'} onClick={() => void sendComposedEmail()}>{working === 'compose-send' ? <BusyMark className="" /> : <Send />}Send email</Button>
           </> : <>
             <Button variant="outline" disabled={working !== ''} onClick={() => {
               if (!composeDirty || window.confirm('Discard this unsent email?')) resetCompose();
@@ -1230,8 +1257,8 @@ function MailboxConnectGate({ overview, connect, working }: {
         {ready ? 'Connect a Google or Microsoft account to open your private assistant workspace.' : overview.configurationError || 'Mailbox connectivity is not configured.'}
       </p>
       <div className="mt-6 grid gap-2 sm:grid-cols-2">
-        <Button type="button" disabled={!ready || working !== ''} onClick={() => void connect('google')}>{working === 'connect:google' && <Loader2 className="animate-spin" />}Connect Google</Button>
-        <Button type="button" variant="outline" disabled={!ready || working !== ''} onClick={() => void connect('microsoft')}>{working === 'connect:microsoft' && <Loader2 className="animate-spin" />}Connect Microsoft</Button>
+        <Button type="button" disabled={!ready || working !== ''} onClick={() => void connect('google')}>{working === 'connect:google' && <BusyMark className="" />}Connect Google</Button>
+        <Button type="button" variant="outline" disabled={!ready || working !== ''} onClick={() => void connect('microsoft')}>{working === 'connect:microsoft' && <BusyMark className="" />}Connect Microsoft</Button>
       </div>
       {!ready && overview.callbackUrl && <p className="mt-5 break-all font-mono text-[11px] leading-5 text-muted-foreground">Callback: {overview.callbackUrl}</p>}
       <p className="mt-5 flex items-center justify-center gap-2 text-xs text-muted-foreground"><ShieldCheck className="h-3.5 w-3.5" />Mailbox access remains private to your account in this space.</p>
@@ -1408,7 +1435,7 @@ function WorkProductsPane({
           Add a title and objective, then select authorized evidence. Scheduling proposals may be started without evidence.
         </p>}
         <Button className="w-full" disabled={generating || !canGenerate} onClick={generate}>
-          {generating ? <Loader2 className="animate-spin" /> : <FileText />}
+          {generating ? <BusyMark className="" /> : <FileText />}
           Generate work product
         </Button>
       </CardContent>
@@ -1477,7 +1504,7 @@ function WorkProductDetail({
         <div><div className="font-semibold">Human review required</div><p className="mt-1 text-xs leading-5">This work product has not been sent, published, or approved.</p></div>
       </div>
       {(run.state === 'queued' || run.state === 'processing') && <div className="flex items-center gap-3 border px-4 py-5 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" />
+        <BusyMark className="h-4 w-4" />
         The AI runtime is preparing this durable request.
         <span className="ml-auto text-xs">{run.progress}%</span>
       </div>}
@@ -1510,7 +1537,7 @@ function WorkProductDetail({
               disabled={working !== ''}
               onClick={() => void promoteAction(run, index, item)}
             >
-              {working === `promote:${run.id}:${index}` ? <Loader2 className="animate-spin" /> : <Plus />}
+              {working === `promote:${run.id}:${index}` ? <BusyMark className="" /> : <Plus />}
               Add to actions
             </Button>
           </div>)}
@@ -1536,7 +1563,7 @@ function WorkProductDetail({
         <div className="flex items-center justify-between gap-3">
           <span className="text-xs text-muted-foreground">Revision {run.draft.revision} · the original output remains in the audit record.</span>
           <Button size="sm" disabled={savingDraft || !draftSubject.trim() || !draftBody.trim()} onClick={saveDraft}>
-            {savingDraft ? <Loader2 className="animate-spin" /> : <Save />}Save draft
+            {savingDraft ? <BusyMark className="" /> : <Save />}Save draft
           </Button>
         </div>
       </section>}
@@ -1687,7 +1714,7 @@ function ActionEditor({
       </div>
       <div className="flex justify-end">
         <Button disabled={!title.trim() || working !== ''} onClick={submitAction}>
-          {working === `action:${action.id}` ? <Loader2 className="animate-spin" /> : <Save />}Save action
+          {working === `action:${action.id}` ? <BusyMark className="" /> : <Save />}Save action
         </Button>
       </div>
 
@@ -1704,7 +1731,7 @@ function ActionEditor({
             <Input id={`new-reminder-note-${action.id}`} className="mt-2" maxLength={1_000} value={newReminderNote} onChange={(event) => setNewReminderNote(event.target.value)} />
           </div>
           <Button disabled={!newReminderAt || working !== ''} onClick={() => void submitReminder()}>
-            {working === `reminder:new:${action.id}` ? <Loader2 className="animate-spin" /> : <Plus />}Add reminder
+            {working === `reminder:new:${action.id}` ? <BusyMark className="" /> : <Plus />}Add reminder
           </Button>
         </div>
         <div className="mt-4 space-y-3">
@@ -1754,7 +1781,7 @@ function ReminderEditor({
         <option value="dismissed">Dismissed</option>
       </select>
     </div>
-    <Button variant="outline" disabled={working || !remindAt} onClick={submit}>{working ? <Loader2 className="animate-spin" /> : <Save />}Save reminder</Button>
+    <Button variant="outline" disabled={working || !remindAt} onClick={submit}>{working ? <BusyMark className="" /> : <Save />}Save reminder</Button>
   </div>;
 }
 
@@ -1790,7 +1817,7 @@ function CalendarPane({
         <div className="flex items-start justify-between gap-4">
           <div><CardTitle>Calendar</CardTitle><CardDescription className="mt-1">Read calendar context and prepare meeting material. The assistant does not create, move, or cancel events.</CardDescription></div>
           <Button type="button" size="sm" variant="outline" disabled={loading || !connectionId} onClick={refresh}>
-            {loading ? <Loader2 className="animate-spin" /> : <RefreshCw />}Refresh
+            {loading ? <BusyMark className="" /> : <RefreshCw />}Refresh
           </Button>
         </div>
       </CardHeader>
@@ -1826,13 +1853,13 @@ function CalendarPane({
         <div><p className="font-medium">Calendar permission is not connected</p><p className="mt-1 text-amber-900">Reconnect {selectedConnection.email} and approve read-only calendar access. Email access will remain connected.</p></div>
       </div>
       <Button type="button" size="sm" variant="outline" className="shrink-0 border-amber-400 bg-white" disabled={reconnecting} onClick={() => void reconnect(selectedConnection.provider === 'microsoft' ? 'microsoft' : 'google')}>
-        {reconnecting ? <Loader2 className="animate-spin" /> : <CalendarDays />}Reconnect mailbox
+        {reconnecting ? <BusyMark className="" /> : <CalendarDays />}Reconnect mailbox
       </Button>
     </div> : error && <div className="border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950" role="alert">{error}</div>}
     <Card>
       <CardHeader className="border-b"><CardTitle>Events</CardTitle><CardDescription>Use an event as read-only evidence for a meeting pack or scheduling proposal.</CardDescription></CardHeader>
       <CardContent className="p-0">
-        {loading && !events.length ? <div className="flex items-center gap-3 px-4 py-10 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading calendar events.</div>
+        {loading && !events.length ? <div className="flex items-center gap-3 px-4 py-10 text-sm text-muted-foreground"><BusyMark className="h-4 w-4" />Loading calendar events.</div>
           : events.length ? <div className="divide-y">{events.map((event) => <article className="flex flex-col justify-between gap-4 px-4 py-4 lg:flex-row lg:items-start" key={event.id}>
             <div className="min-w-0">
               <h3 className="text-sm font-semibold">{event.title}</h3>
@@ -1979,7 +2006,7 @@ function MailboxThreadList({ activeConnection, connections, selectedConnection, 
             {thread.messageCount > 1 && <span className="shrink-0">{thread.messageCount}</span>}
           </span>
         </button>;
-      })}{nextCursor && <div className="p-3"><Button className="w-full" size="sm" variant="outline" disabled={loadingMore} onClick={loadMore}>{loadingMore && <Loader2 className="animate-spin" />}Load more conversations</Button></div>}</div>
+      })}{nextCursor && <div className="p-3"><Button className="w-full" size="sm" variant="outline" disabled={loadingMore} onClick={loadMore}>{loadingMore && <BusyMark className="" />}Load more conversations</Button></div>}</div>
         : <div className="px-5 py-10 text-center text-sm text-muted-foreground">{search ? 'No conversations match this search.' : 'No recent conversations were returned.'}</div>}
     </div>
   </section>;
@@ -2013,7 +2040,7 @@ function ConversationReader({ thread, detail, loading, error, retry, mobileView,
         {thread && <p className="mt-1 truncate text-xs text-muted-foreground">{thread.participants.map(participantLabel).join(', ')} · {totalMessageCount} message{totalMessageCount === 1 ? '' : 's'}</p>}
       </div>
       <div className="flex shrink-0 gap-2">
-        <Button type="button" size="sm" variant="outline" aria-label="Open assistant" onClick={openAssistant}><Sparkles /><span className="hidden xl:inline">Ask AI</span></Button>
+        <Button type="button" size="sm" variant="outline" aria-label="Open assistant" onClick={openAssistant}><Lightbulb /><span className="hidden xl:inline">Ask AI</span></Button>
         <Button type="button" size="sm" disabled={!thread} onClick={openReply}><FilePenLine />Reply</Button>
       </div>
     </header>
@@ -2090,7 +2117,7 @@ function MailboxAssistantPanel({
   ] as const;
   return <aside className="absolute inset-y-0 right-0 z-20 flex w-full flex-col border-l bg-card shadow-panel sm:w-[430px] 2xl:relative 2xl:z-0 2xl:w-[420px] 2xl:shadow-none" aria-label="Mailbox assistant">
     <header className="flex h-16 shrink-0 items-center justify-between border-b px-4">
-      <div><div className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="h-4 w-4" />AI assistant</div><div className="mt-0.5 text-xs text-muted-foreground">Grounded in this conversation</div></div>
+      <div><div className="flex items-center gap-2 text-sm font-semibold"><Lightbulb className="h-4 w-4" />AI assistant</div><div className="mt-0.5 text-xs text-muted-foreground">Grounded in this conversation</div></div>
       <Button type="button" size="icon" variant="ghost" aria-label="Close assistant" onClick={close}><PanelRightClose /></Button>
     </header>
     <div className="grid h-11 shrink-0 grid-cols-2 border-b" role="tablist" aria-label="AI conversation tools">
@@ -2103,7 +2130,7 @@ function MailboxAssistantPanel({
           <div>
             <Label htmlFor="assistant-thread-question">Ask about this thread</Label>
             <Textarea id="assistant-thread-question" className="mt-2 min-h-20" placeholder="What has been agreed, and what still needs a decision?" value={question} maxLength={1500} onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') void askThread(); }} />
-            <div className="mt-2 flex justify-end"><Button size="sm" disabled={!thread || busy || !question.trim()} onClick={() => void askThread()}>{working === 'email-summary' ? <Loader2 className="animate-spin" /> : <Sparkles />}Ask AI</Button></div>
+            <div className="mt-2 flex justify-end"><Button size="sm" disabled={!thread || busy || !question.trim()} onClick={() => void askThread()}>{working === 'email-summary' ? <BusyMark className="" /> : <Lightbulb />}Ask AI</Button></div>
           </div>
           <div className="flex flex-wrap gap-2">
             {quickQuestions.map(([label, prompt]) => <Button key={label} type="button" size="sm" variant="outline" disabled={!thread || busy} onClick={() => { setQuestion(prompt); void askThread(prompt); }}>{label}</Button>)}
@@ -2116,7 +2143,7 @@ function MailboxAssistantPanel({
         <div className="space-y-4 border-b p-4">
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
             <div><Label htmlFor="assistant-tone">Tone</Label><select id="assistant-tone" className="mt-2 h-9 w-full rounded-md border-input bg-background px-3 text-sm" value={tone} onChange={(event) => setTone(event.target.value)}><option value="professional">Professional</option><option value="concise">Concise</option><option value="warm">Warm</option><option value="empathetic">Empathetic</option><option value="direct">Direct</option></select></div>
-            <Button type="button" size="sm" disabled={!thread || busy} onClick={() => void startRun('email-draft')}>{working === 'email-draft' ? <Loader2 className="animate-spin" /> : <Sparkles />}{draftRun ? 'Regenerate' : 'Draft reply'}</Button>
+            <Button type="button" size="sm" disabled={!thread || busy} onClick={() => void startRun('email-draft')}>{working === 'email-draft' ? <BusyMark className="" /> : <Lightbulb />}{draftRun ? 'Regenerate' : 'Draft reply'}</Button>
           </div>
           <div><Label htmlFor="assistant-instructions">What should the reply achieve?</Label><Textarea id="assistant-instructions" className="mt-2 min-h-20" value={instructions} maxLength={2000} onChange={(event) => setInstructions(event.target.value)} /></div>
           {draftRun && <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy} onClick={() => void startRun('email-draft', { instructions: `${instructions}\nMake the reply materially shorter.` })}>Make shorter</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => void startRun('email-draft', { instructions: `${instructions}\nMake the reply warmer while preserving every fact.` })}>Make warmer</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => void startRun('email-draft', { instructions: `${instructions}\nMake the requested next step explicit.` })}>Clarify next step</Button></div>}
@@ -2189,14 +2216,14 @@ function RunDetail({ run, draftSubject, draftBody, setDraftSubject, setDraftBody
   const summary = output.summary;
   const emailDraft = ['assistant.email_draft', 'email_draft'].includes(run.kind);
   return <Card className={cn(embedded && 'rounded-none border-0 shadow-none')} data-testid="assistant-run-detail"><CardHeader className="border-b"><div className="flex items-start justify-between gap-3"><div><CardTitle>{runTitle(run)}</CardTitle><CardDescription className="mt-1">{formatDateTime(run.createdAt)} · Saved assistant output</CardDescription></div><RunBadge run={run} /></div></CardHeader><CardContent className="space-y-5 pt-5">
-    {(run.state === 'queued' || run.state === 'processing') && <div className="flex items-center gap-3 border px-4 py-5 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{run.stage?.startsWith('waiting_for_') ? run.stage.replaceAll('_', ' ') : 'The AI runtime is processing this durable request.'}<span className="ml-auto text-xs">{run.progress}%</span></div>}
+    {(run.state === 'queued' || run.state === 'processing') && <div className="flex items-center gap-3 border px-4 py-5 text-sm text-muted-foreground"><BusyMark className="h-4 w-4" />{run.stage?.startsWith('waiting_for_') ? run.stage.replaceAll('_', ' ') : 'The AI runtime is processing this durable request.'}<span className="ml-auto text-xs">{run.progress}%</span></div>}
     {run.error && <div className="border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive">{run.error}</div>}
     {emailDraft && run.draft ? <div className="space-y-4">
       {run.delivery?.sentAt ? <div className="flex gap-3 border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-950"><MailCheck className="mt-0.5 h-4 w-4 shrink-0" /><div><div className="font-semibold">Reply sent</div><p className="mt-1 text-xs leading-5">Sent {formatDateTime(run.delivery.sentAt)} to {run.delivery.recipients.join(', ')}.</p></div></div>
         : <div className="flex gap-3 border bg-muted/20 px-4 py-3 text-sm"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /><div><div className="font-semibold">Review required</div><p className="mt-1 text-xs leading-5 text-muted-foreground">The AI assistant prepared this draft. Saving it does not send anything.</p></div></div>}
       <div><Label htmlFor={`draft-subject-${run.id}`}>Subject</Label><Input id={`draft-subject-${run.id}`} className="mt-2" value={draftSubject} maxLength={500} disabled={Boolean(run.delivery?.sentAt)} onChange={(event) => setDraftSubject(event.target.value)} /></div>
       <div><Label className="mb-2 block" htmlFor={`draft-body-${run.id}`}>Reply</Label><RichEmailEditor id={`draft-body-${run.id}`} value={draftBody} maxLength={12_000} disabled={Boolean(run.delivery?.sentAt)} onChange={setDraftBody} /></div>
-      {!run.delivery?.sentAt && <div className="flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-muted-foreground">Revision {run.draft.revision} · Generated copy is retained for audit.</span><div className="flex gap-2"><Button variant="outline" size="sm" onClick={() => { void navigator.clipboard.writeText(`${draftSubject}\n\n${emailBodyToPlainText(draftBody)}`); toast.success('Draft copied.'); }}><Copy />Copy</Button><Button size="sm" disabled={saving || !draftSubject.trim() || !emailBodyToPlainText(draftBody)} onClick={saveDraft}>{saving ? <Loader2 className="animate-spin" /> : <Save />}Save draft</Button></div></div>}
+      {!run.delivery?.sentAt && <div className="flex flex-wrap items-center justify-between gap-3"><span className="text-xs text-muted-foreground">Revision {run.draft.revision} · Generated copy is retained for audit.</span><div className="flex gap-2"><Button variant="outline" size="sm" onClick={() => { void navigator.clipboard.writeText(`${draftSubject}\n\n${emailBodyToPlainText(draftBody)}`); toast.success('Draft copied.'); }}><Copy />Copy</Button><Button size="sm" disabled={saving || !draftSubject.trim() || !emailBodyToPlainText(draftBody)} onClick={saveDraft}>{saving ? <BusyMark className="" /> : <Save />}Save draft</Button></div></div>}
     </div> : <>
       {summary && <section><h3 className="text-sm font-semibold">{['assistant.knowledge_answer', 'knowledge_answer'].includes(run.kind) ? 'Answer' : 'Summary'}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-muted-foreground">{summary}</p></section>}
       {['assistant.knowledge_answer', 'knowledge_answer'].includes(run.kind) && output.answer && !summary && <section><h3 className="text-sm font-semibold">Answer</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-muted-foreground">{output.answer}</p></section>}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Copy, Download, KeyRound } from 'lucide-react';
+import { Copy, Download, KeyRound } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Loader2, Minus, Plus, Save } from 'lucide-react';
+import { Check, Minus, Plus, Save } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { api, json } from '@/lib/api';
 import { normalizeEnvelopeDetail, signingRoles } from '@/lib/esign';
@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { FieldProperties, PdfAgreementEditor } from '@/components/esign/PdfAgreementEditor';
 import type { ESignEnvelopeDetail, ESignField } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 type AgreementFieldsStepProps = {
   detail: ESignEnvelopeDetail;
@@ -104,7 +105,7 @@ export function AgreementFieldsStep({
           disabled={!editable || !dirty || saving || !detail.documents.length || !hasActionRecipient}
           onClick={() => void save()}
         >
-          {saving ? <Loader2 className="animate-spin" /> : dirty ? <Save /> : <Check />}
+          {saving ? <BusyMark className="" /> : dirty ? <Save /> : <Check />}
           {saving ? 'Saving' : dirty ? 'Save fields' : 'Fields saved'}
         </Button>
       </div>

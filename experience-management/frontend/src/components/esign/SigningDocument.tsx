@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type PDFPageProxy } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { Check, PenLine } from 'lucide-react';
+import { Check, PenLine } from '@/components/SeemplifyIcons';
 import { cn } from '@/lib/utils';
 import { publicDocumentContentUrl } from '@/lib/esign';
 import type { ESignDocument, ESignField, ESignSignatureValue } from '@/types';

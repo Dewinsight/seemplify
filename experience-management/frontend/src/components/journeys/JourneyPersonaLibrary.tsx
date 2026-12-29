@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
-  ArrowLeft, Check, CircleAlert, FileCheck2, GitCompareArrows, History, LoaderCircle, Pencil,
-  Plus, RefreshCw, Search, ShieldCheck, UserRound, UsersRound
-} from 'lucide-react';
+  ArrowLeft,
+  Check,
+  CircleAlert,
+  FileCheck2,
+  GitCompareArrows,
+  History,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  UserRound,
+  UsersRound,
+} from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -24,6 +35,7 @@ import {
   type PersonaClaim, type PersonaRecord, type PersonaSourceEvidence, type PersonaUsage,
   type PersonaVersion, type PersonaWriteInput
 } from '@/lib/journeyPersonas';
+import { BusyMark } from '@/components/BusyMark';
 
 type EditorDraft = {
   name: string; summary: string; attributes: string; goals: string; behaviours: string;
@@ -169,7 +181,7 @@ function PersonaEditor({ open, persona, busy, onOpenChange, onSave }: {
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
-          <Button type="submit" disabled={busy}>{busy && <LoaderCircle className="h-4 w-4 animate-spin" />}{persona ? 'Save version' : 'Create persona'}</Button>
+          <Button type="submit" disabled={busy}>{busy && <BusyMark className="h-4 w-4" />}{persona ? 'Save version' : 'Create persona'}</Button>
         </DialogFooter>
       </form>
     </DialogContent>
@@ -222,7 +234,7 @@ function EvidencePicker({ open, persona, busy, onOpenChange, onAttached }: {
           <Input id="persona-source-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name or reference" />
         </div>
         <div className="self-end"><Button type="button" variant="outline" onClick={() => void search()} disabled={searching}>
-          {searching ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}Search
+          {searching ? <BusyMark className="h-4 w-4" /> : <Search className="h-4 w-4" />}Search
         </Button></div>
       </div>
       <div className="max-h-72 overflow-y-auto border" role="radiogroup" aria-label="Authorised evidence sources">
@@ -476,7 +488,7 @@ export function JourneyPersonaLibrary() {
           </select>
         </div>
         {loadingList ? <div className="flex items-center justify-center gap-2 px-4 py-12 text-sm text-muted-foreground">
-          <LoaderCircle className="h-4 w-4 animate-spin" />Loading personas
+          <BusyMark className="h-4 w-4" />Loading personas
         </div> : filtered.length === 0 ? <div className="px-4 py-12 text-center"><UserRound className="mx-auto h-6 w-6 text-muted-foreground" />
           <p className="mt-3 text-sm font-medium">No personas found</p><p className="mt-1 text-xs text-muted-foreground">Adjust the filter or create the first reusable persona.</p>
         </div> : <ul>{filtered.map((item) => <li key={item.id} className="border-b last:border-b-0">
@@ -497,7 +509,7 @@ export function JourneyPersonaLibrary() {
           <div><UsersRound className="mx-auto h-7 w-7 text-muted-foreground" /><p className="mt-3 text-sm font-medium">Select a persona</p>
             <p className="mt-1 text-sm text-muted-foreground">Inspect evidence, versions, review history, and journey usage.</p></div>
         </div> : loadingDetail && !persona ? <div className="flex min-h-[520px] items-center justify-center gap-2 text-sm text-muted-foreground">
-          <LoaderCircle className="h-4 w-4 animate-spin" />Loading persona
+          <BusyMark className="h-4 w-4" />Loading persona
         </div> : persona && <div>
           <div className="border-b px-4 py-4 sm:px-5">
             <Button type="button" size="sm" variant="ghost" className="mb-3 -ml-2 lg:hidden" onClick={() => setSelectedId('')}>

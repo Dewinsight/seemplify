@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Toaster } from 'sonner';
 import { App } from './App';
 import './styles.css';
+import './design-system/suite.css';
 
 const STALE_ASSET_RECOVERY_KEY = 'seemplify-experience:last-asset-recovery';
 const STALE_ASSET_RECOVERY_WINDOW_MS = 60_000;

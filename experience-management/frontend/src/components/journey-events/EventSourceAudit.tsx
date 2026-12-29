@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { LoaderCircle, RefreshCw } from 'lucide-react';
+import { RefreshCw } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import { listJourneyEventAudit, type JourneyControlPlaneAuditEvent, type JourneyEventSource } from '@/lib/journeyEventControlPlane';
 import { formatControlPlaneDate, SectionFrame } from '@/components/journey-events/shared';
+import { BusyMark } from '@/components/BusyMark';
 
 function actionLabel(action: string) {
   return action.replaceAll(/[._-]+/g, ' ').replace(/^./u, (value) => value.toUpperCase());
@@ -38,7 +39,7 @@ export function EventSourceAudit({ source }: { source: JourneyEventSource }) {
     action={<Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void load()}><RefreshCw className={loading ? 'animate-spin' : ''} />Refresh</Button>}
   >
     {error && <div className="border-b bg-red-50 px-4 py-3 text-sm text-destructive" role="alert">{error}</div>}
-    {loading ? <div className="flex items-center gap-2 px-5 py-8 text-sm text-muted-foreground"><LoaderCircle className="h-4 w-4 animate-spin" />Loading audit history…</div>
+    {loading ? <div className="flex items-center gap-2 px-5 py-8 text-sm text-muted-foreground"><BusyMark className="h-4 w-4" />Loading audit history…</div>
       : events.length === 0 ? <p className="px-5 py-8 text-sm text-muted-foreground">No control-plane changes have been recorded for this source.</p>
         : <>
           <div className="hidden overflow-x-auto sm:block">

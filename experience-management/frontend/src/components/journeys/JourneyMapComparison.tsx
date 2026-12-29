@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, Loader2, RefreshCw } from 'lucide-react';
+import { ArrowLeftRight, RefreshCw } from '@/components/SeemplifyIcons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -8,6 +8,7 @@ import {
   cardKindLabels, evidenceStateLabels, journeyModeLabels, laneLabels, readJourneyMap,
   type JourneyDefinitionSummary, type JourneyMapCard, type JourneyMapReadModel, type JourneyMapStage
 } from '@/lib/journeyMaps';
+import { BusyMark } from '@/components/BusyMark';
 
 type ComparisonScope = 'versions' | 'maps';
 
@@ -224,7 +225,7 @@ export function JourneyMapComparison({ currentMap, definitions, personasEnabled,
         </div>)}
 
     {loading && <div className="flex items-center gap-2 border px-4 py-8 text-sm text-muted-foreground" role="status">
-      <Loader2 className="h-4 w-4 animate-spin" />Loading both exact versions…
+      <BusyMark className="h-4 w-4" />Loading both exact versions…
     </div>}
     {error && <div className="flex flex-wrap items-center justify-between gap-3 border border-destructive/35 bg-destructive/5 p-4"
       role="alert"><p className="text-sm text-destructive">{error}</p><Button type="button" size="sm" variant="outline"

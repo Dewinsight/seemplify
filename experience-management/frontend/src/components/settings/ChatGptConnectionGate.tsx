@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Copy, ExternalLink, Loader2, LogOut, RefreshCw, Unlink } from 'lucide-react';
+import { Copy, ExternalLink, LogOut, RefreshCw, Unlink } from '@/components/SeemplifyIcons';
 import { OpenAiAttribution } from '@/components/brand/OpenAiAttribution';
 import { Button } from '@/components/ui/button';
 import {
@@ -11,6 +11,7 @@ import { api, json } from '@/lib/api';
 import {
   notifyAiProviderChanged, requiresChatGptSetup, type AiProviderState, type DeviceLogin
 } from '@/lib/aiProvider';
+import { BusyMark } from '@/components/BusyMark';
 
 export type ChatGptConnectionGateProps = {
   state: AiProviderState | null;
@@ -224,7 +225,7 @@ export function ChatGptConnectionGate({
         </p>
 
         {loading && <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <Loader2 className="h-4 w-4 animate-spin" />Checking your ChatGPT connection…
+          <BusyMark className="h-4 w-4" />Checking your ChatGPT connection…
         </div>}
 
         {deviceLogin && <div className="space-y-3 border p-4" data-testid="chatgpt-gate-device-login">
@@ -249,7 +250,7 @@ export function ChatGptConnectionGate({
             </div>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <span className="flex items-center gap-2 text-xs text-muted-foreground" role="status"><Loader2 className="h-3.5 w-3.5 animate-spin" />Waiting for OpenAI…</span>
+            <span className="flex items-center gap-2 text-xs text-muted-foreground" role="status"><BusyMark className="h-3.5 w-3.5" />Waiting for OpenAI…</span>
             <Button asChild size="sm"><a href={deviceLogin.verificationUrl} target="_blank" rel="noreferrer noopener">Open OpenAI<ExternalLink /></a></Button>
           </div>
         </div>}
@@ -275,7 +276,7 @@ export function ChatGptConnectionGate({
             data-testid="chatgpt-gate-disconnect"
             onClick={() => void disconnectChatGpt()}
           >
-            {working === 'disconnect' ? <Loader2 className="animate-spin" /> : <Unlink />}Disconnect ChatGPT
+            {working === 'disconnect' ? <BusyMark className="" /> : <Unlink />}Disconnect ChatGPT
           </Button>
         </div>}
 
@@ -284,19 +285,19 @@ export function ChatGptConnectionGate({
 
       <DialogFooter className="sm:justify-between">
         <Button type="button" variant="ghost" disabled={busy} data-testid="chatgpt-gate-sign-out" onClick={() => void signOut()}>
-          {working === 'signout' ? <Loader2 className="animate-spin" /> : <LogOut />}Sign out of Seemplify
+          {working === 'signout' ? <BusyMark className="" /> : <LogOut />}Sign out of Seemplify
         </Button>
         {deviceLogin
-          ? <Button type="button" variant="ghost" disabled={busy} data-testid="chatgpt-gate-retry" onClick={() => void startLogin(true)}>{working === 'restart' ? <Loader2 className="animate-spin" /> : <RefreshCw />}Restart sign-in</Button>
+          ? <Button type="button" variant="ghost" disabled={busy} data-testid="chatgpt-gate-retry" onClick={() => void startLogin(true)}>{working === 'restart' ? <BusyMark className="" /> : <RefreshCw />}Restart sign-in</Button>
           : connected && displayedError
-            ? <Button type="button" disabled={busy || loading} data-testid="chatgpt-gate-retry" onClick={() => void refreshConnection(true)}>{busy || loading ? <Loader2 className="animate-spin" /> : <RefreshCw />}Retry</Button>
+            ? <Button type="button" disabled={busy || loading} data-testid="chatgpt-gate-retry" onClick={() => void refreshConnection(true)}>{busy || loading ? <BusyMark className="" /> : <RefreshCw />}Retry</Button>
             : connected
-            ? <Button type="button" disabled={busy || loading} data-testid="chatgpt-gate-enable" onClick={() => state && void enableChatGpt(state)}>{working === 'enable' ? <Loader2 className="animate-spin" /> : null}Use ChatGPT</Button>
+            ? <Button type="button" disabled={busy || loading} data-testid="chatgpt-gate-enable" onClick={() => state && void enableChatGpt(state)}>{working === 'enable' ? <BusyMark className="" /> : null}Use ChatGPT</Button>
             : loginPending
-              ? <Button type="button" disabled={busy} data-testid="chatgpt-gate-retry" onClick={() => void startLogin(true)}>{working === 'restart' ? <Loader2 className="animate-spin" /> : <RefreshCw />}Restart sign-in</Button>
+              ? <Button type="button" disabled={busy} data-testid="chatgpt-gate-retry" onClick={() => void startLogin(true)}>{working === 'restart' ? <BusyMark className="" /> : <RefreshCw />}Restart sign-in</Button>
               : displayedError
-                ? <Button type="button" disabled={busy || loading} data-testid="chatgpt-gate-retry" onClick={() => void retry()}>{busy || loading ? <Loader2 className="animate-spin" /> : <RefreshCw />}Retry</Button>
-                : <Button type="button" disabled={busy || loading || state?.codex.available === false} data-testid="chatgpt-gate-connect" onClick={() => void startLogin()}>{working === 'login' ? <Loader2 className="animate-spin" /> : null}Connect ChatGPT</Button>}
+                ? <Button type="button" disabled={busy || loading} data-testid="chatgpt-gate-retry" onClick={() => void retry()}>{busy || loading ? <BusyMark className="" /> : <RefreshCw />}Retry</Button>
+                : <Button type="button" disabled={busy || loading || state?.codex.available === false} data-testid="chatgpt-gate-connect" onClick={() => void startLogin()}>{working === 'login' ? <BusyMark className="" /> : null}Connect ChatGPT</Button>}
       </DialogFooter>
     </DialogContent>
   </Dialog>;

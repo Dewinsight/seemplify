@@ -1,8 +1,21 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
-  Activity, BarChart3, Bell, CircleAlert, Database, Download, Eye, Gauge, Layers3, LoaderCircle, Plus, RefreshCw,
-  RotateCcw, Save, Settings2, ShieldCheck
-} from 'lucide-react';
+  Activity,
+  BarChart3,
+  Bell,
+  CircleAlert,
+  Database,
+  Download,
+  Eye,
+  Gauge,
+  Layers3,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Settings2,
+  ShieldCheck,
+} from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -42,6 +55,7 @@ import {
   type JourneyMetricAlert, type JourneyMetricAlertDefinition, type JourneyMetricAlertNotification,
   type JourneyMetricAlertNotificationPreference, type JourneyMetricAlertRuleKind, type JourneyMetricAlertRun
 } from '@/lib/journeyMetricAlerts';
+import { BusyMark } from '@/components/BusyMark';
 
 type MetricSourceMode = 'survey' | JourneyNativeMetricAdapter;
 type MetricDraft = {
@@ -802,7 +816,7 @@ export function JourneyMetricsPage() {
             {journeys.map((journey) => <option key={journey.id} value={journey.id}>{journey.name}</option>)}
           </select></div>
         <Button variant="outline" disabled={loading || !journeyId} onClick={() => void loadJourney(journeyId)}>
-          {loading ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}Refresh
+          {loading ? <BusyMark className="" /> : <RefreshCw />}Refresh
         </Button>
       </div>
     </header>
@@ -897,7 +911,7 @@ export function JourneyMetricsPage() {
             {journeyMetricAnalyticsExportFormats.map((format) => <Button key={format} size="sm" variant="outline"
               disabled={Boolean(exporting) || loading || !observations.length}
               onClick={() => void exportAnalytics(format)}>
-              {exporting === format ? <LoaderCircle className="animate-spin" /> : <Download />}
+              {exporting === format ? <BusyMark className="" /> : <Download />}
               Export {format.toUpperCase()}
             </Button>)}
           </div>}
@@ -999,7 +1013,7 @@ export function JourneyMetricsPage() {
               </div>
               {canManage && <Button variant="outline" onClick={() => void refreshActualPathRollup()}
                 disabled={working === 'actual-path-rollup'}>
-                {working === 'actual-path-rollup' ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
+                {working === 'actual-path-rollup' ? <BusyMark className="" /> : <RefreshCw />}
                 {latestActualPathRollup ? 'Refresh rollup' : 'Materialize rollup'}
               </Button>}
             </div>
@@ -1059,7 +1073,7 @@ export function JourneyMetricsPage() {
               </div>
               {canManage && <Button variant="outline" onClick={() => void saveActualPathSnapshot()}
                 disabled={working === 'actual-path-snapshot'}>
-                {working === 'actual-path-snapshot' ? <LoaderCircle className="animate-spin" /> : <Save />}
+                {working === 'actual-path-snapshot' ? <BusyMark className="" /> : <Save />}
                 Save snapshot
               </Button>}
             </div>
@@ -1086,7 +1100,7 @@ export function JourneyMetricsPage() {
                     <td className="px-4 py-3 text-right"><Button size="sm" variant={selectedActualPathSnapshotId === snapshot.id ? 'default' : 'outline'}
                       disabled={working === `actual-path-open-${snapshot.id}`}
                       onClick={() => void inspectActualPathSnapshot(snapshot.id)}>
-                      {working === `actual-path-open-${snapshot.id}` ? <LoaderCircle className="animate-spin" /> : <Eye />}
+                      {working === `actual-path-open-${snapshot.id}` ? <BusyMark className="" /> : <Eye />}
                       Open
                     </Button></td>
                   </tr>)}</tbody>
@@ -1371,7 +1385,7 @@ export function JourneyMetricsPage() {
             <td className="px-4 py-3 font-mono text-xs">{version?.contentSha256.slice(0, 12) || '—'}…</td>{canManage && <td className="px-4 py-3"><div className="flex justify-end gap-2">
               {(version?.sourceKind === 'survey' || version?.nativeSource) && <Button size="sm" variant="outline" onClick={() => openMetric(definition)}><Settings2 />New version</Button>}
               <Button size="sm" variant="outline" disabled={working === `rebuild-${definition.id}`} onClick={() => void rebuild(definition)}>
-                {working === `rebuild-${definition.id}` ? <LoaderCircle className="animate-spin" /> : <RotateCcw />}Rebuild</Button></div></td>}</tr>; })}
+                {working === `rebuild-${definition.id}` ? <BusyMark className="" /> : <RotateCcw />}Rebuild</Button></div></td>}</tr>; })}
           </tbody></table></div></div>
         <div className="border bg-muted/20 px-4 py-3 text-sm text-muted-foreground" data-testid="journey-metrics-adapter-boundary">
           <strong className="font-medium text-foreground">Current adapter boundary:</strong> survey definitions, governed
@@ -1451,7 +1465,7 @@ export function JourneyMetricsPage() {
             Deterministic rules show the exact metric, source lineage, window, and reason. Alerts describe observed conditions and do not claim causation.
           </p></div>
           {canManage && <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => void evaluateAlerts()} disabled={working === 'alert-evaluate' || !alertDefinitions.some((item) => item.state === 'active')} data-testid="evaluate-alerts">
-            {working === 'alert-evaluate' ? <LoaderCircle className="animate-spin" /> : <Activity />}Evaluate now</Button>
+            {working === 'alert-evaluate' ? <BusyMark className="" /> : <Activity />}Evaluate now</Button>
             <Button onClick={() => openAlertDefinition()} disabled={!activeDefinitions.length}><Plus />New alert</Button></div>}
         </div>
 
@@ -1511,7 +1525,7 @@ export function JourneyMetricsPage() {
           <div><Label htmlFor="alert-cooldown">Notification cooldown (hours)</Label><Input id="alert-cooldown" type="number" min="0.017" step="any" required value={alertDraft.cooldownHours} onChange={(event) => setAlertDraft((current) => ({ ...current, cooldownHours: event.target.value }))} /></div>
           <div><Label htmlFor="alert-stale">Stale after (hours)</Label><Input id="alert-stale" type="number" min="0.017" step="any" required value={alertDraft.staleHours} onChange={(event) => setAlertDraft((current) => ({ ...current, staleHours: event.target.value }))} /></div>
           <div><Label htmlFor="alert-contradiction">Contradiction ratio</Label><Input id="alert-contradiction" type="number" min="0.01" max="0.5" step="0.01" required value={alertDraft.contradictionRatio} onChange={(event) => setAlertDraft((current) => ({ ...current, contradictionRatio: event.target.value }))} /></div></div>
-        <DialogFooter><Button type="button" variant="outline" onClick={() => setAlertOpen(false)}>Cancel</Button><Button type="submit" disabled={working === 'alert-save'}>{working === 'alert-save' ? <LoaderCircle className="animate-spin" /> : null}Save version</Button></DialogFooter>
+        <DialogFooter><Button type="button" variant="outline" onClick={() => setAlertOpen(false)}>Cancel</Button><Button type="submit" disabled={working === 'alert-save'}>{working === 'alert-save' ? <BusyMark className="" /> : null}Save version</Button></DialogFooter>
       </form>
     </DialogContent></Dialog>
 
@@ -1600,7 +1614,7 @@ export function JourneyMetricsPage() {
           || (metricDraft.sourceMode === 'survey'
             ? (!metricDraft.bindingId || !selectedMetricQuestion || selectedMetricQuestion.type !== metricDraft.calculatorKind)
             : metricDraft.nativeSourceIds.length === 0)}>
-          {working === 'metric-save' ? <LoaderCircle className="animate-spin" /> : <ShieldCheck />}{editingDefinition ? 'Create version' : 'Create definition'}</Button></DialogFooter></form>
+          {working === 'metric-save' ? <BusyMark className="" /> : <ShieldCheck />}{editingDefinition ? 'Create version' : 'Create definition'}</Button></DialogFooter></form>
     </DialogContent></Dialog>
 
     <Dialog open={bindingOpen} onOpenChange={(open) => { if (!working) setBindingOpen(open); }}><DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
@@ -1617,7 +1631,7 @@ export function JourneyMetricsPage() {
           <div><Label htmlFor="binding-question">Metric question</Label><select id="binding-question" required className="mt-2 h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={bindingDraft.questionId}
             onChange={(event) => setBindingDraft((current) => ({ ...current, questionId: event.target.value }))}><option value="">Select NPS, CSAT, or CES question</option>{surveyDetail?.survey.questions?.filter((question) => ['nps', 'csat', 'ces'].includes(question.type)).map((question) => <option key={question.id} value={question.id}>{question.title} ({label(question.type)})</option>)}</select></div></div>
         <DialogFooter><Button type="button" variant="outline" onClick={() => setBindingOpen(false)} disabled={Boolean(working)}>Cancel</Button><Button type="submit" disabled={working === 'binding-save' || !bindingDraft.targetId || !bindingDraft.surveyId || !bindingDraft.questionId}>
-          {working === 'binding-save' ? <LoaderCircle className="animate-spin" /> : <Database />}Create binding</Button></DialogFooter></form>
+          {working === 'binding-save' ? <BusyMark className="" /> : <Database />}Create binding</Button></DialogFooter></form>
     </DialogContent></Dialog>
 
     <Dialog open={segmentOpen} onOpenChange={(open) => { if (!working) setSegmentOpen(open); }}><DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
@@ -1629,14 +1643,14 @@ export function JourneyMetricsPage() {
         <div><Label htmlFor="segment-rule">Rule JSON</Label><Textarea id="segment-rule" rows={9} className="font-mono text-xs" value={segmentDraft.rule} onChange={(event) => setSegmentDraft((current) => ({ ...current, rule: event.target.value }))} aria-describedby={segmentRuleError ? 'segment-rule-error' : undefined} />
           {segmentRuleError && <p id="segment-rule-error" role="alert" className="mt-2 text-sm text-rose-700">{segmentRuleError}</p>}</div>
         <DialogFooter><Button type="button" variant="outline" onClick={() => setSegmentOpen(false)} disabled={Boolean(working)}>Cancel</Button><Button type="submit" disabled={working === 'segment-save' || !segmentDraft.name.trim()}>
-          {working === 'segment-save' ? <LoaderCircle className="animate-spin" /> : <Layers3 />}{editingSegment ? 'Save segment' : 'Create segment'}</Button></DialogFooter></form>
+          {working === 'segment-save' ? <BusyMark className="" /> : <Layers3 />}{editingSegment ? 'Save segment' : 'Create segment'}</Button></DialogFooter></form>
     </DialogContent></Dialog>
 
     <Dialog open={lineageOpen} onOpenChange={setLineageOpen}><DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto" data-testid="journey-metric-lineage-dialog">
       <DialogHeader><DialogTitle>Definition and observation evidence</DialogTitle><DialogDescription>
         This view pins the displayed value to its immutable definition version, observation revision, period, and contributing source revisions.
       </DialogDescription></DialogHeader>
-      {lineageLoading ? <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><LoaderCircle className="h-4 w-4 animate-spin" />Loading exact lineage…</div>
+      {lineageLoading ? <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><BusyMark className="h-4 w-4" />Loading exact lineage…</div>
         : lineageDefinition && lineageObservation && <div className="space-y-5"><dl className="grid border text-sm sm:grid-cols-2 lg:grid-cols-4">
           <div className="border-b px-3 py-3 sm:border-r"><dt className="text-xs text-muted-foreground">Definition</dt><dd className="mt-1 font-medium">{lineageDefinition.name}</dd></div>
           <div className="border-b px-3 py-3 lg:border-r"><dt className="text-xs text-muted-foreground">Definition version</dt><dd className="mt-1">{lineageVersion?.versionNumber || '—'} · {lineageObservation.definitionVersionId.slice(0, 12)}</dd></div>

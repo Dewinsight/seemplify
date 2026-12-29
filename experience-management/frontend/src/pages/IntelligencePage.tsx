@@ -1,9 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, BarChart3, BookOpenText, Check, CheckCircle2, CheckSquare, ChevronRight,
-  CircleAlert, ClipboardList, Clock3, Copy, FileSearch, FileText, Layers3, Loader2,
-  MessageSquare, Pause, Play, RefreshCw, Search, Send, Square, StopCircle, X
-} from 'lucide-react';
+  AlertTriangle,
+  BarChart3,
+  BookOpenText,
+  Check,
+  CheckCircle2,
+  CheckSquare,
+  ChevronRight,
+  CircleAlert,
+  ClipboardList,
+  Clock3,
+  Copy,
+  FileSearch,
+  FileText,
+  Layers3,
+  MessageSquare,
+  Pause,
+  Play,
+  RefreshCw,
+  Search,
+  Send,
+  Square,
+  StopCircle,
+  X,
+} from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { api, json } from '@/lib/api';
 import { askResearchSources, type ResearchConversationMessage } from '@/lib/researchChat';
@@ -16,6 +36,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import type { DeepAnalysisMode, DeepAnalysisRun, IntelligenceReport, IntelligenceSource, ResearchChatResult } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 type SourceFilter = 'all' | IntelligenceSource['type'] | 'selected';
 type ReportFilter = 'all' | IntelligenceReport['state'];
@@ -172,7 +193,7 @@ export function IntelligencePage() {
     finally { setWorking(false); }
   }
 
-  if (loading) return <div className="grid min-h-[55vh] place-items-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
+  if (loading) return <div className="grid min-h-[55vh] place-items-center"><BusyMark className="h-5 w-5 text-muted-foreground" /></div>;
 
   return <div className="space-y-6">
     <header className="flex flex-col justify-between gap-4 border-b pb-5 sm:flex-row sm:items-start">
@@ -328,7 +349,7 @@ function AnalysisBrief({ title, objective, selectedSources, working, depth, onDe
       </div>
     </div>
     <footer className="border-t p-4">
-      <Button className="w-full" disabled={working || !ready} onClick={onRun}>{working ? <Loader2 className="animate-spin" /> : <FileSearch />}{working ? 'Queueing analysis' : 'Run analysis'}</Button>
+      <Button className="w-full" disabled={working || !ready} onClick={onRun}>{working ? <BusyMark className="" /> : <FileSearch />}{working ? 'Queueing analysis' : 'Run analysis'}</Button>
       <p className={cn('mt-2 text-center text-xs leading-5', selectedSources.length < minimum ? 'text-muted-foreground' : 'text-emerald-700')}>{selectedSources.length < minimum ? `Choose ${minimum} or more source${minimum === 1 ? '' : 's'} · ${minimum - selectedSources.length} still needed` : <><Check className="mr-1 inline h-3.5 w-3.5" />Ready to snapshot {selectedSources.length} sources</>}</p>
     </footer>
   </section>;
@@ -355,7 +376,7 @@ function DeepAnalysisWorkspace({ runs, selected, onSelect, onChanged }: {
   return <section className="space-y-4" aria-labelledby="deep-analysis-heading">
     <div><h2 id="deep-analysis-heading" className="section-title">Deep analysis runs</h2><p className="mt-1 text-xs leading-5 text-muted-foreground">Long-running corpus analysis with bounded partitions, checkpoints, and measured coverage.</p></div>
     <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[292px_minmax(0,1fr)]">
-      <aside className="max-h-[520px] divide-y overflow-y-auto border bg-card" aria-label="Deep analysis history">{runs.map((run) => <button type="button" className={cn('flex w-full items-start gap-3 px-3 py-3 text-left hover:bg-muted/30', selected?.id === run.id && 'bg-accent/35')} key={run.id} onClick={() => onSelect(run.id)}><span className="mt-1">{run.state === 'completed' ? <CheckCircle2 className="h-4 w-4 text-emerald-700" /> : run.state === 'failed' || run.state === 'cancelled' ? <CircleAlert className="h-4 w-4 text-destructive" /> : run.state === 'paused' ? <Pause className="h-4 w-4 text-muted-foreground" /> : <Loader2 className="h-4 w-4 animate-spin text-amber-700" />}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{run.title}</span><span className="mt-1 block text-xs capitalize text-muted-foreground">{run.mode} · {run.stage.replaceAll('_', ' ')}</span><span className="mt-1 block text-[11px] text-muted-foreground">{run.completedPartitions} of {run.totalPartitions} steps · {run.progress}%</span></span></button>)}</aside>
+      <aside className="max-h-[520px] divide-y overflow-y-auto border bg-card" aria-label="Deep analysis history">{runs.map((run) => <button type="button" className={cn('flex w-full items-start gap-3 px-3 py-3 text-left hover:bg-muted/30', selected?.id === run.id && 'bg-accent/35')} key={run.id} onClick={() => onSelect(run.id)}><span className="mt-1">{run.state === 'completed' ? <CheckCircle2 className="h-4 w-4 text-emerald-700" /> : run.state === 'failed' || run.state === 'cancelled' ? <CircleAlert className="h-4 w-4 text-destructive" /> : run.state === 'paused' ? <Pause className="h-4 w-4 text-muted-foreground" /> : <BusyMark className="h-4 w-4 text-amber-700" />}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{run.title}</span><span className="mt-1 block text-xs capitalize text-muted-foreground">{run.mode} · {run.stage.replaceAll('_', ' ')}</span><span className="mt-1 block text-[11px] text-muted-foreground">{run.completedPartitions} of {run.totalPartitions} steps · {run.progress}%</span></span></button>)}</aside>
       {selected && <div className="border bg-card">
         <header className="flex flex-col justify-between gap-3 border-b px-4 py-4 sm:flex-row sm:items-start"><div><div className="flex items-center gap-2"><FileSearch className="h-4 w-4 text-muted-foreground" /><h3 className="text-sm font-semibold">{selected.title}</h3><Badge variant={selected.state === 'completed' ? 'success' : selected.state === 'failed' || selected.state === 'cancelled' ? 'destructive' : 'warning'}>{selected.state}</Badge></div><p className="mt-1 max-w-3xl text-xs leading-5 text-muted-foreground">{selected.objective}</p></div><div className="flex gap-2">{['queued', 'processing'].includes(selected.state) && <Button size="sm" variant="outline" disabled={Boolean(mutating)} onClick={() => void mutate('pause')}><Pause />Pause</Button>}{selected.state === 'paused' && <Button size="sm" variant="outline" disabled={Boolean(mutating)} onClick={() => void mutate('resume')}><Play />Resume</Button>}{['queued', 'processing', 'paused'].includes(selected.state) && <Button size="sm" variant="outline" disabled={Boolean(mutating)} onClick={() => void mutate('cancel')}><StopCircle />Cancel</Button>}</div></header>
         <div className="space-y-5 p-4">
@@ -420,9 +441,9 @@ function ResearchChat({ sourceRefs = [], reportId, title, description }: { sourc
     <header className="border-b px-4 py-4"><div className="flex items-center gap-2"><MessageSquare className="h-4 w-4 text-muted-foreground" /><h2 className="text-sm font-semibold">{title}</h2></div><p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p></header>
     <div className="min-h-0 flex-1">
       {!messages.length ? <div className="flex min-h-64 flex-col items-center justify-center px-5 py-10 text-center"><MessageSquare className="h-6 w-6 text-muted-foreground" /><p className="mt-3 text-sm font-medium">Ask a grounded question</p><p className="mx-auto mt-1 max-w-lg text-sm leading-6 text-muted-foreground">{enabled ? 'Compare findings, challenge a recommendation, or ask what the evidence cannot yet establish.' : 'Select at least one source from the evidence library to begin.'}</p>{enabled && <div className="mt-5 flex max-w-xl flex-wrap justify-center gap-2">{suggestions.map((suggestion) => <Button type="button" size="sm" variant="outline" key={suggestion} onClick={() => void ask(suggestion)}>{suggestion}</Button>)}</div>}</div> : <div className="max-h-[460px] divide-y overflow-y-auto">{messages.map((message, index) => <article className={cn('px-5 py-4', message.role === 'user' && 'bg-muted/20')} key={`${message.role}-${index}`}><div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{message.role === 'user' ? 'You' : 'Terra'}</div><p className="mt-2 whitespace-pre-wrap text-sm leading-7">{message.content}</p>{message.result?.citations.length ? <details className="mt-3"><summary className="cursor-pointer text-xs font-medium">Sources used ({message.result.citations.length})</summary><div className="mt-2 divide-y border">{message.result.citations.map((citation, citationIndex) => <div className="px-3 py-2" key={`${citation.sourceRef}-${citationIndex}`}><div className="text-xs font-semibold">[{citation.sourceRef}] {citation.title}</div>{citation.documentName && <div className="mt-1 text-[11px] text-muted-foreground">{citation.documentName}{citation.page ? ` · page ${citation.page}` : ''}</div>}<p className="mt-1 line-clamp-3 text-xs leading-5 text-muted-foreground">{citation.excerpt}</p></div>)}</div></details> : null}</article>)}</div>}
-      {working && <div className="flex items-center gap-2 border-t px-5 py-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Terra is checking the selected evidence…</div>}
+      {working && <div className="flex items-center gap-2 border-t px-5 py-4 text-sm text-muted-foreground"><BusyMark className="h-4 w-4" />Terra is checking the selected evidence…</div>}
     </div>
-    <footer className="border-t p-4"><Label className="field-label" htmlFor={`research-question-${reportId || 'selection'}`}>Question</Label><div className="flex flex-col gap-2 sm:flex-row"><Textarea id={`research-question-${reportId || 'selection'}`} className="min-h-20 flex-1 resize-y" value={question} onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void ask(); } }} placeholder="What does the evidence support?" /><Button className="sm:self-end" disabled={!enabled || question.trim().length < 3 || working} onClick={() => void ask()}>{working ? <Loader2 className="animate-spin" /> : <Send />}Ask Terra</Button></div><p className="mt-2 text-[11px] text-muted-foreground">Enter to send · Shift+Enter for a new line</p></footer>
+    <footer className="border-t p-4"><Label className="field-label" htmlFor={`research-question-${reportId || 'selection'}`}>Question</Label><div className="flex flex-col gap-2 sm:flex-row"><Textarea id={`research-question-${reportId || 'selection'}`} className="min-h-20 flex-1 resize-y" value={question} onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void ask(); } }} placeholder="What does the evidence support?" /><Button className="sm:self-end" disabled={!enabled || question.trim().length < 3 || working} onClick={() => void ask()}>{working ? <BusyMark className="" /> : <Send />}Ask Terra</Button></div><p className="mt-2 text-[11px] text-muted-foreground">Enter to send · Shift+Enter for a new line</p></footer>
   </section>;
 }
 
@@ -457,7 +478,7 @@ function IntelligenceReportView({ report, sources, view, section, onView, onSect
       : <>
         <nav className="flex max-w-full gap-6 overflow-x-auto border-b px-5 pt-3" aria-label="Analysis sections">{sectionTabs.map((item) => <button type="button" key={item.value} aria-pressed={section === item.value} onClick={() => onSection(item.value)} className={cn('shrink-0 border-b-2 pb-3 text-sm font-medium', section === item.value ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}>{item.label}</button>)}</nav>
         <div className="p-5 sm:p-6">
-          {report.state === 'queued' && <div className="flex items-start gap-3 border border-amber-200 bg-amber-50 px-4 py-4 text-sm text-amber-950"><Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" /><div><div className="font-medium">Analysis in progress</div><p className="mt-1 text-xs leading-5">Terra analysis is queued or processing. It will remain available after navigation or restart.</p></div></div>}
+          {report.state === 'queued' && <div className="flex items-start gap-3 border border-amber-200 bg-amber-50 px-4 py-4 text-sm text-amber-950"><BusyMark className="mt-0.5 h-4 w-4 shrink-0" /><div><div className="font-medium">Analysis in progress</div><p className="mt-1 text-xs leading-5">Terra analysis is queued or processing. It will remain available after navigation or restart.</p></div></div>}
           {report.error && <div className="flex items-start gap-3 border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive"><CircleAlert className="mt-0.5 h-4 w-4 shrink-0" /><span>{report.error}</span></div>}
           {result && section === 'summary' && <ReportSummary result={result} onSection={onSection} />}
           {result && section === 'findings' && <div className="grid gap-x-8 gap-y-7 2xl:grid-cols-2"><FindingSection title="Themes" items={result.themes} /><FindingSection title="Where sources converge" items={result.convergence} /><FindingSection title="Where sources diverge" items={result.divergence} /><FindingSection title="Risks" items={result.risks} /></div>}

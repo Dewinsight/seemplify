@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  BookOpenCheck, Braces, ChevronDown, ChevronUp, Copy, FileText, Lightbulb, Loader2, MessageSquareText, ShieldCheck, WandSparkles
-} from 'lucide-react';
+  BookOpenCheck,
+  Braces,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  FileText,
+  Lightbulb,
+  MessageSquareText,
+  ShieldCheck,
+  PenLine,
+} from '@/components/SeemplifyIcons';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { toast } from 'sonner';
@@ -11,6 +20,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Textarea } from '@/components/ui/textarea';
 import { KnowledgeBasePicker } from '@/components/knowledge/KnowledgeBasePicker';
 import type { AiJob, Survey } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 type Insight = { id: string; kind: string; payload: any; createdAt: string };
 
@@ -257,13 +267,13 @@ export function AiTab({ survey, hasUnsavedChanges, onApplyImprovement, refreshKe
         <CardHeader><CardTitle>Ask the research</CardTitle><CardDescription>Terra can query responses, calculated metrics, and prior insights. Answers must cite the supplied evidence.</CardDescription></CardHeader>
         <CardContent className="space-y-3">
           <Textarea rows={4} value={question} onChange={(event) => setQuestion(event.target.value)} />
-          <Button disabled={actionsDisabled || question.trim().length < 5} onClick={() => run('ask', { question })}>{busy ? <Loader2 className="animate-spin" /> : <MessageSquareText />}Ask Terra</Button>
+          <Button disabled={actionsDisabled || question.trim().length < 5} onClick={() => run('ask', { question })}>{busy ? <BusyMark className="" /> : <MessageSquareText />}Ask Terra</Button>
           {answer && <div className="border bg-muted/10 p-5"><ResearchAnswerDetails payload={{ question, ...answer }} /></div>}
         </CardContent>
       </Card>
       <Card><CardHeader><CardTitle>Saved survey intelligence</CardTitle><CardDescription>Decision-ready findings, research answers, and reports remain attached to this survey.</CardDescription></CardHeader><CardContent className="px-0 pb-0">
         {insightsError && <div className="flex items-center justify-between gap-4 border-t px-5 py-4 text-sm text-destructive"><span>{insightsError}</span><Button size="sm" variant="outline" onClick={() => void loadInsights()}>Retry</Button></div>}
-        {!insightsError && insightsLoading && insights.length === 0 && <div className="flex items-center justify-center gap-2 border-t px-5 py-10 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading saved intelligence</div>}
+        {!insightsError && insightsLoading && insights.length === 0 && <div className="flex items-center justify-center gap-2 border-t px-5 py-10 text-sm text-muted-foreground"><BusyMark className="h-4 w-4" />Loading saved intelligence</div>}
         {!insightsError && !insightsLoading && insights.length === 0 && <div className="border-t px-5 py-10 text-center text-sm text-muted-foreground">Ask the research, generate survey intelligence, or create an executive report to build the research record.</div>}
         {insights.length > 0 && <ul className="divide-y border-t" aria-label="Generated intelligence history">{insights.map((item) => {
           const expanded = expandedInsightId === item.id;
@@ -274,7 +284,7 @@ export function AiTab({ survey, hasUnsavedChanges, onApplyImprovement, refreshKe
               <time className="shrink-0 text-xs font-normal text-muted-foreground" dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
               {expanded ? <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />}
             </button>
-            {expanded && <div id={contentId} className="space-y-4 border-t bg-muted/10 px-5 py-4"><InsightDetails insight={item} />{item.kind === 'research_answer' && <Button size="sm" variant="outline" disabled={promotingId === item.id} onClick={() => promoteToKnowledge(item)}>{promotingId === item.id ? <Loader2 className="animate-spin" /> : <BookOpenCheck />}Add to selected knowledge base</Button>}</div>}
+            {expanded && <div id={contentId} className="space-y-4 border-t bg-muted/10 px-5 py-4"><InsightDetails insight={item} />{item.kind === 'research_answer' && <Button size="sm" variant="outline" disabled={promotingId === item.id} onClick={() => promoteToKnowledge(item)}>{promotingId === item.id ? <BusyMark className="" /> : <BookOpenCheck />}Add to selected knowledge base</Button>}</div>}
           </li>;
         })}</ul>}
       </CardContent></Card>
@@ -288,7 +298,7 @@ export function AiTab({ survey, hasUnsavedChanges, onApplyImprovement, refreshKe
         <CardContent className="space-y-2">
           {hasUnsavedChanges && <p className="mb-3 border px-3 py-2 text-xs leading-5 text-amber-700">Save changes before using Terra so it works from the latest survey.</p>}
           <Button variant="outline" className="h-auto w-full justify-start py-3" disabled={actionsDisabled} onClick={() => run('improve')}>
-            <WandSparkles />
+            <PenLine />
             <span className="text-left"><span className="block">Quality review</span><span className="block text-xs font-normal text-muted-foreground">Bias, wording, effort and metric fit</span></span>
           </Button>
           <Button variant="outline" className="h-auto w-full justify-start py-3" disabled={actionsDisabled} onClick={() => run('insights')}>

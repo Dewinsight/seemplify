@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
-import { BookOpenText, BrainCircuit, CircleAlert, CircleCheck, ClipboardList, Cpu, FileCheck2, FileSignature, Gauge, Inbox, LoaderCircle, LogOut, MailCheck, MailOpen, Megaphone, Menu, Plus, Radar, Settings2, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { BookOpenText, BrainCircuit, CircleAlert, CircleCheck, ClipboardList, Cpu, FileCheck2, FileSignature, Gauge, Inbox, LogOut, MailCheck, MailOpen, Megaphone, Menu, Plus, Radar, Settings2, ShieldCheck, X, Lightbulb } from '@/components/SeemplifyIcons';
 import { Link, Navigate, NavLink, useLocation } from '@/lib/router';
 import { activeSpaceId, api, json, storeActiveSpaceId, subscribeToSpaceChanges } from '@/lib/api';
 import { allowConfirmedSpaceSwitchUnload, confirmDiscardForSpaceSwitch } from '@/lib/unsavedChanges';
@@ -17,6 +17,7 @@ import {
 } from '@/lib/aiProvider';
 import { tutorialForPath } from '@/lib/tutorials';
 import type { AuthSession, PendingSpaceInvitation, SpaceSession, SubscriptionFeatures } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 type SubscriptionFeature = keyof SubscriptionFeatures;
 
@@ -29,7 +30,7 @@ const navigation: Array<{ to: string; label: string; icon: typeof Gauge; end?: b
   { to: '/intelligence', label: 'Intelligence', icon: BrainCircuit, feature: 'terra' },
   { to: '/assistant', label: 'Personal assistant', icon: MailCheck, feature: 'terra' },
   { to: '/knowledge-bases', label: 'Knowledge bases', icon: BookOpenText, feature: 'knowledgeBases' },
-  { to: '/ai-queue', label: 'AI queue', icon: Sparkles, feature: 'terra' },
+  { to: '/ai-queue', label: 'AI queue', icon: Lightbulb, feature: 'terra' },
   { to: '/tickets', label: 'Service recovery', icon: Inbox, feature: 'serviceRecovery' },
   { to: '/settings/space', label: 'Space settings', icon: Settings2, permission: 'spaces.manage' }
 ];
@@ -90,7 +91,7 @@ function PendingInvitationBar({ invitations, acceptingId, error, onAccept }: {
             <div className="mt-0.5 truncate text-xs text-muted-foreground">{invitation.invitedBy} · {invitation.role}</div>
           </div>
           <Button size="sm" variant="outline" aria-label={`Accept invitation to ${invitation.space.name} and open it`} disabled={Boolean(acceptingId)} onClick={() => onAccept(invitation)}>
-            {acceptingId === invitation.id ? <LoaderCircle className="animate-spin" /> : null}Accept and open
+            {acceptingId === invitation.id ? <BusyMark className="" /> : null}Accept and open
           </Button>
         </div>)}
         {(hiddenCount > 0 || expanded && invitations.length > 4) && <Button className="sm:col-span-2 sm:justify-self-start" size="sm" variant="ghost" onClick={() => setExpanded((current) => !current)}>
@@ -119,7 +120,7 @@ function SidebarContent({ close, runtimeState, runtimeLabel, session, switching,
   switching: boolean; onSwitch: (spaceId: string) => void; selectorId: string;
 }) {
   const status = runtimeState === 'ready' ? 'Ready' : runtimeState === 'checking' ? 'Checking' : 'Unavailable';
-  const StatusIcon = runtimeState === 'ready' ? CircleCheck : runtimeState === 'checking' ? LoaderCircle : CircleAlert;
+  const StatusIcon = runtimeState === 'ready' ? CircleCheck : runtimeState === 'checking' ? BusyMark : CircleAlert;
   return <>
     <Brand />
     <div className="border-b px-3 py-3">
@@ -343,7 +344,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     ? <Navigate to="/" />
     : providerGateBlocking
     ? (providerStateLoading
-      ? <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="h-4 w-4 animate-spin" />Checking your AI runtime&hellip;</div>
+      ? <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground"><BusyMark className="h-4 w-4" />Checking your AI runtime&hellip;</div>
       : null)
     : children;
   const sessionChildren = <AuthSessionProvider session={session}>{guardedChildren}</AuthSessionProvider>;
@@ -369,7 +370,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className="relative flex h-full w-[278px] flex-col overflow-hidden border-r bg-card shadow-panel"><button aria-label="Close navigation" className="absolute right-3 top-5 rounded-md p-1.5 text-muted-foreground hover:bg-muted" onClick={() => setMobileOpen(false)}><X className="h-4 w-4" /></button><SidebarContent selectorId="active-space-mobile" close={() => setMobileOpen(false)} runtimeState={runtimeState} runtimeLabel={runtimeLabel} session={session} switching={switching} onSwitch={switchSpace} /></aside>
     </div>}
     <div className="min-w-0 md:pl-[248px]">
-      <header className="sticky top-0 z-20 flex h-16 min-w-0 items-center justify-between gap-2 border-b bg-background/95 px-4 backdrop-blur sm:gap-3 sm:px-6">
+      <header className="sticky top-0 z-20 flex h-16 min-w-0 items-center justify-between gap-2 border-b bg-background px-4 sm:gap-3 sm:px-6">
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3"><Button className="shrink-0 md:hidden" variant="ghost" size="icon" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Menu /></Button><div className="min-w-0 truncate text-sm font-semibold" title={title}>{title}</div></div>
         <div className="flex shrink-0 items-center gap-2">
           <ThemePreferenceMenu />

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, CheckCircle2, FilePlus2, LoaderCircle, Plus, RefreshCw } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FilePlus2, Plus, RefreshCw } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import {
   deprecateJourneyEventSchemaVersion,
@@ -19,6 +19,7 @@ import {
   StatusLabel
 } from '@/components/journey-events/shared';
 import { cn } from '@/lib/utils';
+import { BusyMark } from '@/components/BusyMark';
 
 function semverDescending(left: JourneyEventSchemaVersion, right: JourneyEventSchemaVersion) {
   const [leftMajor, leftMinor] = left.version.split('.').map(Number);
@@ -163,7 +164,7 @@ export function TrackingPlanWorkspace({ source, canManage }: { source: JourneyEv
       action={mutable ? <Button size="sm" onClick={() => setCreateOpen(true)}><Plus />Add event</Button> : undefined}
     >
       {error && <div className="border-b bg-red-50 px-4 py-3 text-sm text-destructive" role="alert">{error}</div>}
-      {loading ? <div className="flex items-center gap-2 px-5 py-8 text-sm text-muted-foreground"><LoaderCircle className="h-4 w-4 animate-spin" />Loading tracking plan…</div>
+      {loading ? <div className="flex items-center gap-2 px-5 py-8 text-sm text-muted-foreground"><BusyMark className="h-4 w-4" />Loading tracking plan…</div>
         : schemas.length === 0 ? <div className="px-5 py-8"><p className="text-sm font-medium">No tracked events</p><p className="mt-1 max-w-xl text-xs leading-5 text-muted-foreground">Create the first event definition, review its data classification, then publish it before switching this source to enforcement.</p></div>
           : <div className="grid min-h-[420px] lg:grid-cols-[260px_minmax(0,1fr)]">
             <aside className="border-b lg:border-b-0 lg:border-r" aria-label="Event catalogue">
@@ -174,7 +175,7 @@ export function TrackingPlanWorkspace({ source, canManage }: { source: JourneyEv
               })}</ul>
             </aside>
             <div className="min-w-0 p-4 sm:p-5">
-              {schemaLoading || !schema ? <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><LoaderCircle className="h-4 w-4 animate-spin" />Loading event definition…</div>
+              {schemaLoading || !schema ? <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><BusyMark className="h-4 w-4" />Loading event definition…</div>
                 : <div className="space-y-4">
                   <div className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0"><code className="text-base font-semibold">{schema.eventName}</code><p className="mt-1 text-xs text-muted-foreground">Created {formatControlPlaneDate(schema.createdAt)} · {schema.versions.length} immutable version{schema.versions.length === 1 ? '' : 's'}</p></div>

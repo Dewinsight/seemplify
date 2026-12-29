@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ClipboardList, Plus, Search } from 'lucide-react';
+import { ClipboardList, Plus, Search } from '@/components/SeemplifyIcons';
 import { Link } from '@/lib/router';
 import { api } from '@/lib/api';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';

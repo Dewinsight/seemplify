@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookOpenText, ChevronRight, Database, Loader2, LockKeyhole, Plus, RefreshCw, Search, Users } from 'lucide-react';
+import { BookOpenText, ChevronRight, Database, LockKeyhole, Plus, RefreshCw, Search, Users } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { createKnowledgeBase, getKnowledgeBases } from '@/lib/knowledgeBases';
 import { Link, useNavigate } from '@/lib/router';
 import type { KnowledgeBase, KnowledgeBasePrivacy } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 function dateLabel(value: string | null) {
   return value ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : 'Not indexed';
@@ -76,7 +77,7 @@ export function KnowledgeBasesPage() {
       <p className="text-xs text-muted-foreground">{items.length} total · {items.filter((item) => item.state === 'ready').length} ready</p>
     </div>
 
-    {loading ? <div className="grid min-h-[360px] place-items-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div> : visible.length ? <div className="overflow-hidden border bg-card">
+    {loading ? <div className="grid min-h-[360px] place-items-center"><BusyMark className="h-5 w-5 text-muted-foreground" /></div> : visible.length ? <div className="overflow-hidden border bg-card">
       <div className="hidden grid-cols-[minmax(240px,1fr)_130px_130px_170px_36px] gap-4 border-b bg-muted/35 px-4 py-2.5 text-xs font-semibold text-muted-foreground md:grid"><span>Name</span><span>Access</span><span>Documents</span><span>Last indexed</span><span /></div>
       <div className="divide-y">{visible.map((item) => {
         const PrivacyIcon = item.privacy === 'private' ? LockKeyhole : Users;
@@ -99,7 +100,7 @@ export function KnowledgeBasesPage() {
           <div><Label htmlFor="knowledge-privacy">Access</Label><select id="knowledge-privacy" className="mt-2 h-10 w-full rounded-md border-input bg-background text-sm" value={draft.privacy} onChange={(event) => setDraft((current) => ({ ...current, privacy: event.target.value as KnowledgeBasePrivacy }))}><option value="space">Everyone in this space</option><option value="private">Private to me</option></select></div>
           <label className="flex items-center justify-between gap-4 border px-3 py-3"><span><span className="block text-sm font-medium">Allow as Terra context</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">Off by default. When enabled and explicitly selected, relevant excerpts may be sent to the Terra local-cloud runtime.</span></span><input type="checkbox" className="h-4 w-4" checked={draft.terraContextEnabled} onChange={(event) => setDraft((current) => ({ ...current, terraContextEnabled: event.target.checked }))} /></label>
         </div>
-        <DialogFooter><Button variant="outline" onClick={() => setCreateOpen(false)} disabled={working}>Cancel</Button><Button onClick={() => void create()} disabled={working || draft.name.trim().length < 2}>{working ? <Loader2 className="animate-spin" /> : <Plus />}Create knowledge base</Button></DialogFooter>
+        <DialogFooter><Button variant="outline" onClick={() => setCreateOpen(false)} disabled={working}>Cancel</Button><Button onClick={() => void create()} disabled={working || draft.name.trim().length < 2}>{working ? <BusyMark className="" /> : <Plus />}Create knowledge base</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   </div>;

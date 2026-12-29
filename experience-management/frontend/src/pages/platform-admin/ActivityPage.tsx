@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
-import { RefreshCw, Search } from 'lucide-react';
+import { RefreshCw, Search } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {

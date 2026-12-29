@@ -3,7 +3,7 @@ import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, pointerWithin, 
 import { CSS } from '@dnd-kit/utilities';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type PDFPageProxy } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { CheckSquare2, ChevronDown, CircleDot, FileText, GripVertical, Mail, PenLine, TextCursorInput, Trash2, UserRound } from 'lucide-react';
+import { CheckSquare2, ChevronDown, CircleDot, FileText, GripVertical, Mail, PenLine, TextCursorInput, Trash2, UserRound } from '@/components/SeemplifyIcons';
 import { cn } from '@/lib/utils';
 import { adminDocumentContentUrl, esignFieldDefinitions, newField, recipientLabel } from '@/lib/esign';
 import { Button } from '@/components/ui/button';

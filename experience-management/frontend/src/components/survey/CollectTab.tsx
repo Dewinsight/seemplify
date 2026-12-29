@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Check, Copy, ExternalLink, Megaphone, Plus, Send } from 'lucide-react';
+import { ArrowRight, Check, Copy, ExternalLink, Megaphone, Plus, Send } from '@/components/SeemplifyIcons';
 import { QRCodeSVG } from 'qrcode.react';
 import { toast } from 'sonner';
 import { api, json } from '@/lib/api';

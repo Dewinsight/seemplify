@@ -1,4 +1,4 @@
-import { FileText, Image, Paperclip } from 'lucide-react';
+import { FileText, Image, Paperclip } from '@/components/SeemplifyIcons';
 import { spaceScopedApiUrl } from '@/lib/api';
 import { JourneyRichTextDocumentView } from '@/components/journeys/JourneyRichTextEditor';
 import type { JourneyMapCard } from '@/lib/journeyMaps';

@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import { AlertCircle, Loader2, RefreshCw } from 'lucide-react';
+import { AlertCircle, RefreshCw } from '@/components/SeemplifyIcons';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { BusyMark } from '@/components/BusyMark';
 
 export function AdminPageHeader({ title, description, actions }: { title: string; description: string; actions?: ReactNode }) {
   return <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
@@ -11,7 +12,7 @@ export function AdminPageHeader({ title, description, actions }: { title: string
 }
 
 export function AdminLoading({ label = 'Loading platform data…' }: { label?: string }) {
-  return <div className="flex min-h-48 items-center justify-center gap-2 border bg-card text-sm text-muted-foreground" role="status"><Loader2 className="h-4 w-4 animate-spin" />{label}</div>;
+  return <div className="flex min-h-48 items-center justify-center gap-2 border bg-card text-sm text-muted-foreground" role="status"><BusyMark className="h-4 w-4" />{label}</div>;
 }
 
 export function AdminError({ message, onRetry }: { message: string; onRetry?: () => void }) {

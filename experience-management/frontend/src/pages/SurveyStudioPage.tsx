@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Check, ExternalLink, Loader2, Save } from 'lucide-react';
+import { ArrowLeft, Check, ExternalLink, Save } from '@/components/SeemplifyIcons';
 import { Link, useParams } from '@/lib/router';
 import { toast } from 'sonner';
 import { api, json } from '@/lib/api';
@@ -15,6 +15,7 @@ import { AnalyticsTab } from '@/components/survey/AnalyticsTab';
 import { AiTab } from '@/components/survey/AiTab';
 import { SettingsTab } from '@/components/survey/SettingsTab';
 import type { Survey, SurveyDetail } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 export function SurveyStudioPage() {
   const { id = '' } = useParams();
@@ -34,7 +35,7 @@ export function SurveyStudioPage() {
   if (!draft || !data) return <div className="h-96 animate-pulse bg-muted" />;
   const publicUrl = data.collectors.find((item) => item.status === 'open')?.publicUrl;
   return <div className="space-y-5">
-    <div className="flex flex-col justify-between gap-4 xl:flex-row xl:items-end"><div><Button variant="ghost" size="sm" asChild className="-ml-3 mb-2"><Link to="/surveys"><ArrowLeft />All surveys</Link></Button><div className="flex items-center gap-3"><h1 className="page-title">{draft.title}</h1><SurveyStatus status={draft.status} /></div><p className="page-description">{draft.description || 'Add a description in Settings.'}</p></div><div className="flex flex-wrap items-center gap-2">{dirty && <span className="mr-1 text-xs font-medium text-amber-700">Unsaved changes</span>}{publicUrl && draft.status === 'live' && <Button variant="outline" size="sm" asChild><a href={publicUrl} target="_blank" rel="noreferrer"><ExternalLink />Open live survey</a></Button>}<Button variant="outline" size="sm" disabled={!dirty || saving} onClick={save}>{saving ? <Loader2 className="animate-spin" /> : dirty ? <Save /> : <Check />}{saving ? 'Saving' : dirty ? 'Save changes' : 'Saved'}</Button>{draft.status === 'live' ? <Button size="sm" variant="secondary" onClick={() => publish('closed')}>Close survey</Button> : <Button size="sm" onClick={async () => { if (dirty) await save(); await publish('live'); }}>Publish</Button>}</div></div>
+    <div className="flex flex-col justify-between gap-4 xl:flex-row xl:items-end"><div><Button variant="ghost" size="sm" asChild className="-ml-3 mb-2"><Link to="/surveys"><ArrowLeft />All surveys</Link></Button><div className="flex items-center gap-3"><h1 className="page-title">{draft.title}</h1><SurveyStatus status={draft.status} /></div><p className="page-description">{draft.description || 'Add a description in Settings.'}</p></div><div className="flex flex-wrap items-center gap-2">{dirty && <span className="mr-1 text-xs font-medium text-amber-700">Unsaved changes</span>}{publicUrl && draft.status === 'live' && <Button variant="outline" size="sm" asChild><a href={publicUrl} target="_blank" rel="noreferrer"><ExternalLink />Open live survey</a></Button>}<Button variant="outline" size="sm" disabled={!dirty || saving} onClick={save}>{saving ? <BusyMark className="" /> : dirty ? <Save /> : <Check />}{saving ? 'Saving' : dirty ? 'Save changes' : 'Saved'}</Button>{draft.status === 'live' ? <Button size="sm" variant="secondary" onClick={() => publish('closed')}>Close survey</Button> : <Button size="sm" onClick={async () => { if (dirty) await save(); await publish('live'); }}>Publish</Button>}</div></div>
     <Tabs defaultValue="build"><TabsList className="w-full justify-start overflow-x-auto"><TabsTrigger value="build">Build</TabsTrigger><TabsTrigger value="collect">Distribute</TabsTrigger><TabsTrigger value="responses">Responses</TabsTrigger><TabsTrigger value="analytics">Analytics</TabsTrigger><TabsTrigger value="ai">Terra AI</TabsTrigger><TabsTrigger value="settings">Settings</TabsTrigger></TabsList><TabsContent value="build"><BuilderTab survey={draft} onChange={change} /></TabsContent><TabsContent value="collect"><CollectTab survey={draft} collectors={data.collectors} onRefresh={load} /></TabsContent><TabsContent value="responses"><ResponsesTab survey={draft} refreshKey={refreshKey} /></TabsContent><TabsContent value="analytics"><AnalyticsTab survey={draft} refreshKey={refreshKey} /></TabsContent><TabsContent value="ai"><AiTab survey={draft} hasUnsavedChanges={dirty} onApplyImprovement={applyImprovement} refreshKey={refreshKey} /></TabsContent><TabsContent value="settings"><SettingsTab survey={draft} onChange={change} /></TabsContent></Tabs>
   </div>;
 }

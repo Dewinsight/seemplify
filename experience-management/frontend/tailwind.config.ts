@@ -1,7 +1,9 @@
 import type { Config } from 'tailwindcss';
 import forms from '@tailwindcss/forms';
+import suitePreset from './src/design-system/tailwind-preset.cjs';
 
 export default {
+  presets: [suitePreset],
   darkMode: ['class'],
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
@@ -18,7 +20,6 @@ export default {
         popover: { DEFAULT: 'hsl(var(--popover))', foreground: 'hsl(var(--popover-foreground))' },
         card: { DEFAULT: 'hsl(var(--card))', foreground: 'hsl(var(--card-foreground))' }
       },
-      borderRadius: { lg: 'var(--radius)', md: 'calc(var(--radius) - 2px)', sm: 'calc(var(--radius) - 4px)' },
       boxShadow: { panel: 'var(--panel-shadow)' }
     }
   },

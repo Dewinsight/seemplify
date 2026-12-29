@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FilePlus2, LayoutTemplate, Loader2, Search } from 'lucide-react';
+import { FilePlus2, LayoutTemplate, Search } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -15,6 +15,7 @@ import {
   createJourneyMapFromPublishedTemplate, listJourneyTemplates, previewJourneyTemplate,
   type JourneyTemplate, type JourneyTemplateVersion
 } from '@/lib/journeyTemplates';
+import { BusyMark } from '@/components/BusyMark';
 
 function detail(reason: unknown, fallback: string) {
   return reason instanceof Error && reason.message ? reason.message : fallback;
@@ -102,7 +103,7 @@ export function JourneyTemplateManager({ onMapCreated }: { onMapCreated: (defini
       </DialogHeader>
       {error && <p className="border border-destructive/35 bg-destructive/5 p-3 text-sm text-destructive" role="alert">{error}</p>}
       {loading ? <div className="flex min-h-56 items-center justify-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" />Loading templates…
+        <BusyMark className="h-4 w-4" />Loading templates…
       </div> : <Tabs defaultValue="gallery">
         <TabsList>
           <TabsTrigger value="gallery">Published templates</TabsTrigger>
@@ -141,7 +142,7 @@ export function JourneyTemplateManager({ onMapCreated }: { onMapCreated: (defini
                   onChange={(event) => setMapName(event.target.value)} /></div>
                 <Button type="button" disabled={creating || !mapName.trim()} data-testid="create-map-from-template"
                   onClick={() => void createMap()}>
-                  {creating ? <Loader2 className="animate-spin" /> : <FilePlus2 />}Create map
+                  {creating ? <BusyMark className="" /> : <FilePlus2 />}Create map
                 </Button>
               </div>
             </div> : <div className="border p-6 text-sm text-muted-foreground">Select a template to preview it.</div>}

@@ -7,7 +7,7 @@ import {
   DndContext, DragOverlay, PointerSensor, useDraggable, useSensor, useSensors,
   type DragEndEvent, type DragMoveEvent, type DragStartEvent
 } from '@dnd-kit/core';
-import { ArrowLeft, ArrowRight, Eye, GripVertical, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Eye, GripVertical, Pencil, Plus, Trash2 } from '@/components/SeemplifyIcons';
 import { Button } from '@/components/ui/button';
 import {
   planJourneyCardDrop, type JourneyCardDropLocation

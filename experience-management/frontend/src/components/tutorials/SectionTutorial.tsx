@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, CircleHelp } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, CircleHelp } from '@/components/SeemplifyIcons';
 import { api, json } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import type { SectionTutorialDefinition, TutorialStep } from '@/lib/tutorials';

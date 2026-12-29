@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { Eye, Inbox, Loader2, Plus, RefreshCw, Search } from 'lucide-react';
+import { Eye, Inbox, Plus, RefreshCw, Search } from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { api, json } from '@/lib/api';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import type {
   RecoveryTicket, RecoveryTicketDetail, RecoveryTicketPriority, RecoveryTicketStatus, ResponseRecord, Survey
 } from '@/types';
+import { BusyMark } from '@/components/BusyMark';
 
 const statusLabel: Record<RecoveryTicketStatus, string> = { open: 'Open', in_progress: 'In progress', closed: 'Closed' };
 const priorityLabel: Record<RecoveryTicketPriority, string> = { normal: 'Normal', high: 'High', urgent: 'Urgent' };
@@ -205,7 +206,7 @@ export function TicketsPage() {
     </div>
 
     {error && <div className="flex flex-col items-start justify-between gap-3 border border-destructive/40 px-4 py-3 text-sm text-destructive sm:flex-row sm:items-center" role="alert"><span>{error}</span><Button type="button" variant="outline" size="sm" onClick={() => void retryLoad()}>Retry</Button></div>}
-    {loading ? <div className="flex min-h-48 items-center justify-center text-sm text-muted-foreground" role="status"><Loader2 className="mr-2 h-4 w-4 animate-spin" />Loading recovery cases</div>
+    {loading ? <div className="flex min-h-48 items-center justify-center text-sm text-muted-foreground" role="status"><BusyMark className="mr-2 h-4 w-4" />Loading recovery cases</div>
       : !loaded ? null : visible.length ? <div className="overflow-hidden rounded-lg border bg-card"><div className="overflow-x-auto"><table className="data-table"><thead><tr><th>Case</th><th>Survey</th><th>Priority</th><th>Status</th><th>Owner</th><th>Updated</th><th><span className="sr-only">Action</span></th></tr></thead><tbody>{visible.map((item) => <tr key={item.id}>
         <td className="max-w-md"><div className="font-medium">{item.title}</div><div className="mt-1 font-mono text-[11px] text-muted-foreground">{item.responseId ? `Response ${item.responseId.slice(0, 8)}` : 'Manually opened'} · {item.eventCount} {item.eventCount === 1 ? 'event' : 'events'}</div></td>
         <td>{item.survey.title}</td><td>{priorityLabel[item.priority]}</td><td>{statusLabel[item.status]}</td><td>{item.owner || 'Unassigned'}</td><td className="whitespace-nowrap">{formatDate(item.updatedAt)}</td>
@@ -221,14 +222,14 @@ export function TicketsPage() {
         <div><Label htmlFor="recovery-title">Case title</Label><Input id="recovery-title" className="mt-2" required minLength={2} maxLength={160} value={newCase.title} onChange={(event) => setNewCase((current) => ({ ...current, title: event.target.value }))} placeholder="Briefly describe what needs follow-up" /></div>
         <div className="grid gap-4 sm:grid-cols-2"><div><Label htmlFor="recovery-priority">Priority</Label><select id="recovery-priority" className="mt-2 h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={newCase.priority} onChange={(event) => setNewCase((current) => ({ ...current, priority: event.target.value as RecoveryTicketPriority }))}>{Object.entries(priorityLabel).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></div><div><Label htmlFor="recovery-owner">Owner (optional)</Label><Input id="recovery-owner" className="mt-2" maxLength={150} value={newCase.owner} onChange={(event) => setNewCase((current) => ({ ...current, owner: event.target.value }))} placeholder="Name or team" list="recovery-owners" /></div></div>
         <div><Label htmlFor="recovery-notes">Initial notes (optional)</Label><Textarea id="recovery-notes" className="mt-2" maxLength={5000} rows={5} value={newCase.notes} onChange={(event) => setNewCase((current) => ({ ...current, notes: event.target.value }))} placeholder="Record the issue, promised follow-up, or useful context." /></div>
-        <DialogFooter><Button type="button" variant="outline" onClick={() => setCreateOpen(false)} disabled={creating}>Cancel</Button><Button type="submit" disabled={creating || !newCase.surveyId || newCase.title.trim().length < 2}>{creating && <Loader2 className="animate-spin" />}Open recovery case</Button></DialogFooter>
+        <DialogFooter><Button type="button" variant="outline" onClick={() => setCreateOpen(false)} disabled={creating}>Cancel</Button><Button type="submit" disabled={creating || !newCase.surveyId || newCase.title.trim().length < 2}>{creating && <BusyMark className="" />}Open recovery case</Button></DialogFooter>
       </form>
     </DialogContent></Dialog>
 
     <datalist id="recovery-owners">{owners.map((name) => <option value={name} key={name} />)}</datalist>
 
     <Dialog open={detailOpen} onOpenChange={(open) => { if (!saving) setDetailOpen(open); }}><DialogContent className="flex h-[calc(100dvh-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[calc(100dvh-2rem)] sm:max-w-4xl">
-      {detailLoading ? <div className="p-5 sm:p-6"><DialogHeader className="pr-10"><DialogTitle>Loading recovery case</DialogTitle><DialogDescription>Retrieving the case, response context, and activity history.</DialogDescription></DialogHeader><div className="flex min-h-56 items-center justify-center text-sm text-muted-foreground" role="status"><Loader2 className="mr-2 h-4 w-4 animate-spin" />Loading recovery case</div></div> : selected && draft ? <form onSubmit={saveTicket} className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      {detailLoading ? <div className="p-5 sm:p-6"><DialogHeader className="pr-10"><DialogTitle>Loading recovery case</DialogTitle><DialogDescription>Retrieving the case, response context, and activity history.</DialogDescription></DialogHeader><div className="flex min-h-56 items-center justify-center text-sm text-muted-foreground" role="status"><BusyMark className="mr-2 h-4 w-4" />Loading recovery case</div></div> : selected && draft ? <form onSubmit={saveTicket} className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <DialogHeader className="min-w-0 shrink-0 border-b px-5 py-5 pr-14 sm:px-6 sm:pr-16"><DialogTitle className="break-words">{selected.title}</DialogTitle><DialogDescription className="break-words">{selected.survey.title} · Opened {formatDate(selected.createdAt)} · Updated {formatDate(selected.updatedAt)}</DialogDescription></DialogHeader>
 
         <div className="relative z-0 min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
@@ -250,7 +251,7 @@ export function TicketsPage() {
           </section>
         </div>
 
-        <DialogFooter className="relative z-10 shrink-0 border-t bg-background px-5 py-4 sm:items-center sm:justify-between sm:px-6"><div className="flex flex-wrap gap-2">{selected.status === 'open' && <Button type="button" variant="outline" disabled={saving} onClick={() => void changeStatus('in_progress')}>Start work</Button>}{selected.status === 'in_progress' && <Button type="button" variant="outline" disabled={saving} onClick={() => void changeStatus('closed')}>Close case</Button>}{selected.status === 'closed' && <Button type="button" variant="outline" disabled={saving} onClick={() => void changeStatus('open')}>Reopen case</Button>}</div><Button type="submit" disabled={saving || draft.title.trim().length < 2}>{saving && <Loader2 className="animate-spin" />}Save changes</Button></DialogFooter>
+        <DialogFooter className="relative z-10 shrink-0 border-t bg-background px-5 py-4 sm:items-center sm:justify-between sm:px-6"><div className="flex flex-wrap gap-2">{selected.status === 'open' && <Button type="button" variant="outline" disabled={saving} onClick={() => void changeStatus('in_progress')}>Start work</Button>}{selected.status === 'in_progress' && <Button type="button" variant="outline" disabled={saving} onClick={() => void changeStatus('closed')}>Close case</Button>}{selected.status === 'closed' && <Button type="button" variant="outline" disabled={saving} onClick={() => void changeStatus('open')}>Reopen case</Button>}</div><Button type="submit" disabled={saving || draft.title.trim().length < 2}>{saving && <BusyMark className="" />}Save changes</Button></DialogFooter>
       </form> : null}
     </DialogContent></Dialog>
   </div>;

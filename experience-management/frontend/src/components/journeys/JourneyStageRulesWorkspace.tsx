@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle, ChevronRight, CircleDot, FlaskConical, Loader2, Plus, RefreshCw, Trash2
-} from 'lucide-react';
+  AlertTriangle,
+  ChevronRight,
+  CircleDot,
+  FlaskConical,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from '@/components/SeemplifyIcons';
 import { toast } from 'sonner';
 import { ApiError } from '@/lib/api';
 import { useAuthSession } from '@/lib/authSessionContext';
@@ -28,6 +34,7 @@ import {
   type JourneyStageRuleLimits, type JourneyStageRuleSimulation, type JourneyStageRuleVersion
 } from '@/lib/journeyStageRules';
 import { formatDateTime } from '@/lib/utils';
+import { BusyMark } from '@/components/BusyMark';
 
 type RuleSaveState = 'clean' | 'dirty' | 'saving' | 'saved' | 'conflict' | 'error';
 type OperationalTab = 'rules' | 'simulate' | 'observed';
@@ -543,7 +550,7 @@ export function JourneyStageRulesWorkspace({ map, onConnectedChange }: {
   };
 
   if (loading) return <div className="flex items-center gap-2 border p-4 text-sm text-muted-foreground">
-    <Loader2 className="h-4 w-4 animate-spin" />Loading event rules and observed journeys...
+    <BusyMark className="h-4 w-4" />Loading event rules and observed journeys...
   </div>;
 
   return <section className="min-w-0 max-w-full space-y-4 overflow-hidden" aria-label="Connected journey event rules" data-testid="journey-stage-rules-workspace">
@@ -739,7 +746,7 @@ export function JourneyStageRulesWorkspace({ map, onConnectedChange }: {
                     Retire published rule</Button>}
                   <Button type="button" variant="outline" data-testid="save-stage-rule"
                     disabled={Boolean(busy) || saveState === 'clean' || !targetVersionReady}
-                    onClick={() => void saveRule()}>{busy === 'save' ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
+                    onClick={() => void saveRule()}>{busy === 'save' ? <BusyMark className="mr-1 h-4 w-4" /> : null}
                     {saveState === 'conflict' ? 'Retry retained draft' : 'Save draft'}</Button>
                   {selectedRule?.draftVersionId && <Button type="button" data-testid="publish-stage-rule"
                     disabled={Boolean(busy) || saveState === 'dirty' || saveState === 'conflict'} onClick={() => void publishRule()}>
@@ -820,7 +827,7 @@ export function JourneyStageRulesWorkspace({ map, onConnectedChange }: {
                 onChange={(event) => setUseDrafts(event.target.checked)} /><span><span className="block font-medium">Evaluate current drafts</span>
                   <span className="text-xs text-muted-foreground">The server chooses each definition's draft when present, otherwise its published version.</span></span></label>
               <Button type="button" data-testid="run-stage-simulation" disabled={!canManage || busy === 'simulate' || !simSchemaVersion} onClick={() => void runSimulation()}>
-                {busy === 'simulate' ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <FlaskConical className="mr-1 h-4 w-4" />}Run simulation
+                {busy === 'simulate' ? <BusyMark className="mr-1 h-4 w-4" /> : <FlaskConical className="mr-1 h-4 w-4" />}Run simulation
               </Button>
               {simulationError && <p role="alert" className="text-sm text-red-700">{simulationError}</p>}
             </CardContent>
