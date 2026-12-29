@@ -107,7 +107,7 @@ v10 also removes organization-wide permissions that ordinary members held by def
 
 ### Rollout
 
-1. Back up the global policy as described for v7.
+1. No manual backup is needed. Identity saves a full copy of the old policy before it upgrades it (see Restoring the old policy).
 2. Run the read-only report and settle each person it lists, by role or by a personal "Open":
    `IDP_MONGODB_URI=... node Identityprovider/scripts/report-app-access-changes.mjs --since-days 90`
    It lists people who opened an app in that period and would no longer be able to. It stops with an error if it finds no launch history.
@@ -115,7 +115,25 @@ v10 also removes organization-wide permissions that ordinary members held by def
 4. The migration runs once, as for v7. It sends `organization.access_control.updated` (see the next section).
 5. Check in a browser as an employee, a manager, an interviewer and an HR manager.
 
-A code rollback does not restore removed grants. Use the backup from step 1 to restore them.
+#### Restoring the old policy
+
+A code rollback does not restore removed grants. Just before an upgrade, Identity copies the whole policy document to `aiinaccesscontrolpolicybackups`. If the copy cannot be saved, the policy is not changed and the next request tries again. Copies are never replaced. The `schema.migrated` audit event names its copy in `metadata.policyBackupId`. The copy is in the same database, so it does not protect against losing the database; the server backup does that.
+
+To go back to the old policy:
+
+1. Deploy the earlier Identity version first. The current version would upgrade a restored policy again on the next request.
+2. Restore the copy with `mongosh "$IDP_MONGODB_URI"`. This discards role changes made after the upgrade:
+
+```js
+const copy = db.aiinaccesscontrolpolicybackups.findOne({ _id: '<policyBackupId>' })
+const current = db.aiinaccesscontrolpolicies.findOne({ key: 'global' })
+db.aiinaccesscontrolpolicies.replaceOne({ _id: current._id }, { ...copy.policy, revision: current.revision + 1 })
+db.aiinaccounts.updateMany({}, { $inc: { authorizationRevision: 1 } })
+```
+
+People already signed in to a product keep its cached access until that product refreshes it.
+
+To give back only a few permissions, leave the new version running, read them from the copy, and grant them on the access control page.
 
 ### When a change takes effect
 
