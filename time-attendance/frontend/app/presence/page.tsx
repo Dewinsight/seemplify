@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Download, Eye, FileQuestion, MonitorCheck, ShieldCheck } from 'lucide-react';
+import { Download, Eye, FileQuestion, MonitorCheck, ShieldCheck } from '@/components/SeemplifyIcons';
 import { presenceApi } from '@/lib/api';
 
 const stateLabels: Record<string, string> = {

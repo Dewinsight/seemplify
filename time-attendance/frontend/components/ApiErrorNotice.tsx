@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AlertTriangle, X } from 'lucide-react';
+import { AlertTriangle, X } from '@/components/SeemplifyIcons';
 import { API_ERROR_EVENT } from '@/lib/apiError';
 
 export default function ApiErrorNotice() {

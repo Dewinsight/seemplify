@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { isValid, parseISO } from 'date-fns';
 import { LeaveRequest, LeaveStatus } from '@/types';
 import { cn, describeApprovalRoute, formatDate, getLeaveTypeLabel, getStatusLabel, pluralize } from '@/lib/utils';
-import { ArrowUpRight, Ban, Building2, CalendarDays, Check, CheckCircle2, ChevronDown, Hourglass, UserCheck, Users as UsersIcon, X, XCircle } from 'lucide-react';
+import { ArrowUpRight, Ban, Building2, CalendarDays, Check, CheckCircle2, ChevronDown, Hourglass, UserCheck, Users as UsersIcon, X, XCircle } from '@/components/SeemplifyIcons';
 
 interface LeaveRequestCardProps {
   request: LeaveRequest;
@@ -191,8 +191,7 @@ export default function LeaveRequestCard({
           <div className="flex min-w-0 items-center gap-3">
             <span
               aria-hidden="true"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border text-sm font-semibold"
-              style={{ background: 'var(--suite-accent-soft)', color: 'color-mix(in srgb, var(--suite-accent) 72%, var(--suite-ink))', borderColor: 'color-mix(in srgb, var(--suite-accent) 24%, transparent)' }}
+              className="user-mark user-mark--other"
             >
               {initials(request.userName || request.userEmail)}
             </span>

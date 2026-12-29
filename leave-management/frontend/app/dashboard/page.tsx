@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowRight, Calendar, CheckSquare, FileText, LayoutGrid, TrendingUp } from 'lucide-react';
+import { ArrowRight, LayoutGrid } from '@/components/SeemplifyIcons';
+import { ActionIcon } from '@/components/ActionIcon';
 import { useAuth } from '@/context/AuthContext';
 import Layout from '@/components/Layout';
 import LeaveBalanceCard, { BalanceSummary } from '@/components/LeaveBalanceCard';
@@ -12,6 +13,7 @@ import { leaveBalancesApi, leaveRequestsApi } from '@/lib/api';
 import { LeaveBalance, LeaveEntitlementAdjustment, LeaveRequest } from '@/types';
 import { canApproveLeave, formatDate, getEntitlementAdjustmentLabel } from '@/lib/utils';
 import { exitLeaveToHub } from '@/lib/productExit';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -67,7 +69,7 @@ export default function DashboardPage() {
   }, [canApprove, isAuthenticated]);
 
   if (authLoading || loading) {
-    return <Layout><div className="flex h-64 items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--suite-line)] border-t-[var(--suite-accent)]" /></div></Layout>;
+    return <Layout><div className="flex h-64 items-center justify-center"><BusyMark className="h-8 w-8 text-[var(--suite-accent)]" /></div></Layout>;
   }
 
   if (error) {
@@ -85,10 +87,10 @@ export default function DashboardPage() {
   const firstName = user?.name?.split(' ')[0] || 'there';
   const organizationName = currentOrganization?.name || user?.currentOrganization?.name || 'your organization';
   const actions = [
-    { title: 'Request leave', copy: 'Submit time away with dates, reason, and the right approval route.', href: '/leave-requests/new', icon: FileText, meta: 'New request' },
-    { title: 'My requests', copy: 'Review submitted leave, approval progress, and previous decisions.', href: '/leave-requests', icon: TrendingUp, meta: `${recentRequests.length} recent` },
-    ...(canApprove ? [{ title: 'Approvals', copy: 'Review requests assigned through your team or management role.', href: '/approvals', icon: CheckSquare, meta: `${pendingApprovals.length} pending` }] : []),
-    { title: 'My calendar', copy: 'See your approved and pending leave requests by date.', href: '/calendar', icon: Calendar, meta: 'Open calendar' },
+    { title: 'Request leave', copy: 'Submit time away with dates, reason, and the right approval route.', href: '/leave-requests/new', icon: 'request' as const, meta: 'New request' },
+    { title: 'My requests', copy: 'Review submitted leave, approval progress, and previous decisions.', href: '/leave-requests', icon: 'requests' as const, meta: `${recentRequests.length} recent` },
+    ...(canApprove ? [{ title: 'Approvals', copy: 'Review requests assigned through your team or management role.', href: '/approvals', icon: 'approvals' as const, meta: `${pendingApprovals.length} pending` }] : []),
+    { title: 'My calendar', copy: 'See your approved and pending leave requests by date.', href: '/calendar', icon: 'calendar' as const, meta: 'Open calendar' },
   ];
 
   return (
@@ -123,10 +125,10 @@ export default function DashboardPage() {
           <div className="suite-section-heading">
             <div><h2 className="suite-section-title">Leave workspace</h2><p className="suite-section-copy">The tasks you use most, with the current state visible before you open them.</p></div>
           </div>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {actions.map(({ title, copy, href, icon: Icon, meta }) => (
+          <div className={`grid gap-4 md:grid-cols-2 ${actions.length === 4 ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`}>
+            {actions.map(({ title, copy, href, icon, meta }) => (
               <Link key={title} href={href} className="suite-card">
-                <div className="suite-card-top"><div className="suite-icon"><Icon className="h-5 w-5" /></div><ArrowRight className="h-4 w-4" style={{ color: 'var(--suite-subtle)' }} /></div>
+                <div className="suite-card-top"><ActionIcon name={icon} /><ArrowRight className="h-4 w-4" style={{ color: 'var(--suite-subtle)' }} /></div>
                 <h3 className="suite-card-title mt-4">{title}</h3><p className="suite-card-copy">{copy}</p>
                 <div className="suite-card-footer"><div><p className="suite-label">Status</p><p className="mt-1 text-sm font-semibold">{meta}</p></div><span className="suite-button">Open <ArrowRight className="h-4 w-4" /></span></div>
               </Link>

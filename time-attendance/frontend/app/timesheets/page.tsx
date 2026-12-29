@@ -5,15 +5,16 @@ import Link from 'next/link';
 import { timesheetApi } from '@/lib/api';
 import { format } from 'date-fns';
 import {
-    ChevronRight,
-    Search,
-    Calendar as CalendarIcon,
-    Filter,
-    Download
-} from 'lucide-react';
+  ChevronRight,
+  Search,
+  Calendar as CalendarIcon,
+  Filter,
+  Download,
+} from '@/components/SeemplifyIcons';
 import { StatusBadge } from '@/components/StatusBadge';
 import { formatDuration } from '@/lib/utils';
 import { getApiErrorMessage } from '@/lib/apiError';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function TimesheetsPage() {
     const [timesheets, setTimesheets] = useState<any[]>([]);
@@ -116,7 +117,7 @@ export default function TimesheetsPage() {
             <div className="bg-zinc-900/50 border border-white/5 rounded-2xl overflow-hidden">
                 {loading ? (
                     <div className="flex items-center justify-center p-12">
-                        <div className="animate-spin h-8 w-8 border-2 border-teal-500 rounded-full border-t-transparent"></div>
+                        <BusyMark className="h-8 w-8 text-teal-500" />
                     </div>
                 ) : timesheets.length === 0 ? (
                     <div className="text-center p-12">

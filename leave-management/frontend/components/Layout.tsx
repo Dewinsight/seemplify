@@ -1,5 +1,6 @@
 'use client';
 
+import { ProductMark } from '@/components/ProductMark';
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -17,7 +18,7 @@ import {
   ChevronDown,
   Building2,
   Users,
-} from 'lucide-react';
+} from '@/components/SeemplifyIcons';
 import { canApproveLeave, cn, hasLeaveHrAccess } from '@/lib/utils';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { exitLeaveToHub } from '@/lib/productExit';
@@ -77,25 +78,22 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-[rgb(var(--background-start-rgb))]">
       {/* Background Noise */}
-      <div className="bg-noise" />
 
       {/* Top Navbar */}
       <nav className="fixed top-0 left-0 right-0 z-50 border-b border-border bg-background">
         <div className="mx-auto px-4 lg:px-8">
           <div className="flex h-16 items-center justify-between">
             {/* Logo */}
-            <Link href="https://seemplifyai.com" className="flex items-center gap-3 group">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-purple-500/25 bg-purple-500/10 text-purple-600 dark:text-purple-300">
-                <Calendar className="h-5 w-5" />
-              </div>
-              <div className="hidden sm:block">
+            <Link href="https://seemplifyai.com" aria-label="Leave Management by Seemplify" className="flex items-center gap-3 group">
+              <ProductMark size={34} />
+              <div className="hidden whitespace-nowrap sm:block">
                 <div className="text-sm font-semibold text-foreground">Leave Management</div>
                 <div className="text-xs text-muted-foreground">by Seemplify</div>
               </div>
             </Link>
 
             {/* Desktop Navigation */}
-            <div className="hidden lg:flex items-center gap-2">
+            <div className="hidden lg:flex items-center gap-1">
               {navigation.map((item) => {
                 const active = pathname === item.href.split('?')[0] || (item.href !== '/dashboard' && pathname.startsWith(`${item.href.split('?')[0]}/`));
                 return (
@@ -103,13 +101,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                     key={item.href}
                     href={item.href}
                     className={cn(
-                      'flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200',
+                      'flex items-center gap-2 whitespace-nowrap px-2.5 xl:px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200',
                       active
                         ? 'bg-muted text-foreground font-semibold'
                         : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
                     )}
                   >
-                    <item.icon className="h-4 w-4" />
+                    <item.icon className="hidden h-4 w-4 shrink-0 2xl:block" />
                     {item.name}
                   </Link>
                 );
@@ -161,7 +159,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
               {/* Request Leave Button */}
               <Link href="/leave-requests/new" className="hidden md:block">
-                <Button className="rounded-lg bg-purple-600 text-white shadow-none hover:bg-purple-700">
+                <Button className="rounded-lg bg-[#7048e8] text-white shadow-none hover:bg-[#5f3bd0]">
                   Request Leave
                 </Button>
               </Link>
@@ -172,9 +170,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   onClick={() => setUserDropdownOpen(!userDropdownOpen)}
                   className="flex items-center gap-2 rounded-lg hover:bg-accent/50 p-2 transition-colors"
                 >
-                  <div className="h-9 w-9 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center ring-2 ring-background">
-                    <span className="text-sm font-semibold text-white">{user?.name?.charAt(0) || 'U'}</span>
-                  </div>
+                  <span className="sr-only lg:hidden">Account menu</span>
+                  <div className="user-mark" aria-hidden="true">{user?.name?.charAt(0) || 'U'}</div>
                   <div className="hidden lg:block text-left">
                     <div className="text-sm font-medium text-foreground truncate max-w-[120px]">{user?.name || 'User'}</div>
                     <div className="text-xs text-muted-foreground truncate max-w-[120px]">{user?.email}</div>
@@ -231,16 +228,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       {mobileOpen && (
         <>
           <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 lg:hidden"
+            className="fixed inset-0 bg-black/60 z-50 lg:hidden"
             onClick={() => setMobileOpen(false)}
           />
           <div className="fixed inset-y-0 right-0 w-80 max-w-[85vw] bg-background border-l border-border shadow-2xl z-50 lg:hidden overflow-y-auto">
             <div className="p-4">
               <div className="flex items-center justify-between mb-6">
                 <div className="flex items-center gap-2">
-                  <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center shadow-lg">
-                    <Calendar className="h-5 w-5 text-white" />
-                  </div>
+                  <ProductMark size={36} />
                   <div>
                     <div className="text-sm font-semibold text-foreground">Leave Management</div>
                     <div className="text-xs text-muted-foreground">by Seemplify</div>
@@ -317,7 +312,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
               {/* Mobile CTA */}
               <Link href="/leave-requests/new" onClick={() => setMobileOpen(false)}>
-                <Button className="w-full rounded-lg bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:via-purple-600 hover:to-pink-600 text-white shadow-lg shadow-purple-500/20">
+                <Button className="w-full rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg ">
                   Request Leave
                 </Button>
               </Link>

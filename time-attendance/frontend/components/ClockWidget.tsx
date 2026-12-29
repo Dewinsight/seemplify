@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { CheckCircle2, Clock3, Coffee, Loader2, Play, Square } from 'lucide-react';
+import { CheckCircle2, Clock3, Coffee, Play, Square } from '@/components/SeemplifyIcons';
 import { clockApi } from '@/lib/api';
 import { getApiErrorMessage } from '@/lib/apiError';
+import { BusyMark } from '@/components/BusyMark';
 
 interface ClockStatus {
     isClockedIn: boolean;
@@ -392,13 +393,13 @@ export default function ClockWidget({ initialStatus, onStatusChange }: ClockWidg
 
             {(message || error) && (
                 <div id={missedErrorId} role={error ? 'alert' : 'status'} className="mb-4 rounded-lg border px-3 py-2.5 text-sm" style={{ borderColor: error ? 'var(--suite-danger)' : 'var(--suite-line)', color: error ? 'var(--suite-danger)' : 'var(--suite-muted)', background: 'var(--suite-surface-muted)' }}>
-                    {loading && <Loader2 className="mr-2 inline h-4 w-4 animate-spin" />}{error || message}
+                    {loading && <BusyMark className="mr-2 inline h-4 w-4" />}{error || message}
                 </div>
             )}
 
             {!status.isClockedIn ? (
                 <button onClick={clockIn} disabled={loading || !policyLoaded} className="suite-button h-11 w-full disabled:cursor-wait disabled:opacity-50">
-                    {loading || !policyLoaded ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                    {loading || !policyLoaded ? <BusyMark className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                     {policyLoaded ? 'Clock in' : 'Checking policy'}
                 </button>
             ) : (

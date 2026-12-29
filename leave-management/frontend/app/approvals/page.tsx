@@ -8,10 +8,12 @@ import LeaveRequestCard from '@/components/LeaveRequestCard';
 import { leaveRequestsApi } from '@/lib/api';
 import { LeaveRequest } from '@/types';
 import { canApproveLeave } from '@/lib/utils';
-import { CheckSquare, AlertCircle, Info } from 'lucide-react';
+import { AlertCircle, Info } from '@/components/SeemplifyIcons';
+import { ActionIcon } from '@/components/ActionIcon';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert } from '@/components/ui/alert';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function ApprovalsPage() {
   const router = useRouter();
@@ -112,7 +114,7 @@ export default function ApprovalsPage() {
     return (
       <Layout>
         <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-green-500"></div>
+          <BusyMark className="h-12 w-12 text-primary" />
         </div>
       </Layout>
     );
@@ -123,8 +125,7 @@ export default function ApprovalsPage() {
       <div className="space-y-8">
         {/* Header */}
         <div className="relative">
-          <div className="absolute inset-0 bg-gradient-to-r from-green-500/20 via-emerald-500/20 to-teal-500/20 rounded-2xl blur-3xl"></div>
-          <div className="relative bg-card dark:bg-zinc-900/80 backdrop-blur-xl rounded-2xl border border-border dark:border-zinc-700/50 p-8 shadow-2xl shadow-green-500/10">
+          <div className="relative bg-card dark:bg-zinc-900 rounded-2xl border border-border dark:border-zinc-700/50 p-8 shadow-2xl ">
             <h1 className="text-3xl font-semibold tracking-tight text-card-foreground">
               Pending Approvals
             </h1>
@@ -156,11 +157,11 @@ export default function ApprovalsPage() {
         {/* Loading state */}
         {loading ? (
           <div className="flex items-center justify-center h-64">
-            <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary-600"></div>
+            <BusyMark className="h-12 w-12 text-primary" />
           </div>
         ) : (!canApprove || noAccess) ? null : pendingRequests.length === 0 ? (
-          <div className="bg-card/80 dark:bg-white/5 backdrop-blur-sm rounded-2xl shadow-lg border border-border dark:border-slate-200/5 p-12 text-center">
-            <CheckSquare className="h-16 w-16 text-emerald-500 mx-auto mb-4" />
+          <div className="bg-card dark:bg-white/5 rounded-2xl shadow-lg border border-border dark:border-slate-200/5 p-12 text-center">
+            <ActionIcon name="approvals" size={64} className="mx-auto mb-4" />
             <h3 className="text-lg font-semibold text-foreground dark:text-slate-200 mb-2">All caught up!</h3>
             <p className="text-muted-foreground dark:text-slate-400">No pending leave requests to approve</p>
           </div>
@@ -208,8 +209,8 @@ export default function ApprovalsPage() {
 
         {/* Reject dialog */}
         {selectedRequest && (
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50">
-            <div className="bg-popover dark:bg-gradient-to-br dark:from-zinc-900 dark:to-zinc-800 rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl border border-border dark:border-zinc-700/50">
+          <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+            <div className="bg-popover dark:bg-zinc-900 rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl border border-border dark:border-zinc-700/50">
               <h3 className="text-lg font-bold text-foreground dark:text-zinc-100 mb-2">Reject Leave Request</h3>
               <p className="text-sm text-muted-foreground dark:text-zinc-400 mb-4">
                 Rejecting request from <span className="text-foreground dark:text-zinc-200 font-medium">{selectedRequest.userName}</span> for{' '}
@@ -236,7 +237,7 @@ export default function ApprovalsPage() {
                 <Button
                   onClick={handleReject}
                   disabled={actionLoading || !rejectReason.trim()}
-                  className="rounded-lg bg-gradient-to-r from-red-500 to-rose-600 hover:from-red-600 hover:to-rose-700 text-white shadow-lg shadow-red-500/20"
+                  className="rounded-lg bg-red-600 hover:bg-red-700 text-white shadow-lg "
                 >
                   {actionLoading ? 'Rejecting...' : 'Reject Request'}
                 </Button>

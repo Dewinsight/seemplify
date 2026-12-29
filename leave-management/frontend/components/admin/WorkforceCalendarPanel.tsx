@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { addMonths, endOfMonth, format, parseISO, startOfMonth, subMonths } from 'date-fns';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from '@/components/SeemplifyIcons';
 
 import LeaveCalendarGrid, { requestsForDay } from '@/components/LeaveCalendarGrid';
 import LeaveCalendarRequestDetails from '@/components/LeaveCalendarRequestDetails';

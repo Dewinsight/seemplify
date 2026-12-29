@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { addMonths, endOfMonth, format, startOfMonth, subMonths } from 'date-fns';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from '@/components/SeemplifyIcons';
 
 import Layout from '@/components/Layout';
 import CalendarViewSwitcher from '@/components/CalendarViewSwitcher';

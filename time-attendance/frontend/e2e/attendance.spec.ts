@@ -603,19 +603,16 @@ test('switches between populated report payloads without rendering the previous 
     await expect(page.getByText('Alex Morgan')).toBeVisible();
 });
 
-test('separates employee and management workspaces and delegates attendance roles to the IdP', async ({ page, mockState: _mockState }) => {
+test('shows own and team work together from the role, and delegates attendance roles to the IdP', async ({ page, mockState: _mockState }) => {
     await authenticate(page);
     await page.goto('/dashboard');
 
     await expect(page.getByRole('heading', { name: /Good (morning|afternoon|evening), Alex/ })).toBeVisible();
-    const desktopManagementToggle = page.getByRole('button', { name: 'Management', exact: true });
-    if (await desktopManagementToggle.isVisible()) await desktopManagementToggle.click();
-    else {
-        await page.getByRole('button', { name: 'Open navigation' }).click();
-        await page.getByRole('button', { name: 'Management view' }).click();
-    }
-    await expect(page.getByRole('heading', { name: 'Management dashboard' })).toBeVisible();
+    // One page for both: no view to switch to.
+    await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Your team' })).toBeVisible();
     await expect(page.getByText('Correction requests')).toBeVisible();
+    await expect(page.getByRole('button', { name: /management|employee view/i })).toHaveCount(0);
 
     await page.goto('/admin/settings');
     await expect(page.getByRole('heading', { name: 'Attendance roles and permissions' })).toBeVisible();
@@ -643,7 +640,7 @@ test('defaults to one line-manager approval and makes multiple stages optional',
     page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', { name: 'Save Changes' }).click();
 
-    expect(mockState.policyBodies.at(-1)?.timesheetSettings).toMatchObject({
+    await expect.poll(() => mockState.policyBodies.at(-1)?.timesheetSettings).toMatchObject({
         approvalMode: 'multi',
         approvalLevels: [
             { approverType: 'line_manager' },
@@ -729,7 +726,7 @@ test('creates a draft shift from the synchronized IDP team roster', async ({ pag
     expect(mockState.calls).toContain('POST /api/v1/scheduling/roster/reconcile');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
 
-    await page.getByLabel('Team').selectOption('team-1');
+    await page.getByLabel('Team', { exact: true }).selectOption('team-1');
     await expect(page.getByLabel('Assign to').getByRole('option', { name: /Jamie Lee/ })).toHaveCount(1);
     await expect(page.getByLabel('Assign to').getByRole('option', { name: /Morgan Reed/ })).toHaveCount(0);
     await page.getByLabel('Find a member').fill('EMP-002');
@@ -810,7 +807,6 @@ test('approves a pending timesheet and runs a rule-pack impact preview', async (
 
 test('explains an incomplete-attendance approval conflict without losing the request', async ({ page, mockState }) => {
     mockState.approvalConflict = true;
-    await page.addInitScript(() => localStorage.setItem('attendance-workspace:org-1', 'management'));
     await authenticate(page);
     await page.goto('/approvals');
 
@@ -825,7 +821,6 @@ test('explains an incomplete-attendance approval conflict without losing the req
 
 test('keeps employee and period context through timesheet review and exception decisions', async ({ page, mockState }) => {
     mockState.approvalConflict = true;
-    await page.addInitScript(() => localStorage.setItem('attendance-workspace:org-1', 'management'));
     await authenticate(page);
     await page.goto('/approvals');
 
@@ -859,9 +854,8 @@ test('keeps employee and period context through timesheet review and exception d
     expect(mockState.calls).toContain('POST /api/v1/exceptions/exception-3/review');
 });
 
-test('management mode never falls back to employee timesheet controls without a review query', async ({ page, mockState }) => {
+test('another person’s timesheet never shows the owner controls', async ({ page, mockState }) => {
     mockState.approvalConflict = true;
-    await page.addInitScript(() => localStorage.setItem('attendance-workspace:org-1', 'management'));
     await authenticate(page);
     await page.goto('/timesheets/timesheet-1');
 
@@ -873,15 +867,11 @@ test('management mode never falls back to employee timesheet controls without a 
 });
 
 test('explains why an admin cannot approve their own attendance record', async ({ page, mockState: _mockState }) => {
-    await page.addInitScript(() => localStorage.setItem('attendance-workspace:org-1', 'management'));
     await authenticate(page);
     await page.goto('/timesheets/timesheet-1');
 
-    await expect(page.getByRole('heading', { name: 'Your timesheet in Management view' })).toBeVisible();
-    await expect(page.getByText(/Admins cannot approve their own timesheet or attendance corrections/)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Submit for Approval' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Week 32' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Approve timesheet' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Switch to Employee view' })).toBeVisible();
 
     await page.goto('/exceptions');
     await expect(page.getByText('You cannot approve your own attendance exceptions')).toBeVisible();
@@ -891,9 +881,8 @@ test('explains why an admin cannot approve their own attendance record', async (
 
 test('lets a manager accept an open exception without changing worked time', async ({ page, mockState }) => {
     mockState.approvalConflict = true;
-    await page.addInitScript(() => localStorage.setItem('attendance-workspace:org-1', 'management'));
     await authenticate(page);
-    await page.goto('/exceptions');
+    await page.goto('/corrections');
 
     const openException = page.getByTestId('exception-row').filter({ hasText: 'Arrival was outside the configured grace period.' });
     await openException.getByRole('button', { name: 'Accept exception' }).click();
@@ -948,7 +937,7 @@ test('generates a governed template range without duplicating manual shift entry
     await expect(page.getByText('Shift template created.')).toBeVisible();
     expect(mockState.templateBodies.at(-1)).toMatchObject({ scheduleType: 'rotating', rotation: { cycleDays: 8, activeDays: [0, 1, 2, 3] } });
     await page.getByRole('button', { name: 'New shift' }).click();
-    await page.getByLabel('Team').selectOption('team-1');
+    await page.getByLabel('Team', { exact: true }).selectOption('team-1');
     await page.getByLabel('Assign to').selectOption('employee-2');
     await page.getByLabel('Shift template').selectOption('template-1');
     const start = await page.getByLabel('Shift starts').inputValue();
@@ -1028,11 +1017,10 @@ test('renders navigation and core workflows at a mobile viewport', async ({ page
 
 test('keeps desktop navigation clear of account controls at the reported viewport', async ({ page, mockState: _mockState }) => {
     await page.setViewportSize({ width: 1573, height: 900 });
-    await page.addInitScript(() => localStorage.setItem('attendance-workspace:org-1', 'management'));
     await authenticate(page);
     await page.goto('/dashboard');
 
-    const moreButton = page.getByRole('button', { name: 'Manage pages' });
+    const moreButton = page.getByRole('button', { name: 'Settings pages' });
     const headerActions = page.getByTestId('header-actions');
     await expect(moreButton).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open navigation' })).toBeHidden();
@@ -1046,13 +1034,12 @@ test('keeps desktop navigation clear of account controls at the reported viewpor
     expect(moreBox!.x + moreBox!.width).toBeLessThanOrEqual(actionsBox!.x);
 
     await moreButton.click();
-    await expect(page.getByRole('menuitem', { name: 'Reports' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Rule Packs' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Rule packs' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
 });
 
 test('uses the navigation menu before the desktop header becomes crowded', async ({ page, mockState: _mockState }) => {
-    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.setViewportSize({ width: 1100, height: 768 });
     await authenticate(page);
     await page.goto('/dashboard');
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Bell, CheckCheck, Mail, Moon, MonitorUp, Save } from 'lucide-react';
+import { Bell, CheckCheck, Mail, Moon, MonitorUp, Save } from '@/components/SeemplifyIcons';
 import { notificationsApi } from '@/lib/api';
 
 function vapidKey(value: string) {

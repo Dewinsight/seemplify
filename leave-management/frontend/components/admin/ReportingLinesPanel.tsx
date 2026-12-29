@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ExternalLink, RefreshCw, UserX } from 'lucide-react';
+import { ExternalLink, RefreshCw, UserX } from '@/components/SeemplifyIcons';
 
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/context/AuthContext';

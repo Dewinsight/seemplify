@@ -10,7 +10,7 @@ import {
   Search,
   Send,
   Users,
-} from "lucide-react";
+} from "@/components/SeemplifyIcons";
 import { schedulingApi } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { getApiErrorMessage } from "@/lib/apiError";

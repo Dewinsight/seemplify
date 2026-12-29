@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ExternalLink, ShieldCheck } from 'lucide-react';
+import { ExternalLink, ShieldCheck } from '@/components/SeemplifyIcons';
 import { attendanceAccessApi } from '@/lib/api';
 
 export default function AttendanceRoleSettings() {

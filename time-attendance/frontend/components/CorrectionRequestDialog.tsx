@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Clock3, Route } from 'lucide-react';
+import { Clock3, Route } from '@/components/SeemplifyIcons';
 
 export type CorrectionRequestPayload = {
     explanation: string;

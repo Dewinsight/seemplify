@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2 } from '@/components/SeemplifyIcons';
 
 import Layout from '@/components/Layout';
 import { Button } from '@/components/ui/button';

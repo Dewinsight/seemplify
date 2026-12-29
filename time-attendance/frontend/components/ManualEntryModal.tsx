@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { X, Clock, Calendar } from 'lucide-react';
+import { X, Clock, Calendar } from '@/components/SeemplifyIcons';
 import { format } from 'date-fns';
 import { clockApi } from '@/lib/api';
 import { getApiErrorMessage } from '@/lib/apiError';
@@ -77,7 +77,7 @@ export default function ManualEntryModal({ isOpen, onClose, onSuccess }: ManualE
     };
 
     return (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
             <div className="bg-zinc-900 rounded-lg shadow-xl max-w-md w-full border border-zinc-800 animate-in fade-in zoom-in duration-200">
                 {/* Header */}
                 <div className="flex items-center justify-between p-6 border-b border-zinc-800">

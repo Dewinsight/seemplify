@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight } from '@/components/SeemplifyIcons';
 
 import {
   formatDate,
@@ -38,7 +38,7 @@ export default function LeaveCalendarRequestDetails({ requests, emptyMessage }: 
         <article key={request._id} className="px-4 py-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-xs font-semibold" aria-hidden="true">
+              <div className="user-mark user-mark--other" aria-hidden="true">
                 {initials(request.userName)}
               </div>
               <div className="min-w-0">

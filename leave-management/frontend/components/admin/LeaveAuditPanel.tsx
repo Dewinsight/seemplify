@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Search } from '@/components/SeemplifyIcons';
 
 import { Button } from '@/components/ui/button';
 import { auditLogsApi } from '@/lib/api';
