@@ -9,6 +9,7 @@ const mongoose = require('mongoose');
 const multer = require('multer');
 
 const candidateAuthMiddleware = require('../middleware/candidateAuthMiddleware');
+const { createSessionLimiter } = require('../middleware/requestLimits');
 const CandidateAccount = require('../models/CandidateAccount');
 const CandidateOnboarding = require('../models/CandidateOnboarding');
 const OnboardingDocument = require('../models/OnboardingDocument');
@@ -735,7 +736,9 @@ router.post('/forms/:id/files', candidateAuthMiddleware, upload.single('file'), 
   }
 });
 
-router.get('/forms/:id/files/:fieldKey/:index', candidateAuthMiddleware, async (req, res) => {
+const formFileLimiter = createSessionLimiter();
+
+router.get('/forms/:id/files/:fieldKey/:index', formFileLimiter, candidateAuthMiddleware, async (req, res) => {
   try {
     await onboardingFormFiles.sendFile({ submission: await openForm(req), fieldKey: req.params.fieldKey, index: Number(req.params.index), res });
   } catch (error) {
@@ -743,7 +746,7 @@ router.get('/forms/:id/files/:fieldKey/:index', candidateAuthMiddleware, async (
   }
 });
 
-router.delete('/forms/:id/files/:fieldKey/:index', candidateAuthMiddleware, async (req, res) => {
+router.delete('/forms/:id/files/:fieldKey/:index', formFileLimiter, candidateAuthMiddleware, async (req, res) => {
   try {
     const submission = await editableForm(req);
     await onboardingFormFiles.removeFile({ submission, fieldKey: req.params.fieldKey, index: Number(req.params.index) });

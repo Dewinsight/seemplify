@@ -409,12 +409,20 @@ function safeFormKey(value, fallback) {
     .slice(0, 80) || fallback;
 }
 
+// A pattern anchored at the end is slow on a long run of dashes.
+function trimDashes(text) {
+  let start = 0;
+  let end = text.length;
+  while (start < end && text[start] === '-') start += 1;
+  while (end > start && text[end - 1] === '-') end -= 1;
+  return text.slice(start, end);
+}
+
 function safeFormFieldId(value, fallback) {
-  return String(value || fallback || '')
+  return trimDashes(String(value || fallback || '')
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/[^a-z0-9_-]+/g, '-'))
     .slice(0, 90) || fallback;
 }
 
@@ -1537,6 +1545,7 @@ async function serializeOnboardingPlatform(onboarding) {
 }
 
 module.exports = {
+  normalizeFormFields,
   PROCESS_COPY,
   PROCESS_TYPES,
   attachEnvelopeToWorkflow,

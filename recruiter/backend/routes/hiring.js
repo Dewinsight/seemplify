@@ -2,6 +2,7 @@ const express = require('express');
 const multer = require('multer');
 const authMiddleware = require('../middleware/authMiddleware');
 const { requireOrganization } = require('../middleware/organizationMiddleware');
+const { createSessionLimiter } = require('../middleware/requestLimits');
 const { requireCredits, deductCredits } = require('../middleware/creditsMiddleware');
 const Organization = require('../models/Organization');
 const files = require('../services/onboardingFormFiles');
@@ -31,7 +32,7 @@ const { organizationOf } = require('../services/transitionAccess');
 //   POST   /requests/:id/files/:fieldId   GET|DELETE /requests/:id/files/:fieldId/:index
 //   GET    /requests/:id/job   POST /requests/:id/job
 const router = express.Router();
-router.use(authMiddleware, requireOrganization);
+router.use(createSessionLimiter(), authMiddleware, requireOrganization);
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 const refuse = (statusCode, message, code) => Object.assign(new Error(message), { statusCode, code });

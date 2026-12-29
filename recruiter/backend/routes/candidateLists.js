@@ -4,10 +4,12 @@ const Candidate = require('../models/Candidate');
 const CandidateList = require('../models/CandidateList');
 const authMiddleware = require('../middleware/authMiddleware');
 const { requireOrganization } = require('../middleware/organizationMiddleware');
+const { createSessionLimiter } = require('../middleware/requestLimits');
 const { candidateQuery } = require('../services/candidateSearchService');
 
 const router = express.Router();
 
+router.use(createSessionLimiter());
 router.use(authMiddleware);
 router.use(requireOrganization);
 
