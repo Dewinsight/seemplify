@@ -1,22 +1,12 @@
+import { ProductMark } from '../../components/ProductMark';
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../api';
 
 const Logo = () => (
     <div style={{ marginBottom: '2rem' }}>
-        <svg width="48" height="48" viewBox="0 0 32 32" fill="none" style={{ display: 'inline-block', marginBottom: '1rem' }}>
-            <rect x="4" y="4" width="10" height="10" rx="2" fill="url(#fpGrad)" />
-            <rect x="18" y="4" width="10" height="10" rx="2" fill="url(#fpGrad)" opacity="0.8" />
-            <rect x="4" y="18" width="10" height="10" rx="2" fill="url(#fpGrad)" opacity="0.8" />
-            <rect x="18" y="18" width="10" height="10" rx="2" fill="url(#fpGrad)" opacity="0.6" />
-            <defs>
-                <linearGradient id="fpGrad" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="#9B51E0" />
-                    <stop offset="100%" stopColor="#7B3FC0" />
-                </linearGradient>
-            </defs>
-        </svg>
-        <h1 style={{ fontFamily: "'Outfit', sans-serif", fontWeight: 800, fontSize: '2rem', color: 'var(--text-primary)', margin: 0, lineHeight: 1 }}>MOSAIC</h1>
+        <span style={{ display: 'inline-block', marginBottom: '1rem' }}><ProductMark size={48} /></span>
+        <h1 style={{ fontFamily: 'var(--suite-font)', fontWeight: 800, fontSize: '2rem', color: 'var(--text-primary)', margin: 0, lineHeight: 1 }}>MOSAIC</h1>
     </div>
 );
 
@@ -77,9 +67,7 @@ const ForgotPassword: React.FC = () => {
                         style={{ width: '100%', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
                     >
                         Enter Reset Code
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                            <path d="M5 12h14M12 5l7 7-7 7" />
-                        </svg>
+                        <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="16" height="16"><path fillRule="evenodd" d="M20.61 11.19L14.21 4.79A1.15 1.15 0 0 0 12.59 4.79A1.15 1.15 0 0 0 12.59 6.41L17.02 10.85L4 10.85A1.15 1.15 0 0 0 2.85 12A1.15 1.15 0 0 0 4 13.15L17.02 13.15L12.59 17.59A1.15 1.15 0 0 0 12.59 19.21A1.15 1.15 0 0 0 13.4 19.55A1.15 1.15 0 0 0 14.21 19.21L20.61 12.81A1.15 1.15 0 0 0 20.95 12A1.15 1.15 0 0 0 20.61 11.19Z" /></svg>
                     </button>
 
                     <p style={{ marginTop: '0.75rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>

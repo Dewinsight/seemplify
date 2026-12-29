@@ -1,3 +1,4 @@
+import { ProductMark } from '../../components/ProductMark';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import HelpPage from '../Help';
@@ -19,19 +20,8 @@ const PublicHelpFull: React.FC = () => {
         zIndex: 100,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-            <rect x="4" y="4" width="10" height="10" rx="2" fill="url(#phfGrad)" />
-            <rect x="18" y="4" width="10" height="10" rx="2" fill="url(#phfGrad)" opacity="0.8" />
-            <rect x="4" y="18" width="10" height="10" rx="2" fill="url(#phfGrad)" opacity="0.8" />
-            <rect x="18" y="18" width="10" height="10" rx="2" fill="url(#phfGrad)" opacity="0.6" />
-            <defs>
-              <linearGradient id="phfGrad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#9B51E0" />
-                <stop offset="100%" stopColor="#7B3FC0" />
-              </linearGradient>
-            </defs>
-          </svg>
-          <span style={{ fontFamily: "'Outfit', sans-serif", fontWeight: 800, fontSize: '1.4rem', color: 'var(--text-primary)', letterSpacing: '-0.5px' }}>
+          <ProductMark size={32} />
+          <span style={{ fontFamily: 'var(--suite-font)', fontWeight: 800, fontSize: '1.4rem', color: 'var(--text-primary)', letterSpacing: '-0.5px' }}>
             MOSAIC
           </span>
         </div>

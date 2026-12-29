@@ -157,7 +157,7 @@ const understandContent = (
       <h3 style={{ fontSize: '1.2rem', fontWeight: 600, marginBottom: '0.75rem', color: 'var(--text-primary)' }}>
         How It All Fits Together
       </h3>
-      <div style={{ padding: '1.5rem', background: 'linear-gradient(135deg, rgba(155, 81, 224, 0.1) 0%, rgba(123, 63, 192, 0.05) 100%)', borderRadius: '12px', border: '1px solid rgba(155, 81, 224, 0.2)' }}>
+      <div style={{ padding: '1.5rem', background: 'rgba(155, 81, 224, 0.1)', borderRadius: '12px', border: '1px solid rgba(155, 81, 224, 0.2)' }}>
         <p style={{ color: 'var(--text-secondary)', lineHeight: 1.7, marginBottom: '1rem' }}>
           Mosaic works as a central hub where initiatives flow through a structured lifecycle:
         </p>
@@ -1056,11 +1056,7 @@ const HelpPage = () => {
                   transition: 'background 0.2s',
                 }}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="14" height="14"><path fillRule="evenodd" d="M13.15 12.62L13.15 3A1.15 1.15 0 0 0 12 1.85A1.15 1.15 0 0 0 10.85 3L10.85 12.62L7.81 9.59A1.15 1.15 0 0 0 6.19 9.59A1.15 1.15 0 0 0 5.85 10.4A1.15 1.15 0 0 0 6.19 11.21L11.19 16.21A1.15 1.15 0 0 0 12.81 16.21L17.81 11.21A1.15 1.15 0 0 0 18.15 10.4A1.15 1.15 0 0 0 17.81 9.59A1.15 1.15 0 0 0 16.19 9.59L13.15 12.62ZM5.15 18L5.15 16.4A1.15 1.15 0 0 0 4 15.25A1.15 1.15 0 0 0 2.85 16.4L2.85 18Q2.85 21.75 6.6 21.75L17.4 21.75Q19.18 21.75 20.16 20.76Q21.15 19.78 21.15 18L21.15 16.4A1.15 1.15 0 0 0 20 15.25A1.15 1.15 0 0 0 18.85 16.4L18.85 18Q18.85 19.45 17.4 19.45L6.6 19.45Q5.78 19.45 5.46 19.14Q5.15 18.82 5.15 18Z" /></svg>
                 Download Guide
               </button>
             </div>
@@ -1092,9 +1088,7 @@ const HelpPage = () => {
                   fontSize: '0.9rem'
                 }}
               >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M12 5v14M5 12h14" />
-                </svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="18" height="18"><path fillRule="evenodd" d="M13.15 10.85L13.15 4.6A1.15 1.15 0 0 0 12 3.45A1.15 1.15 0 0 0 10.85 4.6L10.85 10.85L4.6 10.85A1.15 1.15 0 0 0 3.45 12A1.15 1.15 0 0 0 4.6 13.15L10.85 13.15L10.85 19.4A1.15 1.15 0 0 0 12 20.55A1.15 1.15 0 0 0 13.15 19.4L13.15 13.15L19.4 13.15A1.15 1.15 0 0 0 20.55 12A1.15 1.15 0 0 0 19.4 10.85L13.15 10.85Z" /></svg>
                 New Initiative
               </Link>
               <Link
@@ -1113,10 +1107,7 @@ const HelpPage = () => {
                   fontSize: '0.9rem'
                 }}
               >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
-                  <path d="M14 2v6h6" />
-                </svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="18" height="18"><path fillRule="evenodd" d="M8.5 2L15.5 2C18.65 2 20 3.35 20 6.5L20 17.5C20 20.65 18.65 22 15.5 22L8.5 22C5.35 22 4 20.65 4 17.5L4 6.5C4 3.35 5.35 2 8.5 2ZM15.6 6.45L8.4 6.45A.95 .95 0 0 0 7.45 7.4A.95 .95 0 0 0 8.4 8.35L15.6 8.35A.95 .95 0 0 0 16.55 7.4A.95 .95 0 0 0 15.6 6.45ZM15.6 11.05L8.4 11.05A.95 .95 0 0 0 7.45 12A.95 .95 0 0 0 8.4 12.95L15.6 12.95A.95 .95 0 0 0 16.55 12A.95 .95 0 0 0 15.6 11.05ZM12.2 15.65L8.4 15.65A.95 .95 0 0 0 7.45 16.6A.95 .95 0 0 0 8.4 17.55L12.2 17.55A.95 .95 0 0 0 13.15 16.6A.95 .95 0 0 0 12.2 15.65Z" /></svg>
                 View Rules
               </Link>
               <Link
@@ -1135,10 +1126,7 @@ const HelpPage = () => {
                   fontSize: '0.9rem'
                 }}
               >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
-                  <polyline points="22,6 12,13 2,6" />
-                </svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="18" height="18"><path fillRule="evenodd" d="M7 4.4L17 4.4C20.5 4.4 22 5.9 22 9.4L22 14.6C22 18.1 20.5 19.6 17 19.6L7 19.6C3.5 19.6 2 18.1 2 14.6L2 9.4C2 5.9 3.5 4.4 7 4.4ZM11.16 11.83L6.37 8.24A.95 .95 0 0 0 5.04 8.43A.95 .95 0 0 0 4.86 9.13A.95 .95 0 0 0 5.23 9.76L10.03 13.36A.95 .95 0 0 0 10.05 13.37Q12 14.77 13.95 13.37A.95 .95 0 0 0 13.97 13.36L18.77 9.76A.95 .95 0 0 0 18.96 8.43A.95 .95 0 0 0 17.63 8.24L12.84 11.83Q12 12.43 11.16 11.83Z" /></svg>
                 Invite Users
               </Link>
             </div>
@@ -1182,11 +1170,7 @@ const HelpPage = () => {
                   transition: 'background 0.2s'
                 }}
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="16" height="16"><path fillRule="evenodd" d="M13.15 12.62L13.15 3A1.15 1.15 0 0 0 12 1.85A1.15 1.15 0 0 0 10.85 3L10.85 12.62L7.81 9.59A1.15 1.15 0 0 0 6.19 9.59A1.15 1.15 0 0 0 5.85 10.4A1.15 1.15 0 0 0 6.19 11.21L11.19 16.21A1.15 1.15 0 0 0 12.81 16.21L17.81 11.21A1.15 1.15 0 0 0 18.15 10.4A1.15 1.15 0 0 0 17.81 9.59A1.15 1.15 0 0 0 16.19 9.59L13.15 12.62ZM5.15 18L5.15 16.4A1.15 1.15 0 0 0 4 15.25A1.15 1.15 0 0 0 2.85 16.4L2.85 18Q2.85 21.75 6.6 21.75L17.4 21.75Q19.18 21.75 20.16 20.76Q21.15 19.78 21.15 18L21.15 16.4A1.15 1.15 0 0 0 20 15.25A1.15 1.15 0 0 0 18.85 16.4L18.85 18Q18.85 19.45 17.4 19.45L6.6 19.45Q5.78 19.45 5.46 19.14Q5.15 18.82 5.15 18Z" /></svg>
                 PDF
               </button>
             </div>
@@ -1277,22 +1261,15 @@ const HelpPage = () => {
                           {faq.question}
                         </h3>
                       </div>
-                      <svg
+                      <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph"
                         width="20"
                         height="20"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="var(--text-secondary)"
-                        strokeWidth="2"
                         style={{
                           transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)',
                           transition: 'transform 0.2s',
                           flexShrink: 0,
                           marginLeft: '1rem'
-                        }}
-                      >
-                        <path d="M6 9l6 6 6-6" />
-                      </svg>
+                        }}><path fillRule="evenodd" d="M12 13.77L6.61 8.39A1.15 1.15 0 0 0 4.99 8.39A1.15 1.15 0 0 0 4.65 9.2A1.15 1.15 0 0 0 4.99 10.01L11.19 16.21A1.15 1.15 0 0 0 12.81 16.21L19.01 10.01A1.15 1.15 0 0 0 19.35 9.2A1.15 1.15 0 0 0 19.01 8.39A1.15 1.15 0 0 0 17.39 8.39L12 13.77Z" /></svg>
                     </button>
                     {isExpanded && (
                       <div style={{
@@ -1322,10 +1299,7 @@ const HelpPage = () => {
                 padding: '3rem',
                 color: 'var(--text-secondary)'
               }}>
-                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" style={{ margin: '0 auto 1rem', opacity: 0.5 }}>
-                  <circle cx="11" cy="11" r="8" />
-                  <path d="M21 21l-4.35-4.35" />
-                </svg>
+                <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="48" height="48" style={{ margin: '0 auto 1rem', opacity: 0.5 }}><path fillRule="evenodd" d="M2.75 10.6Q2.75 7.35 5.05 5.05Q7.35 2.75 10.6 2.75Q13.85 2.75 16.15 5.05Q18.45 7.35 18.45 10.6Q18.45 13.13 17.06 15.08L21.19 19.21A1.4 1.4 0 0 1 21.19 21.19A1.4 1.4 0 0 1 19.21 21.19L15.08 17.06Q13.13 18.45 10.6 18.45Q7.35 18.45 5.05 16.15Q2.75 13.85 2.75 10.6ZM5.25 10.6Q5.25 12.82 6.82 14.38Q8.38 15.95 10.6 15.95Q12.82 15.95 14.38 14.38Q15.95 12.82 15.95 10.6Q15.95 8.38 14.38 6.82Q12.82 5.25 10.6 5.25Q8.38 5.25 6.82 6.82Q5.25 8.38 5.25 10.6Z" /></svg>
                 <p>No results found for "{searchQuery}"</p>
                 <p style={{ fontSize: '0.9rem', marginTop: '0.5rem' }}>
                   Try different keywords or browse categories above
@@ -1381,7 +1355,7 @@ const HelpPage = () => {
         <div style={{
           marginTop: '3rem',
           padding: '1.5rem',
-          background: 'linear-gradient(135deg, rgba(155, 81, 224, 0.1) 0%, rgba(123, 63, 192, 0.1) 100%)',
+          background: 'rgba(155, 81, 224, 0.1)',
           borderRadius: '12px',
           border: '1px solid rgba(155, 81, 224, 0.2)',
           textAlign: 'center'

@@ -3,7 +3,11 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const test = require('node:test');
+const User = require('../models/User');
+const Organization = require('../models/Organization');
+const UserOrganization = require('../models/UserOrganization');
 const {
+    applyAccessChange,
     canAccessApprover,
     entitledOrganizations,
     splitName,
@@ -70,4 +74,21 @@ test('IdP webhook verification requires a fresh matching HMAC signature', () => 
         if (prior === undefined) delete process.env.IDP_WEBHOOK_SECRET;
         else process.env.IDP_WEBHOOK_SECRET = prior;
     }
+});
+
+test('an access change ends the sessions it can affect and no others', async (t) => {
+    const calls = [];
+    t.mock.method(User, 'findOneAndUpdate', async (filter) => { calls.push(['one', filter.idpSubject]); return { _id: 'u1' }; });
+    t.mock.method(User, 'updateMany', async (filter) => { calls.push(['many', filter._id.$in]); return { modifiedCount: filter._id.$in.length }; });
+    t.mock.method(Organization, 'findOne', ({ idpOrganizationId }) => ({
+        select: async () => (idpOrganizationId === 'org-1' ? { _id: 'local-1' } : null)
+    }));
+    t.mock.method(UserOrganization, 'distinct', async (_field, filter) => (filter.organization === 'local-1' ? ['u1', 'u2'] : []));
+
+    assert.equal(await applyAccessChange({ organizationId: 'org-1', scope: 'member', subject: 'person', appIds: ['approver'] }), 1);
+    assert.equal(await applyAccessChange({ organizationId: 'org-1', scope: 'organization', appIds: ['approver'] }), 2);
+    assert.equal(await applyAccessChange({ organizationId: 'org-1', scope: 'organization', appIds: ['payroll-management'] }), 0);
+    assert.equal(await applyAccessChange({ organizationId: 'unknown' }), 0);
+    assert.equal(await applyAccessChange({}), 0);
+    assert.deepEqual(calls, [['one', 'person'], ['many', ['u1', 'u2']]]);
 });

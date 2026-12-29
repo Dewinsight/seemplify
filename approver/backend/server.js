@@ -102,7 +102,7 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'API route not found
 
 // The production image contains the Vite build. Serve it from the same origin
 // as the API so cookies, CSP and OIDC callbacks have one authoritative host.
-const frontendDist = path.join(__dirname, 'frontend', 'dist');
+const frontendDist = process.env.FRONTEND_DIST || path.join(__dirname, 'frontend', 'dist');
 app.use(express.static(frontendDist, { index: false, maxAge: process.env.NODE_ENV === 'production' ? '1h' : 0 }));
 app.get('*', (req, res) => res.sendFile(path.join(frontendDist, 'index.html')));
 

@@ -1,3 +1,4 @@
+import { ProductMark } from '../../components/ProductMark';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -67,19 +68,8 @@ const PublicHelpPage = () => {
         borderBottom: '1px solid var(--glass-border, rgba(255,255,255,0.1))'
       }}>
         <Link to="/" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', textDecoration: 'none' }}>
-          <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-            <rect x="4" y="4" width="10" height="10" rx="2" fill="url(#mosaicGrad2)" />
-            <rect x="18" y="4" width="10" height="10" rx="2" fill="url(#mosaicGrad2)" opacity="0.8" />
-            <rect x="4" y="18" width="10" height="10" rx="2" fill="url(#mosaicGrad2)" opacity="0.8" />
-            <rect x="18" y="18" width="10" height="10" rx="2" fill="url(#mosaicGrad2)" opacity="0.6" />
-            <defs>
-              <linearGradient id="mosaicGrad2" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#9B51E0" />
-                <stop offset="100%" stopColor="#7B3FC0" />
-              </linearGradient>
-            </defs>
-          </svg>
-          <span style={{ fontFamily: "'Outfit', sans-serif", fontWeight: 800, fontSize: '1.5rem', color: 'var(--text-primary)' }}>MOSAIC</span>
+          <ProductMark size={32} />
+          <span style={{ fontFamily: 'var(--suite-font)', fontWeight: 800, fontSize: '1.5rem', color: 'var(--text-primary)' }}>MOSAIC</span>
         </Link>
         <div style={{ display: 'flex', gap: '1rem' }}>
           <Link to="/login" style={{ color: 'var(--text-secondary)', textDecoration: 'none', fontSize: '0.9rem' }}>Login</Link>
@@ -196,22 +186,15 @@ const PublicHelpPage = () => {
                   }}>
                     {faq.question}
                   </h3>
-                  <svg
+                  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph"
                     width="20"
                     height="20"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="var(--text-secondary)"
-                    strokeWidth="2"
                     style={{
                       transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)',
                       transition: 'transform 0.2s',
                       flexShrink: 0,
                       marginLeft: '1rem'
-                    }}
-                  >
-                    <path d="M6 9l6 6 6-6" />
-                  </svg>
+                    }}><path fillRule="evenodd" d="M12 13.77L6.61 8.39A1.15 1.15 0 0 0 4.99 8.39A1.15 1.15 0 0 0 4.65 9.2A1.15 1.15 0 0 0 4.99 10.01L11.19 16.21A1.15 1.15 0 0 0 12.81 16.21L19.01 10.01A1.15 1.15 0 0 0 19.35 9.2A1.15 1.15 0 0 0 19.01 8.39A1.15 1.15 0 0 0 17.39 8.39L12 13.77Z" /></svg>
                 </button>
                 {isExpanded && (
                   <div style={{
@@ -245,7 +228,7 @@ const PublicHelpPage = () => {
         <div style={{
           marginTop: '3rem',
           padding: '2rem',
-          background: 'linear-gradient(135deg, rgba(155, 81, 224, 0.1) 0%, rgba(123, 63, 192, 0.1) 100%)',
+          background: 'rgba(155, 81, 224, 0.1)',
           borderRadius: '12px',
           border: '1px solid rgba(155, 81, 224, 0.2)',
           textAlign: 'center'

@@ -1,22 +1,12 @@
+import { ProductMark } from '../../components/ProductMark';
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import api from '../../api';
 
 const Logo = () => (
     <div style={{ marginBottom: '2rem' }}>
-        <svg width="48" height="48" viewBox="0 0 32 32" fill="none" style={{ display: 'inline-block', marginBottom: '1rem' }}>
-            <rect x="4" y="4" width="10" height="10" rx="2" fill="url(#rpGrad)" />
-            <rect x="18" y="4" width="10" height="10" rx="2" fill="url(#rpGrad)" opacity="0.8" />
-            <rect x="4" y="18" width="10" height="10" rx="2" fill="url(#rpGrad)" opacity="0.8" />
-            <rect x="18" y="18" width="10" height="10" rx="2" fill="url(#rpGrad)" opacity="0.6" />
-            <defs>
-                <linearGradient id="rpGrad" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="#9B51E0" />
-                    <stop offset="100%" stopColor="#7B3FC0" />
-                </linearGradient>
-            </defs>
-        </svg>
-        <h1 style={{ fontFamily: "'Outfit', sans-serif", fontWeight: 800, fontSize: '2rem', color: 'var(--text-primary)', margin: 0, lineHeight: 1 }}>MOSAIC</h1>
+        <span style={{ display: 'inline-block', marginBottom: '1rem' }}><ProductMark size={48} /></span>
+        <h1 style={{ fontFamily: 'var(--suite-font)', fontWeight: 800, fontSize: '2rem', color: 'var(--text-primary)', margin: 0, lineHeight: 1 }}>MOSAIC</h1>
     </div>
 );
 
@@ -222,8 +212,8 @@ const ResetPassword: React.FC = () => {
                             tabIndex={-1}
                         >
                             {showNew
-                                ? <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
-                                : <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+                                ? <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="18" height="18"><path fillRule="evenodd" d="M20.78 19.22L4.78 3.22A1.1 1.1 0 0 0 3.22 3.22A1.1 1.1 0 0 0 3.22 4.78L19.22 20.78A1.1 1.1 0 0 0 20.78 20.78A1.1 1.1 0 0 0 20.78 19.22ZM15.7 12.02L15.7 12Q15.7 10.47 14.62 9.38Q13.53 8.3 12 8.3L11.98 8.3L9.04 5.36Q10.44 5 12 5Q18.66 5 22.3 11.61A.8 .8 0 0 1 22.3 12.39Q21.13 14.52 19.64 15.96L15.7 12.02ZM4.36 8.04Q2.87 9.48 1.7 11.61A.8 .8 0 0 0 1.7 12.39Q5.34 19 12 19Q13.56 19 14.96 18.64L12.02 15.7L12 15.7Q10.47 15.7 9.38 14.62Q8.3 13.53 8.3 12L8.3 11.98L4.36 8.04Z" /></svg>
+                                : <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="18" height="18"><path fillRule="evenodd" d="M12 5Q5.34 5 1.7 11.61A.8 .8 0 0 0 1.7 12.39Q5.34 19 12 19Q18.66 19 22.3 12.39A.8 .8 0 0 0 22.3 11.61Q18.66 5 12 5ZM8.3 12Q8.3 13.53 9.38 14.62Q10.47 15.7 12 15.7Q13.53 15.7 14.62 14.62Q15.7 13.53 15.7 12Q15.7 10.47 14.62 9.38Q13.53 8.3 12 8.3Q10.47 8.3 9.38 9.38Q8.3 10.47 8.3 12ZM10.8 13.2Q10.3 12.7 10.3 12Q10.3 11.3 10.8 10.8Q11.3 10.3 12 10.3Q12.7 10.3 13.2 10.8Q13.7 11.3 13.7 12Q13.7 12.7 13.2 13.2Q12.7 13.7 12 13.7Q11.3 13.7 10.8 13.2Z" /></svg>
                             }
                         </button>
                     </div>
@@ -246,8 +236,8 @@ const ResetPassword: React.FC = () => {
                             tabIndex={-1}
                         >
                             {showConfirm
-                                ? <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
-                                : <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
+                                ? <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="18" height="18"><path fillRule="evenodd" d="M20.78 19.22L4.78 3.22A1.1 1.1 0 0 0 3.22 3.22A1.1 1.1 0 0 0 3.22 4.78L19.22 20.78A1.1 1.1 0 0 0 20.78 20.78A1.1 1.1 0 0 0 20.78 19.22ZM15.7 12.02L15.7 12Q15.7 10.47 14.62 9.38Q13.53 8.3 12 8.3L11.98 8.3L9.04 5.36Q10.44 5 12 5Q18.66 5 22.3 11.61A.8 .8 0 0 1 22.3 12.39Q21.13 14.52 19.64 15.96L15.7 12.02ZM4.36 8.04Q2.87 9.48 1.7 11.61A.8 .8 0 0 0 1.7 12.39Q5.34 19 12 19Q13.56 19 14.96 18.64L12.02 15.7L12 15.7Q10.47 15.7 9.38 14.62Q8.3 13.53 8.3 12L8.3 11.98L4.36 8.04Z" /></svg>
+                                : <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph" width="18" height="18"><path fillRule="evenodd" d="M12 5Q5.34 5 1.7 11.61A.8 .8 0 0 0 1.7 12.39Q5.34 19 12 19Q18.66 19 22.3 12.39A.8 .8 0 0 0 22.3 11.61Q18.66 5 12 5ZM8.3 12Q8.3 13.53 9.38 14.62Q10.47 15.7 12 15.7Q13.53 15.7 14.62 14.62Q15.7 13.53 15.7 12Q15.7 10.47 14.62 9.38Q13.53 8.3 12 8.3Q10.47 8.3 9.38 9.38Q8.3 10.47 8.3 12ZM10.8 13.2Q10.3 12.7 10.3 12Q10.3 11.3 10.8 10.8Q11.3 10.3 12 10.3Q12.7 10.3 13.2 10.8Q13.7 11.3 13.7 12Q13.7 12.7 13.2 13.2Q12.7 13.7 12 13.7Q11.3 13.7 10.8 13.2Z" /></svg>
                             }
                         </button>
                     </div>

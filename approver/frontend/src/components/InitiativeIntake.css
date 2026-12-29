@@ -67,9 +67,7 @@
 .intake-title {
     font-size: 2.5rem;
     font-weight: 800;
-    background: linear-gradient(135deg, var(--brand-primary) 0%, #7B3FC0 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
+    color: var(--brand-primary);
     margin-bottom: 0.5rem;
     letter-spacing: -1px;
 }
@@ -199,7 +197,7 @@
 
 .step-icon {
     font-size: 2rem;
-    background: linear-gradient(135deg, rgba(155, 81, 224, 0.1) 0%, rgba(155, 81, 224, 0.05) 100%);
+    background: rgba(155, 81, 224, 0.1);
     width: 60px;
     height: 60px;
     border-radius: 16px;
