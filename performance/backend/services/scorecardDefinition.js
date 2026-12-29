@@ -170,7 +170,8 @@ function normalizeStructure(input = {}, current = {}) {
 
   const keys = new Set(perspectives.map(row => row.key));
   const existing = new Map((current.objectives || []).map(row => [String(row._id), row]));
-  const rows = Array.isArray(input.objectives) ? input.objectives : [];
+  // Leaving the list out changes nothing. Clearing it takes an empty list.
+  const rows = Array.isArray(input.objectives) ? input.objectives : current.objectives || [];
   if (rows.length > LIMITS.objectives) errors.push(`A scorecard can hold ${LIMITS.objectives} objectives.`);
   const objectives = rows.slice(0, LIMITS.objectives).map((row, index) => {
     const title = text(row?.title);

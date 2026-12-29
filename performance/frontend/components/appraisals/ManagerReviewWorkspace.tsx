@@ -38,6 +38,7 @@ import {
   SmartToy,
 } from '@/components/SeemplifyMuiIcons';
 import CustomAssessmentSections, { type CustomAssessmentSectionsHandle } from '@/components/appraisals/CustomAssessmentSections';
+import ScorecardNotice, { type ScorecardSource } from '@/components/appraisals/ScorecardNotice';
 import AppraisalDocuments from '@/components/appraisals/AppraisalDocuments';
 import AppraisalCvEvidence from '@/components/competency/assessment/AppraisalCvEvidence';
 import { BusyMark } from '@/components/BusyMark';
@@ -87,6 +88,7 @@ interface ScoringData {
     }>;
   };
   ratingLabel: string;
+  scorecard?: ScorecardSource | null;
 }
 
 interface AISuggestion {
@@ -1013,6 +1015,7 @@ export default function ManagerReviewWorkspace({ embedded = false }: { embedded?
               </Typography>
             </Box>
 
+            <ScorecardNotice scorecard={scoringData.scorecard} />
             <Grid container spacing={3}>
               {/* Main Score */}
               <Grid size={{ xs: 12, md: 4 }}>
@@ -1037,7 +1040,7 @@ export default function ManagerReviewWorkspace({ embedded = false }: { embedded?
                 <Box sx={{ mb: 2 }}>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
                     <Typography variant="body2" fontWeight={600}>
-                      {appraisal?.goalEvidenceSummary?.scorecard ? 'Balanced scorecard' : 'OKR Achievement'} ({scoringData.breakdown.okrWeight}% weight)
+                      {scoringData.scorecard?.used ? 'Balanced scorecard' : 'OKR Achievement'} ({scoringData.breakdown.okrWeight}% weight)
                     </Typography>
                     <Typography variant="body2" fontWeight={600} color="success.main">
                       {scoringData.okrScore.toFixed(1)}/5

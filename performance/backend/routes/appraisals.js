@@ -46,7 +46,7 @@ async function launchParticipants(req, selections) {
 }
 const { resultReport } = require('../services/appraisalResultReport');
 const { fetchAttendanceContext } = require('../services/attendanceContextService');
-const { buildGoalSnapshots } = require('../services/appraisalGoalSnapshotService');
+const { buildGoalSnapshots, refreshScorecardEvidence } = require('../services/appraisalGoalSnapshotService');
 const { createStorageService } = require('../services/storageService');
 const {
   canAppraiseEmployee,
@@ -3626,6 +3626,7 @@ router.post('/:appraisalId/manager-review/start', requireAuth, async (req, res) 
 
     markManagerNotificationsRead(appraisal, { types: ['self_assessment_submitted', 'manager_review_requested'] });
 
+    await refreshScorecardEvidence(appraisal, req.session.user);
     await appraisal.save();
     await syncCycleProgress(appraisal.cycleId?._id || appraisal.cycleId, appraisal.organizationId);
 
@@ -3728,6 +3729,7 @@ router.post('/:appraisalId/manager-review', requireAuth, async (req, res) => {
       appraisal.status = 'manager_review_in_progress';
     }
 
+    await refreshScorecardEvidence(appraisal, req.session.user);
     await appraisal.save();
     await syncCycleProgress(appraisal.cycleId?._id || appraisal.cycleId, appraisal.organizationId);
     if (submit) {
@@ -4453,6 +4455,9 @@ router.post('/:appraisalId/finalize', requireAuth, async (req, res) => {
     const minRating = cycle?.ratingScale?.min ?? 1;
     const maxRating = cycle?.ratingScale?.max ?? 5;
 
+    // The last read of the scorecard. The finished appraisal keeps this result.
+    const scorecardEvidence = await refreshScorecardEvidence(appraisal, req.session.user);
+
     // Use the same composite score math as the manager scoring endpoint.
     const scores = appraisalAIService.calculateCompositeScore(appraisal, cycle);
 
@@ -4527,7 +4532,8 @@ router.post('/:appraisalId/finalize', requireAuth, async (req, res) => {
       finalRating: appraisal.finalRating,
       calculatedRating: Number.isFinite(calculatedRating) ? calculatedRating : null,
       overrideApplied,
-      overrideReason: overrideApplied ? overrideReason : null
+      overrideReason: overrideApplied ? overrideReason : null,
+      ...(scorecardEvidence.pending ? { scorecardNotFinal: scorecardEvidence.pending } : {})
     });
 
     await require('../services/competency/appraisalBridgeService').saveFinalOutcome(req, appraisal);
@@ -6291,13 +6297,17 @@ router.get('/:appraisalId/scoring', requireAuth, async (req, res) => {
       return res.status(403).json({ success: false, error: 'Access denied' });
     }
 
-    // Calculate scores
+    // Calculate scores. This only reads: the review and final steps save it.
+    const { pending } = await refreshScorecardEvidence(appraisal);
+    const usedScorecard = appraisal.goalEvidenceSummary?.scorecard;
     const scores = appraisalAIService.calculateCompositeScore(appraisal, appraisal.cycleId);
 
     res.json({
       success: true,
       data: {
         ...scores,
+        // An employee may not know about a scorecard that is still a draft.
+        scorecard: { used: usedScorecard?.period || null, pending: canManage && !isEmployee ? pending : null },
         selfRating: appraisal.selfAssessment?.overallSelfRating,
         managerRating: appraisal.managerReview?.overallManagerRating,
         finalRating: appraisal.finalRating?.overall
@@ -6387,6 +6397,8 @@ router.post('/:appraisalId/ai-rating-suggestion', requireAuth, async (req, res) 
         error: 'AI assistance is disabled for this appraisal cycle'
       });
     }
+
+    await refreshScorecardEvidence(appraisal, req.session.user);
 
     // Get OKRs
     const okrs = await OKR.find({

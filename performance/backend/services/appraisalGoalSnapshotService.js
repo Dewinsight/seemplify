@@ -192,6 +192,22 @@ async function loadLatestCheckIns(goalIds, organizationId, cutoffAt) {
   }
 }
 
+// The goals part of the score: a final scorecard if there is one, else the goals.
+function goalsPart(snapshots, scorecard) {
+  const rated = snapshots.filter((snapshot) => snapshot.achievement?.rated);
+  const score = rated.length
+    ? Math.round((rated.reduce((sum, snapshot) => sum + snapshot.achievement.score, 0) / rated.length) * 100) / 100
+    : null;
+  return {
+    rated: Boolean(scorecard) || rated.length > 0,
+    score: scorecard ? Math.min(100, scorecard.score) : score,
+    ...(scorecard ? { scorecard } : {}),
+    ratedGoals: rated.length,
+    totalGoals: snapshots.length,
+    unavailableReason: scorecard || rated.length ? null : 'No eligible goals had reportable progress at the evaluation cutoff'
+  };
+}
+
 async function buildGoalSnapshots({ organizationId, employeeId, cycle }) {
   const periodStart = new Date(cycle.periodStart);
   const periodEnd = new Date(cycle.periodEnd);
@@ -235,34 +251,48 @@ async function buildGoalSnapshots({ organizationId, employeeId, cycle }) {
     };
   });
 
-  const rated = snapshots.filter((snapshot) => snapshot.achievement?.rated);
-  const score = rated.length
-    ? Math.round((rated.reduce((sum, snapshot) => sum + snapshot.achievement.score, 0) / rated.length) * 100) / 100
-    : null;
-
   // An organization can choose, on its scorecard template, to use the balanced
   // scorecard as the goals part of the appraisal. The goals stay on record.
-  const scorecard = await require('./scorecardService').appraisalEvidence({ organizationId, employeeId, periodStart, periodEnd });
+  const { used } = await require('./scorecardService').appraisalEvidence({ organizationId, employeeId, periodStart, periodEnd });
 
   return {
     goalIds: snapshots.map((snapshot) => snapshot.sourceGoalId),
     snapshots,
     evidenceSummary: {
-      rated: Boolean(scorecard) || rated.length > 0,
-      score: scorecard ? Math.min(100, scorecard.score) : score,
-      ...(scorecard ? { scorecard } : {}),
-      ratedGoals: rated.length,
-      totalGoals: snapshots.length,
+      ...goalsPart(snapshots, used),
       okrWeight: Number(cycle.okrWeight ?? 40),
       capturedAt: new Date(),
-      cutoffAt: periodEnd,
-      unavailableReason: scorecard || rated.length ? null : 'No eligible goals had reportable progress at the evaluation cutoff'
+      cutoffAt: periodEnd
     }
   };
 }
 
+/**
+ * Reads the scorecard again for an appraisal that is still open, because it is
+ * usually closed long after the appraisal starts. The goals captured at launch
+ * are never changed, and neither is a finished appraisal. The caller saves.
+ */
+async function refreshScorecardEvidence(appraisal, user) {
+  const summary = appraisal.goalEvidenceSummary;
+  const cycle = appraisal.cycleId;
+  // No capture date means this review was set up without goals.
+  if (!summary?.capturedAt || appraisal.finalRating?.finalizedAt || !cycle?.periodStart || !cycle?.periodEnd) return { pending: null };
+  const { used, pending } = await require('./scorecardService').appraisalEvidence({
+    organizationId: appraisal.organizationId, employeeId: appraisal.employee.userId,
+    periodStart: new Date(cycle.periodStart), periodEnd: new Date(cycle.periodEnd)
+  });
+  const before = summary.scorecard;
+  if ((before?.id || null) === (used?.id || null) && (before?.revision ?? null) === (used?.revision ?? null)) return { pending };
+  const part = goalsPart(appraisal.goalSnapshots || [], used);
+  const previousScore = summary.score ?? null;
+  for (const [key, value] of Object.entries({ scorecard: undefined, ...part })) appraisal.set(`goalEvidenceSummary.${key}`, value);
+  if (user) appraisal.addAuditLog('scorecard_evidence_updated', user, { scorecardId: used?.id || null, previousScore, score: part.score });
+  return { pending };
+}
+
 module.exports = {
   buildGoalSnapshots,
+  refreshScorecardEvidence,
   calculateGoalAchievement,
   calculateKeyResultAchievement,
   parseLegacyPeriod

@@ -21,6 +21,7 @@ import {
 } from '@mui/material';
 import { ArrowBack, CheckCircle, SmartToy, Person, Star, TrendingUp } from '@/components/SeemplifyMuiIcons';
 import { BusyMark } from '@/components/BusyMark';
+import ScorecardNotice, { type ScorecardSource } from '@/components/appraisals/ScorecardNotice';
 
 interface AIRatingSuggestion {
     suggestedRating: number;
@@ -52,6 +53,7 @@ export default function FinalReviewPage() {
 
     const [evidenceScore, setEvidenceScore] = useState<number | null>(null);
     const [scoreError, setScoreError] = useState('');
+    const [scorecard, setScorecard] = useState<ScorecardSource | null>(null);
     const [evidenceLoaded, setEvidenceLoaded] = useState(false);
     useEffect(() => {
       let active = true;
@@ -62,6 +64,7 @@ export default function FinalReviewPage() {
             // Native role levels stay separate from the human 1–5 decision.
             // A successful null score means no calculated rating, not a failed request.
             setEvidenceScore(score);
+            setScorecard(response.data?.data?.scorecard || null);
             setScoreError('');
             setEvidenceLoaded(true);
           }
@@ -319,6 +322,7 @@ export default function FinalReviewPage() {
 
                         {!evidenceLoaded && !scoreError && <Typography role="status">Loading calculated evidence rating…</Typography>}
                         {scoreError && <Alert severity="error">{scoreError}</Alert>}
+                        <ScorecardNotice scorecard={scorecard} />
                         {evidenceScore !== null && <Typography>Calculated evidence rating: {evidenceScore}/5</Typography>}
                         {evidenceLoaded && evidenceScore === null && <Alert severity="info" sx={{ mb: 2 }}>No calculated 1–5 rating is available. Review the submitted evidence and any linked competency result, then choose the final rating. Competency levels remain separate.</Alert>}
                         <TextField

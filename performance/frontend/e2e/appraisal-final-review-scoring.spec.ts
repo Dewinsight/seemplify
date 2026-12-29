@@ -66,3 +66,13 @@ test('a null calculated score does not bypass the linked role publication guard'
   await expect(page.getByRole('link', { name: 'Open linked role assessment (new tab)' })).toHaveAttribute('href', '/competency/assessments/0123456789abcdef01234569');
   await expect(page).toHaveURL(new RegExp(`/appraisals/${id}/final-review$`));
 });
+
+test('the reviewer is told when a scorecard is not final and so not counted', async ({ page }, info) => {
+  await setup(page, 'rated');
+  await expect(page.getByText('Calculated evidence rating: 4/5')).toBeVisible();
+  await expect(page.getByText(/is not final, so it is not counted/)).toHaveCount(0);
+  await page.route(`**/__mock-api/appraisals/${id}/scoring`, route => route.fulfill({ json: { success: true, data: { suggestedRating: 4, scorecard: { used: null, pending: 'FY2026' } } } }));
+  await page.reload();
+  await expect(page.getByText(/The scorecard for FY2026 is not final, so it is not counted\. The goals part uses approved goals instead\./)).toBeVisible();
+  await page.screenshot({ path: info.outputPath('scorecard-not-final.png'), fullPage: true });
+});

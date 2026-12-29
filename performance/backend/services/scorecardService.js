@@ -542,15 +542,21 @@ async function history(viewer, id) {
  * The scorecard behind a person's appraisal, or null when none applies. A final
  * scorecard is used before one still running, and the latest period first.
  */
+// Only a final scorecard counts: closing one already requires a result for every
+// weighted measure. `pending` names a newer one that is still open, so a reviewer
+// can be told that it is not counted yet.
 async function appraisalEvidence({ organizationId, employeeId, periodStart, periodEnd }) {
   const cards = await Scorecard.find({
     organizationId: String(organizationId), level: 'individual', ownerId: String(employeeId), 'template.feedsAppraisal': true,
-    status: { $in: ['active', 'finalised'] }, score: { $ne: null }, 'period.startDate': { $lte: periodEnd }, 'period.endDate': { $gte: periodStart }
-  }).sort({ 'period.endDate': -1 }).lean();
-  const card = cards.find(item => item.status === 'finalised') || cards[0];
-  if (!card) return null;
-  return { id: String(card._id), revision: card.revision, status: card.status, period: card.period.name, score: card.score, coverage: card.coverage, grade: card.grade || null,
-    perspectives: (card.perspectiveScores || []).map(({ key, name, weight, score }) => ({ key, name, weight, score })) };
+    'period.startDate': { $lte: periodEnd }, 'period.endDate': { $gte: periodStart }
+  }).sort({ 'period.endDate': -1, _id: -1 }).lean();
+  const card = cards.find(item => item.status === 'finalised' && item.score !== null);
+  const newest = cards[0];
+  return {
+    pending: newest && newest !== card && newest.status !== 'finalised' ? newest.period.name : null,
+    used: card ? { id: String(card._id), revision: card.revision, status: card.status, period: card.period.name, score: card.score, coverage: card.coverage, grade: card.grade || null,
+      perspectives: (card.perspectiveScores || []).map(({ key, name, weight, score }) => ({ key, name, weight, score })) } : null
+  };
 }
 
 module.exports = {

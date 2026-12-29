@@ -231,7 +231,21 @@ test('an appraisal uses the scorecard only when the organization chose it', asyn
   await ok(call('put', `/templates/${template._id}`, 'hr', { ...template, feedsAppraisal: true }));
   const card = await start('opsboss', 'other');
   expect(await evidence('other')).toMatchObject({ rated: false });
-  await ok(call('post', `/${card.id}/progress`, 'opsboss', results(card, [80, 80, 80, 80])));
+  await ok(call('post', `/${card.id}/progress`, 'opsboss', results(card, [100])));
+  // One of four parts at full marks: a full score so far, but not a result yet.
+  expect(await ok(call('get', `/${card.id}`, 'opsboss'))).toMatchObject({ score: 100, coverage: 25 });
+  expect(await evidence('other')).toMatchObject({ rated: false, score: null });
+  const complete = await ok(call('post', `/${card.id}/progress`, 'opsboss', results(card, [80, 80, 80, 80])));
+  expect(await evidence('other')).toMatchObject({ rated: false });
+  await ok(call('post', `/${card.id}/finalise`, 'opsboss', { revision: complete.revision }));
   expect(await evidence('other')).toMatchObject({ rated: true, score: 80, okrWeight: 50, unavailableReason: null, scorecard: { id: card.id, score: 80, coverage: 100 } });
   expect(await evidence('staff')).toMatchObject({ rated: false });
+});
+
+test('saving without the objectives list keeps the objectives', async () => {
+  const card = await ready();
+  const kept = await ok(call('put', `/${card.id}`, 'boss', { revision: card.revision }));
+  expect(kept.objectives.map(row => [row._id, row.measures.length])).toEqual(card.objectives.map(row => [row._id, row.measures.length]));
+  const cleared = await ok(call('put', `/${card.id}`, 'boss', { revision: kept.revision, objectives: [] }));
+  expect(cleared.objectives).toEqual([]);
 });
