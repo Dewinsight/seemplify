@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Send, X, Sparkles, RefreshCw } from 'lucide-react';
+import { Send, X, Lightbulb } from './SeemplifyIcons';
 import Button from './ui/Button';
 import emailsAPI from '../api/emails';
 import aiAPI from '../api/ai';
@@ -105,7 +105,7 @@ const QuickReply = ({ email, onCancel, onSuccess }) => {
             loading={isGenerating}
             disabled={isGenerating || isSending}
           >
-            <Sparkles className="h-3 w-3 mr-1.5" />
+            <Lightbulb className="h-3 w-3 mr-1.5" />
             {isGenerating ? 'Generating...' : 'AI Suggest'}
           </Button>
         </div>

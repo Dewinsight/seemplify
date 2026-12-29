@@ -14,27 +14,19 @@ import { motion } from 'framer-motion'
 
 // Icons
 const BookIcon = () => (
-    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25" />
-    </svg>
+    <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M11.63 5.1Q7.83 2.44 2.99 4.38A1.1 1.1 0 0 0 2.3 5.4L2.3 19A1.1 1.1 0 0 0 2.38 19.41A1.1 1.1 0 0 0 2.97 20.01A1.1 1.1 0 0 0 3.81 20.02Q7.55 18.53 10.37 20.5A1.1 1.1 0 0 0 11 20.7A1.1 1.1 0 0 0 12 20.06A1.1 1.1 0 0 0 13 20.7A1.1 1.1 0 0 0 13.63 20.5Q16.45 18.53 20.19 20.02A1.1 1.1 0 0 0 21.62 19.41A1.1 1.1 0 0 0 21.7 19L21.7 5.4A1.1 1.1 0 0 0 21.01 4.38Q16.17 2.44 12.37 5.1A1.1 1.1 0 0 0 12 5.54A1.1 1.1 0 0 0 11.63 5.1Z" /></svg>
 )
 
 const PlayIcon = () => (
-    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z" />
-    </svg>
+    <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M5.6 5.4A2 2 0 0 1 5.89 4.36A2 2 0 0 1 8.64 3.69L19.44 10.29A2 2 0 0 1 20.11 10.96A2 2 0 0 1 19.44 13.71L8.64 20.31A2 2 0 0 1 7.6 20.6A2 2 0 0 1 5.6 18.6L5.6 5.4Z" /></svg>
 )
 
 const QuizIcon = () => (
-    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9 5.25h.008v.008H12v-.008z" />
-    </svg>
+    <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM12 5.75Q8.15 5.75 8.15 9.4A1.05 1.05 0 0 0 9.2 10.45A1.05 1.05 0 0 0 10.25 9.4Q10.25 7.85 12 7.85Q13.75 7.85 13.75 9.3Q13.75 9.83 12.75 10.56Q10.95 11.88 10.95 13.4A1.05 1.05 0 0 0 11.26 14.14A1.05 1.05 0 0 0 12 14.45A1.05 1.05 0 0 0 13.05 13.4Q13.05 12.94 13.99 12.25Q15.85 10.9 15.85 9.3Q15.85 5.75 12 5.75ZM13.05 17L13.05 16.9A1.05 1.05 0 0 0 12 15.85A1.05 1.05 0 0 0 10.95 16.9L10.95 17A1.05 1.05 0 0 0 12 18.05A1.05 1.05 0 0 0 13.05 17Z" /></svg>
 )
 
 const AwardIcon = () => (
-    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 18.75h-9m9 0a3 3 0 013 3h-15a3 3 0 013-3m9 0v-3.375c0-.621-.503-1.125-1.125-1.125h-8.719c-.621 0-1.125.504-1.125 1.125v3.375m15 0h.008v.008H16.5v-.008zm-9.04-14.25C6.004 4.545 4.5 6.32 4.5 8.75c0 1.34.6 2.535 1.548 3.328A3.75 3.75 0 008.25 10.5h7.5a3.75 3.75 0 002.202 1.578c.948-.793 1.548-1.989 1.548-3.328 0-2.43-1.504-4.205-2.96-4.25" />
-    </svg>
+    <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M16.4 2.9L7.6 2.9A1.1 1.1 0 0 0 6.5 4L6.5 5.1A.95 .95 0 0 0 5.6 4.45L3.6 4.45A.95 .95 0 0 0 2.65 5.34Q2.29 11.18 6.84 11.94A.95 .95 0 0 0 6.93 11.95Q7.86 14.42 10.8 14.82L10.8 18A1.2 1.2 0 0 0 11.52 19.1L8 19.1A1.3 1.3 0 0 0 6.7 20.4A1.3 1.3 0 0 0 8 21.7L16 21.7A1.3 1.3 0 0 0 17.3 20.4A1.3 1.3 0 0 0 16 19.1L12.48 19.1A1.2 1.2 0 0 0 13.2 18L13.2 14.82Q16.14 14.42 17.07 11.95A.95 .95 0 0 0 17.16 11.94Q21.71 11.18 21.35 5.34A.95 .95 0 0 0 20.4 4.45L18.4 4.45A.95 .95 0 0 0 17.5 5.1L17.5 4A1.1 1.1 0 0 0 16.4 2.9ZM5.6 6.35A.95 .95 0 0 0 6.5 5.7L6.5 9.2Q6.5 9.56 6.52 9.9Q4.6 9.2 4.53 6.35L5.6 6.35ZM19.47 6.35Q19.4 9.2 17.48 9.9Q17.5 9.56 17.5 9.2L17.5 5.7A.95 .95 0 0 0 18.4 6.35L19.47 6.35Z" /></svg>
 )
 
 const LearningNode = ({ data }: { data: { label: string; subtext: string; color: string; icon: React.ReactNode } }) => {
@@ -43,7 +35,7 @@ const LearningNode = ({ data }: { data: { label: string; subtext: string; color:
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.5, ease: "backOut" }}
-            className={`px-5 py-3.5 rounded-xl border ${data.color} bg-white dark:bg-zinc-900/90 backdrop-blur min-w-[140px] shadow-sm dark:shadow-none`}
+            className={`px-5 py-3.5 rounded-xl border ${data.color} bg-white dark:bg-zinc-900 min-w-[140px] shadow-sm dark:shadow-none`}
         >
             <div className="flex items-center gap-3">
                 <div className="text-zinc-500 dark:text-zinc-400 p-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-lg">{data.icon}</div>

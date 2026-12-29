@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
 
 @theme {
   --color-primary-50: #eff6ff;
@@ -13,7 +12,19 @@
   --color-primary-800: #1e40af;
   --color-primary-900: #1e3a8a;
   
-  --font-family-sans: 'Inter', system-ui, sans-serif;
+  --font-family-sans: var(--suite-font);
+  --font-sans: var(--suite-font);
+  --font-weight-extrabold: 700;
+  --font-weight-black: 700;
+  --radius-md: var(--suite-radius);
+  --radius-lg: var(--suite-radius);
+  --radius-2xl: var(--suite-radius-lg);
+  --radius-3xl: var(--suite-radius-lg);
+  --shadow-sm: var(--suite-shadow);
+  --shadow-md: var(--suite-shadow);
+  --shadow-lg: var(--suite-shadow);
+  --shadow-xl: var(--suite-shadow-overlay);
+  --shadow-2xl: var(--suite-shadow-overlay);
 }
 
 @layer base {

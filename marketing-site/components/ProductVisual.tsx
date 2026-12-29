@@ -21,7 +21,7 @@ import {
   ShieldCheck,
   UsersRound,
   WalletCards,
-} from 'lucide-react'
+} from '@/components/SeemplifyIcons'
 import type { ReactNode } from 'react'
 import type { ProductPageData, ProductVisualKind } from '@/app/products/product-data'
 import styles from './ProductVisual.module.css'

@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Mail, Lock, ArrowRight, Sparkles } from 'lucide-react';
+import { Mail, Lock, ArrowRight, Lightbulb } from '../components/SeemplifyIcons';
 import { useAuth } from '../contexts/AuthContext';
 import { validateEmail } from '../utils/auth';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
 import Alert from '../components/ui/Alert';
+import { ProductMark } from '../components/ProductMark';
+import { BusyMark } from '../components/BusyMark';
 
 const Login = () => {
   const navigate = useNavigate();
@@ -88,8 +90,8 @@ const Login = () => {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600"></div>
+      <div className="min-h-screen flex items-center justify-center bg-blue-50">
+        <BusyMark className="h-12 w-12 text-primary" />
       </div>
     );
   }
@@ -97,12 +99,10 @@ const Login = () => {
   return (
     <div className="min-h-screen flex">
       {/* Left Panel - Branding */}
-      <div className="hidden lg:flex lg:w-1/2 bg-gradient-to-br from-primary-600 to-primary-800 p-12 items-center justify-center">
+      <div className="hidden lg:flex lg:w-1/2 bg-primary-600 p-12 items-center justify-center">
         <div className="max-w-md text-white">
           <div className="flex items-center mb-8">
-            <div className="bg-white bg-opacity-20 rounded-xl p-3 mr-4">
-              <Sparkles className="h-8 w-8" />
-            </div>
+            <ProductMark size={48} tone="inherit" className="mr-4" />
             <h1 className="text-3xl font-bold">Auto Mailer</h1>
           </div>
           <h2 className="text-2xl font-semibold mb-6">
@@ -127,7 +127,7 @@ const Login = () => {
             </div>
             <div className="flex items-center">
               <div className="bg-white bg-opacity-20 rounded-lg p-2 mr-3">
-                <Sparkles className="h-5 w-5" />
+                <Lightbulb className="h-5 w-5" />
               </div>
               <span>AI-powered personalization</span>
             </div>
@@ -141,9 +141,7 @@ const Login = () => {
           {/* Mobile Logo */}
           <div className="lg:hidden text-center mb-8">
             <div className="inline-flex items-center">
-              <div className="bg-primary-100 rounded-xl p-3 mr-3">
-                <Sparkles className="h-8 w-8 text-primary-600" />
-              </div>
+              <ProductMark size={44} className="mr-3" />
               <h1 className="text-2xl font-bold text-gray-900">Auto Mailer</h1>
             </div>
           </div>

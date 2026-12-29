@@ -1,6 +1,6 @@
 'use client'
 
-import type { LucideIcon } from 'lucide-react'
+import type { SeemplifyIcon } from '@/components/SeemplifyIcons'
 import {
   BarChart3,
   CalendarDays,
@@ -14,12 +14,12 @@ import {
   Target,
   UserRoundCheck,
   WalletCards,
-} from 'lucide-react'
+} from '@/components/SeemplifyIcons'
 import Marquee from '../motion/Marquee'
 import styles from '../LandingEffects.module.css'
 
 // Every chip is a capability the page already describes for one of the eight workspaces.
-const ROW_A: Array<[string, LucideIcon]> = [
+const ROW_A: Array<[string, SeemplifyIcon]> = [
   ['CV understanding & matching', ScanSearch],
   ['Guided AI interviews', Mic2],
   ['Structured onboarding journeys', UserRoundCheck],
@@ -28,7 +28,7 @@ const ROW_A: Array<[string, LucideIcon]> = [
   ['Geofenced attendance', MapPin],
 ]
 
-const ROW_B: Array<[string, LucideIcon]> = [
+const ROW_B: Array<[string, SeemplifyIcon]> = [
   ['Pay runs with approval gates', WalletCards],
   ['Courses & development tracking', GraduationCap],
   ['Single sign-on', KeyRound],
@@ -37,7 +37,7 @@ const ROW_B: Array<[string, LucideIcon]> = [
   ['Employee listening & journeys', BarChart3],
 ]
 
-function Chip({ label, Icon }: { label: string; Icon: LucideIcon }) {
+function Chip({ label, Icon }: { label: string; Icon: SeemplifyIcon }) {
   return (
     <span className={styles.bandChip}>
       <Icon aria-hidden="true" size={15} />

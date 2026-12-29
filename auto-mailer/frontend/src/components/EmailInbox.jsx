@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Mail, RefreshCw, Inbox as InboxIcon, Send } from 'lucide-react';
+import { Mail, RefreshCw, Inbox as InboxIcon, Send } from './SeemplifyIcons';
 import EmailListItem from './EmailListItem';
 import EmailDetail from './EmailDetail';
 import emailsAPI from '../api/emails';
@@ -7,6 +7,7 @@ import aiAPI from '../api/ai';
 import useSocket from '../hooks/useSocket';
 import { useAuth } from '../contexts/AuthContext';
 import AutoResponderControls from './AutoResponderControls';
+import { BusyMark } from './BusyMark';
 
 const EmailInbox = ({ activeFolder = 'inbox', triggerAutoResponder = false, onAutoResponderComplete }) => {
   const { user } = useAuth();
@@ -244,7 +245,7 @@ const EmailInbox = ({ activeFolder = 'inbox', triggerAutoResponder = false, onAu
     return (
       <div className="flex-1 flex items-center justify-center bg-gray-50">
         <div className="text-center">
-          <RefreshCw className="h-8 w-8 text-primary-600 animate-spin mx-auto mb-2" />
+          <BusyMark className="h-8 w-8 text-primary-600 mx-auto mb-2" />
           <p className="text-gray-600">Loading emails...</p>
         </div>
       </div>

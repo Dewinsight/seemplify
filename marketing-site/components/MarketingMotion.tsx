@@ -9,7 +9,7 @@ import {
   Clock3,
   UserRoundCheck,
   WalletCards,
-} from 'lucide-react'
+} from '@/components/SeemplifyIcons'
 import { AnimatePresence, motion, useReducedMotion, useScroll, useSpring } from 'framer-motion'
 import { useRef, useState } from 'react'
 import styles from './MarketingMotion.module.css'

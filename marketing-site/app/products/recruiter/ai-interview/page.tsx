@@ -9,9 +9,9 @@ import {
   MessageSquareText,
   Mic2,
   ShieldCheck,
-  Sparkles,
+  Lightbulb,
   UserRoundCheck,
-} from 'lucide-react'
+} from '@/components/SeemplifyIcons'
 import { absoluteUrl, idpUrl, siteConfig } from '@/app/site-config'
 import { BookDemoButton } from '@/components/BookDemoModal'
 import JsonLd from '@/components/JsonLd'
@@ -49,7 +49,7 @@ export const metadata: Metadata = {
 
 const journey = [
   {
-    icon: Sparkles,
+    icon: Lightbulb,
     title: 'Prepare from the role',
     description: 'Build or generate role-specific questions, scoring criteria and follow-up prompts, then set the interview timing and voice options.',
   },

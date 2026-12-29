@@ -1,6 +1,6 @@
 import React from 'react';
 import moment from 'moment';
-import { Mail, MailOpen, Paperclip, Users } from 'lucide-react';
+import { Mail, MailOpen, Paperclip, Users } from './SeemplifyIcons';
 
 const EmailListItem = ({ email, isSelected, onClick, isSentFolder = false, processingState = null }) => {
   const getInitials = (name) => {

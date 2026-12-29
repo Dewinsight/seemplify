@@ -1,4 +1,4 @@
-import type { LucideIcon } from 'lucide-react'
+import type { SeemplifyIcon } from '@/components/SeemplifyIcons'
 import {
   ArrowRight,
   BarChart3,
@@ -14,11 +14,11 @@ import {
   Mic2,
   ScanSearch,
   ShieldCheck,
-  Sparkles,
+  Lightbulb,
   Target,
   UsersRound,
   WalletCards,
-} from 'lucide-react'
+} from '@/components/SeemplifyIcons'
 import Image from 'next/image'
 import Link from 'next/link'
 import { absoluteUrl, getSiteConfig, idpUrl, siteConfig } from '@/app/site-config'
@@ -48,7 +48,7 @@ import HeroOrbit from '@/components/three/HeroOrbit'
 type SuiteApp = {
   name: string
   description: string
-  icon: LucideIcon
+  icon: SeemplifyIcon
   slug: string
   status?: 'Beta' | 'New'
 }
@@ -108,7 +108,7 @@ const suiteApps: SuiteApp[] = [
 ]
 
 const aiCapabilities: Array<{
-  icon: LucideIcon
+  icon: SeemplifyIcon
   title: string
   description: string
   href?: string
@@ -119,7 +119,7 @@ const aiCapabilities: Array<{
     description: 'Turn uploaded CVs into structured candidate profiles, then compare people against the role with explainable evidence.',
   },
   {
-    icon: Sparkles,
+    icon: Lightbulb,
     title: 'Job and interview content',
     description: 'Draft job descriptions, requirements and interview questions inside the workflow where they will be used.',
   },

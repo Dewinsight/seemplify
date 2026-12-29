@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import moment from 'moment';
-import { ArrowLeft, Reply, ReplyAll, Forward, Mail, User, Users, Paperclip, ChevronDown, ChevronUp } from 'lucide-react';
+import { ArrowLeft, Reply, ReplyAll, Forward, Mail, User, Users, Paperclip, ChevronDown, ChevronUp } from './SeemplifyIcons';
 import Button from './ui/Button';
 import QuickReply from './QuickReply';
 import emailsAPI from '../api/emails';

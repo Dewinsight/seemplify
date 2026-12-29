@@ -15,28 +15,19 @@ import { motion } from 'framer-motion'
 
 // Icon components
 const PencilIcon = () => (
-  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M4.23 14.93L3.23 19.33A1.2 1.2 0 0 0 3.23 19.87A1.2 1.2 0 0 0 3.76 20.62A1.2 1.2 0 0 0 4.67 20.77L9.07 19.77A1.2 1.2 0 0 0 9.65 19.45L19.65 9.45Q20.6 8.5 20.6 7.4Q20.6 6.3 19.65 5.35L18.65 4.35Q16.6 2.3 14.55 4.35L4.55 14.35A1.2 1.2 0 0 0 4.23 14.93ZM17.2 10L14 6.8A.85 .85 0 0 0 12.8 6.8A.85 .85 0 0 0 12.8 8L16 11.2A.85 .85 0 0 0 17.2 11.2A.85 .85 0 0 0 17.2 10Z" /></svg>
 )
 
 const EyeIcon = () => (
-  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
-    <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M12 5Q5.34 5 1.7 11.61A.8 .8 0 0 0 1.7 12.39Q5.34 19 12 19Q18.66 19 22.3 12.39A.8 .8 0 0 0 22.3 11.61Q18.66 5 12 5ZM8.3 12Q8.3 13.53 9.38 14.62Q10.47 15.7 12 15.7Q13.53 15.7 14.62 14.62Q15.7 13.53 15.7 12Q15.7 10.47 14.62 9.38Q13.53 8.3 12 8.3Q10.47 8.3 9.38 9.38Q8.3 10.47 8.3 12ZM10.8 13.2Q10.3 12.7 10.3 12Q10.3 11.3 10.8 10.8Q11.3 10.3 12 10.3Q12.7 10.3 13.2 10.8Q13.7 11.3 13.7 12Q13.7 12.7 13.2 13.2Q12.7 13.7 12 13.7Q11.3 13.7 10.8 13.2Z" /></svg>
 )
 
 const CheckIcon = () => (
-  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z" /></svg>
 )
 
 const CalendarIcon = () => (
-  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M6.8 4.05C4.01 4.32 2.8 5.85 2.8 9L2.8 16.6C2.8 20.1 4.3 21.6 7.8 21.6L16.2 21.6C19.7 21.6 21.2 20.1 21.2 16.6L21.2 9C21.2 5.85 19.99 4.32 17.2 4.05L17.2 2.9A1.2 1.2 0 0 0 16 1.7A1.2 1.2 0 0 0 14.8 2.9L14.8 4L9.2 4L9.2 2.9A1.2 1.2 0 0 0 8 1.7A1.2 1.2 0 0 0 6.8 2.9L6.8 4.05ZM6.6 8.7L17.4 8.7A.9 .9 0 0 1 18.3 9.6A.9 .9 0 0 1 17.4 10.5L6.6 10.5A.9 .9 0 0 1 5.7 9.6A.9 .9 0 0 1 6.6 8.7Z" /></svg>
 )
 
 const LeaveNode = ({ data }: { data: { label: string; sublabel: string; color: string; icon: React.ReactNode; active?: boolean } }) => {
@@ -45,7 +36,7 @@ const LeaveNode = ({ data }: { data: { label: string; sublabel: string; color: s
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-      className={`px-5 py-3.5 rounded-xl border ${data.color} ${data.active ? 'ring-1 ring-violet-500/50 ring-offset-1 ring-offset-white dark:ring-offset-zinc-950' : ''} bg-white dark:bg-zinc-900/90 backdrop-blur transition-all duration-300 shadow-sm dark:shadow-none`}
+      className={`px-5 py-3.5 rounded-xl border ${data.color} ${data.active ? 'ring-1 ring-violet-500/50 ring-offset-1 ring-offset-white dark:ring-offset-zinc-950' : ''} bg-white dark:bg-zinc-900 transition-all duration-300 shadow-sm dark:shadow-none`}
     >
       <div className="flex items-center gap-3">
         <div className={`${data.active ? 'text-violet-500 dark:text-violet-400' : 'text-zinc-500 dark:text-zinc-400'} transition-colors duration-300`}>{data.icon}</div>

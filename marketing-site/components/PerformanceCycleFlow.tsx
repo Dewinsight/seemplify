@@ -5,40 +5,29 @@ import { motion } from 'framer-motion'
 
 // Icon components
 const TargetIcon = () => (
-  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-    <circle cx="12" cy="12" r="10" strokeLinecap="round" strokeLinejoin="round" />
-    <circle cx="12" cy="12" r="6" strokeLinecap="round" strokeLinejoin="round" />
-    <circle cx="12" cy="12" r="2" fill="currentColor" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM13.05 10.95L13.05 7.6A1.05 1.05 0 0 0 12 6.55A1.05 1.05 0 0 0 10.95 7.6L10.95 10.95L7.6 10.95A1.05 1.05 0 0 0 6.55 12A1.05 1.05 0 0 0 7.6 13.05L10.95 13.05L10.95 16.4A1.05 1.05 0 0 0 12 17.45A1.05 1.05 0 0 0 13.05 16.4L13.05 13.05L16.4 13.05A1.05 1.05 0 0 0 17.45 12A1.05 1.05 0 0 0 16.4 10.95L13.05 10.95Z" /></svg>
 )
 
 const ChartIcon = () => (
-  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M14.3 5.3C14.3 3.69 13.61 3 12 3C10.39 3 9.7 3.69 9.7 5.3L9.7 18.7C9.7 20.31 10.39 21 12 21C13.61 21 14.3 20.31 14.3 18.7L14.3 5.3ZM18.7 8C20.31 8 21 8.69 21 10.3L21 18.7C21 20.31 20.31 21 18.7 21C17.09 21 16.4 20.31 16.4 18.7L16.4 10.3C16.4 8.69 17.09 8 18.7 8ZM7.6 14.3C7.6 12.69 6.91 12 5.3 12C3.69 12 3 12.69 3 14.3L3 18.7C3 20.31 3.69 21 5.3 21C6.91 21 7.6 20.31 7.6 18.7L7.6 14.3Z" /></svg>
 )
 
 const ChatBubbleIcon = () => (
-  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.129.166 2.27.293 3.423.379.35.026.67.21.865.501L12 21l2.755-4.133a1.14 1.14 0 01.865-.501 48.172 48.172 0 003.423-.379c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0012 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018z" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M12 2.7Q2.7 2.7 2.7 9.6L2.7 11.4Q2.7 14.93 5.34 16.91L5.5 19.87A1.3 1.3 0 0 0 5.75 20.57A1.3 1.3 0 0 0 6.61 21.09A1.3 1.3 0 0 0 7.57 20.85L11.03 18.3L12 18.3Q21.3 18.3 21.3 11.4L21.3 9.6Q21.3 6.24 18.61 4.38Q16.18 2.7 12 2.7ZM8 7.65A.95 .95 0 0 0 7.05 8.6A.95 .95 0 0 0 8 9.55L16 9.55A.95 .95 0 0 0 16.95 8.6A.95 .95 0 0 0 16 7.65L8 7.65ZM12.8 11.45L8 11.45A.95 .95 0 0 0 7.05 12.4A.95 .95 0 0 0 8 13.35L12.8 13.35A.95 .95 0 0 0 13.75 12.4A.95 .95 0 0 0 12.8 11.45Z" /></svg>
 )
 
 const ArrowTrendingIcon = () => (
-  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-    <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 18L9 11.25l4.306 4.307a11.95 11.95 0 015.814-5.519l2.74-1.22m0 0l-5.94-2.28m5.94 2.28l-2.28 5.941" />
-  </svg>
+  <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M21 5.4L14.6 5.4A1.2 1.2 0 0 0 13.4 6.6A1.2 1.2 0 0 0 14.6 7.8L18.3 7.8L13 13.1L9.85 9.95A1.22 1.22 0 0 0 8.14 9.97L2.14 16.17A1.2 1.2 0 0 0 1.8 17.02A1.2 1.2 0 0 0 2.17 17.86A1.2 1.2 0 0 0 3.86 17.83L9.01 12.51L12.15 15.65A1.2 1.2 0 0 0 13 16A1.2 1.2 0 0 0 13.85 15.65L19.8 9.7L19.8 13A1.2 1.2 0 0 0 21 14.2A1.2 1.2 0 0 0 22.2 13L22.2 6.6A1.2 1.2 0 0 0 21 5.4Z" /></svg>
 )
 
 export default function PerformanceCycleFlow() {
   const [activeIndex, setActiveIndex] = useState(0)
 
   const stages = [
-    { label: 'Set Goals', icon: <TargetIcon />, color: 'from-indigo-500 to-indigo-400' },
-    { label: 'Track Progress', icon: <ChartIcon />, color: 'from-violet-500 to-violet-400' },
-    { label: 'Get Feedback', icon: <ChatBubbleIcon />, color: 'from-purple-500 to-purple-400' },
-    { label: 'Review & Grow', icon: <ArrowTrendingIcon />, color: 'from-fuchsia-500 to-fuchsia-400' },
+    { label: 'Set Goals', icon: <TargetIcon />, color: 'bg-indigo-500' },
+    { label: 'Track Progress', icon: <ChartIcon />, color: 'bg-violet-500' },
+    { label: 'Get Feedback', icon: <ChatBubbleIcon />, color: 'bg-purple-500' },
+    { label: 'Review & Grow', icon: <ArrowTrendingIcon />, color: 'bg-fuchsia-500' },
   ]
 
   useEffect(() => {
@@ -51,7 +40,7 @@ export default function PerformanceCycleFlow() {
   return (
     <div className="relative w-full max-w-sm mx-auto py-8">
       {/* Center circle */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-20 h-20 rounded-full bg-gradient-to-br from-violet-600 to-purple-600 flex items-center justify-center z-10">
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-20 h-20 rounded-full bg-violet-600 flex items-center justify-center z-10">
         <span className="text-lg font-semibold text-white">360°</span>
       </div>
 
@@ -108,8 +97,8 @@ export default function PerformanceCycleFlow() {
             transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
           >
             <div className={`
-              px-4 py-3 rounded-xl border backdrop-blur shadow-sm dark:shadow-none
-              ${isActive ? `border-zinc-400 dark:border-zinc-600 bg-gradient-to-br ${stage.color} shadow-lg` : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/90'}
+              px-4 py-3 rounded-xl border shadow-sm dark:shadow-none
+              ${isActive ? `border-zinc-400 dark:border-zinc-600 ${stage.color} shadow-lg` : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/90'}
               transition-all duration-300
             `}>
               <div className="flex items-center gap-2.5">

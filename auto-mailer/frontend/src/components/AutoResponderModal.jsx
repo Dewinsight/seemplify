@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { X, Bot, CheckCircle, AlertCircle, XCircle, Loader, Play } from 'lucide-react';
+import { X, Bot, CheckCircle, AlertCircle, XCircle, Play } from './SeemplifyIcons';
 import Button from './ui/Button';
 import Alert from './ui/Alert';
 import aiAPI from '../api/ai';
+import { BusyMark } from './BusyMark';
 
 const AutoResponderModal = ({ isOpen, onClose, onComplete }) => {
   const [isRunning, setIsRunning] = useState(false);
@@ -61,7 +62,7 @@ const AutoResponderModal = ({ isOpen, onClose, onComplete }) => {
       case 'error':
         return <XCircle className="h-5 w-5 text-red-600" />;
       default:
-        return <Loader className="h-5 w-5 text-blue-600 animate-spin" />;
+        return <BusyMark className="h-5 w-5 text-blue-600" />;
     }
   };
 
@@ -92,7 +93,7 @@ const AutoResponderModal = ({ isOpen, onClose, onComplete }) => {
       <div className="absolute inset-y-0 right-0 max-w-md w-full bg-white shadow-xl transform transition-transform">
         <div className="h-full flex flex-col">
           {/* Header */}
-          <div className="px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-purple-600 to-blue-600">
+          <div className="px-6 py-4 border-b border-gray-200 bg-purple-600">
             <div className="flex items-center justify-between">
               <div className="flex items-center">
                 <Bot className="h-6 w-6 text-white mr-3" />
@@ -148,7 +149,7 @@ const AutoResponderModal = ({ isOpen, onClose, onComplete }) => {
                     </span>
                   </div>
                   <div className="flex items-center space-x-2">
-                    <Loader className="h-4 w-4 text-blue-600" />
+                    <BusyMark className="h-4 w-4 text-blue-600" />
                     <span className="text-sm text-gray-700">
                       <span className="font-semibold">{results.processed}</span> Processed
                     </span>
@@ -194,7 +195,7 @@ const AutoResponderModal = ({ isOpen, onClose, onComplete }) => {
                         {index < currentIndex ? (
                           getStatusIcon(email.status)
                         ) : index === currentIndex ? (
-                          <Loader className="h-5 w-5 text-primary-600 animate-spin" />
+                          <BusyMark className="h-5 w-5 text-primary-600" />
                         ) : (
                           <div className="h-5 w-5 rounded-full border-2 border-gray-300" />
                         )}

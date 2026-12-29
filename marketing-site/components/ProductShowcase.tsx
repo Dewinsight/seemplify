@@ -3,7 +3,7 @@
 import ThemedImage from '@/components/ThemedImage'
 import { useRef, type CSSProperties, type MouseEvent } from 'react'
 import { motion, useMotionValue, useReducedMotion, useSpring, useTransform } from 'framer-motion'
-import { CheckCircle2, Sparkles, Waypoints } from 'lucide-react'
+import { CheckCircle2, Lightbulb, Waypoints } from '@/components/SeemplifyIcons'
 import type { ProductPageData, ProductVisualKind } from '@/app/products/product-data'
 import styles from './ProductShowcase.module.css'
 
@@ -83,7 +83,7 @@ const captures: Record<ProductVisualKind, ProductCapture> = {
   },
 }
 
-const CALLOUT_ICONS = [Sparkles, CheckCircle2, Waypoints]
+const CALLOUT_ICONS = [Lightbulb, CheckCircle2, Waypoints]
 const CALLOUT_SLOTS = [styles.calloutTopRight, styles.calloutLeft, styles.calloutBottomRight]
 
 const springValues = { damping: 26, stiffness: 120, mass: 1.2 }

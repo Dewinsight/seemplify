@@ -1,0 +1,20 @@
+/* Copied from design-system/react by design-system/sync.mjs. Edit it there. */
+.mark { display: inline-block; flex-shrink: 0; vertical-align: middle; overflow: visible; }
+.turn, .turnBack, .eyes { transform-origin: 24px 24px; }
+.turn { animation: busy-turn 2.6s linear infinite; }
+.turnBack { animation: busy-turn 3.8s linear infinite reverse; }
+.eyes { animation: busy-look 3.6s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+
+@keyframes busy-turn { to { transform: rotate(360deg); } }
+@keyframes busy-look {
+  0%, 18% { transform: translateX(0); }
+  26%, 46% { transform: translateX(4px); }
+  54%, 74% { transform: translateX(-4px); }
+  82%, 88% { transform: translateX(0) scaleY(1); }
+  91% { transform: translateX(0) scaleY(0.1); }
+  94%, 100% { transform: translateX(0) scaleY(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turn, .turnBack, .eyes { animation: none; }
+}

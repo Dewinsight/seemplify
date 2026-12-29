@@ -11,7 +11,7 @@ import {
   UsersRound,
   WalletCards,
   Waypoints,
-} from 'lucide-react'
+} from '@/components/SeemplifyIcons'
 import Link from 'next/link'
 import type { ProductPageData, ProductVisualKind } from '@/app/products/product-data'
 import { productPages } from '@/app/products/product-data'

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Bot, Play, AlertCircle, CheckCircle, XCircle, Loader } from 'lucide-react';
+import { Bot, Play, AlertCircle, CheckCircle, XCircle } from './SeemplifyIcons';
 import Button from './ui/Button';
 import Alert from './ui/Alert';
 import aiAPI from '../api/ai';
+import { BusyMark } from './BusyMark';
 
 const AutoResponderPanel = ({ onComplete }) => {
   const [isRunning, setIsRunning] = useState(false);
@@ -36,7 +37,7 @@ const AutoResponderPanel = ({ onComplete }) => {
   };
 
   return (
-    <div className="bg-gradient-to-br from-purple-50 to-blue-50 rounded-xl p-6 border border-purple-200">
+    <div className="bg-purple-50 rounded-xl p-6 border border-purple-200">
       <div className="flex items-start space-x-4">
         <div className="flex-shrink-0">
           <div className="w-12 h-12 bg-purple-600 rounded-xl flex items-center justify-center">
@@ -86,7 +87,7 @@ const AutoResponderPanel = ({ onComplete }) => {
                   </span>
                 </div>
                 <div className="flex items-center space-x-2">
-                  <Loader className="h-4 w-4 text-blue-600" />
+                  <BusyMark className="h-4 w-4 text-blue-600" />
                   <span className="text-sm text-gray-700">
                     <span className="font-semibold">{results.processed}</span> Processed
                   </span>

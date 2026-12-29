@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bot, Square, CheckCircle, Mail } from 'lucide-react';
+import { Bot, Square, CheckCircle, Mail } from './SeemplifyIcons';
 import Button from './ui/Button';
 
 const AutoResponderControls = ({ 

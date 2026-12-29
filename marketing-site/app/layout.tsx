@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { headers } from 'next/headers'
 import './globals.css'
 import './fluid-scale.css'
+import "../design-system/suite.css";
 import { Providers } from './providers'
 import { akwaIbomConfig, getSiteConfig } from './site-config'
 import { themeInitScript } from '@/lib/theme-sync'

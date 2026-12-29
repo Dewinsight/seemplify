@@ -14,27 +14,19 @@ import { motion } from 'framer-motion'
 
 // Icons
 const UserIcon = () => (
-    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
-    </svg>
+    <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M8.97 9.51A4.28 4.28 0 0 1 7.72 6.48A4.28 4.28 0 0 1 8.97 3.45A4.28 4.28 0 0 1 12 2.2A4.28 4.28 0 0 1 15.03 3.45A4.28 4.28 0 0 1 16.28 6.48A4.28 4.28 0 0 1 15.03 9.51A4.28 4.28 0 0 1 12 10.76A4.28 4.28 0 0 1 8.97 9.51ZM14.75 12.2C18.11 12.2 19.55 13.63 19.55 16.99C19.55 20.35 18.11 21.78 14.75 21.78L9.25 21.78C5.89 21.78 4.45 20.35 4.45 16.99C4.45 13.63 5.89 12.2 9.25 12.2L14.75 12.2Z" /></svg>
 )
 
 const BrainIcon = () => (
-    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 3v1.5M4.5 8.25H3m18 0h-1.5M4.5 12H3m18 0h-1.5m-15 3.75H3m18 0h-1.5M8.25 19.5V21M12 3v1.5m0 15V21m3.75-18v1.5m0 15V21m-9-1.5h10.5a2.25 2.25 0 002.25-2.25V6.75a2.25 2.25 0 00-2.25-2.25H6.75A2.25 2.25 0 004.5 6.75v10.5a2.25 2.25 0 002.25 2.25z" />
-    </svg>
+    <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M10 2.8L10 5L14 5L14 2.8A1 1 0 0 1 15 1.8A1 1 0 0 1 16 2.8L16 5A1 1 0 0 1 16 5.09C17.71 5.37 18.63 6.29 18.91 8A1 1 0 0 1 19 8L21.2 8A1 1 0 0 1 22.2 9A1 1 0 0 1 21.2 10L19 10L19 14L21.2 14A1 1 0 0 1 22.2 15A1 1 0 0 1 21.2 16L19 16A1 1 0 0 1 18.91 16C18.63 17.71 17.71 18.63 16 18.91A1 1 0 0 1 16 19L16 21.2A1 1 0 0 1 15 22.2A1 1 0 0 1 14 21.2L14 19L10 19L10 21.2A1 1 0 0 1 9 22.2A1 1 0 0 1 8 21.2L8 19A1 1 0 0 1 8 18.91C6.29 18.63 5.37 17.71 5.09 16A1 1 0 0 1 5 16L2.8 16A1 1 0 0 1 1.8 15A1 1 0 0 1 2.8 14L5 14L5 10L2.8 10A1 1 0 0 1 1.8 9A1 1 0 0 1 2.8 8L5 8A1 1 0 0 1 5.09 8C5.37 6.3 6.3 5.37 8 5.09A1 1 0 0 1 8 5L8 2.8A1 1 0 0 1 9 1.8A1 1 0 0 1 10 2.8ZM10.85 14L10.85 10A1.05 1.05 0 0 0 9.8 8.95A1.05 1.05 0 0 0 8.75 10L8.75 14A1.05 1.05 0 0 0 9.8 15.05A1.05 1.05 0 0 0 10.85 14ZM15.25 14L15.25 10A1.05 1.05 0 0 0 14.2 8.95A1.05 1.05 0 0 0 13.15 10L13.15 14A1.05 1.05 0 0 0 14.2 15.05A1.05 1.05 0 0 0 15.25 14Z" /></svg>
 )
 
 const DataIcon = () => (
-    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 6.375c0 2.278-3.694 4.125-8.25 4.125S3.75 8.653 3.75 6.375m16.5 0c0-2.278-3.694-4.125-8.25-4.125S3.75 4.097 3.75 6.375m16.5 0v11.25c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125V6.375m16.5 0v3.75m-16.5-3.75v3.75m16.5 0v3.75C20.25 16.153 16.556 18 12 18s-8.25-1.847-8.25-4.125v-3.75m16.5 0c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125" />
-    </svg>
+    <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M4 6C4 3.6 7.4 2.4 12 2.4C16.6 2.4 20 3.6 20 6L20 8.15A.85 .85 0 0 0 19.4 8.4Q17.05 10.75 12 10.75Q6.95 10.75 4.6 8.4A.85 .85 0 0 0 4 8.15L4 6ZM12 12.45Q17.17 12.45 20 10.14L20 13.95A.85 .85 0 0 0 19.4 14.2Q17.05 16.55 12 16.55Q6.95 16.55 4.6 14.2A.85 .85 0 0 0 4 13.95L4 10.14Q6.83 12.45 12 12.45ZM12 18.25Q17.17 18.25 20 15.94L20 18C20 20.4 16.6 21.6 12 21.6C7.4 21.6 4 20.4 4 18L4 15.94Q6.83 18.25 12 18.25Z" /></svg>
 )
 
 const SparklesIcon = () => (
-    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456zM16.894 20.567L16.5 21.75l-.394-1.183a2.25 2.25 0 00-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 001.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 001.423 1.423l1.183.394-1.183.394a2.25 2.25 0 00-1.423 1.423z" />
-    </svg>
+    <svg viewBox="0 0 24 24" fill="currentColor" className="suite-glyph w-5 h-5"><path fillRule="evenodd" d="M17.29 4.16Q15.22 2.1 12 2.1Q8.78 2.1 6.71 4.16Q4.7 6.18 4.7 9.2Q4.7 11.91 7.17 14.8Q7.96 15.72 8.1 16.84A.3 .3 0 0 0 8.4 17.1L15.6 17.1A.3 .3 0 0 0 15.9 16.84Q16.04 15.72 16.83 14.8Q19.3 11.91 19.3 9.2Q19.3 6.18 17.29 4.16ZM14.2 19.15A1.25 1.25 0 0 1 15.45 20.4A1.25 1.25 0 0 1 14.2 21.65L9.8 21.65A1.25 1.25 0 0 1 8.55 20.4A1.25 1.25 0 0 1 9.8 19.15L14.2 19.15Z" /></svg>
 )
 
 const ChatNode = ({ data }: { data: { label: string; subtext: string; color: string; icon: React.ReactNode } }) => {
@@ -43,7 +35,7 @@ const ChatNode = ({ data }: { data: { label: string; subtext: string; color: str
             initial={{ opacity: 0, scale: 0.5 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.4, ease: "backOut" }}
-            className={`px-5 py-3.5 rounded-xl border ${data.color} bg-white dark:bg-zinc-900/90 backdrop-blur min-w-[140px] shadow-sm dark:shadow-none`}
+            className={`px-5 py-3.5 rounded-xl border ${data.color} bg-white dark:bg-zinc-900 min-w-[140px] shadow-sm dark:shadow-none`}
         >
             <div className="flex items-center gap-3">
                 <div className="text-zinc-500 dark:text-zinc-400 p-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-lg">{data.icon}</div>

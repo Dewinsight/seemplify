@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { Mic2, ShieldCheck, Wallet } from "lucide-react";
+import { Mic2, ShieldCheck, Wallet } from "@/components/SeemplifyIcons";
 
 export default function HomePage() {
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top_left,rgba(37,99,235,0.13),transparent_34%),linear-gradient(135deg,#f8fafc_0%,#eef6ff_54%,#f6f7fb_100%)] px-4 py-10 text-slate-950">
+    <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-950">
       <section className="mx-auto flex min-h-[calc(100vh-5rem)] max-w-6xl items-center">
         <div className="grid w-full gap-8 lg:grid-cols-[1fr_420px] lg:items-center">
           <div>

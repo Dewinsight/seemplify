@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Mail, ArrowRight, Sparkles } from 'lucide-react';
+import { Mail, ArrowRight, Lightbulb } from './SeemplifyIcons';
 import Button from './ui/Button';
 import nylasAPI from '../api/nylas';
 
@@ -64,7 +64,7 @@ const ConnectEmail = ({ onConnected }) => {
             size="lg"
             className="group"
           >
-            <Sparkles className="h-5 w-5 mr-2" />
+            <Lightbulb className="h-5 w-5 mr-2" />
             <span>{isConnecting ? 'Connecting...' : 'Connect with Nylas'}</span>
             <ArrowRight className="h-4 w-4 ml-2 group-hover:translate-x-1 transition-transform" />
           </Button>

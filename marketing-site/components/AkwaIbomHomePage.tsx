@@ -5,7 +5,7 @@ import Image from 'next/image'
 import { motion, useReducedMotion } from 'framer-motion'
 import SeemplifyLogo from '@/components/SeemplifyLogo'
 import HeroBackground from '@/components/HeroBackground'
-import type { LucideIcon } from 'lucide-react'
+import type { SeemplifyIcon } from '@/components/SeemplifyIcons'
 import {
   Shield,
   Users,
@@ -22,8 +22,8 @@ import {
   Wallet,
   GraduationCap,
   ClipboardCheck,
-  Sparkles,
-} from 'lucide-react'
+  Lightbulb,
+} from '@/components/SeemplifyIcons'
 
 const IDP_URL = 'https://akwa.aiinnigeria.com'
 const APP_URL = 'https://ibom.aiinnigeria.com'
@@ -37,7 +37,7 @@ const fadeUp = (delay = 0) => ({
 type ServiceItem = {
   title: string
   description: string
-  icon: LucideIcon
+  icon: SeemplifyIcon
   accent: string
 }
 
@@ -60,21 +60,21 @@ const SERVICE_GROUPS: ServiceGroup[] = [
         description:
           'AI-assisted sourcing, structured stages, scorecards, and audit-ready decisions for every campaign.',
         icon: UserPlus,
-        accent: 'from-emerald-600 to-green-800',
+        accent: 'bg-emerald-600',
       },
       {
         title: 'Identity & SSO',
         description:
           'Central authentication, role-based access, and policy-aware sessions for staff and partners.',
         icon: KeyRound,
-        accent: 'from-green-700 to-emerald-700',
+        accent: 'bg-green-700',
       },
       {
         title: 'Onboarding',
         description:
           'Digitised tasks, compliance checkpoints, and equipment or access provisioning before day one.',
         icon: ClipboardCheck,
-        accent: 'from-amber-600 to-orange-600',
+        accent: 'bg-amber-600',
       },
     ],
   },
@@ -88,21 +88,21 @@ const SERVICE_GROUPS: ServiceGroup[] = [
         description:
           'Accurate clocks, shifts, and geofencing with alerts that support compliance and fairness.',
         icon: Clock,
-        accent: 'from-teal-600 to-emerald-700',
+        accent: 'bg-teal-600',
       },
       {
         title: 'Leave management',
         description:
           'Policies, balances, holidays, and approvals with a clear trail for administrators.',
         icon: CalendarDays,
-        accent: 'from-amber-500 to-yellow-600',
+        accent: 'bg-amber-500',
       },
       {
         title: 'Performance',
         description:
           'Goals, reviews, feedback, and cycles that align teams to public-service standards.',
         icon: BarChart3,
-        accent: 'from-green-800 to-slate-800',
+        accent: 'bg-green-800',
       },
     ],
   },
@@ -116,14 +116,14 @@ const SERVICE_GROUPS: ServiceGroup[] = [
         description:
           'Runs, reconciliations, and statutory routing with documentation suitable for oversight.',
         icon: Wallet,
-        accent: 'from-emerald-700 to-teal-800',
+        accent: 'bg-emerald-700',
       },
       {
         title: 'Learning (LMS)',
         description:
           'Courses, certifications, and pathways that keep skills current across agencies.',
         icon: GraduationCap,
-        accent: 'from-amber-700 to-amber-900',
+        accent: 'bg-amber-700',
       },
     ],
   },
@@ -144,12 +144,11 @@ export default function AkwaIbomHomePage() {
   const reduceMotion = useReducedMotion()
 
   return (
-    <div className="akwaibom-theme relative min-h-screen bg-gradient-to-br from-green-50 via-amber-50/30 to-white text-slate-900">
+    <div className="akwaibom-theme relative min-h-screen bg-green-50 text-slate-900">
       <HeroBackground />
-      <div className="bg-noise" aria-hidden />
 
       {/* ── HEADER ── */}
-      <header className="fixed top-0 z-50 w-full border-b border-green-200/50 bg-white/85 backdrop-blur-xl">
+      <header className="fixed top-0 z-50 w-full border-b border-green-200/50 bg-white">
         <nav className="container mx-auto flex items-center justify-between px-6 py-4">
           <Link href="/" className="flex items-center gap-3">
             <SeemplifyLogo size="sm" animated={false} />
@@ -181,7 +180,7 @@ export default function AkwaIbomHomePage() {
           <div className="flex items-center gap-3">
             <Link
               href={`${APP_URL}/login`}
-              className="rounded-full bg-gradient-to-r from-green-700 to-green-900 px-5 py-2 text-sm font-semibold text-white shadow-md shadow-green-900/15 transition-colors duration-200 hover:from-green-800 hover:to-green-950 cursor-pointer"
+              className="rounded-full bg-green-700 px-5 py-2 text-sm font-semibold text-white shadow-md transition-colors duration-200 hover:bg-green-800 cursor-pointer"
             >
               HR Sign-in
             </Link>
@@ -359,7 +358,7 @@ export default function AkwaIbomHomePage() {
               </span>
               <h2 className="mb-4 font-display text-3xl font-black text-slate-900 md:text-5xl">
                 Everything in{' '}
-                <span className="bg-gradient-to-r from-green-700 to-amber-600 bg-clip-text text-transparent">
+                <span className="text-green-700">
                   one portal
                 </span>
               </h2>
@@ -391,10 +390,10 @@ export default function AkwaIbomHomePage() {
                           whileInView={{ opacity: 1, y: 0 }}
                           viewport={{ once: true, margin: '-40px' }}
                           transition={{ delay: i * 0.05 + gi * 0.02 }}
-                          className="group cursor-pointer rounded-3xl border border-slate-200/90 bg-white/95 p-6 shadow-[0_1px_0_rgba(15,23,42,0.04)] ring-1 ring-black/[0.03] transition-all duration-200 hover:-translate-y-0.5 hover:border-green-300/90 hover:shadow-lg hover:shadow-green-900/5"
+                          className="group cursor-pointer rounded-3xl border border-slate-200/90 bg-white/95 p-6 shadow-[0_1px_0_rgba(15,23,42,0.04)] ring-1 ring-black/[0.03] transition-all duration-200 hover:-translate-y-0.5 hover:border-green-300/90 hover:shadow-lg "
                         >
                           <div
-                            className={`mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br ${svc.accent} text-white shadow-md`}
+                            className={`mb-4 flex h-12 w-12 items-center justify-center rounded-2xl ${svc.accent} text-white shadow-md`}
                           >
                             <Icon className="h-6 w-6" strokeWidth={2} aria-hidden />
                           </div>
@@ -412,7 +411,7 @@ export default function AkwaIbomHomePage() {
 
         {/* ── ABOUT / LIFECYCLE — second governor image ── */}
         <section id="about" className="relative overflow-hidden py-24">
-          <div className="absolute inset-0 bg-gradient-to-br from-green-950 via-green-900 to-green-950" />
+          <div className="absolute inset-0 bg-green-950" />
           <div
             className="pointer-events-none absolute inset-0 opacity-[0.07]"
             style={{
@@ -457,7 +456,7 @@ export default function AkwaIbomHomePage() {
                       desc: 'Exports and trails that support oversight without slowing delivery.',
                     },
                   ].map((item) => (
-                    <div key={item.step} className="flex gap-4 rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur-sm">
+                    <div key={item.step} className="flex gap-4 rounded-2xl border border-white/10 bg-white/5 p-4">
                       <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-amber-400 text-sm font-bold text-green-950">
                         {item.step}
                       </div>
@@ -491,7 +490,7 @@ export default function AkwaIbomHomePage() {
         </section>
 
         {/* ── VALUES ── */}
-        <section id="values" className="border-t border-green-100/80 bg-gradient-to-b from-white to-green-50/50 py-24">
+        <section id="values" className="border-t border-green-100/80 bg-white py-24">
           <div className="container mx-auto max-w-7xl px-6">
             <div className="mb-16 text-center">
               <h2 className="mb-4 font-display text-3xl font-black text-slate-900 md:text-5xl">Our commitment</h2>
@@ -507,21 +506,21 @@ export default function AkwaIbomHomePage() {
                   title: 'Transparency & accountability',
                   desc: 'Decisions, stages, and approvals leave a trace stakeholders can follow.',
                   ring: 'ring-green-200/80',
-                  iconBg: 'from-green-600 to-emerald-700',
+                  iconBg: 'bg-green-600',
                 },
                 {
                   icon: Award,
                   title: 'Merit-based selection',
                   desc: 'Assessment anchored on skills and rules — not favour or informal channels.',
                   ring: 'ring-amber-200/90',
-                  iconBg: 'from-amber-500 to-orange-600',
+                  iconBg: 'bg-amber-500',
                 },
                 {
                   icon: Users,
                   title: 'Equal opportunity',
                   desc: 'Inclusive access for qualified residents across agencies and backgrounds.',
                   ring: 'ring-slate-200/90',
-                  iconBg: 'from-slate-700 to-green-900',
+                  iconBg: 'bg-slate-700',
                 },
               ].map((v, i) => {
                 const Icon = v.icon
@@ -535,7 +534,7 @@ export default function AkwaIbomHomePage() {
                     className={`rounded-3xl border border-slate-200/90 bg-white p-8 shadow-sm ring-1 ${v.ring} transition-shadow duration-200 hover:shadow-md`}
                   >
                     <div
-                      className={`mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br ${v.iconBg} text-white shadow-lg`}
+                      className={`mb-6 flex h-14 w-14 items-center justify-center rounded-2xl ${v.iconBg} text-white shadow-lg`}
                     >
                       <Icon className="h-7 w-7" strokeWidth={2} aria-hidden />
                     </div>
@@ -549,7 +548,7 @@ export default function AkwaIbomHomePage() {
         </section>
 
         {/* ── CTA ── */}
-        <section className="border-t border-green-900/20 bg-gradient-to-r from-green-900 via-green-800 to-green-900 py-20">
+        <section className="border-t border-green-900/20 bg-green-900 py-20">
           <div className="container mx-auto max-w-7xl px-6">
             <div className="flex flex-col items-center justify-between gap-10 lg:flex-row">
               <div className="flex max-w-2xl flex-col items-start gap-6 sm:flex-row sm:items-center">
@@ -575,7 +574,7 @@ export default function AkwaIbomHomePage() {
         {/* ── CONTACT ── */}
         <section id="contact" className="py-20 pb-24">
           <div className="container mx-auto max-w-7xl px-6">
-            <div className="mx-auto max-w-4xl rounded-[2rem] border border-green-200/80 bg-white/95 p-10 shadow-xl shadow-green-900/5 ring-1 ring-black/[0.03] md:p-12">
+            <div className="mx-auto max-w-4xl rounded-[2rem] border border-green-200/80 bg-white/95 p-10 shadow-xl ring-1 ring-black/[0.03] md:p-12">
               <div className="mb-10 text-center">
                 <h2 className="mb-3 font-display text-3xl font-black text-slate-900 md:text-4xl">Contact & support</h2>
                 <p className="text-lg text-slate-600">

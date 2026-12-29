@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
-import { UserPlus } from "lucide-react";
+import { UserPlus } from "@/components/SeemplifyIcons";
 import { toast } from "sonner";
 import { ADMIN_TOKEN_KEY, apiRequest, TOKEN_KEY } from "@/services/apiConfig";
 
@@ -38,7 +38,7 @@ export default function RecruiterSignupPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[linear-gradient(135deg,#f8fafc_0%,#eef6ff_54%,#f6f7fb_100%)] px-4 py-10 text-slate-950">
+    <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-950">
       <section className="mx-auto flex min-h-[calc(100vh-5rem)] max-w-xl items-center">
         <form onSubmit={submit} className="w-full rounded-[2rem] border bg-white p-6 shadow-2xl sm:p-10">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-600 text-white">

@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Mail, Send, Settings, LogOut, Sparkles, Inbox, Bot, Megaphone } from 'lucide-react';
+import { Mail, Send, Settings, LogOut, Inbox, Bot, Megaphone } from '../components/SeemplifyIcons';
 import { useAuth } from '../contexts/AuthContext';
 import ConnectEmail from '../components/ConnectEmail';
 import EmailInbox from '../components/EmailInbox';
 import CampaignComposer from '../components/CampaignComposer';
 import nylasAPI from '../api/nylas';
 import { formatUserName, getUserInitials } from '../utils/auth';
+import { ProductMark } from '../components/ProductMark';
+import { BusyMark } from '../components/BusyMark';
 
 const Dashboard = () => {
   const { user, logout } = useAuth();
@@ -62,7 +64,7 @@ const Dashboard = () => {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600 mx-auto mb-4"></div>
+          <BusyMark className="h-12 w-12 mx-auto mb-4 text-primary" />
           <p className="text-gray-600">Loading...</p>
         </div>
       </div>
@@ -82,9 +84,7 @@ const Dashboard = () => {
         {/* Logo/Brand */}
         <div className="p-4 border-b border-gray-200">
           <div className="flex items-center mb-3">
-            <div className="bg-primary-100 rounded-lg p-2 mr-3">
-              <Sparkles className="h-6 w-6 text-primary-600" />
-            </div>
+            <ProductMark size={32} className="mr-3" />
             <h1 className="text-xl font-bold text-gray-900">Auto Mailer</h1>
           </div>
           {connectedEmail && (
