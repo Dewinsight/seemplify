@@ -101,6 +101,58 @@ test('reviewer-first and skipped self-assessment work through real handlers with
   const effective = await Appraisal.findById(appraisal._id).populate('cycleId');
   expect(effective.cycleId.workflowDefinition.stages.selfAssessment.enabled).toBe(false);
 });
+describe('a scorecard that feeds the appraisal', () => {
+  const { Scorecard } = require('../models/Scorecard');
+  const card = (extra = {}) => Scorecard.create({ organizationId: org.id, level: 'individual', ownerId: 'employee', owner: { name: 'employee' }, periodId: new mongoose.Types.ObjectId(),
+    period: { name: 'Year', startDate: cycle.periodStart, endDate: cycle.periodEnd }, template: { feedsAppraisal: true }, status: 'active', score: 100, coverage: 25, perspectives: [], objectives: [], ...extra });
+  const close = (row, score) => Scorecard.updateOne({ _id: row._id }, { $set: { status: 'finalised', score, coverage: 100 }, $inc: { revision: 1 } });
+  const summary = async id => (await Appraisal.findById(id).lean()).goalEvidenceSummary;
+  const scoring = async (id, who) => (await call('get', `/${id}/scoring`, who).expect(200)).body.data;
+  const answer = id => call('put', `/${id}/custom-responses`).send({ respondentRole: 'manager', responses: [{ sectionId: 'development', questionId: 'development_priority', value: 'Improve documentation.' }] }).expect(200);
+
+  test('counts once it is final, even when the appraisal started first, and then stays fixed', async () => {
+    const { _id: id } = await launch(['managerReview', 'finalReview']);
+    const row = await card();
+    await call('post', `/${id}/manager-review/start`).send({}).expect(200);
+    // Partial and open: not counted, and only the reviewer hears about it.
+    expect(await summary(id)).toMatchObject({ rated: false });
+    expect(await scoring(id)).toMatchObject({ okrScore: null, scorecard: { used: null, pending: 'Year' } });
+    expect((await scoring(id, 'employee')).scorecard).toEqual({ used: null, pending: null });
+
+    await close(row, 50);
+    expect(await scoring(id)).toMatchObject({ okrScore: 3, scorecard: { used: 'Year', pending: null } });
+    expect(await summary(id)).toMatchObject({ rated: false }); // Reading the score does not save it.
+    await answer(id);
+    await call('post', `/${id}/manager-review`).send({ submit: true, managerReview: { overallManagerRating: 4 } }).expect(200);
+    expect(await summary(id)).toMatchObject({ rated: true, score: 50, scorecard: { id: String(row._id) } });
+
+    // Corrected between the review and the final step: the final step reads it again.
+    await close(row, 100);
+    const final = await call('post', `/${id}/finalize`).send({ finalRating: 5, justification: 'Evidence reviewed.' }).expect(200);
+    expect(final.body.data.finalRating.okrScore).toBe(5);
+
+    // Reopened afterwards: the finished appraisal does not move.
+    await Scorecard.updateOne({ _id: row._id }, { $set: { status: 'active', score: 10 }, $inc: { revision: 1 } });
+    expect(await scoring(id)).toMatchObject({ okrScore: 5, scorecard: { used: 'Year', pending: null } });
+    expect(await summary(id)).toMatchObject({ score: 100 });
+  });
+
+  test('reopened before the final step, it stops counting and the record says so', async () => {
+    const { _id: id } = await launch(['managerReview', 'finalReview']);
+    const row = await card({ status: 'finalised', score: 80, coverage: 100 });
+    await card({ organizationId: 'other-org', status: 'finalised', score: 5, coverage: 100 });
+    await answer(id);
+    await call('post', `/${id}/manager-review`).send({ submit: true, managerReview: { overallManagerRating: 4 } }).expect(200);
+    expect(await summary(id)).toMatchObject({ rated: true, score: 80 });
+    await Scorecard.updateOne({ _id: row._id }, { $set: { status: 'active' }, $inc: { revision: 1 } });
+    await call('post', `/${id}/finalize`).send({ finalRating: 4, justification: 'Evidence reviewed.' }).expect(200);
+    const stored = await Appraisal.findById(id).lean();
+    expect(stored.goalEvidenceSummary).toMatchObject({ rated: false, score: null });
+    expect(stored.goalEvidenceSummary.scorecard).toBeUndefined();
+    expect(stored.auditLog.find(entry => entry.action === 'appraisal_finalized').details.scorecardNotFinal).toBe('Year');
+  });
+});
+
 test('outcome-only workflows finish with a human result, and model writes cannot bypass earlier work', async () => {
   const appraisal = await launch(['finalReview']);
   const final = await call('post', `/${appraisal._id}/finalize`).send({ finalRating: 4, justification: 'Reviewed the supporting evidence.', overrideReason: 'Reviewed the supporting evidence.' }).expect(200);

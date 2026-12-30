@@ -8,7 +8,7 @@ async function install(page: Page, role: 'hr' | 'manager' | 'employee' = 'hr', d
   const review = { _id: 'review-1', name: 'Closed fictional review', state: 'closed', sourceCycle: { name: 'Fictional final cycle' }, entries: [{ _id: 'entry-1', employee: candidate.employee, evidenceSnapshot: { finalRating: 4, finalizedAt: '2026-10-19' }, performanceBand: 'strong', potential: 'high', readiness: 'ready_now', rationale: candidate.rationale, strengths: ['Planning'], decisionState: 'calibrated', aiBriefs: [] }] };
   let candidateFailures = 1, coverageFailures = 1;
   const writes: string[] = [];
-  await page.addInitScript(({ role }) => { localStorage.setItem('accessToken', 'synthetic-local-only'); localStorage.setItem('performance-workspace:org-1:hr-1', role === 'hr' ? 'admin' : role === 'manager' ? 'manager' : 'personal'); }, { role });
+  await page.addInitScript(({ role }) => { localStorage.setItem('accessToken', 'synthetic-local-only'); }, { role });
   await page.route('**/__mock-api/**', async route => {
     const req = route.request(), path = new URL(req.url()).pathname.slice('/__mock-api'.length);
     const send = (data: unknown, status = 200, error = '') => route.fulfill({ status, json: { success: status < 400, data, ...(error ? { error } : {}) } });
@@ -59,7 +59,7 @@ test('HR reads evidence, retries explicit decisions, removes candidate and close
 
 for (const role of ['manager', 'employee'] as const) test(`${role} has no succession management controls`, async ({ page }) => {
   await install(page, role); await page.goto('/talent');
-  if (role === 'employee') await expect(page.getByText('Talent planning is available in Manager or Admin workspace.')).toBeVisible();
+  if (role === 'employee') await expect(page.getByText('Talent planning is available to managers and HR administrators.')).toBeVisible();
   else await expect(page.getByRole('tab', { name: 'Talent reviews' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Succession coverage' })).toHaveCount(0); await expect(page.getByRole('button', { name: 'Manage coverage' })).toHaveCount(0);
 });

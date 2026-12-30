@@ -4,13 +4,25 @@ import { useMemo, useState } from 'react';
 import {
   Box, Typography, Paper, Card, CardContent, TextField, Button,
   Accordion, AccordionSummary, AccordionDetails, Chip, Rating,
-  Alert, Divider, CircularProgress, Grid, Stack, LinearProgress
+  Alert, Divider, Grid, Stack, LinearProgress
 } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import {
-  ExpandMore, Edit, Save, Send, Flag, Assignment, EmojiObjects,
-  TrendingUp, Star, Refresh, SmartToy, Person, Close
-} from '@mui/icons-material';
+  ExpandMore,
+  Edit,
+  Save,
+  Send,
+  Flag,
+  Assignment,
+  EmojiObjects,
+  TrendingUp,
+  Star,
+  Refresh,
+  SmartToy,
+  Person,
+  Close,
+} from '@/components/SeemplifyMuiIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 interface ReportData {
   overallSummary: {
@@ -291,7 +303,7 @@ export default function ReportPreview({
           </Box>
           <Button
             variant="outlined"
-            startIcon={isRegenerating ? <CircularProgress size={16} /> : <Refresh />}
+            startIcon={isRegenerating ? <BusyMark size={16} /> : <Refresh />}
             onClick={onRegenerate}
             disabled={isRegenerating || isSubmitting}
             sx={{ borderRadius: 999 }}
@@ -580,7 +592,7 @@ export default function ReportPreview({
           variant="contained"
           color="success"
           size="large"
-          startIcon={isSubmitting ? <CircularProgress size={20} color="inherit" /> : <Send />}
+          startIcon={isSubmitting ? <BusyMark size={20} /> : <Send />}
           onClick={onSubmit}
           disabled={submitDisabled || isSubmitting || isRegenerating || (requireSelfRating && !overallSelfRating)}
           sx={{ borderRadius: 999, width: { xs: '100%', sm: 'auto' }, px: 3 }}

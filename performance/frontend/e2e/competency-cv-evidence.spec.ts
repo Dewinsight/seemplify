@@ -134,7 +134,7 @@ test('manager can optionally request a CV and the launch confirmation and link r
   const teams = [{ id: 'team-1', name: 'Product', organizationId: organization.id, role: 'line_manager', isManager: true }];
   const launches: { cycleRevision: number; cvRequired: boolean; assignments: { participantId: string; reviewerId: string; roleVersionId: string; cvRequested: boolean }[] }[] = [];
   await page.clock.setFixedTime(new Date('2026-10-20T12:00:00Z'));
-  await page.addInitScript(() => { localStorage.setItem('accessToken', 'synthetic-cv-launch-contract'); localStorage.setItem('performance-workspace:org-1:manager-1', 'manager'); });
+  await page.addInitScript(() => { localStorage.setItem('accessToken', 'synthetic-cv-launch-contract'); });
   await page.route('**/__mock-api/**', async route => {
     const path = new URL(route.request().url()).pathname.replace('/__mock-api', '');
     const method = route.request().method(); let data: unknown = [];

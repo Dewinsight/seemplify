@@ -4,21 +4,40 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useUserContext, useDirectReports } from '@/lib/hooks';
 import { useThemeMode } from '@/context/ThemeContext';
-import { usePerformanceWorkspace } from '@/context/PerformanceWorkspaceContext';
+import { useWorkScope } from '@/lib/workScope';
 import api from '@/lib/api';
 import {
   Box, Typography, Card, CardContent, Grid, Avatar, Chip, Button,
   LinearProgress, Tabs, Tab, Badge, Alert, TextField, InputAdornment,
   List, ListItem, ListItemAvatar, ListItemText, ListItemSecondaryAction,
-  IconButton, Tooltip, Divider, CircularProgress, Paper, Menu, MenuItem,
+  IconButton, Tooltip, Divider, Paper, Menu, MenuItem,
 } from '@mui/material';
 import {
-  Person, Assessment, Feedback as FeedbackIcon, EventNote, TrendingUp,
-  TrendingDown, Remove, Search, MoreVert, Schedule, Assignment,
-  Chat, VideoCall, Star, Warning, CheckCircle, PlayArrow, Visibility,
-  Add, FilterList, Groups, Description
-} from '@mui/icons-material';
+  Person,
+  Assessment,
+  Feedback as FeedbackIcon,
+  EventNote,
+  TrendingUp,
+  TrendingDown,
+  Remove,
+  Search,
+  MoreVert,
+  Schedule,
+  Assignment,
+  Chat,
+  VideoCall,
+  Star,
+  Warning,
+  CheckCircle,
+  PlayArrow,
+  Visibility,
+  Add,
+  FilterList,
+  Groups,
+  Description,
+} from '@/components/SeemplifyMuiIcons';
 import styles from './team.module.css';
+import { BusyMark } from '@/components/BusyMark';
 
 interface TeamMember {
   userId: string;
@@ -60,8 +79,8 @@ export default function TeamHubPage() {
   const { mode } = useThemeMode();
   const isDarkMode = mode === 'dark';
   const { isManager, isHRAdmin, user, teams, currentTeam: contextCurrentTeam, features, isLoading: contextLoading, isError: contextError, mutate: reloadContext } = useUserContext();
-  const { workspace, setWorkspace } = usePerformanceWorkspace();
-  const organizationView = isHRAdmin && workspace === 'admin';
+  const scope = useWorkScope();
+  const organizationView = isHRAdmin && scope !== 'team';
   const { directReports, isLoading: reportsLoading, managedTeams, isError: peopleError } = useDirectReports(organizationView ? 'organization' : 'managed');
 
   const [selectedTab, setSelectedTab] = useState(0);
@@ -205,8 +224,8 @@ export default function TeamHubPage() {
   };
 
   const handleViewAppraisal = (member: TeamMember) => {
-    if (member.isSelf) setWorkspace('personal');
-    router.push(`/appraisals?employeeId=${member.userId}`);
+    const view = member.isSelf ? 'personal' : organizationView ? 'organization' : 'team';
+    router.push(`/appraisals?view=${view}&employeeId=${member.userId}`);
     handleMenuClose();
   };
 
@@ -226,7 +245,7 @@ export default function TeamHubPage() {
         <Typography component="h1" variant="h4" sx={{ mb: 2 }}>My Team</Typography>
         {contextLoading ? (
           <Box role="status" sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <CircularProgress size={24} aria-hidden="true" />
+            <BusyMark size={24} aria-hidden="true" />
             <Typography>Loading your team…</Typography>
           </Box>
         ) : (
@@ -313,8 +332,8 @@ export default function TeamHubPage() {
             </p>
           </div>
 
-      <Alert severity="info" action={isHRAdmin && !organizationView ? <Button onClick={() => setWorkspace('admin')}>View all people</Button> : undefined}>
-        {organizationView ? 'Your organization role gives you access to everyone in this organization. Filter by team, then choose who to review and who will conduct each appraisal.' : 'This manager view contains the teams you lead and their subteams. Use Personal for your own work.'}
+      <Alert severity="info" action={isHRAdmin && !organizationView ? <Button onClick={() => router.push('/team?view=organization')}>View all people</Button> : undefined}>
+        {organizationView ? 'Your organization role gives you access to everyone in this organization. Filter by team, then choose who to review and who will conduct each appraisal.' : 'This page shows the teams you lead and their subteams.'}
       </Alert>
       {peopleError && <Alert severity="error">People and teams could not be refreshed from Seemplify Identity. Please refresh this page to retry.</Alert>}
       <div className="flex flex-wrap gap-3">
@@ -448,7 +467,7 @@ export default function TeamHubPage() {
       {/* Team List */}
       {loading || reportsLoading ? (
         <div className="flex justify-center p-8">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-purple-500"></div>
+          <BusyMark className="h-12 w-12 text-primary" />
         </div>
       ) : filteredMembers.length === 0 ? (
         <div className={`rounded-xl border p-6 ${isDarkMode ? 'bg-blue-500/10 border-blue-500/20 text-blue-300' : 'bg-blue-50 border-blue-200 text-blue-900'}`}>

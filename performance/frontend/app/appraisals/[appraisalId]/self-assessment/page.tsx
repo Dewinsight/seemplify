@@ -10,7 +10,7 @@ import {
   Typography,
   Button,
   Alert,
-  CircularProgress,
+
   Fade,
   Paper,
   Chip,
@@ -23,13 +23,14 @@ import {
   Tabs,
   Tab
 } from '@mui/material';
-import { ArrowBack, AutoAwesome, EditNote, Save, Send } from '@mui/icons-material';
+import { ArrowBack, ForumOutlined, EditNote, Save, Send } from '@/components/SeemplifyMuiIcons';
 import { alpha, useTheme } from '@mui/material/styles';
 import ConversationalAssessment from './conversational/ConversationalAssessment';
 import ChatGptConversationGate from './conversational/ChatGptConversationGate';
 import CustomAssessmentSections, { type CustomAssessmentSectionsHandle } from '@/components/appraisals/CustomAssessmentSections';
 import AppraisalDocuments from '@/components/appraisals/AppraisalDocuments';
 import AppraisalCvEvidence from '@/components/competency/assessment/AppraisalCvEvidence';
+import { BusyMark } from '@/components/BusyMark';
 
 type ManualSelfAssessmentForm = {
   overallSummary: {
@@ -168,7 +169,7 @@ function SelfAssessmentContent() {
   if (isLoading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <CircularProgress />
+        <BusyMark />
       </Box>
     );
   }
@@ -352,7 +353,7 @@ function SelfAssessmentContent() {
           </Box>
           <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
           <Chip
-            icon={conversationSelected ? <AutoAwesome /> : <EditNote />}
+            icon={conversationSelected ? <ForumOutlined /> : <EditNote />}
             color={conversationSelected ? 'primary' : 'default'}
             variant="outlined"
             label={conversationSelected ? 'Conversational Mode' : 'Manual Mode'}
@@ -369,7 +370,7 @@ function SelfAssessmentContent() {
               variant="fullWidth"
               sx={{ maxWidth: 480 }}
             >
-              <Tab value="conversation" label="AI chat" icon={<AutoAwesome fontSize="small" />} iconPosition="start"
+              <Tab value="conversation" label="AI chat" icon={<ForumOutlined fontSize="small" />} iconPosition="start"
                 disabled={switchingView || saving || submitting || conversationBusy || documentsBusy || cvBusy} />
               <Tab value="form" label="Answer form" icon={<EditNote fontSize="small" />} iconPosition="start"
                 disabled={switchingView || saving || submitting || conversationBusy || documentsBusy || cvBusy} />
@@ -641,7 +642,7 @@ function SelfAssessmentContent() {
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1.5, flexWrap: 'wrap' }}>
               <Button
                 variant="outlined"
-                startIcon={saving ? <CircularProgress size={16} /> : <Save />}
+                startIcon={saving ? <BusyMark size={16} /> : <Save />}
                 onClick={() => persistManualAssessment(false)}
                 disabled={saving || submitting || documentsBusy || cvBusy}
               >
@@ -650,7 +651,7 @@ function SelfAssessmentContent() {
               <Button
                 variant="contained"
                 color="success"
-                startIcon={submitting ? <CircularProgress size={16} color="inherit" /> : <Send />}
+                startIcon={submitting ? <BusyMark size={16} /> : <Send />}
                 onClick={() => persistManualAssessment(true)}
                 disabled={saving || submitting || documentsBusy || cvBusy || cvMissing}
               >
@@ -672,7 +673,7 @@ function SelfAssessmentContent() {
 }
 
 export default function SelfAssessmentPage() {
-  return <Suspense fallback={<Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}><CircularProgress /></Box>}>
+  return <Suspense fallback={<Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}><BusyMark /></Box>}>
     <SelfAssessmentContent />
   </Suspense>;
 }

@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
+  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
   FormControl, InputLabel, MenuItem, Paper, Select, Stack, TextField, Typography
 } from '@mui/material';
-import { Add, Send } from '@mui/icons-material';
+import { Add, Send } from '@/components/SeemplifyMuiIcons';
 import api from '@/lib/api';
 import { useDirectReports, useUserContext, useUserSearch } from '@/lib/hooks';
-import { usePerformanceWorkspace } from '@/context/PerformanceWorkspaceContext';
+import { BusyMark } from '@/components/BusyMark';
 
 interface Person { userId: string; name?: string; email?: string; role?: string }
 interface Project { _id: string; name: string; description?: string; state: 'draft' | 'active' | 'closed'; leads: Person[]; participants: Person[]; startDate: string; endDate?: string; feedbackWindow?: { opensAt?: string; closesAt?: string } }
@@ -17,7 +17,6 @@ function dataOf<T>(response: { data?: unknown }): T { const payload = response.d
 function errorText(error: unknown, fallback: string) { const candidate = error as { response?: { data?: { error?: string } }; message?: string }; return candidate.response?.data?.error || candidate.message || fallback; }
 
 export default function ProjectFeedbackPage() {
-  const { workspace } = usePerformanceWorkspace();
   const { user, isManager, isHRAdmin } = useUserContext();
   const { directReports } = useDirectReports();
   const actorId = String(user?.id || user?.sub || '');
@@ -36,7 +35,7 @@ export default function ProjectFeedbackPage() {
   const people = useMemo<Person[]>(() => (directReports || []).map((item: Record<string, unknown>) => ({ userId: String(item.userId || item.id || item._id || ''), name: String(item.name || item.email || 'Team member'), email: String(item.email || ''), role: String(item.jobTitle || 'Contributor') })).filter(item => item.userId), [directReports]);
   const { users: searchResults, isLoading: searching } = useUserSearch(participantQuery);
   const searchedPeople = useMemo<Person[]>(() => (searchResults || []).map((item: Record<string, unknown>) => ({ userId: String(item.userId || item.id || item._id || ''), name: String(item.name || item.email || 'Colleague'), email: String(item.email || ''), role: String(item.title || 'Contributor') })).filter(item => item.userId), [searchResults]);
-  const canCreate = workspace !== 'personal' && (isManager || isHRAdmin);
+  const canCreate = isManager || isHRAdmin;
 
   useEffect(() => {
     setParticipantDirectory(current => {
@@ -73,7 +72,7 @@ export default function ProjectFeedbackPage() {
     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} gap={2} mb={3}><Box><Typography component="h1" variant="h4" fontWeight={700}>Project feedback</Typography><Typography color="text.secondary" mt={0.5}>Request feedback from people who worked together on a defined project.</Typography></Box>{canCreate && <Button variant="contained" startIcon={<Add />} onClick={() => setCreateOpen(true)}>Add project</Button>}</Stack>
     <Alert severity="info" sx={{ mb: 2 }}>Project membership controls who can request and receive project feedback. A project lead cannot add people outside the project to a request.</Alert>
     {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}{notice && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice('')}>{notice}</Alert>}
-    {loading ? <Box sx={{ py: 8, textAlign: 'center' }}><CircularProgress size={28} /></Box> : projects.length === 0 ? <Paper variant="outlined" sx={{ p: 4 }}><Typography fontWeight={650}>No projects available</Typography><Typography color="text.secondary" mt={0.5}>{canCreate ? 'Add a project and its participants before requesting feedback.' : 'Projects you participate in will appear here.'}</Typography></Paper> : <Stack spacing={1.5}>{projects.map(project => {
+    {loading ? <Box sx={{ py: 8, textAlign: 'center' }}><BusyMark size={28} /></Box> : projects.length === 0 ? <Paper variant="outlined" sx={{ p: 4 }}><Typography fontWeight={650}>No projects available</Typography><Typography color="text.secondary" mt={0.5}>{canCreate ? 'Add a project and its participants before requesting feedback.' : 'Projects you participate in will appear here.'}</Typography></Paper> : <Stack spacing={1.5}>{projects.map(project => {
       const lead = project.leads.some(person => person.userId === actorId) || isHRAdmin;
       return <Paper key={project._id} variant="outlined" sx={{ p: 2.5 }}><Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" gap={2}><Box><Stack direction="row" gap={1} alignItems="center"><Typography variant="h6">{project.name}</Typography><Chip size="small" label={project.state} color={project.state === 'active' ? 'success' : 'default'} /></Stack>{project.description && <Typography color="text.secondary" mt={0.5}>{project.description}</Typography>}<Typography variant="body2" mt={1}>{project.participants.length} participant{project.participants.length === 1 ? '' : 's'} · Started {new Date(project.startDate).toLocaleDateString()}</Typography></Box>{lead && project.state === 'active' && <Button startIcon={<Send />} onClick={() => setRequestProject(project)}>Request feedback</Button>}</Stack></Paper>;
     })}</Stack>}

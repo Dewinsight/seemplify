@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSWRConfig } from 'swr';
 import {
-  Alert, Avatar, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
+  Alert, Avatar, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
   FormControl, InputLabel, MenuItem, Paper, Select, Stack, Tab, Tabs, TextField, Typography
 } from '@mui/material';
-import { Add, Check, Search } from '@mui/icons-material';
+import { Add, Check, Search } from '@/components/SeemplifyMuiIcons';
 import api from '@/lib/api';
 import { useUserSearch } from '@/lib/hooks';
+import { BusyMark } from '@/components/BusyMark';
 
 type RecognitionView = 'feed' | 'received' | 'sent';
 
@@ -92,7 +93,7 @@ export default function RecognitionPage() {
       {notice && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice('')}>{notice}</Alert>}
       <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
         <Tabs value={view} onChange={(_, value) => setView(value)} aria-label="Recognition views" variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile sx={{ px: 1.5, borderBottom: 1, borderColor: 'divider' }}><Tab value="feed" label="Organization feed" /><Tab value="received" label="Received" /><Tab value="sent" label="Sent" /></Tabs>
-        {loading ? <Box sx={{ py: 8, textAlign: 'center' }}><CircularProgress size={28} /></Box> : items.length === 0 ? <Box sx={{ p: 4 }}><Typography fontWeight={600}>No recognition here yet</Typography><Typography color="text.secondary" mt={0.5}>Specific, timely appreciation helps people understand which contributions matter.</Typography></Box> : items.map((item, index) => (
+        {loading ? <Box sx={{ py: 8, textAlign: 'center' }}><BusyMark size={28} /></Box> : items.length === 0 ? <Box sx={{ p: 4 }}><Typography fontWeight={600}>No recognition here yet</Typography><Typography color="text.secondary" mt={0.5}>Specific, timely appreciation helps people understand which contributions matter.</Typography></Box> : items.map((item, index) => (
           <Box key={item._id} id={`recognition-${item._id}`} sx={{ p: 2.5, borderTop: index ? 1 : 0, borderColor: 'divider' }}>
             <Stack direction="row" spacing={2} alignItems="flex-start"><Avatar sx={{ width: 38, height: 38, bgcolor: 'primary.main', fontSize: 14, color: 'primary.contrastText' }}>{initials(item.recipient.name)}</Avatar><Box flex={1} minWidth={0}><Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" gap={1}><Box><Typography fontWeight={650}>{item.sender.name || item.sender.email || 'A colleague'} recognized {item.recipient.name || item.recipient.email || 'a colleague'}</Typography><Typography variant="caption" color="text.secondary">{new Date(item.createdAt).toLocaleDateString()} · {item.visibility === 'public' ? 'Organization' : item.visibility === 'team' ? item.recipient.teamName || 'Team' : 'Private'}</Typography></Box><Stack direction="row" spacing={0.75}>{item.companyValue && <Chip size="small" label={item.companyValue} color="primary" variant="outlined" />}{item.acknowledgedAt && <Chip size="small" label="Acknowledged" icon={<Check />} />}</Stack></Stack><Typography mt={1.5} sx={{ whiteSpace: 'pre-wrap' }}>{item.message}</Typography>{view === 'received' && !item.acknowledgedAt && <Button size="small" sx={{ mt: 1 }} startIcon={<Check />} onClick={() => void acknowledge(item)}>Acknowledge</Button>}</Box></Stack>
           </Box>
@@ -104,7 +105,7 @@ export default function RecognitionPage() {
           {error && <Alert severity="error">{error}</Alert>}
           {!recipient ? <>
             <TextField autoFocus label="Search organization" value={query} onChange={event => setQuery(event.target.value)} InputProps={{ startAdornment: <Search fontSize="small" sx={{ mr: 1, color: 'text.secondary' }} /> }} helperText="Search by name or email. Results are limited to your active organization." />
-            {searching && <CircularProgress size={22} aria-label="Searching colleagues" />}
+            {searching && <BusyMark size={22} aria-label="Searching colleagues" />}
             {query.length >= 2 && searchError && <Alert severity="error" aria-busy={retryingSearch} action={<Button color="inherit" disabled={retryingSearch} onClick={() => void retrySearch()}>{retryingSearch ? 'Retrying…' : 'Retry search'}</Button>}>Could not search colleagues. Your recognition draft is still available. Try again.</Alert>}
             {query.length >= 2 && !searching && !searchError && <Paper variant="outlined">{(users as Person[]).length ? (users as Person[]).map(person => <Button key={person.id} fullWidth sx={{ justifyContent: 'flex-start', px: 2, py: 1.25 }} onClick={() => { setRecipient(person); setError(''); setVisibility('private'); }}>{person.name}</Button>) : <Typography color="text.secondary" sx={{ p: 2 }}>No colleagues found.</Typography>}</Paper>}
           </> : <Paper variant="outlined" sx={{ p: 2 }}><Stack direction="row" justifyContent="space-between" alignItems="center"><Box><Typography fontWeight={650}>{recipient.name}</Typography><Typography variant="body2" color="text.secondary">{recipient.email}</Typography></Box><Button onClick={() => setRecipient(null)}>Change</Button></Stack></Paper>}

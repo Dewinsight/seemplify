@@ -1,8 +1,9 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Stack, Typography } from '@mui/material';
 import api from '@/lib/api';
 import type { Goal } from './GoalWorkspace';
+import { BusyMark } from '@/components/BusyMark';
 
 const human = (value?: string) => value ? value.replaceAll('_', ' ').replace(/^./, letter => letter.toUpperCase()) : 'Not recorded';
 const date = (value?: string) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleDateString() : 'Not recorded';
@@ -37,7 +38,7 @@ export default function GoalDetailsDialog({ goalId, ownerLabel, onClose }: { goa
   return <Dialog open onClose={onClose} fullWidth maxWidth="md" aria-labelledby="goal-details-title" sx={{ '& .MuiButton-root': { minHeight: 44 } }}>
     <DialogTitle id="goal-details-title">Goal details</DialogTitle>
     <DialogContent dividers>
-      {loading ? <Stack direction="row" gap={2} alignItems="center" role="status"><CircularProgress size={24} /><Typography>Loading goal details…</Typography></Stack>
+      {loading ? <Stack direction="row" gap={2} alignItems="center" role="status"><BusyMark size={24} /><Typography>Loading goal details…</Typography></Stack>
         : error ? <Alert severity="error" action={<Button color="inherit" onClick={() => { setError(''); setLoading(true); setAttempt(value => value + 1); }}>Retry</Button>}>{error}</Alert>
           : goal && <Stack gap={3} sx={{ overflowWrap: 'anywhere' }}>
             <Box><Typography component="h2" variant="h6">{goal.title || goal.objectives?.[0]?.title || 'Untitled goal'}</Typography><Typography color="text.secondary">{human(goal.type)} · {human(goal.lifecycle?.state || goal.status)}</Typography></Box>

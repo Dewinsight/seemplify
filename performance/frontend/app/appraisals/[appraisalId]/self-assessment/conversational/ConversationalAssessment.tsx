@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Box, Paper, Alert, CircularProgress, Button, Typography, Snackbar, Chip } from '@mui/material';
-import { PlayArrow, AutoAwesome } from '@mui/icons-material';
+import { Box, Paper, Alert, Button, Typography, Snackbar, Chip } from '@mui/material';
+import { PlayArrow, ForumOutlined } from '@/components/SeemplifyMuiIcons';
 import { alpha, useTheme } from '@mui/material/styles';
 import api from '@/lib/api';
 import ChatInterface from './ChatInterface';
@@ -16,6 +16,7 @@ import {
   type CycleQuestionProgress,
   type CycleQuestionValue,
 } from './CycleQuestionFlow';
+import { BusyMark } from '@/components/BusyMark';
 
 interface Message {
   _id?: string;
@@ -687,7 +688,7 @@ export default function ConversationalAssessment({ appraisalId, active = true, o
   if (isLoading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 400 }}>
-        <CircularProgress />
+        <BusyMark />
       </Box>
     );
   }
@@ -712,7 +713,7 @@ export default function ConversationalAssessment({ appraisalId, active = true, o
         <Button
           variant="contained"
           size="large"
-          startIcon={isProcessing ? <CircularProgress size={20} color="inherit" /> : <PlayArrow />}
+          startIcon={isProcessing ? <BusyMark size={20} /> : <PlayArrow />}
           onClick={startConversation}
           disabled={isProcessing}
         >
@@ -796,7 +797,7 @@ export default function ConversationalAssessment({ appraisalId, active = true, o
             </Typography>
           </Box>
           <Chip
-            icon={<AutoAwesome />}
+            icon={<ForumOutlined />}
             color="primary"
             variant="outlined"
             label={conversationState?.currentPhase?.replace(/_/g, ' ') || 'okr reflection'}

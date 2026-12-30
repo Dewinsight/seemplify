@@ -4,15 +4,24 @@ import { useState, useEffect } from 'react';
 import { useUserContext } from '@/lib/hooks';
 import api from '@/lib/api';
 import {
-  Typography, Box, CircularProgress, Button, Card, CardContent, Chip,
+  Typography, Box, Button, Card, CardContent, Chip,
   Grid, Alert, LinearProgress, IconButton, Tooltip, Paper, Collapse, Divider
 } from '@mui/material';
 import {
-  AccountTree, ExpandMore, ExpandLess, Business, Groups, Person,
-  ArrowBack, CheckCircle, Warning, Link as LinkIcon
-} from '@mui/icons-material';
+  AccountTree,
+  ExpandMore,
+  ExpandLess,
+  Business,
+  Groups,
+  Person,
+  ArrowBack,
+  CheckCircle,
+  Warning,
+  Link as LinkIcon,
+} from '@/components/SeemplifyMuiIcons';
 import { useAuth } from '@/context/AuthContext';
 import Link from 'next/link';
+import { BusyMark } from '@/components/BusyMark';
 
 interface OKRNode {
   _id: string;
@@ -103,7 +112,7 @@ export default function OKRAlignmentPage() {
   if (authLoading || userLoading || loading) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" minHeight="50vh">
-        <CircularProgress />
+        <BusyMark />
       </Box>
     );
   }

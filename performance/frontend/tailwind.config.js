@@ -1,5 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
+  presets: [require("./design-system/tailwind-preset.cjs")],
   darkMode: ['class'],
   content: [
     './pages/**/*.{js,ts,jsx,tsx,mdx}',
@@ -15,9 +16,6 @@ module.exports = {
       },
     },
     extend: {
-      fontFamily: {
-        sans: ['-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'sans-serif'],
-      },
       colors: {
         border: 'rgb(var(--border-rgb) / <alpha-value>)', input: 'rgb(var(--input-rgb) / <alpha-value>)', ring: 'rgb(var(--primary-rgb) / <alpha-value>)',
         background: 'rgb(var(--background-rgb) / <alpha-value>)', foreground: 'rgb(var(--foreground-rgb) / <alpha-value>)',
@@ -30,11 +28,6 @@ module.exports = {
         card: { DEFAULT: 'rgb(var(--card-rgb) / <alpha-value>)', foreground: 'rgb(var(--foreground-rgb) / <alpha-value>)' },
         positive: 'rgb(var(--positive-rgb) / <alpha-value>)', warning: 'rgb(var(--warning-rgb) / <alpha-value>)', danger: 'rgb(var(--danger-rgb) / <alpha-value>)',
         zinc: { 850: '#25262b', 950: '#101114' },
-      },
-      borderRadius: {
-        lg: 'var(--radius)',
-        md: 'calc(var(--radius) - 2px)',
-        sm: 'calc(var(--radius) - 4px)',
       },
       backgroundImage: {
         'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',

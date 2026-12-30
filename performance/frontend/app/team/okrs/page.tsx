@@ -8,7 +8,7 @@ import {
   Avatar, Chip, Table, TableBody, TableCell, TableContainer,
   TableHead, TableRow, IconButton, Tooltip, Grid, Skeleton
 } from '@mui/material';
-import { Visibility, TrendingUp, TrendingDown, Flag, Warning } from '@mui/icons-material';
+import { Visibility, TrendingUp, TrendingDown, Flag, Warning } from '@/components/SeemplifyMuiIcons';
 import Link from 'next/link';
 
 export default function TeamOKRsPage() {

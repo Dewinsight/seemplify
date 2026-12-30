@@ -11,9 +11,16 @@ import {
   InputLabel, Badge, Tooltip
 } from '@mui/material';
 import {
-  PlayArrow, Visibility, Search, FilterList, Person,
-  Description, Chat as ChatIcon, Warning, CheckCircle
-} from '@mui/icons-material';
+  PlayArrow,
+  Visibility,
+  Search,
+  FilterList,
+  Person,
+  Description,
+  Chat as ChatIcon,
+  Warning,
+  CheckCircle,
+} from '@/components/SeemplifyMuiIcons';
 
 // Status chip colors
 const statusColors: Record<string, 'default' | 'primary' | 'secondary' | 'error' | 'info' | 'success' | 'warning'> = {

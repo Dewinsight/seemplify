@@ -7,15 +7,25 @@ import OneOnOneSchedule from '@/components/OneOnOneSchedule';
 import { useOneOnOnes, useUserContext, useDirectReports } from '@/lib/hooks';
 import api from '@/lib/api';
 import {
-  Typography, Box, CircularProgress, Button, Card, CardContent, Chip,
+  Typography, Box, Button, Card, CardContent, Chip,
   Grid, Dialog, DialogTitle, DialogContent, DialogActions, TextField,
   List, ListItem, ListItemText, ListItemIcon, IconButton, Tabs, Tab,
   Alert, Divider, LinearProgress, Avatar, Snackbar, Stack
 } from '@mui/material';
 import {
-  Add, Event, CheckCircle, Schedule, Person, Notes, PlayArrow, Done,
-  AccessTime, VideoCall, LocationOn
-} from '@mui/icons-material';
+  Add,
+  Event,
+  CheckCircle,
+  Schedule,
+  Person,
+  Notes,
+  PlayArrow,
+  Done,
+  AccessTime,
+  VideoCall,
+  LocationOn,
+} from '@/components/SeemplifyMuiIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function OneOnOnesPage() {
   const { user, isManager, isLoading: userLoading } = useUserContext();
@@ -67,7 +77,7 @@ export default function OneOnOnesPage() {
   if (userLoading) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" minHeight="50vh">
-        <CircularProgress />
+        <BusyMark />
       </Box>
     );
   }

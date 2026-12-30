@@ -1,7 +1,7 @@
 'use client';
 
 import { createTheme, alpha, type PaletteMode, type ThemeOptions } from '@mui/material/styles';
-import { performancePalettes, systemFont } from '@/lib/performance-design';
+import { performancePalettes, suiteFont } from '@/lib/performance-design';
 
 declare module '@mui/material/styles' {
   interface PaletteColor { lighter?: string; }
@@ -54,7 +54,7 @@ export function getDesignTokens(mode: PaletteMode): ThemeOptions {
       action: { active: p.muted, hover: alpha(p.ink, .045), selected: alpha(p.accent, .1), disabled: alpha(p.ink, .38), disabledBackground: p.mutedSurface },
     },
     typography: {
-      fontFamily: systemFont,
+      fontFamily: suiteFont,
       h1: { fontSize: 'clamp(1.75rem, 3vw, 2.25rem)', fontWeight: 650, letterSpacing: '-.025em', lineHeight: 1.18 },
       h2: { fontSize: 'clamp(1.625rem, 2.5vw, 2rem)', fontWeight: 650, letterSpacing: '-.025em', lineHeight: 1.2 },
       h3: { fontSize: '1.75rem', fontWeight: 650, letterSpacing: '-.02em', lineHeight: 1.2 },
@@ -72,7 +72,7 @@ export function getDesignTokens(mode: PaletteMode): ThemeOptions {
     shape: { borderRadius: 8 },
     components: {
       MuiCssBaseline: { styleOverrides: {
-        body: { background: p.canvas, color: p.ink, fontFamily: systemFont },
+        body: { background: p.canvas, color: p.ink, fontFamily: suiteFont },
         '@media (prefers-reduced-motion: reduce)': { '*, *::before, *::after': { animationDuration: '.01ms !important', animationIterationCount: '1 !important', transitionDuration: '.01ms !important', scrollBehavior: 'auto !important' } },
       } },
       MuiTypography: { styleOverrides: { root: { overflowWrap: 'anywhere' } } },

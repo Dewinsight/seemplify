@@ -1,10 +1,11 @@
 'use client';
 
+import { ProductMark } from '@/components/ProductMark';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { usePerformanceWorkspace, type PerformanceWorkspace } from '@/context/PerformanceWorkspaceContext';
+import { useRoles } from '@/lib/workScope';
 import { useThemeMode } from '@/context/ThemeContext';
 import {
   TrendingUp,
@@ -17,7 +18,6 @@ import {
   ChevronDown,
   Building2,
   LayoutGrid,
-  Sparkles,
   MessageSquare,
   CalendarDays,
   Sprout,
@@ -33,7 +33,8 @@ import {
   Gauge,
   GitBranch,
   Contact,
-} from 'lucide-react';
+  Lightbulb,
+} from '@/components/SeemplifyIcons';
 import { useUserContext, useCurrentTeam } from '@/lib/hooks';
 import { authApi } from '@/lib/api';
 import { exitPerformanceToHub } from '@/lib/productExit';
@@ -46,7 +47,7 @@ type NavItem = {
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   badge?: string;
-  section: 'main' | 'team' | 'insights' | 'growth' | 'administration';
+  section: 'main' | 'mine' | 'team' | 'insights' | 'growth' | 'administration';
 };
 
 type NavGroup = {
@@ -72,15 +73,10 @@ function cn(...classes: (string | boolean | undefined)[]) {
   return classes.filter(Boolean).join(' ');
 }
 
-const WORKSPACE_ICONS: Record<PerformanceWorkspace, React.ComponentType<{ className?: string }>> = {
-  personal: UserRound,
-  manager: BriefcaseBusiness,
-  admin: ShieldCheck,
-};
-
 const IDP_PEOPLE_URL = `${process.env.NEXT_PUBLIC_IDP_URL || 'http://localhost:4000'}/people`;
 
 const NAV_GROUPS: NavGroup[] = [
+  { section: 'mine', label: 'My work', icon: UserRound },
   { section: 'team', label: 'Team', icon: Users },
   { section: 'administration', label: 'Administration', icon: ShieldCheck },
   { section: 'insights', label: 'Insights', icon: BarChart3 },
@@ -89,7 +85,7 @@ const NAV_GROUPS: NavGroup[] = [
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
+  const searchParams = useSearchParams();
   const { user: authUser, currentOrganization: authCurrentOrg, switchOrganization, isLoading: authLoading } = useAuth();
   const {
     user,
@@ -102,12 +98,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     isError: contextError,
   } = useUserContext();
   const { currentTeam, mutate: mutateCurrentTeam } = useCurrentTeam();
-  const { workspace, availableWorkspaces, setWorkspace, isReady: workspaceReady } = usePerformanceWorkspace();
+  const { leadsTeam } = useRoles();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [orgDropdownOpen, setOrgDropdownOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [openNavGroup, setOpenNavGroup] = useState<NavGroup['section'] | null>(null);
-  const [workspaceDropdownOpen, setWorkspaceDropdownOpen] = useState(false);
   const [switchingOrg, setSwitchingOrg] = useState(false);
   const [switchingTeam, setSwitchingTeam] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
@@ -118,18 +113,17 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     setOpenNavGroup(null);
     setOrgDropdownOpen(false);
     setUserDropdownOpen(false);
-    setWorkspaceDropdownOpen(false);
   }, []);
 
   useEffect(() => {
-    if (!openNavGroup && !orgDropdownOpen && !userDropdownOpen && !workspaceDropdownOpen) return;
+    if (!openNavGroup && !orgDropdownOpen && !userDropdownOpen) return;
     const active = document.activeElement;
     if (active instanceof HTMLElement && active.hasAttribute('data-shell-trigger')) menuTriggerRef.current = active;
     const frame = requestAnimationFrame(() => {
       shellRef.current?.querySelector<HTMLElement>('[data-shell-menu] a[href], [data-shell-menu] button:not([disabled])')?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [openNavGroup, orgDropdownOpen, userDropdownOpen, workspaceDropdownOpen]);
+  }, [openNavGroup, orgDropdownOpen, userDropdownOpen]);
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -206,10 +200,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   });
   const rolloutVisibilityReady = !contextLoading && !contextError;
 
+  // One menu for everyone, built from the person's role. Their own work comes
+  // first; team and organization areas appear only when the role allows them.
   const navigation: NavItem[] = useMemo(() => {
-    const dashboard: NavItem = { name: 'Dashboard', href: '/dashboard', icon: TrendingUp, section: 'main' };
-    // SS-9: Identity owns the People directory; one click away in every workspace.
-    const people: NavItem = { name: 'People', href: IDP_PEOPLE_URL, icon: Contact, section: 'main' };
     const appraisalsEnabled = rolloutVisibilityReady && features.canonicalAppraisals !== false;
     const continuousEnabled = rolloutVisibilityReady && features.continuousPerformance !== false;
     const supportPlansEnabled = continuousEnabled && features.performanceSupportPlans !== false;
@@ -217,77 +210,76 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     const projectFeedbackEnabled = continuousEnabled && features.projectFeedback !== false;
     const managerPracticeEnabled = continuousEnabled && features.managerPracticeInsights !== false;
     const talentPlanningEnabled = appraisalsEnabled && features.talentPlanning !== false;
+    const competencyEnabled = rolloutVisibilityReady && features.competencyAssessments === true;
+    const hasRoleGroups = leadsTeam || isHRAdmin;
+    const own = hasRoleGroups ? 'mine' as const : 'main' as const;
+    const competencySection = isHRAdmin ? 'administration' as const : leadsTeam ? 'team' as const : 'growth' as const;
 
-    if (workspace === 'admin' && isHRAdmin) {
-      return [
-        dashboard,
-        people,
-        { name: 'Overview', href: '/admin', icon: ShieldCheck, section: 'administration' },
-        { name: 'People & teams', href: '/team', icon: Users, section: 'administration' },
-        { name: 'Organization OKRs', href: '/okrs?view=organization', icon: Target, section: 'administration' },
-        { name: 'Competency assessments', href: '/competency', icon: ListChecks, section: 'administration' },
+    return [
+      { name: 'Dashboard', href: '/dashboard', icon: TrendingUp, section: 'main' },
+      { name: 'My OKRs', href: '/okrs?view=my', icon: Target, section: own },
+      { name: 'My Scorecard', href: '/scorecards?view=mine', icon: BarChart3, section: own },
+      ...(appraisalsEnabled ? [{ name: 'My Appraisals', href: '/appraisals?view=personal', icon: FileText, section: own }] : []),
+      ...(leadsTeam ? [
+        { name: 'Team Members', href: '/team?view=team', icon: Users, section: 'team' as const },
+        { name: 'Team OKRs', href: '/okrs?view=team', icon: Target, section: 'team' as const },
+        ...(isHRAdmin ? [] : [{ name: 'Team Scorecards', href: '/scorecards?view=team', icon: BarChart3, section: 'team' as const }]),
+        ...(appraisalsEnabled ? [{ name: 'Team Appraisals', href: '/appraisals?view=team', icon: FileText, section: 'team' as const }] : []),
+        ...(supportPlansEnabled ? [{ name: 'Team Support Plans', href: '/support-plans?view=team', icon: HeartHandshake, section: 'team' as const }] : []),
+      ] : []),
+      ...(isHRAdmin ? [
+        { name: 'Overview', href: '/admin', icon: ShieldCheck, section: 'administration' as const },
+        { name: 'People & teams', href: '/team?view=organization', icon: Users, section: 'administration' as const },
+        { name: 'Organization OKRs', href: '/okrs?view=organization', icon: Target, section: 'administration' as const },
+        { name: 'Scorecards', href: '/scorecards?view=organization', icon: BarChart3, section: 'administration' as const },
+        { name: 'Periods', href: '/periods', icon: CalendarDays, section: 'administration' as const },
         ...(appraisalsEnabled ? [
-          { name: 'Appraisals', href: '/appraisals', icon: FileText, section: 'administration' as const },
+          { name: 'Appraisals', href: '/appraisals?view=organization', icon: FileText, section: 'administration' as const },
           { name: 'Cycles', href: '/competency/cycles', icon: Settings, section: 'administration' as const },
           { name: 'Calibration', href: '/admin/calibration', icon: ClipboardCheck, section: 'administration' as const },
           { name: 'Reports', href: '/admin/reports', icon: BarChart3, section: 'administration' as const },
         ] : []),
-        ...(supportPlansEnabled ? [{ name: 'Support Reviews', href: '/support-plans', icon: HeartHandshake, section: 'administration' as const }] : []),
-        { name: 'Analytics', href: '/analytics', icon: TrendingUp, section: 'insights' },
+        ...(supportPlansEnabled ? [{ name: 'Support Reviews', href: '/support-plans?view=hr_review', icon: HeartHandshake, section: 'administration' as const }] : []),
+      ] : []),
+      ...(competencyEnabled || isHRAdmin ? [{ name: 'Competency assessments', href: '/competency', icon: ListChecks, section: competencySection }] : []),
+      ...(hasRoleGroups ? [
+        { name: 'Analytics', href: '/analytics', icon: TrendingUp, section: 'insights' as const },
         ...(talentPlanningEnabled ? [{ name: 'Talent Planning', href: '/talent', icon: GitBranch, section: 'insights' as const }] : []),
-      ];
-    }
-
-    const growthItems: NavItem[] = continuousEnabled ? [
-      { name: 'Feedback', href: '/feedback', icon: MessageSquare, section: 'growth' },
-      { name: '1:1s', href: '/one-on-ones', icon: CalendarDays, section: 'growth' },
-      { name: 'Check-ins', href: '/check-ins', icon: ClipboardCheck, section: 'growth' },
-      { name: 'Development', href: '/development', icon: Sprout, section: 'growth' },
-      ...(supportPlansEnabled ? [{ name: 'Support Plans', href: '/support-plans', icon: HeartHandshake, section: 'growth' as const }] : []),
-      ...(recognitionEnabled ? [{ name: 'Recognition', href: '/recognition', icon: Award, section: 'growth' as const }] : []),
-      ...(projectFeedbackEnabled ? [{ name: 'Project Feedback', href: '/project-feedback', icon: FolderKanban, section: 'growth' as const }] : []),
-    ] : [];
-
-    if (workspace === 'manager' && isManager) {
-      return [
-        dashboard,
-        people,
-        { name: 'Team Members', href: '/team', icon: Users, section: 'team' },
-        { name: 'Team OKRs', href: '/okrs?view=team', icon: Target, section: 'team' },
-        ...(appraisalsEnabled ? [{ name: 'Team Appraisals', href: '/appraisals?view=team', icon: FileText, section: 'team' as const }] : []),
-        ...(rolloutVisibilityReady && features.competencyAssessments === true ? [{ name: 'Competency assessments', href: '/competency', icon: ListChecks, section: 'team' as const }] : []),
-        { name: 'Analytics', href: '/analytics', icon: TrendingUp, section: 'insights' },
-        ...(talentPlanningEnabled ? [{ name: 'Talent Planning', href: '/talent', icon: GitBranch, section: 'insights' as const }] : []),
-        ...(managerPracticeEnabled ? [{ name: 'Coaching', href: '/coaching', icon: Gauge, section: 'insights' as const }] : []),
-        ...growthItems,
-      ];
-    }
-
-    return [
-      dashboard,
-      people,
-      { name: 'My OKRs', href: '/okrs?view=my', icon: Target, section: 'main' },
-      ...(appraisalsEnabled ? [{ name: 'My Appraisals', href: '/appraisals?view=personal', icon: FileText, section: 'main' as const }] : []),
-      ...(rolloutVisibilityReady && features.competencyAssessments === true ? [{ name: 'Competency assessments', href: '/competency', icon: ListChecks, section: 'growth' as const }] : []),
-      ...growthItems,
+        ...(managerPracticeEnabled && leadsTeam ? [{ name: 'Coaching', href: '/coaching', icon: Gauge, section: 'insights' as const }] : []),
+      ] : []),
+      ...(continuousEnabled ? [
+        { name: 'Feedback', href: '/feedback', icon: MessageSquare, section: 'growth' as const },
+        { name: '1:1s', href: '/one-on-ones', icon: CalendarDays, section: 'growth' as const },
+        { name: 'Check-ins', href: '/check-ins', icon: ClipboardCheck, section: 'growth' as const },
+        { name: 'Development', href: '/development', icon: Sprout, section: 'growth' as const },
+        ...(supportPlansEnabled ? [{ name: 'Support Plans', href: '/support-plans?view=mine', icon: HeartHandshake, section: 'growth' as const }] : []),
+        ...(recognitionEnabled ? [{ name: 'Recognition', href: '/recognition', icon: Award, section: 'growth' as const }] : []),
+        ...(projectFeedbackEnabled ? [{ name: 'Project Feedback', href: '/project-feedback', icon: FolderKanban, section: 'growth' as const }] : []),
+      ] : []),
+      // SS-9: Identity owns the People directory; one click away for everyone.
+      { name: 'People', href: IDP_PEOPLE_URL, icon: Contact, section: 'main' },
     ];
-  }, [features.canonicalAppraisals, features.competencyAssessments, features.continuousPerformance, features.managerPracticeInsights, features.performanceSupportPlans, features.projectFeedback, features.recognition, features.talentPlanning, isHRAdmin, isManager, rolloutVisibilityReady, workspace]);
+  }, [features.canonicalAppraisals, features.competencyAssessments, features.continuousPerformance, features.managerPracticeInsights, features.performanceSupportPlans, features.projectFeedback, features.recognition, features.talentPlanning, isHRAdmin, leadsTeam, rolloutVisibilityReady]);
 
-  const handleWorkspaceChange = (nextWorkspace: PerformanceWorkspace) => {
-    if (nextWorkspace === workspace) return;
-    setWorkspace(nextWorkspace);
-    setOpenNavGroup(null);
-    setMobileOpen(false);
-    router.push('/dashboard');
-  };
-
-  const ActiveWorkspaceIcon = WORKSPACE_ICONS[workspace];
-  const activeWorkspaceLabel = availableWorkspaces.find((option) => option.value === workspace)?.label || 'Personal';
   const visibleNavGroups = NAV_GROUPS.filter((group) => navigation.some((item) => item.section === group.section));
-  const isNavItemActive = (item: NavItem) => {
-    const itemPath = item.href.split('?')[0];
-    return pathname === itemPath || (itemPath !== '/dashboard' && pathname.startsWith(`${itemPath}/`));
-  };
+
+  // Several items can open the same page with a different view. The one whose
+  // view is in the address is current; without a view it is the first of them.
+  const activeHref = useMemo(() => {
+    const view = searchParams.get('view');
+    const pathOf = (item: NavItem) => item.href.split('?')[0];
+    const samePage = navigation.filter((item) => pathOf(item) === pathname);
+    if (samePage.length > 0) {
+      return (samePage.find((item) => view && item.href.endsWith(`view=${view}`)) || samePage[0]).href;
+    }
+    const parents = navigation.filter((item) => pathOf(item) !== '/dashboard' && pathname.startsWith(`${pathOf(item)}/`));
+    const longest = Math.max(0, ...parents.map((item) => pathOf(item).length));
+    const closest = parents.filter((item) => pathOf(item).length === longest);
+    // A single record may be the person's own or someone else's, so nothing is
+    // marked when more than one item could be its parent.
+    return closest.length === 1 ? closest[0].href : '';
+  }, [navigation, pathname, searchParams]);
+  const isNavItemActive = (item: NavItem) => item.href === activeHref;
 
   // Handle organization switch
   const handleSwitchOrganization = async (orgId: string) => {
@@ -339,7 +331,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         "performance-shell",
         isDarkMode ? "bg-[var(--suite-canvas)]" : "bg-[var(--suite-canvas)]"
       )}>
-        {isDarkMode && <div className="bg-noise" />}
         <div className="relative mx-auto px-4 py-16 lg:px-8 max-w-3xl">
           <div className={cn(
             "rounded-2xl border p-8 text-center shadow-2xl",
@@ -397,18 +388,15 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     )}>
       <a href="#performance-main" className="performance-skip-link">Skip to content</a>
       {/* Background Noise */}
-      {isDarkMode && <div className="bg-noise" />}
 
       {/* Top Navbar */}
       <nav aria-label="Performance navigation" data-testid="performance-header" inert={mobileOpen} className="performance-chrome fixed top-0 left-0 right-0 z-50 border-b">
         <div className="mx-auto max-w-[100rem] px-4 lg:px-6">
           <div className="flex h-16 items-center justify-between gap-4">
             {/* Logo */}
-            <Link href="https://seemplifyai.com" className="flex shrink-0 items-center gap-2.5 group">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-blue-500/25 bg-blue-500/10 text-blue-700 dark:text-blue-300">
-                <Sparkles className="h-5 w-5" />
-              </div>
-              <div className="hidden sm:block">
+            <Link href="https://seemplifyai.com" aria-label="Performance Management by Seemplify" className="flex shrink-0 items-center gap-2.5 group">
+              <ProductMark size={34} />
+              <div className="hidden sm:block lg:hidden xl:block">
                 <div className={cn(
                   "whitespace-nowrap text-sm font-semibold leading-tight transition-colors",
                   isDarkMode ? "text-white" : "text-gray-900"
@@ -422,7 +410,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
             {/* Desktop Navigation */}
             <div className="hidden min-w-0 items-center gap-0.5 lg:flex" aria-label="Primary navigation" data-testid="desktop-primary-navigation">
-              {navigation.filter(n => n.section === 'main').map((item) => {
+              {navigation.filter((item) => item.section === 'main' && item.name !== 'People').map((item) => {
                 const active = isNavItemActive(item);
                 return (
                   <Link
@@ -516,95 +504,38 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   </div>
                 );
               })}
+              {navigation.filter((item) => item.name === 'People').map((item) => {
+                const active = isNavItemActive(item);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={isNavItemActive(item) ? 'page' : undefined}
+                    className={cn(
+                      'flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-sm font-medium transition-colors duration-150',
+                      active
+                        ? isDarkMode
+                          ? 'bg-zinc-800/80 text-white'
+                          : 'bg-gray-100 text-gray-900'
+                        : isDarkMode
+                          ? 'text-zinc-400 hover:text-white hover:bg-zinc-800/50'
+                          : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
+                    )}
+                  >
+                    <item.icon className="h-4 w-4" />
+                    {item.name}
+                    {item.badge && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--suite-accent)] text-[var(--suite-action-ink)]">
+                        {item.badge}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
             </div>
 
             {/* Right Side Actions */}
             <div className="flex shrink-0 items-center gap-2" data-testid="desktop-header-actions">
-              {workspaceReady && availableWorkspaces.length > 1 && (
-                <div
-                  className={cn(
-                    'hidden items-center rounded-lg border p-0.5 min-[1900px]:flex',
-                    isDarkMode ? 'border-zinc-800 bg-zinc-900/60' : 'border-gray-200 bg-white'
-                  )}
-                  role="group"
-                  aria-label="Performance workspace"
-                >
-                  {availableWorkspaces.map((option) => {
-                    const Icon = WORKSPACE_ICONS[option.value];
-                    const active = workspace === option.value;
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        aria-pressed={active}
-                        title={option.description}
-                        onClick={() => handleWorkspaceChange(option.value)}
-                        className={cn(
-                          'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors',
-                          active
-                            ? 'bg-blue-700 text-white'
-                            : isDarkMode
-                              ? 'text-zinc-400 hover:bg-zinc-800 hover:text-white'
-                              : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
-                        )}
-                      >
-                        <Icon className="h-3.5 w-3.5" />
-                        {option.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {workspaceReady && availableWorkspaces.length > 1 && (
-                <div className="relative hidden lg:block min-[1900px]:hidden">
-                  <button
-                    type="button"
-                    aria-expanded={workspaceDropdownOpen}
-                    aria-haspopup="menu"
-                    data-shell-trigger
-                    onClick={() => { const next = !workspaceDropdownOpen; closeShellMenus(); setWorkspaceDropdownOpen(next); }}
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold',
-                      isDarkMode ? 'border-zinc-800 bg-zinc-900/60 text-zinc-200' : 'border-gray-200 bg-white text-gray-700'
-                    )}
-                  >
-                    <ActiveWorkspaceIcon className="h-3.5 w-3.5" />
-                    {activeWorkspaceLabel}
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  </button>
-                  {workspaceDropdownOpen && (
-                    <>
-                      <button type="button" tabIndex={-1} aria-hidden="true" className="fixed inset-0 z-40 cursor-default" onClick={() => setWorkspaceDropdownOpen(false)} />
-                      <div className={cn('absolute right-0 top-11 z-50 w-64 overflow-hidden rounded-lg border py-1 shadow-lg', isDarkMode ? 'border-zinc-800 bg-zinc-950' : 'border-gray-200 bg-white')} role="menu" data-shell-menu aria-label="Choose workspace">
-                        {availableWorkspaces.map((option) => {
-                          const Icon = WORKSPACE_ICONS[option.value];
-                          const active = option.value === workspace;
-                          return (
-                            <button
-                              key={option.value}
-                              type="button"
-                              role="menuitemradio"
-                              aria-checked={active}
-                              onClick={() => {
-                                setWorkspaceDropdownOpen(false);
-                                handleWorkspaceChange(option.value);
-                              }}
-                              className={cn('flex w-full items-start gap-3 px-3 py-2.5 text-left', isDarkMode ? 'hover:bg-zinc-900' : 'hover:bg-gray-50')}
-                            >
-                              <Icon className="mt-0.5 h-4 w-4 shrink-0" />
-                              <span className="min-w-0">
-                                <span className="block text-sm font-semibold">{option.label}</span>
-                                <span className={cn('mt-0.5 block text-xs', isDarkMode ? 'text-zinc-500' : 'text-gray-500')}>{option.description}</span>
-                              </span>
-                              {active && <span className="ml-auto text-xs text-blue-600">Current</span>}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
               {rolloutVisibilityReady && features.notifications !== false && <ActionCentreBell />}
               <ThemePreferenceMenu />
 
@@ -762,12 +693,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                     isDarkMode ? "hover:bg-zinc-800/50" : "hover:bg-gray-100"
                   )}
                 >
-                  <div className={cn(
-                    "h-9 w-9 rounded-full bg-[var(--suite-accent)] flex items-center justify-center ring-2",
-                    isDarkMode ? "ring-zinc-800" : "ring-gray-200"
-                  )}>
-                    <span className="text-sm font-semibold text-[var(--suite-action-ink)]">{user?.name?.charAt(0) || 'U'}</span>
-                  </div>
+                  <div className="user-mark" aria-hidden="true">{user?.name?.charAt(0) || 'U'}</div>
                   <div className="hidden max-w-[132px] text-left min-[1900px]:block">
                     <div className={cn(
                       "truncate text-sm font-medium",
@@ -825,12 +751,12 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                           )}
                           onClick={() => setUserDropdownOpen(false)}
                         >
-                          <Sparkles className="h-4 w-4 inline mr-2" />
+                          <Lightbulb className="h-4 w-4 inline mr-2" />
                           ChatGPT account
                         </Link>
-                        {workspace === 'manager' && isManager && (
+                        {leadsTeam && (
                           <Link
-                            href="/team"
+                            href="/team?view=team"
                             className={cn(
                               "block px-4 py-2 text-sm transition-colors",
                               isDarkMode ? "text-zinc-300 hover:bg-zinc-800/70" : "text-gray-700 hover:bg-gray-50"
@@ -841,7 +767,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                             My Team
                           </Link>
                         )}
-                        {workspace === 'admin' && isHRAdmin && (
+                        {isHRAdmin && (
                           <Link
                             href="/admin"
                             className={cn(
@@ -894,7 +820,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       {mobileOpen && (
         <>
           <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 lg:hidden"
+            className="fixed inset-0 bg-black/60 z-50 lg:hidden"
             onClick={() => setMobileOpen(false)}
           />
           <div ref={mobilePanelRef} id="performance-mobile-navigation" role="dialog" aria-modal="true" aria-label="Navigation" className={cn(
@@ -904,9 +830,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <div className="p-4">
               <div className="flex items-center justify-between mb-6">
                 <div className="flex items-center gap-2">
-                  <div className="h-10 w-10 rounded-xl bg-[var(--suite-accent)] flex items-center justify-center shadow-lg">
-                    <Sparkles className="h-5 w-5 text-[var(--suite-action-ink)]" />
-                  </div>
+                  <ProductMark size={36} />
                   <div>
                     <div className={cn(
                       "text-sm font-semibold",
@@ -931,43 +855,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               </div>
 
               <ThemePreferenceMenu mobile />
-
-              {workspaceReady && availableWorkspaces.length > 1 && (
-                <div className="mb-6">
-                  <p className={cn('mb-2 px-1 text-xs font-semibold', isDarkMode ? 'text-zinc-500' : 'text-gray-500')}>
-                    Workspace
-                  </p>
-                  <div className={cn('overflow-hidden rounded-lg border', isDarkMode ? 'border-zinc-800' : 'border-gray-200')}>
-                    {availableWorkspaces.map((option) => {
-                      const Icon = WORKSPACE_ICONS[option.value];
-                      const active = workspace === option.value;
-                      return (
-                        <button
-                          key={option.value}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => handleWorkspaceChange(option.value)}
-                          className={cn(
-                            'flex w-full items-start gap-3 border-b px-3 py-3 text-left last:border-b-0',
-                            isDarkMode ? 'border-zinc-800' : 'border-gray-200',
-                            active
-                              ? isDarkMode ? 'bg-blue-950/50 text-blue-200' : 'bg-blue-50 text-blue-900'
-                              : isDarkMode ? 'text-zinc-300 hover:bg-zinc-900' : 'text-gray-700 hover:bg-gray-50'
-                          )}
-                        >
-                          <Icon className="mt-0.5 h-4 w-4 shrink-0" />
-                          <span>
-                            <span className="block text-sm font-semibold">{option.label}</span>
-                            <span className={cn('mt-0.5 block text-xs', isDarkMode ? 'text-zinc-500' : 'text-gray-500')}>
-                              {option.description}
-                            </span>
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
 
               {/* Mobile Organization Switcher */}
               {showOrgSwitcher && (

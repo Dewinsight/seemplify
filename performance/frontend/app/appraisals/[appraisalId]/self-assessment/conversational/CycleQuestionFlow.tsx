@@ -7,7 +7,7 @@ import {
   Button,
   Checkbox,
   Chip,
-  CircularProgress,
+
   Divider,
   FormControl,
   FormControlLabel,
@@ -20,7 +20,8 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { AttachFile, Check, EditOutlined } from '@mui/icons-material';
+import { AttachFile, Check, EditOutlined } from '@/components/SeemplifyMuiIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 export type CycleQuestionResponseType =
   | 'short_text'
@@ -442,7 +443,7 @@ export function CycleQuestionCard({
         )}
         <Button
           variant="contained"
-          startIcon={busy ? <CircularProgress size={16} color="inherit" /> : <Check />}
+          startIcon={busy ? <BusyMark size={16} /> : <Check />}
           disabled={busy || !responseHasValue(value)}
           onClick={save}
           sx={{ borderRadius: 1.25 }}

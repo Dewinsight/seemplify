@@ -8,19 +8,40 @@ import { hydrateAppraisalDraft, type AppraisalDraftBaseline } from '@/lib/apprai
 import {
   Box, Typography, Card, CardContent, Grid, Button, TextField, Chip, Alert,
   Paper, Stepper, Step, StepLabel, Rating, LinearProgress,
-  Dialog, DialogTitle, DialogContent, DialogActions, CircularProgress,
+  Dialog, DialogTitle, DialogContent, DialogActions,
   Accordion, AccordionSummary, AccordionDetails, Divider, Tooltip,
   Snackbar, Slider, Select, MenuItem, FormControl, InputLabel, Avatar, Badge, useTheme, useMediaQuery
 } from '@mui/material';
 import {
-  Save, Send, ArrowBack, ArrowForward, Psychology, Lightbulb, Star,
-  ExpandMore, CheckCircle, Warning, AutoAwesome, Compare, Person,
-  TrendingUp, TrendingDown, Balance, EmojiObjects, Flag, Visibility, Comment,
-  PieChart, Calculate, SmartToy
-} from '@mui/icons-material';
+  Save,
+  Send,
+  ArrowBack,
+  ArrowForward,
+  Psychology,
+  Lightbulb,
+  Star,
+  ExpandMore,
+  CheckCircle,
+  Warning,
+  LightbulbOutlined,
+  Compare,
+  Person,
+  TrendingUp,
+  TrendingDown,
+  Balance,
+  EmojiObjects,
+  Flag,
+  Visibility,
+  Comment,
+  PieChart,
+  Calculate,
+  SmartToy,
+} from '@/components/SeemplifyMuiIcons';
 import CustomAssessmentSections, { type CustomAssessmentSectionsHandle } from '@/components/appraisals/CustomAssessmentSections';
+import ScorecardNotice, { type ScorecardSource } from '@/components/appraisals/ScorecardNotice';
 import AppraisalDocuments from '@/components/appraisals/AppraisalDocuments';
 import AppraisalCvEvidence from '@/components/competency/assessment/AppraisalCvEvidence';
+import { BusyMark } from '@/components/BusyMark';
 
 interface ManagerReviewData {
   overallSummary: {
@@ -67,6 +88,7 @@ interface ScoringData {
     }>;
   };
   ratingLabel: string;
+  scorecard?: ScorecardSource | null;
 }
 
 interface AISuggestion {
@@ -491,7 +513,7 @@ export default function ManagerReviewWorkspace({ embedded = false }: { embedded?
   if (isLoading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <CircularProgress />
+        <BusyMark />
       </Box>
     );
   }
@@ -515,7 +537,7 @@ export default function ManagerReviewWorkspace({ embedded = false }: { embedded?
             You'll be able to start your review once they complete it.
           </Typography>
         </Alert>
-        <Button variant="outlined" startIcon={<ArrowBack />} onClick={() => router.push('/appraisals')}>
+        <Button variant="outlined" startIcon={<ArrowBack />} onClick={() => router.push('/appraisals?view=team')}>
           Back to Appraisals
         </Button>
       </Box>
@@ -533,7 +555,7 @@ export default function ManagerReviewWorkspace({ embedded = false }: { embedded?
             The employee and manager can now hold and record the performance discussion.
           </Typography>
         </Alert>
-        <Button variant="outlined" startIcon={<ArrowBack />} onClick={() => router.push('/appraisals')}>
+        <Button variant="outlined" startIcon={<ArrowBack />} onClick={() => router.push('/appraisals?view=team')}>
           Back to Appraisals
         </Button>
       </Box>
@@ -725,7 +747,7 @@ export default function ManagerReviewWorkspace({ embedded = false }: { embedded?
         <>
           <Button
             variant="outlined"
-            startIcon={aiLoading ? <CircularProgress size={16} /> : <AutoAwesome />}
+            startIcon={aiLoading ? <BusyMark size={16} /> : <LightbulbOutlined />}
             onClick={getAIAssist}
             disabled={aiLoading}
             aria-busy={aiLoading}
@@ -993,6 +1015,7 @@ export default function ManagerReviewWorkspace({ embedded = false }: { embedded?
               </Typography>
             </Box>
 
+            <ScorecardNotice scorecard={scoringData.scorecard} />
             <Grid container spacing={3}>
               {/* Main Score */}
               <Grid size={{ xs: 12, md: 4 }}>
@@ -1017,7 +1040,7 @@ export default function ManagerReviewWorkspace({ embedded = false }: { embedded?
                 <Box sx={{ mb: 2 }}>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
                     <Typography variant="body2" fontWeight={600}>
-                      OKR Achievement ({scoringData.breakdown.okrWeight}% weight)
+                      {scoringData.scorecard?.used ? 'Balanced scorecard' : 'OKR Achievement'} ({scoringData.breakdown.okrWeight}% weight)
                     </Typography>
                     <Typography variant="body2" fontWeight={600} color="success.main">
                       {scoringData.okrScore.toFixed(1)}/5
@@ -1109,7 +1132,7 @@ export default function ManagerReviewWorkspace({ embedded = false }: { embedded?
                     variant="outlined"
                     color="secondary"
                     size="small"
-                    startIcon={scoringLoading ? <CircularProgress size={16} /> : <AutoAwesome />}
+                    startIcon={scoringLoading ? <BusyMark size={16} /> : <LightbulbOutlined />}
                     onClick={fetchAISuggestion}
                     disabled={scoringLoading}
                   >
@@ -1366,7 +1389,7 @@ export default function ManagerReviewWorkspace({ embedded = false }: { embedded?
         <Box sx={{ mt: 3 }}>
         <Button
           variant="outlined"
-          startIcon={aiLoading ? <CircularProgress size={16} /> : <Balance />}
+          startIcon={aiLoading ? <BusyMark size={16} /> : <Balance />}
           onClick={checkForBias}
           disabled={aiLoading}
         >
@@ -1401,7 +1424,7 @@ export default function ManagerReviewWorkspace({ embedded = false }: { embedded?
         </Box>}
         <Button
           variant="outlined"
-          startIcon={saving ? <CircularProgress size={16} /> : <Save />}
+          startIcon={saving ? <BusyMark size={16} /> : <Save />}
           onClick={() => handleSave()}
           disabled={saving || submitting || documentsBusy}
         >
@@ -1505,7 +1528,7 @@ export default function ManagerReviewWorkspace({ embedded = false }: { embedded?
           <Button
             variant="contained"
             color="success"
-            startIcon={submitting ? <CircularProgress size={16} /> : <Send />}
+            startIcon={submitting ? <BusyMark size={16} /> : <Send />}
             onClick={handleSubmit}
             disabled={saving || submitting || documentsBusy}
           >

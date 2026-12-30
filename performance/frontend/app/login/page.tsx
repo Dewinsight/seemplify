@@ -1,10 +1,12 @@
 'use client';
 
+import { ProductMark } from '@/components/ProductMark';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Alert, Box, Typography, Button, Paper, CircularProgress, Stack } from '@mui/material';
-import { Assessment, ArrowForward, Apps, ShieldOutlined } from '@mui/icons-material';
+import { Alert, Box, Typography, Button, Paper, Stack } from '@mui/material';
+import { ArrowForward, Apps, ShieldOutlined } from '@/components/SeemplifyMuiIcons';
 import { useAuth } from '@/context/AuthContext';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -54,9 +56,7 @@ export default function LoginPage() {
     <Box component="main" sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', px: 3, py: 6, bgcolor: 'background.default' }}>
       <Box sx={{ width: '100%', maxWidth: 440 }}>
         <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 4 }}>
-          <Box sx={{ display: 'grid', placeItems: 'center', width: 44, height: 44, borderRadius: 2, bgcolor: 'primary.main', color: 'primary.contrastText' }}>
-            <Assessment />
-          </Box>
+          <ProductMark size={44} />
           <Box>
             <Typography fontWeight={650}>Performance Management</Typography>
             <Typography variant="body2" color="text.secondary">Seemplify</Typography>
@@ -74,7 +74,7 @@ export default function LoginPage() {
               </Stack>
             ) : (
               <Stack spacing={2.5} role="status" aria-live="polite">
-                <CircularProgress size={28} aria-label="Signing in" />
+                <BusyMark size={28} aria-label="Signing in" />
                 <Typography component="h1" variant="h5">{redirecting ? 'Redirecting to Login' : 'Completing Sign In'}</Typography>
                 <Typography color="text.secondary">{redirecting ? 'Connecting to Seemplify Identity…' : 'Opening your Performance workspace…'}</Typography>
               </Stack>

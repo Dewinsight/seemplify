@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, Bot, Loader2, RefreshCw } from 'lucide-react';
+import { AlertCircle, RefreshCw } from '@/components/SeemplifyIcons';
+import { ActionIcon } from '@/components/ActionIcon';
 import { aiAccount, aiErrorMessage, type AIAccountState } from '@/lib/aiAccount';
 import { normalizedEffectiveRuntime } from '@/lib/aiRuntimePolicy';
+import { BusyMark } from '@/components/BusyMark';
 
 export default function AIAccountGate({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AIAccountState | null>(null);
@@ -38,7 +40,7 @@ export default function AIAccountGate({ children }: { children: React.ReactNode 
   useEffect(() => { void refresh(); }, [refresh]);
 
   if (loading) {
-    return <div className="suite-panel flex min-h-48 items-center justify-center border"><Loader2 className="h-5 w-5 animate-spin text-[var(--suite-muted)]" aria-label="Checking AI account" /></div>;
+    return <div className="suite-panel flex min-h-48 items-center justify-center border"><BusyMark className="h-5 w-5 text-[var(--suite-muted)]" aria-label="Checking AI account" /></div>;
   }
 
   if (localRuntime) return <>{children}</>;
@@ -50,7 +52,7 @@ export default function AIAccountGate({ children }: { children: React.ReactNode 
   return (
     <section className="suite-panel border p-6" aria-labelledby="ai-account-required-title">
       <div className="flex max-w-2xl items-start gap-4">
-        <div className="suite-icon flex shrink-0 items-center justify-center border"><Bot className="h-5 w-5" /></div>
+        <ActionIcon name="assistant" />
         <div className="min-w-0 flex-1">
           <h2 id="ai-account-required-title" className="suite-card-title">
             {!chatgptAvailable ? 'ChatGPT is unavailable for this workspace' : connected ? 'Review your AI settings to continue' : 'Connect ChatGPT to start the guided assessment'}

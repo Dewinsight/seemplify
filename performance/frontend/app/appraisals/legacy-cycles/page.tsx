@@ -7,7 +7,7 @@ import api from '@/lib/api';
 import {
   Box, Typography, Card, CardContent, Grid, Button, TextField, Chip, Alert,
   Paper, Stepper, Step, StepLabel, LinearProgress, Tab, Tabs, Badge,
-  Dialog, DialogTitle, DialogContent, DialogActions, CircularProgress,
+  Dialog, DialogTitle, DialogContent, DialogActions,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
   Checkbox, FormControlLabel, IconButton, Tooltip, Divider, Select,
   MenuItem, FormControl, InputLabel, Slider, Switch, Snackbar,
@@ -15,10 +15,25 @@ import {
 } from '@mui/material';
 import { gradients } from '../../theme';
 import {
-  Add, PlayArrow, Pause, CheckCircle, Settings, People, Assessment,
-  Schedule, Edit, Delete, Visibility, Rocket, Warning,
-  TrendingUp, Groups, Star, Insights
-} from '@mui/icons-material';
+  Add,
+  PlayArrow,
+  Pause,
+  CheckCircle,
+  Settings,
+  People,
+  Assessment,
+  Schedule,
+  Edit,
+  Delete,
+  Visibility,
+  Rocket,
+  Warning,
+  TrendingUp,
+  Groups,
+  Star,
+  Insights,
+} from '@/components/SeemplifyMuiIcons';
+import { BusyMark } from '@/components/BusyMark';
 
 interface AppraisalCycle {
   _id: string;
@@ -481,7 +496,7 @@ export default function AppraisalCyclesAdminPage() {
       {/* Cycle Lists */}
       {isLoading ? (
         <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
-          <CircularProgress />
+          <BusyMark />
         </Box>
       ) : (
         <>
@@ -527,7 +542,7 @@ export default function AppraisalCyclesAdminPage() {
 
           {loadingEmployees ? (
             <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
-              <CircularProgress />
+              <BusyMark />
             </Box>
           ) : (
             <>
@@ -743,7 +758,7 @@ export default function AppraisalCyclesAdminPage() {
             variant="contained"
             onClick={handleLaunchCycle}
             disabled={loading || selectedEmployees.length === 0}
-            startIcon={loading ? <CircularProgress size={16} /> : <Rocket />}
+            startIcon={loading ? <BusyMark size={16} /> : <Rocket />}
             color="success"
           >
             Launch Cycle ({selectedEmployees.length} employees)

@@ -3,14 +3,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
+  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle,
   Divider, FormControl, InputLabel, MenuItem, Paper, Select, Stack, TextField, Typography
 } from '@mui/material';
-import { Add, AutoAwesome, Check, History, Send } from '@mui/icons-material';
+import { Add, LightbulbOutlined, Check, History, Send } from '@/components/SeemplifyMuiIcons';
 import api from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { useDirectReports, useUserContext } from '@/lib/hooks';
-import { usePerformanceWorkspace } from '@/context/PerformanceWorkspaceContext';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { BusyMark } from '@/components/BusyMark';
 
 type PlanState = 'draft' | 'hr_review' | 'changes_requested' | 'employee_review' | 'active' | 'review_due' | 'completed' | 'extended' | 'escalated' | 'cancelled';
 
@@ -81,14 +82,15 @@ function dateText(value?: string) {
 }
 
 export default function SupportPlansPage() {
-  const { workspace } = usePerformanceWorkspace();
+  const router = useRouter();
+  const requestedView = useSearchParams().get('view');
   const { user, isManager, isHRAdmin } = useUserContext();
   const { user: authUser, currentOrganization } = useAuth();
   const { directReports } = useDirectReports();
   const actorId = String(user?.id || user?.sub || '');
-  const defaultView = workspace === 'admin' && isHRAdmin ? 'hr_review' : workspace === 'manager' && isManager ? 'team' : 'mine';
-  const [chosenView, setChosenView] = useState('');
-  const view = chosenView || defaultView;
+  const reviewsOthers = isManager || isHRAdmin;
+  // The address says which list to show; the role decides which lists exist.
+  const view = requestedView === 'hr_review' && isHRAdmin ? 'hr_review' : requestedView === 'team' && reviewsOthers ? 'team' : 'mine';
   const [plans, setPlans] = useState<SupportPlan[]>([]);
   const [selected, setSelected] = useState<SupportPlan | null>(null);
   const [loading, setLoading] = useState(true);
@@ -126,7 +128,6 @@ export default function SupportPlansPage() {
   }, [selected, view]);
 
   useEffect(() => { void load(); }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setChosenView(''); }, [workspace, currentOrganization?.id]);
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('plan');
     if (!id || !actorId) return;
@@ -209,7 +210,7 @@ export default function SupportPlansPage() {
     finally { setWorking(''); }
   };
 
-  const canCreate = workspace !== 'personal' && (isManager || isHRAdmin);
+  const canCreate = reviewsOthers;
   const ownSelected = selected?.employee.userId === actorId;
   const managesSelected = Boolean(selected && (isHRAdmin || selected.manager.userId === actorId || people.some(person => person.id === selected.employee.userId)));
   const activeSelected = Boolean(selected && ['active', 'review_due', 'extended'].includes(selected.state));
@@ -253,9 +254,9 @@ export default function SupportPlansPage() {
 
       <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} gap={2} justifyContent="space-between" sx={{ px: 2.5, py: 1.5, borderBottom: 1, borderColor: 'divider' }}><Typography fontWeight={650}>{view === 'hr_review' ? 'HR review queue' : view === 'team' ? isHRAdmin ? 'All support plans' : 'Team support plans' : 'My support plans'}</Typography>
-          {workspace === 'admin' && isHRAdmin && <TextField select size="small" label="Plan view" value={view} sx={{ minWidth: 200 }} onChange={event => setChosenView(event.target.value)}><MenuItem value="hr_review">Awaiting HR review</MenuItem><MenuItem value="team">All support plans</MenuItem><MenuItem value="mine">My support plans</MenuItem></TextField>}
+          {reviewsOthers && <TextField select size="small" label="Plan view" value={view} sx={{ minWidth: 200 }} onChange={event => router.replace(`/support-plans?view=${event.target.value}`)}><MenuItem value="mine">My support plans</MenuItem><MenuItem value="team">{isHRAdmin ? 'All support plans' : 'Team support plans'}</MenuItem>{isHRAdmin && <MenuItem value="hr_review">Awaiting HR review</MenuItem>}</TextField>}
         </Stack>
-        {loading ? <Box sx={{ py: 8, textAlign: 'center' }}><CircularProgress size={28} /></Box> : plans.length === 0 ? <Box sx={{ p: 4 }}><Typography fontWeight={600}>No support plans in this view</Typography><Typography color="text.secondary" mt={0.5}>{view === 'mine' ? 'Any plan shared with you will appear here with its next action.' : 'There is no review work waiting right now.'}</Typography></Box> : plans.map((plan, index) => (
+        {loading ? <Box sx={{ py: 8, textAlign: 'center' }}><BusyMark size={28} /></Box> : plans.length === 0 ? <Box sx={{ p: 4 }}><Typography fontWeight={600}>No support plans in this view</Typography><Typography color="text.secondary" mt={0.5}>{view === 'mine' ? 'Any plan shared with you will appear here with its next action.' : 'There is no review work waiting right now.'}</Typography></Box> : plans.map((plan, index) => (
           <Box component="article" aria-label={plan.title} key={plan._id} sx={{ p: 2.5, borderTop: index ? 1 : 0, borderColor: 'divider' }}>
             <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" spacing={2}>
               <Box><Stack direction="row" spacing={1} flexWrap="wrap"><Chip size="small" label={stateLabel[plan.state]} color={['hr_review', 'review_due', 'changes_requested'].includes(plan.state) ? 'warning' : plan.state === 'active' ? 'success' : 'default'} /><Chip size="small" variant="outlined" label={plan.planType === 'formal_improvement' ? 'Formal improvement' : 'Informal support'} /></Stack><Typography variant="h6" mt={1}>{plan.title}</Typography><Typography color="text.secondary" variant="body2">{view === 'mine' ? `Manager: ${plan.manager.name || plan.manager.email || 'Assigned manager'}` : `Employee: ${plan.employee.name || plan.employee.email || plan.employee.userId}`}</Typography></Box>
@@ -276,7 +277,7 @@ export default function SupportPlansPage() {
           </Stack>
           <TextField label="Observed concern" multiline minRows={2} value={form.concern} onChange={event => setForm(current => ({ ...current, concern: event.target.value }))} helperText="Use specific work evidence. Do not add medical or other protected personal information." />
           <TextField label="Expected standard" multiline minRows={2} value={form.expectedStandard} onChange={event => setForm(current => ({ ...current, expectedStandard: event.target.value }))} />
-          <Box><Button variant="outlined" startIcon={<AutoAwesome />} disabled={working === 'ai'} onClick={() => void generateDraft()}>{working === 'ai' ? 'Drafting…' : 'Draft measurable wording with AI'}</Button><Typography display="block" variant="caption" color="text.secondary" mt={0.75}>Advisory only. Your concern summary is sent without employee identity, ratings, feedback, or pulse data.</Typography></Box>
+          <Box><Button variant="outlined" startIcon={<LightbulbOutlined />} disabled={working === 'ai'} onClick={() => void generateDraft()}>{working === 'ai' ? 'Drafting…' : 'Draft measurable wording with AI'}</Button><Typography display="block" variant="caption" color="text.secondary" mt={0.75}>Advisory only. Your concern summary is sent without employee identity, ratings, feedback, or pulse data.</Typography></Box>
           <Divider />
           <TextField label="Plan title" required value={form.title} onChange={event => setForm(current => ({ ...current, title: event.target.value }))} />
           <TextField label="Plan summary" required multiline minRows={3} value={form.summary} onChange={event => setForm(current => ({ ...current, summary: event.target.value }))} />

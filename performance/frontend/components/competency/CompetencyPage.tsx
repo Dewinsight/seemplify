@@ -2,9 +2,10 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import useSWR from 'swr';
-import { Alert, Box, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Paper, Stack, Typography } from '@mui/material';
 import { competencyRequest, competencyError, type CompetencyBootstrap } from '@/lib/competency-api';
 import type { ReactNode } from 'react';
+import { BusyMark } from '@/components/BusyMark';
 
 export const useCompetencyBootstrap = () => useSWR<CompetencyBootstrap>('competency-bootstrap', () => competencyRequest('GET', '/bootstrap'), { revalidateOnFocus: false });
 export function CompetencyPage({ title, description, children, action }: { title: string; description: string; children: ReactNode; action?: ReactNode }) {
@@ -23,6 +24,6 @@ export function CompetencyPage({ title, description, children, action }: { title
   </Box>;
 }
 export function Surface({ children }: { children: ReactNode }) { return <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, borderRadius: 2 }}>{children}</Paper>; }
-export function LoadingCompetency() { return <Stack role="status" direction="row" alignItems="center" gap={2} py={5}><CircularProgress size={24} /><Typography>Loading assessment details…</Typography></Stack>; }
+export function LoadingCompetency() { return <Stack role="status" direction="row" alignItems="center" gap={2} py={5}><BusyMark size={24} /><Typography>Loading assessment details…</Typography></Stack>; }
 export function CompetencyFailure({ error, retry }: { error: unknown; retry?: () => void }) { const failure = competencyError(error); return <Alert severity="error" action={retry ? <Button color="inherit" onClick={retry}>Try again</Button> : undefined}>{failure.message}</Alert>; }
 export function DeniedCompetency() { return <Alert severity="info">You do not have permission to configure this area. <Link href="/appraisals">Back to my appraisals</Link></Alert>; }

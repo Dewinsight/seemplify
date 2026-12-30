@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Alert, Box, Button, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
-import { Download, Print } from '@mui/icons-material';
+import { Download, Print } from '@/components/SeemplifyMuiIcons';
 import { AppraisalResultItem, downloadResultsCsv, hasPublishedResult, resultCycleName, resultPeriodEnd, resultRating, shortDate, newestAppraisalsFirst } from '@/lib/appraisal-results';
 import ResultPrintStyles from './ResultPrintStyles';
 import AppraisalMetadata from './AppraisalMetadata';

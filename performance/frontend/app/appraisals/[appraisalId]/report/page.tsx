@@ -4,8 +4,8 @@ import useSWR from 'swr';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, CircularProgress, Divider, Paper, Stack, Typography } from '@mui/material';
-import { Download, ExpandMore, Print } from '@mui/icons-material';
+import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Divider, Paper, Stack, Typography } from '@mui/material';
+import { Download, ExpandMore, Print } from '@/components/SeemplifyMuiIcons';
 import api from '@/lib/api';
 import { downloadResultsCsv, shortDate } from '@/lib/appraisal-results';
 import ResultPrintStyles from '@/components/appraisals/ResultPrintStyles';
@@ -16,6 +16,7 @@ import { displayDate } from '@/components/competency/assessment/types';
 import FinalAIReport from '@/components/appraisals/FinalAIReport';
 import ResultAnalytics from '@/components/appraisals/ResultAnalytics';
 import { scoreLabel, type ResultReport } from '@/lib/appraisal-report';
+import { BusyMark } from '@/components/BusyMark';
 
 const labels: Record<string, string> = { achievements: 'Achievements', challenges: 'Challenges', learnings: 'Learning', improvements: 'Areas for improvement', goals: 'Next goals', strengths: 'Strengths', areasForImprovement: 'Areas for improvement', developmentNeeds: 'Development needs', agreedStrengths: 'Agreed strengths', agreedImprovements: 'Agreed improvements', developmentPlan: 'Development plan', careerAspirations: 'Career aspirations', supportNeeded: 'Support needed', nextSteps: 'Next steps' };
 function Narrative({ title, values }: { title: string; values?: Record<string, string | string[]> }) {
@@ -29,7 +30,7 @@ export default function AppraisalResultReportPage() {
   const { data: competency, error: competencyFailure, isLoading: competencyLoading, isValidating: competencyChecking, mutate: retryCompetency } = useSWR<{ enabled: boolean }>('/competency/bootstrap', () => competencyRequest<{ enabled: boolean }>('GET', '/bootstrap'), { shouldRetryOnError: false });
   const { data: report, error: failure, isLoading: loading, mutate } = useSWR<ResultReport>(`/appraisals/${params.appraisalId}/report`, async (url: string) => (await api.get(url)).data.data, { shouldRetryOnError: false, refreshInterval: data => ['pending', 'processing'].includes(data?.aiReport?.state || '') || data?.aiReport?.retryScheduled ? 5000 : 0 });
   const error = failure ? failure.response?.data?.error || 'Could not load this result report. Please try again.' : '';
-  if (loading) return <CircularProgress aria-label="Loading result report" />;
+  if (loading) return <BusyMark aria-label="Loading result report" />;
   if (error || !report) return <Stack spacing={2}><Button component={Link} href="/appraisals?section=history">Back to history</Button><Alert severity="warning" action={<Button onClick={() => mutate()}>Retry</Button>}>{error || 'Result report unavailable.'}</Alert></Stack>;
   const rating = report.finalRating?.overall == null ? 'No final rating recorded' : scoreLabel(report.finalRating.overall, report.ratingScale?.max);
   const openSources = () => { setSourcesExpanded(true); document.getElementById('final-report-sources-heading')?.focus(); document.getElementById('final-report-sources')?.scrollIntoView({ block: 'start' }); };
@@ -85,7 +86,7 @@ export default function AppraisalResultReportPage() {
       {(competencyLoading || competencyFailure || competency?.enabled) && <Box mt={4}>
         <Divider sx={{ mb: 4 }} />
         {competencyLoading && !competency && <Stack role="status" aria-busy="true" direction="row" spacing={2} alignItems="center">
-          <CircularProgress size={24} aria-hidden="true" /><Typography>Checking linked competency report…</Typography>
+          <BusyMark size={24} aria-hidden="true" /><Typography>Checking linked competency report…</Typography>
         </Stack>}
         {competencyFailure && <Alert severity="warning" aria-busy={competencyChecking} sx={{ mb: competency?.enabled ? 3 : 0 }}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'flex-start', sm: 'center' }}>

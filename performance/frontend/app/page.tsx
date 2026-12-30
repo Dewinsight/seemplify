@@ -3,7 +3,8 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { Box, CircularProgress, Typography } from '@mui/material';
+import { Box, Typography } from '@mui/material';
+import { BusyMark } from '@/components/BusyMark';
 
 /**
  * Root page - handles authentication redirects
@@ -45,7 +46,7 @@ export default function Home() {
         gap: 2,
       }}
     >
-      <CircularProgress size={48} />
+      <BusyMark size={48} />
       <Typography variant="body1" color="text.secondary">
         Loading Performance Management...
       </Typography>

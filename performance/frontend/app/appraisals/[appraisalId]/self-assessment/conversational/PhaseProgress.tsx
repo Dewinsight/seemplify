@@ -6,9 +6,17 @@ import {
 } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import {
-  Flag, Star, TrendingUp, EmojiObjects, Assignment,
-  CheckCircle, RadioButtonUnchecked, PlayCircle, Description, QuestionAnswer
-} from '@mui/icons-material';
+  Flag,
+  Star,
+  TrendingUp,
+  EmojiObjects,
+  Assignment,
+  CheckCircle,
+  RadioButtonUnchecked,
+  PlayCircle,
+  Description,
+  QuestionAnswer,
+} from '@/components/SeemplifyMuiIcons';
 import type { CycleQuestionProgress } from './CycleQuestionFlow';
 
 interface OKRSummary {

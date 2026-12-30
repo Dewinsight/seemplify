@@ -25,7 +25,7 @@ import {
   TextField,
   Typography
 } from '@mui/material';
-import { Add, ArrowDownward, ArrowUpward, DeleteOutline, SaveOutlined } from '@mui/icons-material';
+import { Add, ArrowDownward, ArrowUpward, DeleteOutline, SaveOutlined } from '@/components/SeemplifyMuiIcons';
 
 export type ResponseType = 'short_text' | 'long_text' | 'rating' | 'number' | 'boolean' | 'single_select' | 'multi_select';
 export type SectionType = 'goals' | 'competencies' | 'achievements' | 'learning' | 'development' | 'custom';

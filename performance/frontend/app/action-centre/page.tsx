@@ -9,7 +9,7 @@ import {
   Card,
   CardContent,
   Chip,
-  CircularProgress,
+
   Divider,
   FormControl,
   FormControlLabel,
@@ -37,9 +37,10 @@ import {
   SettingsOutlined,
   Snooze,
   TaskAlt,
-} from '@mui/icons-material';
+} from '@/components/SeemplifyMuiIcons';
 import api from '@/lib/api';
 import { ActionCentreItem, ActionDueLabel, ActionStatus } from '@/components/ActionCentre';
+import { BusyMark } from '@/components/BusyMark';
 
 type ResourceTab = 'actions' | 'notifications' | 'preferences';
 type DigestFrequency = 'immediate' | 'daily' | 'weekly' | 'off';
@@ -315,7 +316,7 @@ export default function ActionCentrePage() {
           </Button>
         </Stack>
       ) : loading ? (
-        <Stack alignItems="center" sx={{ py: 10 }}><CircularProgress /></Stack>
+        <Stack alignItems="center" sx={{ py: 10 }}><BusyMark /></Stack>
       ) : (
         <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 }, maxWidth: 720 }}>
           <Stack spacing={3}>
@@ -453,7 +454,7 @@ export default function ActionCentrePage() {
       )}
 
       {resource !== 'preferences' && (loading ? (
-        <Stack alignItems="center" sx={{ py: 10 }}><CircularProgress /></Stack>
+        <Stack alignItems="center" sx={{ py: 10 }}><BusyMark /></Stack>
       ) : items.length === 0 ? (
         <Paper variant="outlined" sx={{ py: 8, px: 3, textAlign: 'center' }}>
           <Typography fontWeight={600}>{emptyCopy}</Typography>

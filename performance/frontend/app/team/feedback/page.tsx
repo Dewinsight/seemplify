@@ -9,7 +9,7 @@ import {
   TableHead, TableRow, Grid, Skeleton, Accordion,
   AccordionSummary, AccordionDetails
 } from '@mui/material';
-import { ExpandMore, SentimentSatisfied, SentimentDissatisfied, TrendingUp } from '@mui/icons-material';
+import { ExpandMore, SentimentSatisfied, SentimentDissatisfied, TrendingUp } from '@/components/SeemplifyMuiIcons';
 
 export default function TeamFeedbackPage() {
   const { isManager } = useUserContext();

@@ -1,4 +1,5 @@
 'use client';
+import { BusyMark } from '@/components/BusyMark';
 
 export const dynamic = 'force-dynamic';
 
@@ -6,9 +7,10 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowRight, BarChart3, ChevronDown, ClipboardCheck, Eye, FileText, Flag, LayoutGrid, Settings, Target, Users } from 'lucide-react';
+import { AlertCircle, ArrowRight, ChevronDown, Eye, LayoutGrid } from '@/components/SeemplifyIcons';
+import { ActionIcon } from '@/components/ActionIcon';
 import { useAuth } from '@/context/AuthContext';
-import { usePerformanceWorkspace } from '@/context/PerformanceWorkspaceContext';
+import { useRoles } from '@/lib/workScope';
 import { useCurrentTeam, useDashboardData, useUserContext } from '@/lib/hooks';
 import api, { authApi } from '@/lib/api';
 import { exitPerformanceToHub } from '@/lib/productExit';
@@ -30,7 +32,7 @@ interface TeamOption {
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { workspace } = usePerformanceWorkspace();
+  const { leadsTeam } = useRoles();
   const { isAuthenticated, isLoading: authLoading, user: authUser, currentOrganization } = useAuth();
   const {
     user: contextUser,
@@ -58,10 +60,8 @@ export default function DashboardPage() {
   const organizationId = currentOrganization?.id || currentOrganization?._id?.toString() || currentOrganization;
   const orgTeams = (teams as TeamOption[]).filter((team) => team.organizationId === organizationId);
   const activeCurrentTeam = currentTeam || contextCurrentTeam;
-  const dashboardTeamFilter = workspace === 'personal'
-    ? undefined
-    : selectedTeamView === 'current' ? activeCurrentTeam?.id : selectedTeamView;
-  const { dashboard, isLoading: dashboardLoading, isError } = useDashboardData(dashboardTeamFilter);
+  const { dashboard, isLoading: dashboardLoading, isError } = useDashboardData();
+  const { dashboard: teamDashboard } = useDashboardData(selectedTeamView === 'current' ? activeCurrentTeam?.id : selectedTeamView, leadsTeam);
 
   useEffect(() => setMounted(true), []);
   useEffect(() => {
@@ -91,7 +91,7 @@ export default function DashboardPage() {
   }, [teamDropdownOpen]);
 
   useEffect(() => {
-    if (workspace !== 'manager' || !isManager || features.canonicalAppraisals === false) {
+    if (!leadsTeam || features.canonicalAppraisals === false) {
       setManagerNotifications([]);
       setManagerNotificationLoading(false);
       return;
@@ -108,7 +108,7 @@ export default function DashboardPage() {
       }
     };
     loadManagerNotifications();
-  }, [features.canonicalAppraisals, isManager, workspace]);
+  }, [features.canonicalAppraisals, leadsTeam]);
 
   const getTeamViewDisplay = () => {
     if (selectedTeamView === 'all') return 'All teams';
@@ -176,7 +176,7 @@ export default function DashboardPage() {
   };
 
   if (authLoading || dashboardLoading || contextLoading) {
-    return <div role="status" aria-live="polite" className="flex h-64 items-center justify-center gap-3"><div aria-hidden="true" className="h-6 w-6 animate-spin rounded-full border-2 border-[var(--suite-line)] border-t-[var(--suite-accent)]" /><span className="text-sm" style={{ color: 'var(--suite-muted)' }}>Loading your performance workspace…</span></div>;
+    return <div role="status" aria-live="polite" className="flex h-64 items-center justify-center gap-3"><BusyMark className="h-8 w-8 text-[var(--suite-accent)]" /><span className="text-sm" style={{ color: 'var(--suite-muted)' }}>Loading your performance workspace…</span></div>;
   }
 
   if (isError) {
@@ -184,60 +184,41 @@ export default function DashboardPage() {
   }
 
   const data = dashboard || { okrProgress: 0, totalOkrs: 0, completedOkrs: 0, upcomingDeadlines: 0, pendingReviews: 0, recentFeedback: 0 };
+  const teamData = teamDashboard || { okrProgress: 0, totalOkrs: 0, upcomingDeadlines: 0 };
   const user = authUser || contextUser;
   const firstName = user?.name?.split(' ')?.[0] || 'there';
   const organizationName = organization?.name || currentOrganization?.name || 'your organization';
-  const showTeamSwitcher = workspace !== 'personal' && orgTeams.length > 0;
+  const showTeamSwitcher = leadsTeam && orgTeams.length > 0;
   const personalActions = [
-    { name: 'Set and update OKRs', href: '/okrs?view=my', icon: Target, copy: 'Create objectives, update progress, and keep outcomes connected to your work.', meta: `${data.totalOkrs || 0} active` },
+    { name: 'Set and update OKRs', href: '/okrs?view=my', icon: 'goal' as const, copy: 'Create objectives, update progress, and keep outcomes connected to your work.', meta: `${data.totalOkrs || 0} active` },
     ...(features.canonicalAppraisals === false ? [] : [
-      { name: 'My appraisals', href: '/appraisals?view=personal', icon: FileText, copy: 'Continue your self-assessments, discussions, and assigned reviews.', meta: `${data.upcomingDeadlines || 0} due soon` },
-      { name: 'My appraisal results', href: '/appraisals?section=history', icon: BarChart3, copy: 'Find past reviews, final results, and downloadable reports.', meta: 'History & results' },
+      { name: 'My appraisals', href: '/appraisals?view=personal', icon: 'review' as const, copy: 'Continue your self-assessments, discussions, and assigned reviews.', meta: `${data.upcomingDeadlines || 0} due soon` },
+      { name: 'My appraisal results', href: '/appraisals?view=personal&section=history', icon: 'results' as const, copy: 'Find past reviews, final results, and downloadable reports.', meta: 'History & results' },
     ]),
   ];
   const managerActions = [
-    { name: 'Direct reports', href: '/team', icon: Users, copy: `Review your team, coaching activity${features.continuousPerformance === false ? '' : ', feedback, and development follow-ups'}.`, meta: `${managerData?.directReportCount || 0} reports` },
-    { name: 'Team goals', href: '/okrs?view=team', icon: Target, copy: 'Assign, approve, and monitor goals for the people who report to you.', meta: `${data.totalOkrs || 0} in view` },
+    { name: 'Direct reports', href: '/team?view=team', icon: 'people' as const, copy: `Review your team, coaching activity${features.continuousPerformance === false ? '' : ', feedback, and development follow-ups'}.`, meta: `${managerData?.directReportCount || 0} reports` },
+    { name: 'Team goals', href: '/okrs?view=team', icon: 'teamGoal' as const, copy: 'Assign, approve, and monitor goals for the people who report to you.', meta: `${teamData.totalOkrs || 0} in view` },
     ...(features.canonicalAppraisals === false ? [] : [
-      { name: 'Team appraisals', href: '/appraisals?view=team', icon: ClipboardCheck, copy: 'Complete manager assessments and move submitted appraisals forward.', meta: `${managerData?.pendingReviews || 0} pending` },
-      { name: 'Start appraisal', href: '/appraisals/start', icon: Flag, copy: 'Choose staff, confirm review details, and start their appraisal.', meta: 'New review' },
-      { name: 'Team appraisal results', href: '/appraisals?section=history', icon: BarChart3, copy: 'Review previous outcomes and download a results report.', meta: 'History & results' },
+      { name: 'Team appraisals', href: '/appraisals?view=team', icon: 'approvals' as const, copy: 'Complete manager assessments and move submitted appraisals forward.', meta: `${managerData?.pendingReviews || 0} pending` },
+      { name: 'Start appraisal', href: '/appraisals/start', icon: 'start' as const, copy: 'Choose staff, confirm review details, and start their appraisal.', meta: 'New review' },
+      { name: 'Team appraisal results', href: '/appraisals?view=team&section=history', icon: 'results' as const, copy: 'Review previous outcomes and download a results report.', meta: 'History & results' },
     ]),
   ];
   const adminActions = [
-    { name: 'Administration overview', href: '/admin', icon: Settings, copy: 'See cycle health, organization activity, and exceptions that need HR attention.', meta: 'Organization-wide' },
+    { name: 'Administration overview', href: '/admin', icon: 'settings' as const, copy: 'See cycle health, organization activity, and exceptions that need HR attention.', meta: 'Organization-wide' },
     ...(features.canonicalAppraisals === false ? [] : [
-      { name: 'Start appraisal', href: '/appraisals/start', icon: Flag, copy: 'Choose staff, review deadlines, and start their appraisals.', meta: 'New review' },
-      { name: 'Appraisal results', href: '/appraisals?section=history', icon: FileText, copy: 'Find completed appraisals and individual result reports.', meta: 'History & results' },
-      { name: 'Calibration', href: '/admin/calibration', icon: ClipboardCheck, copy: 'Review rating distribution and complete fair, auditable calibration.', meta: 'HR workflow' },
-      { name: 'Performance reports', href: '/admin/reports', icon: BarChart3, copy: 'Monitor completion, progress, and organization-level outcomes.', meta: 'Reporting' },
+      { name: 'Appraisal cycles', href: '/admin/appraisal-cycles', icon: 'calendar' as const, copy: 'Set review timelines, participants, and what each cycle measures.', meta: 'Timelines' },
+      // Someone who also leads a team already has this action in the team section.
+      ...(leadsTeam ? [] : [{ name: 'Start appraisal', href: '/appraisals/start', icon: 'start' as const, copy: 'Choose staff, review deadlines, and start their appraisals.', meta: 'New review' }]),
+      { name: 'Appraisal results', href: '/appraisals?view=organization&section=history', icon: 'results' as const, copy: 'Find completed appraisals and individual result reports.', meta: 'History & results' },
+      { name: 'Calibration', href: '/admin/calibration', icon: 'balance' as const, copy: 'Review rating distribution and complete fair, auditable calibration.', meta: 'HR workflow' },
+      { name: 'Performance reports', href: '/admin/reports', icon: 'report' as const, copy: 'Monitor completion, progress, and organization-level outcomes.', meta: 'Reporting' },
     ]),
   ];
-  const actions = workspace === 'manager' && isManager
-    ? managerActions
-    : workspace === 'admin' && isHRAdmin
-      ? adminActions
-      : personalActions;
-  const workspaceHeading = workspace === 'manager' && isManager
-    ? {
-      kicker: 'Manager workspace',
-      title: 'Keep your team’s performance work moving.',
-      copy: `Review direct reports, goals, coaching, and manager assessments for ${organizationName}.`,
-    }
-    : workspace === 'admin' && isHRAdmin
-      ? {
-        kicker: 'Admin workspace',
-        title: 'Run a clear and consistent performance process.',
-        copy: `Manage cycles, calibration, reporting, and organization-wide performance settings for ${organizationName}.`,
-      }
-      : {
-        kicker: new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }),
-        title: 'Your performance work, in one place.',
-        copy: `Welcome back, ${firstName}. Keep your goals${features.canonicalAppraisals === false ? '' : ', appraisals'}, feedback, and development moving.`,
-      };
-  const renderActionCard = ({ name, href, icon: Icon, copy, meta }: (typeof actions)[number], compact = false) => (
+  const renderActionCard = ({ name, href, icon, copy, meta }: (typeof personalActions)[number] | (typeof managerActions)[number] | (typeof adminActions)[number], compact = false) => (
     <Link key={name} href={href} className={`suite-card${compact ? ' suite-role-card' : ''}`}>
-      <div className="suite-card-top"><div className="suite-icon"><Icon className="h-5 w-5" /></div><ArrowRight className="h-4 w-4" style={{ color: 'var(--suite-subtle)' }} /></div>
+      <div className="suite-card-top"><ActionIcon name={icon} /><ArrowRight className="h-4 w-4" style={{ color: 'var(--suite-subtle)' }} /></div>
       <h3 className="suite-card-title mt-4">{name}</h3><p className="suite-card-copy">{copy}</p>
       <div className="suite-card-footer"><p className="min-w-0 truncate text-sm" style={{ color: 'var(--suite-muted)' }}>{meta}</p><span className="inline-flex items-center gap-1.5 text-sm font-semibold" style={{ color: 'var(--suite-accent)' }}>Open <ArrowRight aria-hidden="true" className="h-4 w-4" /></span></div>
     </Link>
@@ -247,9 +228,9 @@ export default function DashboardPage() {
     <div className="suite-dashboard">
       <header className="suite-dashboard-header">
         <div>
-          <p className="mb-2 text-sm font-medium" style={{ color: 'var(--suite-muted)' }}>{workspaceHeading.kicker}</p>
-          <h1 className="suite-dashboard-title">{workspaceHeading.title}</h1>
-          <p className="suite-dashboard-copy">{workspaceHeading.copy}</p>
+          <p className="mb-2 text-sm font-medium" style={{ color: 'var(--suite-muted)' }}>{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+          <h1 className="suite-dashboard-title">Your performance work, in one place.</h1>
+          <p className="suite-dashboard-copy">Welcome back, {firstName}. Keep your goals{features.canonicalAppraisals === false ? '' : ', appraisals'}, feedback, and development moving.</p>
         </div>
         <div className="suite-context">
           <div className="suite-context-row">
@@ -261,25 +242,9 @@ export default function DashboardPage() {
           </div>
           <div className="mt-4 flex items-end justify-between gap-4 border-t pt-3" style={{ borderColor: 'var(--suite-line)' }}>
             <div>
-              <p className="suite-label">Current view</p>
-              <p className="text-sm font-semibold">{workspace === 'admin' ? 'Admin' : workspace === 'manager' ? 'Manager' : 'Personal'}</p>
-              <p className="mt-0.5 text-xs" style={{ color: 'var(--suite-muted)' }}>{roleDisplay || (isHRAdmin ? 'HR administrator' : isManager ? 'Manager' : 'Team member')}</p>
+              <p className="suite-label">Your role</p>
+              <p className="text-sm font-semibold">{roleDisplay || (isHRAdmin ? 'HR administrator' : isManager ? 'Manager' : 'Team member')}</p>
             </div>
-            {showTeamSwitcher && (
-              <button
-                ref={teamButtonRef}
-                id="performance-team-trigger"
-                type="button"
-                aria-expanded={teamDropdownOpen}
-                aria-haspopup="menu"
-                aria-controls="performance-team-menu"
-                onClick={() => setTeamDropdownOpen((open) => !open)}
-                disabled={switchingTeam}
-                className="suite-button-secondary"
-              >
-                <Eye className="h-4 w-4" /> {getTeamViewDisplay()} <ChevronDown className="h-4 w-4" />
-              </button>
-            )}
           </div>
         </div>
       </header>
@@ -298,7 +263,7 @@ export default function DashboardPage() {
         </>, document.body
       )}
 
-      {workspace === 'manager' && features.canonicalAppraisals !== false && isManager && managerNotifications.length > 0 && (
+      {leadsTeam && features.canonicalAppraisals !== false && managerNotifications.length > 0 && (
         <div className="suite-notice mt-6">
           <div className="flex items-start gap-3"><AlertCircle className="mt-0.5 h-5 w-5" style={{ color: 'var(--suite-warning)' }} /><div><p className="text-sm font-semibold">Manager review ready</p><p className="mt-1 text-sm" style={{ color: 'var(--suite-muted)' }}>Review {managerNotifications[0]?.employee?.name || 'an employee'}&apos;s submitted appraisal.</p></div></div>
           <button onClick={() => handleOpenManagerNotification(managerNotifications[0])} className="suite-button">Start review <ArrowRight className="h-4 w-4" /></button>
@@ -307,55 +272,76 @@ export default function DashboardPage() {
 
       <section className="suite-section suite-metrics-section">
         <div className="suite-metrics">
-          {workspace === 'manager' && isManager ? (
-            <>
-              <Link href="/team" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Direct reports</p><p className="suite-metric-value">{managerData?.directReportCount || 0}</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>People you manage</p></Link>
-              <Link href="/okrs?view=team" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Team OKR progress</p><p className="suite-metric-value">{data.okrProgress || 0}%</p><div className="suite-progress mt-3"><span style={{ width: `${Math.min(100, Number(data.okrProgress || 0))}%` }} /></div></Link>
-              {features.canonicalAppraisals !== false && <Link href="/appraisals?view=team" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Pending reviews</p><p className="suite-metric-value">{managerData?.pendingReviews || 0}</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>Needs your attention</p></Link>}
-              {features.canonicalAppraisals !== false && <Link href="/appraisals?view=team" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Upcoming deadlines</p><p className="suite-metric-value">{data.upcomingDeadlines || 0}</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>Next 7 days</p></Link>}
-            </>
-          ) : workspace === 'admin' && isHRAdmin ? (
-            <>
-              <Link href="/admin/appraisal-cycles" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Appraisal cycles</p><p className="suite-metric-value">Open</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>Manage timelines and participants</p></Link>
-              <Link href="/admin/calibration" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Calibration</p><p className="suite-metric-value">Review</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>Rating distribution and fairness</p></Link>
-              <Link href="/admin/reports" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Reporting</p><p className="suite-metric-value">Live</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>Organization performance data</p></Link>
-              <Link href="/analytics" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Analytics</p><p className="suite-metric-value">Explore</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>Trends and completion</p></Link>
-            </>
-          ) : (
-            <>
-              <Link href="/okrs?view=my" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">OKR progress</p><p className="suite-metric-value">{data.okrProgress || 0}%</p><div className="suite-progress mt-3"><span style={{ width: `${Math.min(100, Number(data.okrProgress || 0))}%` }} /></div></Link>
-              <Link href="/okrs?view=my" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Active OKRs</p><p className="suite-metric-value">{data.totalOkrs || 0}</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>{data.completedOkrs || 0} completed</p></Link>
-              {features.canonicalAppraisals !== false && <Link href="/appraisals?view=personal" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Upcoming deadlines</p><p className="suite-metric-value">{data.upcomingDeadlines || 0}</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>Next 7 days</p></Link>}
-              {features.continuousPerformance !== false && <Link href="/feedback" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Recent feedback</p><p className="suite-metric-value">{data.recentFeedback || 0}</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>Shared with you</p></Link>}
-            </>
-          )}
+          <Link href="/okrs?view=my" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">OKR progress</p><p className="suite-metric-value">{data.okrProgress || 0}%</p><div className="suite-progress mt-3"><span style={{ width: `${Math.min(100, Number(data.okrProgress || 0))}%` }} /></div></Link>
+          <Link href="/okrs?view=my" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Active OKRs</p><p className="suite-metric-value">{data.totalOkrs || 0}</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>{data.completedOkrs || 0} completed</p></Link>
+          {features.canonicalAppraisals !== false && <Link href="/appraisals?view=personal" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Upcoming deadlines</p><p className="suite-metric-value">{data.upcomingDeadlines || 0}</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>Next 7 days</p></Link>}
+          {features.continuousPerformance !== false && <Link href="/feedback" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Recent feedback</p><p className="suite-metric-value">{data.recentFeedback || 0}</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>Shared with you</p></Link>}
         </div>
       </section>
 
       <section className="suite-section suite-workspace-section" aria-labelledby="performance-workspace-title">
-        <div className="suite-section-heading"><div><h2 id="performance-workspace-title" className="suite-section-title">Performance workspace</h2><p className="suite-section-copy">Start with the action that needs to move today.</p></div></div>
+        <div className="suite-section-heading"><div><h2 id="performance-workspace-title" className="suite-section-title">Your work</h2><p className="suite-section-copy">Start with the action that needs to move today.</p></div></div>
         <div className="suite-workspace-layout suite-workspace-layout--single">
           <div className="suite-workspace-main">
             <div className="suite-primary-actions">
-              {actions.map((action) => renderActionCard(action))}
+              {personalActions.map((action) => renderActionCard(action))}
             </div>
-
-            {workspace === 'manager' && features.canonicalAppraisals !== false && isManager && (
-              <section className="suite-manager-block" aria-labelledby="manager-actions-title">
-                <div className="suite-section-heading"><div><h2 id="manager-actions-title" className="suite-section-title">Manager actions</h2><p className="suite-section-copy">Reviews and follow-ups routed directly to you.</p></div></div>
-                <div className="suite-panel overflow-hidden">
-                  {managerNotificationLoading ? <p className="suite-empty-state">Loading manager actions…</p> : managerNotifications.length === 0 ? <div className="suite-empty-state"><p className="text-sm font-semibold" style={{ color: 'var(--suite-ink)' }}>You are all caught up</p><p className="mt-1 text-sm">No reviews or follow-ups need your attention.</p></div> : managerNotifications.map((notification) => (
-                    <button key={`${notification.appraisalId}-${notification.sentAt || 'now'}`} onClick={() => handleOpenManagerNotification(notification)} className="suite-list-row w-full text-left hover:bg-[var(--suite-surface-muted)]">
-                      <div className="min-w-0"><p className="text-sm font-semibold">{notification.employee?.name || 'Employee'}</p><p className="mt-1 truncate text-sm" style={{ color: 'var(--suite-muted)' }}>{notification.message}</p></div><div className="flex shrink-0 items-center gap-3"><span className="text-xs" style={{ color: 'var(--suite-muted)' }}>{notification.sentAt ? new Date(notification.sentAt).toLocaleDateString() : 'Now'}</span><ArrowRight className="h-4 w-4" /></div>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
           </div>
-
         </div>
       </section>
+
+      {leadsTeam && (
+        <section className="suite-section" aria-labelledby="performance-team-title">
+          <div className="suite-section-heading">
+            <div><h2 id="performance-team-title" className="suite-section-title">Your team</h2><p className="suite-section-copy">Goals, reviews, and follow-ups for the people who report to you.</p></div>
+            {showTeamSwitcher && (
+              <button
+                ref={teamButtonRef}
+                id="performance-team-trigger"
+                type="button"
+                aria-expanded={teamDropdownOpen}
+                aria-haspopup="menu"
+                aria-controls="performance-team-menu"
+                onClick={() => setTeamDropdownOpen((open) => !open)}
+                disabled={switchingTeam}
+                className="suite-button-secondary"
+              >
+                <Eye className="h-4 w-4" /> {getTeamViewDisplay()} <ChevronDown className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          <div className="suite-metrics">
+          <Link href="/team?view=team" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Direct reports</p><p className="suite-metric-value">{managerData?.directReportCount || 0}</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>People you manage</p></Link>
+          <Link href="/okrs?view=team" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Team OKR progress</p><p className="suite-metric-value">{teamData.okrProgress || 0}%</p><div className="suite-progress mt-3"><span style={{ width: `${Math.min(100, Number(teamData.okrProgress || 0))}%` }} /></div></Link>
+          {features.canonicalAppraisals !== false && <Link href="/appraisals?view=team" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Pending reviews</p><p className="suite-metric-value">{managerData?.pendingReviews || 0}</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>Needs your attention</p></Link>}
+          {features.canonicalAppraisals !== false && <Link href="/appraisals?view=team" className="suite-metric hover:bg-[var(--suite-surface-muted)]"><p className="suite-label">Upcoming deadlines</p><p className="suite-metric-value">{teamData.upcomingDeadlines || 0}</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>Next 7 days</p></Link>}
+          </div>
+          <div className="suite-primary-actions mt-6">
+            {managerActions.map((action) => renderActionCard(action))}
+          </div>
+          {features.canonicalAppraisals !== false && (
+          <section className="suite-manager-block" aria-labelledby="manager-actions-title">
+            <div className="suite-section-heading"><div><h2 id="manager-actions-title" className="suite-section-title">Manager actions</h2><p className="suite-section-copy">Reviews and follow-ups routed directly to you.</p></div></div>
+            <div className="suite-panel overflow-hidden">
+              {managerNotificationLoading ? <p className="suite-empty-state">Loading manager actions…</p> : managerNotifications.length === 0 ? <div className="suite-empty-state"><p className="text-sm font-semibold" style={{ color: 'var(--suite-ink)' }}>You are all caught up</p><p className="mt-1 text-sm">No reviews or follow-ups need your attention.</p></div> : managerNotifications.map((notification) => (
+                <button key={`${notification.appraisalId}-${notification.sentAt || 'now'}`} onClick={() => handleOpenManagerNotification(notification)} className="suite-list-row w-full text-left hover:bg-[var(--suite-surface-muted)]">
+                  <div className="min-w-0"><p className="text-sm font-semibold">{notification.employee?.name || 'Employee'}</p><p className="mt-1 truncate text-sm" style={{ color: 'var(--suite-muted)' }}>{notification.message}</p></div><div className="flex shrink-0 items-center gap-3"><span className="text-xs" style={{ color: 'var(--suite-muted)' }}>{notification.sentAt ? new Date(notification.sentAt).toLocaleDateString() : 'Now'}</span><ArrowRight className="h-4 w-4" /></div>
+                </button>
+              ))}
+            </div>
+          </section>
+          )}
+        </section>
+      )}
+
+      {isHRAdmin && (
+        <section className="suite-section" aria-labelledby="performance-administration-title">
+          <div className="suite-section-heading"><div><h2 id="performance-administration-title" className="suite-section-title">Administration</h2><p className="suite-section-copy">Cycles, calibration, and reporting for {organizationName}.</p></div></div>
+          <div className="suite-primary-actions">
+            {adminActions.map((action) => renderActionCard(action))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

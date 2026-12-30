@@ -2,12 +2,22 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle, Bot, Check, Copy, ExternalLink, Loader2, RefreshCw, RotateCcw, Save, Unplug
-} from 'lucide-react';
+  AlertCircle,
+  Bot,
+  Check,
+  Copy,
+  ExternalLink,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Unplug,
+} from '@/components/SeemplifyIcons';
+import { ActionIcon } from '@/components/ActionIcon';
 import {
   aiAccount, aiErrorMessage, supportedEfforts, type AIAccountState,
   type AIActivityPreference, type AIDeviceLogin, type AIPreferences, type AIReasoningEffort
 } from '@/lib/aiAccount';
+import { BusyMark } from '@/components/BusyMark';
 
 const INHERIT = '__inherit__';
 const POLL_MS = 2000;
@@ -140,7 +150,7 @@ function PreferenceRow({
       <td className="px-4 py-4">
         <div className="flex gap-2">
           <button className="suite-button-secondary inline-flex h-10 items-center gap-2 border px-3" disabled={disabled} onClick={onSave} type="button">
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}Save
+            {busy ? <BusyMark className="h-4 w-4" /> : <Save className="h-4 w-4" />}Save
           </button>
           {(preference.override.codexModel || preference.override.reasoningEffort) && (
             <button className="inline-flex h-10 items-center gap-2 rounded-lg px-2 text-sm text-[var(--suite-muted)] hover:text-[var(--suite-ink)]" disabled={disabled} onClick={onReset} type="button">
@@ -418,7 +428,7 @@ export default function AISettingsPage() {
       <section className="suite-panel border p-5" aria-labelledby="connection-heading">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">
-            <div className="suite-icon flex items-center justify-center border"><Bot className="h-5 w-5" /></div>
+            <ActionIcon name="assistant" />
             <div>
               <h2 id="connection-heading" className="suite-card-title">ChatGPT connection</h2>
               <p className="mt-1 text-sm text-[var(--suite-muted)]">{connected ? `${account?.connectedEmail || 'Your account'}${account?.planType ? ` - ${account.planType}` : ''}` : 'Connect once for Seemplify Recruiter, Performance, and Workspace.'}</p>
@@ -427,7 +437,7 @@ export default function AISettingsPage() {
           <span className="suite-status border px-2.5 py-1 text-xs font-medium">{loading ? 'Checking' : connected && !consented ? 'Review required' : connected ? 'Connected' : account?.status === 'pending' ? 'Waiting for sign-in' : 'Not connected'}</span>
         </div>
         <div className="mt-5 flex flex-wrap gap-2 border-t border-[var(--suite-line)] pt-5">
-          {!connected && <button className="suite-button inline-flex items-center gap-2 px-4" disabled={Boolean(working) || cooling} onClick={() => void connect()} type="button">{working === 'connect' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bot className="h-4 w-4" />}{cooling ? `Try again in ${countdown}` : 'Sign in with OpenAI'}</button>}
+          {!connected && <button className="suite-button inline-flex items-center gap-2 px-4" disabled={Boolean(working) || cooling} onClick={() => void connect()} type="button">{working === 'connect' ? <BusyMark className="h-4 w-4" /> : <Bot className="h-4 w-4" />}{cooling ? `Try again in ${countdown}` : 'Sign in with OpenAI'}</button>}
           <button className="suite-button-secondary inline-flex items-center gap-2 border px-4" disabled={Boolean(working)} onClick={() => void refresh()} type="button"><RefreshCw className="h-4 w-4" />Refresh</button>
           {!connected && (account?.status === 'pending' || account?.lastError || error) && <button className="suite-button-secondary inline-flex items-center gap-2 border px-4" disabled={Boolean(working)} onClick={() => void resetLogin()} type="button"><RotateCcw className="h-4 w-4" />Reset sign-in</button>}
           {connected && <button className="inline-flex h-9 items-center gap-2 rounded-lg px-3 text-sm text-red-600 hover:bg-red-500/5 dark:text-red-300" disabled={Boolean(working)} onClick={() => void disconnect()} type="button"><Unplug className="h-4 w-4" />Disconnect everywhere</button>}
@@ -551,7 +561,7 @@ export default function AISettingsPage() {
                 }} type="button">{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}</button>
               </div>
               {copyError && <p className="mt-2 text-xs text-red-600 dark:text-red-300" role="alert">{copyError}</p>}
-              <p className="mt-3 flex items-center gap-2 text-xs text-[var(--suite-muted)]"><Loader2 className="h-4 w-4 animate-spin" />Waiting for OpenAI sign-in</p>
+              <p className="mt-3 flex items-center gap-2 text-xs text-[var(--suite-muted)]"><BusyMark className="h-4 w-4" />Waiting for OpenAI sign-in</p>
             </div>
             <div className="mt-5 flex flex-col gap-2">
               {deviceLogin.verificationUrl && <a className="suite-button inline-flex items-center justify-center gap-2 px-4" href={deviceLogin.verificationUrl} rel="noreferrer noopener" target="_blank"><Bot className="h-4 w-4" />Open OpenAI<ExternalLink className="h-4 w-4" /></a>}

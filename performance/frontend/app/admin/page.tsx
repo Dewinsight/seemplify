@@ -13,7 +13,7 @@ import {
   Chip,
   Button,
   Alert,
-  CircularProgress,
+
   LinearProgress,
   Table,
   TableBody,
@@ -38,8 +38,8 @@ import {
   Insights,
   ArrowForward,
   Business,
-  AccountTree
-} from '@mui/icons-material';
+  AccountTree,
+} from '@/components/SeemplifyMuiIcons';
 import {
   BarChart,
   Bar,
@@ -55,6 +55,7 @@ import {
   LineChart,
   Line
 } from 'recharts';
+import { BusyMark } from '@/components/BusyMark';
 
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#f97316'];
 
@@ -341,7 +342,7 @@ export default function AdminOverviewPage() {
   if (userLoading || isLoading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '55vh' }}>
-        <CircularProgress />
+        <BusyMark />
       </Box>
     );
   }
@@ -650,7 +651,7 @@ export default function AdminOverviewPage() {
 
               {drilldownLoading ? (
                 <Box sx={{ py: 2 }}>
-                  <CircularProgress size={24} />
+                  <BusyMark size={24} />
                 </Box>
               ) : (
                 <TableContainer component={Paper} variant="outlined">

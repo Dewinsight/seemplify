@@ -4,18 +4,22 @@ import { useState } from 'react';
 import { useOrgSummaryReport, useReviewCycles, useReviewCycleReport, useUserContext } from '@/lib/hooks';
 import api from '@/lib/api';
 import {
-  Typography, Box, CircularProgress, Button, Card, CardContent, Chip,
+  Typography, Box, Button, Card, CardContent, Chip,
   Grid, Alert, Tabs, Tab, Select, MenuItem, FormControl, InputLabel,
   Table, TableHead, TableRow, TableCell, TableBody, Paper
 } from '@mui/material';
 import {
-  Assessment, TrendingUp, People, Feedback as FeedbackIcon,
-  Download
-} from '@mui/icons-material';
+  Assessment,
+  TrendingUp,
+  People,
+  Feedback as FeedbackIcon,
+  Download,
+} from '@/components/SeemplifyMuiIcons';
 import {
   BarChart as RechartsBarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend
 } from 'recharts';
+import { BusyMark } from '@/components/BusyMark';
 
 const COLORS = ['#667eea', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
 
@@ -31,7 +35,7 @@ export default function ReportsPage() {
   if (userLoading || orgLoading) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" minHeight="50vh">
-        <CircularProgress />
+        <BusyMark />
       </Box>
     );
   }
@@ -261,7 +265,7 @@ export default function ReportsPage() {
 
           {selectedCycleId && cycleLoading && (
             <Box display="flex" justifyContent="center" py={4}>
-              <CircularProgress />
+              <BusyMark />
             </Box>
           )}
 

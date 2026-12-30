@@ -7,7 +7,7 @@ async function install(page: Page, existingCycle = false, selectedCycle = '') {
   await page.clock.setFixedTime(new Date('2026-10-17T12:00:00Z'));
   await page.addInitScript(() => {
     localStorage.setItem('accessToken', 'appraisal-date-qa');
-    localStorage.setItem('performance-workspace:org-1:manager-1', 'manager');
+
     localStorage.setItem('seemplify_theme', 'dark');
     document.cookie = 'seemplify_theme=dark; Path=/';
   });
