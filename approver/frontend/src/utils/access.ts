@@ -15,6 +15,7 @@ export interface OrgPermission {
 }
 
 export interface OrgAccessContext {
+    centralAuthorization?: boolean;
     isAdmin?: boolean;
     permissions?: OrgPermission[];
     roles?: RoleDefinition[];
@@ -100,6 +101,11 @@ export const hasAnyCapability = (
     departmentId?: string | null
 ): boolean => {
     if (!organization) return false;
+    if (organization.centralAuthorization) {
+        const grants = organization.capabilities ?? [];
+        return !requiredCapabilities.length || grants.includes('roles.manage') ||
+            grants.some(grant => requiredCapabilities.some(required => tokenMatches(grant, required)));
+    }
     if (organization.isAdmin) return true;
     if (!requiredCapabilities.length) return true;
 

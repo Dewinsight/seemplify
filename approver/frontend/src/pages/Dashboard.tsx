@@ -20,9 +20,34 @@ const Dashboard: React.FC = () => {
     );
     const submissionsLabel = canReviewProjects ? 'View All' : 'My Submissions';
 
+    const [loadError, setLoadError] = useState('');
+    const showStats = hasAnyCapability(activeOrganization, ['dashboard.review'], activeDepartment?._id);
+    const orgId = activeOrganization?._id;
+    const department = activeDepartment?._id;
     useEffect(() => {
-        fetchData();
-    }, [activeDepartment]);
+        const controller = new AbortController();
+        const options = { params: department ? { department } : {}, signal: controller.signal };
+        setLoading(Boolean(orgId));
+        setLoadError('');
+        setRecentProjects([]);
+        setStats(null);
+        if (!orgId) return;
+        api.get('/projects', options).then(response => {
+            if (!controller.signal.aborted) setRecentProjects(response.data);
+        }).catch(() => {
+            if (!controller.signal.aborted) setLoadError('Unable to load initiatives. Please refresh to retry.');
+        }).finally(() => {
+            if (!controller.signal.aborted) setLoading(false);
+        });
+        if (showStats) {
+            api.get('/dashboard/stats', options).then(response => {
+                if (!controller.signal.aborted) setStats(response.data);
+            }).catch(() => {
+                if (!controller.signal.aborted) setStats(null);
+            });
+        }
+        return () => controller.abort();
+    }, [orgId, department, showStats]);
 
     const sortedProjects = React.useMemo(() => {
         let sortableItems = [...recentProjects];
@@ -77,33 +102,8 @@ const Dashboard: React.FC = () => {
         }
     };
 
-    const fetchData = async () => {
-        try {
-            setLoading(true);
-            const params = activeDepartment ? { department: activeDepartment._id } : {};
-            const showStats = hasAnyCapability(
-                activeOrganization,
-                ['dashboard.review'],
-                activeDepartment?._id || null
-            );
-
-            if (showStats) {
-                const statsRes = await api.get('/dashboard/stats', { params });
-                setStats(statsRes.data);
-            } else {
-                setStats(null);
-            }
-
-            const projectsRes = await api.get('/projects', { params });
-            setRecentProjects(projectsRes.data);
-            setLoading(false);
-        } catch (error) {
-            console.error('Error fetching dashboard data:', error);
-            setLoading(false);
-        }
-    };
-
     if (loading) return <div className="glass-panel">Loading dashboard...</div>;
+    if (loadError) return <div className="glass-panel" role="alert">{loadError}</div>;
 
     const getGreeting = () => {
         const hour = new Date().getHours();

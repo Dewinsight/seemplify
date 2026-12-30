@@ -398,6 +398,8 @@ services:
       PEOPLE_TRANSITIONS_SERVICE_SECRET: ${RECRUITER_ADMIN_SSO_SECRET:?required}
       PAYROLL_LEAVE_SHARED_SECRET: ${PAYROLL_LEAVE_SHARED_SECRET:?required}
       PAYROLL_LEAVE_SERVICE_ID: payroll
+      PRESENCE_REPORTER_SERVICE_SECRET: ${TIME_INTERNAL_SECRET:?required}
+      TIME_ATTENDANCE_PRESENCE_URL: http://time-backend:5010/api/internal/v1/presence
       LEAVE_SERVICE_URL: http://leave-backend:5002
       MAIL_API_BASE_URL: https://mail-control.seemplifyai.com
       MAIL_API_TOKEN: ${MAIL_API_TOKEN:?required}

@@ -84,7 +84,10 @@ const enrichMemberships = async (memberships) => {
             logoLight: membership.organization.logoLight,
             logoBackground: membership.organization.logoBackground,
             logoMode: membership.organization.logoMode,
-            isAdmin: membership.isAdmin,
+            centralAuthorization: Array.isArray(membership.idpCapabilities),
+            isAdmin: Array.isArray(membership.idpCapabilities)
+                ? capabilities.includes('roles.manage')
+                : membership.isAdmin,
             permissions,
             capabilities,
             roles: orgRoles.map((role) => ({
