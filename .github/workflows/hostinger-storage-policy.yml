@@ -7,6 +7,7 @@ on:
       - 'deploy/hostinger/runner-cache-maintenance.py'
       - 'deploy/hostinger/seemplify-runner-cache.*'
       - 'deploy/hostinger/storage-maintenance.py'
+      - 'deploy/hostinger/seemplify-storage-maintenance.*'
       - 'deploy/hostinger/storage-maintenance.test.py'
       - 'deploy/hostinger/backup-hostinger.sh'
       - 'deploy/hostinger/restore-smoke-hostinger.sh'
@@ -64,4 +65,35 @@ jobs:
           bash "$work/deploy/hostinger/install-storage-policy.sh"
           printf '%s\n' "$POLICY_SHA" >/opt/seemplify/deploy/hostinger/storage-policy.revision
           REMOTE
-          ssh "$SSH_USER@$SSH_HOST" 'systemctl start seemplify-runner-cache.service; systemctl show seemplify-runner-cache.service -p Result; systemctl is-active seemplify-backup.timer seemplify-runner-cache.timer'
+          ssh "$SSH_USER@$SSH_HOST" 'systemctl start seemplify-runner-cache.service; systemctl show seemplify-runner-cache.service -p Result; systemctl is-active seemplify-backup.timer seemplify-runner-cache.timer seemplify-storage-maintenance.timer'
+      - name: Free disk space and report the result
+        env:
+          SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          SSH_USER: ${{ secrets.HOSTINGER_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh "$SSH_USER@$SSH_HOST" bash -s <<'REMOTE'
+          set -euo pipefail
+          tool=/opt/seemplify/deploy/hostinger/storage-maintenance.py
+          unit=seemplify-storage-maintenance.service
+          echo 'Before:'; df -h /; docker system df
+          echo 'Preview:'; python3 "$tool"
+          # The clean-up steps aside while a deployment holds the lock, so try again.
+          finished=false
+          for _ in $(seq 1 10); do
+            since=$(date '+%Y-%m-%d %H:%M:%S')
+            systemctl start "$unit" || { journalctl -u "$unit" --since "$since" -o cat --no-pager | tail -n 20; exit 1; }
+            report=$(journalctl -u "$unit" --since "$since" -o cat --no-pager | grep '^{' | tail -n 1 || true)
+            if [[ -n "$report" && "$report" != *'"skipped"'* ]]; then finished=true; break; fi
+            sleep 30
+          done
+          echo "Clean-up: ${report:-no report}"
+          echo 'After:'; df -h /; docker system df
+          [[ "$finished" == true ]] || { echo '::error::The clean-up did not run because a deployment was active. Run this workflow again.'; exit 1; }
+          free_gib=$(( $(df --output=avail -B1 / | tail -n 1) / 1024 / 1024 / 1024 ))
+          if (( free_gib < 35 )); then
+            echo "::error::Only ${free_gib} GiB is free after the clean-up. A release needs at least 35 GiB."
+            exit 1
+          fi
+          echo "${free_gib} GiB is free."
+          REMOTE
