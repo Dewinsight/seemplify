@@ -3,6 +3,12 @@ from pathlib import Path
 import tempfile
 import unittest
 import os
+import io
+import json
+import sys
+import types
+from contextlib import redirect_stdout
+from unittest.mock import patch
 
 spec=importlib.util.spec_from_file_location('storage_maintenance',Path(__file__).with_name('storage-maintenance.py'))
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
@@ -46,5 +52,49 @@ class ArchiveSafetyContracts(unittest.TestCase):
     (folder/'recruiter').mkdir();(folder/'lms').mkdir();os.utime(folder,(1000,1000))
     self.assertFalse(m.eligible_release(folder,set(),[],set(),200000))
    finally:m.RELEASES=previous
+
+class BuildCacheContracts(unittest.TestCase):
+ def run_main(self, free, *flags, returncode=0):
+  """Run main() with free GiB readings in order; the last reading repeats."""
+  readings=list(free);calls=[]
+  def usage(_):
+   value=readings.pop(0) if len(readings)>1 else readings[0]
+   return types.SimpleNamespace(free=value*1024**3)
+  def run(args,**_):
+   calls.append(args)
+   return types.SimpleNamespace(returncode=returncode,stdout='',stderr='daemon busy\n' if returncode else '')
+  def command(args):
+   return '[]' if 'inspect' in args else ''
+  fcntl=types.SimpleNamespace(LOCK_EX=2,LOCK_NB=4,flock=lambda *_:None)
+  with tempfile.TemporaryDirectory() as directory:
+   root=Path(directory);out=io.StringIO()
+   with patch.dict(sys.modules,{'fcntl':fcntl}),patch.object(m.os,'O_NOFOLLOW',0,create=True),patch.object(m.os,'open',return_value=0),\
+     patch.object(m.shutil,'disk_usage',usage),patch.object(m.subprocess,'run',run),patch.object(m,'command',command),\
+     patch.object(m,'current_references',return_value=[]),patch.object(m,'RELEASES',root),patch.object(m,'ARCHIVES',root/'none'),\
+     patch.object(m,'GATEWAY_ARCHIVES',root/'none'),patch.object(sys,'argv',['tool',*flags]),redirect_stdout(out):
+    m.main()
+  return json.loads(out.getvalue()),calls
+ def test_low_space_prunes_only_unused_build_cache(self):
+  report,calls=self.run_main([5],'--apply')
+  self.assertEqual(calls,[['docker','builder','prune','--force']])
+  self.assertEqual(report['buildCache'],'pruned')
+ def test_enough_space_keeps_the_build_cache(self):
+  report,calls=self.run_main([90],'--apply')
+  self.assertTrue(report['sufficientHeadroom']);self.assertEqual(calls,[])
+ def test_cache_is_kept_when_removing_images_freed_enough(self):
+  report,calls=self.run_main([5,5,60],'--apply')
+  self.assertEqual(report['buildCache'],'kept');self.assertEqual(calls,[])
+ def test_preview_removes_nothing(self):
+  report,calls=self.run_main([5])
+  self.assertEqual(calls,[]);self.assertFalse(report['applied'])
+ def test_a_failed_prune_is_reported_and_does_not_stop_the_clean_up(self):
+  report,_=self.run_main([5],'--apply',returncode=1)
+  self.assertEqual(report['buildCache'],'failed: daemon busy');self.assertIn('freeGiB',report)
+
+class InstallContracts(unittest.TestCase):
+ def test_the_clean_up_timer_is_installed_and_turned_on(self):
+  text=Path(__file__).with_name('install-storage-policy.sh').read_text()
+  self.assertIn('seemplify-storage-maintenance.service seemplify-storage-maintenance.timer; do',text)
+  self.assertRegex(text,r'systemctl enable --now .*seemplify-storage-maintenance\.timer')
 
 if __name__=='__main__':unittest.main()

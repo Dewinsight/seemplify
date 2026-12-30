@@ -59,6 +59,17 @@ def select_images(images, used, keep=3):
             selected.append(image)
     return selected
 
+def prune_build_cache():
+    """Drop unused build cache. Images, containers and volumes are not touched.
+
+    Without --all, Docker keeps cache that is in use. The only cost is a slower
+    next build, so a failure here must not stop the rest of the clean-up.
+    """
+    result = subprocess.run(['docker', 'builder', 'prune', '--force'], capture_output=True, text=True)
+    if result.returncode:
+        return 'failed: ' + (result.stderr.strip().splitlines() or ['unknown error'])[-1]
+    return 'pruned'
+
 def eligible_release(folder, protected, references, newest, now):
     if folder.is_symlink() or not folder.is_dir() or folder.resolve().parent != RELEASES.resolve():
         return False
@@ -117,12 +128,15 @@ def main():
     container_ids = command(['docker','ps','-aq']).splitlines()
     containers = json.loads(command(['docker','inspect'] + container_ids)) if container_ids else []
     selected = select_images(images, {row['Image'] for row in containers})
-    report = {'unusedImageTags': [tag for row in selected for tag in row['RepoTags']], 'archivedReleases': [], 'retiredArchives': retired, 'containersRemoved': 0, 'volumesRemoved': 0, 'applied': args.apply}
+    report = {'unusedImageTags': [tag for row in selected for tag in row['RepoTags']], 'archivedReleases': [], 'retiredArchives': retired, 'buildCache': 'kept', 'containersRemoved': 0, 'volumesRemoved': 0, 'applied': args.apply}
     if args.apply:
         for image in selected:
             # The lock excludes every canonical Seemplify deployment. Docker
             # also refuses deletion if an independent container takes the image.
             subprocess.run(['docker','image','rm'] + image['RepoTags'], check=True, capture_output=True)
+    # Archiving a release below needs spare space, so free the disposable cache first.
+    if shutil.disk_usage('/').free < args.min_free_gib * 1024**3:
+        report['buildCache'] = prune_build_cache() if args.apply else 'would prune if still short of space'
     protected = {(row['Config'].get('Labels') or {}).get('org.opencontainers.image.revision', '') for row in containers}
     refs = current_references(containers)
     folders = list(RELEASES.iterdir())

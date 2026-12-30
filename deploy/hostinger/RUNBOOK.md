@@ -427,6 +427,12 @@ replacement prevents retirement; partial writes and symlinks are ignored.
 The shared deployment lock excludes archive writers during retention checks.
 Existing running-image and rollback-image protections stay in force.
 
+It runs every five minutes. When less than 35 GiB is free it removes unused app
+images (keeping those in use and the three newest of each app), then unused
+Docker build cache, then archives inactive release folders. Only the newest
+archive is kept. LMS, Learning, Experience and Workspace images are never
+removed. It skips its turn while a deployment is running.
+
 Install from a tested checkout while holding the production deployment lock:
 
 ```bash
@@ -436,8 +442,10 @@ systemctl start seemplify-runner-cache.service
 systemctl list-timers seemplify-runner-cache.timer seemplify-storage-maintenance.timer
 ```
 
-The `Hostinger storage policy` workflow tests and installs this policy without
-recreating application containers. Its deployed Git SHA is recorded in
+The `Hostinger storage policy` workflow tests and installs this policy, runs the
+clean-up once and prints the free space before and after, without recreating
+application containers. It fails if less than 35 GiB is free afterwards. Its
+deployed Git SHA is recorded in
 `/opt/seemplify/deploy/hostinger/storage-policy.revision`.
 
 On 22 October 2026, the replacement backup passed MongoDB, PostgreSQL, MariaDB,
