@@ -226,13 +226,13 @@ echo "hub live-app catalog ok"
 
 # SS-16 phase 4: the "Payroll finance approver" preset. Payroll reads the
 # payroll_finance role key as the finance approval level; it must grant run
-# review and reports only, never a permission that changes pay.
+# review, reports and app entry only, never a permission that changes pay.
 docker exec seemplify-core-identity-provider-1 node --input-type=module -e '
   import("./src/config/accessControlCatalog.js").then(({ DEFAULT_ACCESS_ROLES }) => {
     const role = DEFAULT_ACCESS_ROLES.find((entry) => entry.key === "payroll_finance");
     if (!role) process.exit(1);
     const granted = role.grants.flatMap((row) => row.appId === "payroll-management" ? row.permissions : ["other:" + row.appId]).sort().join(",");
-    if (granted !== "payrollrun:approve,payrollrun:view,payslip:view:all,report:export,report:view:all") process.exit(1);
+    if (granted !== "app.open,payrollrun:approve,payrollrun:view,payslip:view:all,report:export,report:view:all") process.exit(1);
     if ((role.sourceOrganizationRoles || []).length || (role.sourceTeamRoles || []).length) process.exit(1);
   });
 ' || fail "Identity payroll_finance preset is missing or grants more than run approval"
