@@ -13,6 +13,7 @@ interface OrgPermission {
 }
 
 interface OrgMembership {
+    centralAuthorization?: boolean;
     _id: string;
     name: string;
     slug: string;
