@@ -17,7 +17,8 @@ test('registers protected admin and public response routes', () => {
   assert.match(app, /SocialListeningPage/);
   assert.match(app, /IntelligencePage/);
   assert.match(app, /PersonalAssistantPage/);
-  assert.match(app, /JourneysPage/);
+  // Journey pages stay out of the app until they are released.
+  assert.doesNotMatch(app, /JourneysPage/);
   assert.match(app, /path="\/intelligence"/);
   assert.match(app, /path="\/assistant"/);
   assert.match(app, /path="\/campaigns"/);
@@ -73,8 +74,9 @@ test('keeps space selection, membership management, invitations, uploads, and li
   for (const feature of ['Only people listed here', 'Personal', 'pending invitation', 'Remove']) assert.match(settings, new RegExp(feature, 'i'));
   assert.match(join, /\/api\/public\/spaces\/invitations/);
   assert.match(join, /\/accept/);
-  assert.match(signup, /spaceName/);
-  assert.match(signup, /inviteToken/);
+  // Seemplify Identity creates the account; the invitation is kept for the way back.
+  assert.match(signup, /\/api\/auth\/oidc\/start\?returnTo=/);
+  assert.match(signup, /`\/join\/\$\{encodeURIComponent\(inviteToken\)\}`/);
   assert.match(live, /spaceId=/);
   assert.match(publicSurvey, /\/api\/public\/collectors\/\$\{encodeURIComponent\(collectorSlug\)\}\/uploads/);
   assert.doesNotMatch(publicSurvey, /api\('\/api\/uploads/);
@@ -138,7 +140,8 @@ test('exposes multi-account X listening, human-reviewed replies, cross-source in
   assert.match(shell, /label: 'Intelligence'/);
   assert.match(journeys, /\/api\/ai\/journeys/);
   assert.match(journeys, /Journey stages/);
-  assert.match(journeys, /Audit and improve/);
+  assert.match(journeys, /Choose improvements/);
+  assert.match(journeys, /Improvement plan/);
 });
 test('publishes public X-aware terms and privacy links at authentication surfaces', () => {
   const legal = fs.readFileSync(path.join(source, 'pages', 'LegalPage.tsx'), 'utf8');
@@ -167,9 +170,9 @@ test('ships branded authentication, verified signup, onboarding, and profile man
   assert.match(brand, /Experience Management/);
   assert.match(brand, /experience-mark\.png/);
   assert.doesNotMatch(brand, /Experience management, simplified\./);
-  assert.match(signup, /EMAIL_VERIFICATION_REQUIRED/);
-  assert.match(signup, /formStep/);
-  assert.match(signup, /delivery=failed/);
+  assert.match(signup, /\/api\/auth\/oidc\/start/);
+  assert.match(signup, /handled by Seemplify Identity/);
+  assert.doesNotMatch(signup, /type="password"|\/api\/auth\/signup/);
   assert.match(verification, /\/api\/auth\/verify-email/);
   assert.match(verification, /\/api\/auth\/resend-verification/);
   assert.match(verification, /deliveryFailed/);

@@ -63,11 +63,11 @@ test('uses unique responsive selector ids and keeps invitation acceptance failur
   assert.match(shell, /htmlFor=\{selectorId\}/);
   assert.match(shell, /id=\{selectorId\}/);
 
-  assert.match(login, /'\/api\/auth\/login'/);
+  assert.match(login, /\/api\/auth\/oidc\/start\?returnTo=/);
+  assert.doesNotMatch(login, /type="password"|\/api\/auth\/login/);
   assert.doesNotMatch(login, /api\/spaces\/invitations\/.*accept/);
-  assert.match(login, /You will review the invitation/);
   assert.match(login, /`\/join\/\$\{encodeURIComponent\(inviteToken\)\}`/);
-  assert.match(login, /storeActiveSpaceId\(signedIn\.activeSpace\?\.id \|\| null, false\)/);
   assert.match(join, /api\/spaces\/invitations\/.*accept/);
   assert.match(join, /Accept invitation/);
+  assert.match(join, /storeActiveSpaceId\(result\.activeSpace\.id, false\)/);
 });
