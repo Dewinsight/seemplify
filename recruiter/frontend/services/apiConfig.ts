@@ -171,6 +171,11 @@ export const getAuthHeaders = (): Record<string, string> => {
 
 // Removed throttling for organization API calls as it was causing issues
 
+const identitySignInExpired = async (response: Response) => {
+  const body = await response.clone().json().catch(() => null);
+  return body?.code === 'idp_auth_required';
+};
+
 // Internal fetch with token refresh
 async function fetchWithTokenRefresh(
   url: string,
@@ -188,7 +193,8 @@ async function fetchWithTokenRefresh(
   const response = await fetch(url, options);
 
   // If 401, try to refresh and retry once (avoid custom retry headers that trigger CORS preflight)
-  if (!skipAuth && response.status === 401 && !hasRetriedAfterRefresh) {
+  // An expired Identity sign-in is not an expired Recruiter session: renewing the session would not help.
+  if (!skipAuth && response.status === 401 && !hasRetriedAfterRefresh && !(await identitySignInExpired(response))) {
     console.log('Got 401, attempting token refresh and retry');
 
     const refreshResult = await tokenManager.refreshTokens();

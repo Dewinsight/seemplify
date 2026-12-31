@@ -847,7 +847,7 @@ export default function EmployeeEditPage() {
 
                 setProfileCompletion(payrollSync?.profileCompletion || null);
                 setCanSyncIdpProfile(!!idpSync);
-                setIdpSyncWarning(idpSync ? '' : 'Identity Provider profile sync is unavailable right now. Payroll values can still be saved, but employee setup details will not push back to IDP until sync is restored.');
+                setIdpSyncWarning(idpSync ? '' : 'Staff details cannot be reached right now. You can still save pay details, but changes to the person\'s own details will not be saved. Sign out and in again if this continues.');
                 setSetupData({
                     name: idpSync?.name || res.data?.employeeInfo?.name || '',
                     designation: idpSync?.designation || res.data?.employeeInfo?.designation || '',

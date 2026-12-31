@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import organizationService, { PendingInvitation, UserPendingInvitation } from '@/services/organizationService';
+import { signInAgainOnce } from '@/utils/signInAgain';
 
 const ACTIVE_ORGANIZATION_STORAGE_KEY = 'seemplify_active_organization_id';
 
@@ -212,6 +213,9 @@ export const OrganizationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       
       setHasInitialized(true);
     } catch (err: any) {
+      // Opening Recruiter with an expired Seemplify sign-in: renew it and come back.
+      if (err.code === 'idp_auth_required' && !forceRefresh && signInAgainOnce()) return;
+
       console.error('❌ Error loading organizations:', err);
       setError(err.message || 'Failed to load organizations');
       

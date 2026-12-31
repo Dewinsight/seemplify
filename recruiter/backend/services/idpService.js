@@ -12,11 +12,36 @@ const DEFAULT_IDP_HUB_URL = process.env.NODE_ENV === 'development'
   ? 'http://localhost:4000'
   : 'https://auth.seemplifyai.com';
 
+/** Identity answered, but no longer accepts this person's saved sign-in. */
+const signInExpired = (reason) => Object.assign(
+  new Error(`${reason} User must re-authenticate.`),
+  { code: 'idp_auth_required' }
+);
+
+const renewTokens = async (user) => {
+  let newTokens;
+  try {
+    newTokens = await refreshIdpToken(user.idpRefreshToken);
+  } catch (refreshError) {
+    console.error('❌ Token refresh failed:', refreshError.message);
+    throw refreshError.refused ? signInExpired('IdP token refresh failed.') : refreshError;
+  }
+
+  user.idpAccessToken = newTokens.accessToken;
+  user.idpTokenExpiry = new Date(Date.now() + (newTokens.expiresIn * 1000));
+  if (newTokens.refreshToken !== user.idpRefreshToken) {
+    user.idpRefreshToken = newTokens.refreshToken;
+  }
+  await user.save();
+  return newTokens.accessToken;
+};
+
 /**
  * Execute an IdP API call with automatic token refresh on 401
  * @param {string} userId - SmartHR user ID
  * @param {Function} apiCall - Function that accepts axios client and makes the API call
  * @returns {Promise<any>} - API response data
+ * @throws error.code 'idp_auth_required' when the person has to sign in again
  */
 const executeWithTokenRefresh = async (userId, apiCall) => {
   // Get user with IdP tokens
@@ -28,7 +53,7 @@ const executeWithTokenRefresh = async (userId, apiCall) => {
   }
 
   if (!user.idpAccessToken) {
-    throw new Error('No IdP access token available. User must re-authenticate.');
+    throw signInExpired('No IdP access token available.');
   }
 
   // Check if token is expired (with 60 second buffer)
@@ -36,57 +61,24 @@ const executeWithTokenRefresh = async (userId, apiCall) => {
     new Date(user.idpTokenExpiry) < new Date(Date.now() + 60000);
 
   let accessToken = user.idpAccessToken;
-
-  // Refresh token if expired and refresh token is available
   if (isTokenExpired && user.idpRefreshToken) {
     console.log('🔄 IdP access token expired, refreshing...');
-    try {
-      const newTokens = await refreshIdpToken(user.idpRefreshToken);
-
-      // Update user with new tokens
-      user.idpAccessToken = newTokens.accessToken;
-      user.idpTokenExpiry = new Date(Date.now() + (newTokens.expiresIn * 1000));
-      if (newTokens.refreshToken !== user.idpRefreshToken) {
-        user.idpRefreshToken = newTokens.refreshToken;
-      }
-      await user.save();
-
-      accessToken = newTokens.accessToken;
-      console.log('✅ IdP token refreshed successfully');
-    } catch (refreshError) {
-      console.error('❌ Token refresh failed:', refreshError.message);
-      throw new Error('IdP token refresh failed. User must re-authenticate.');
-    }
+    accessToken = await renewTokens(user);
   }
 
-  // Create client and execute API call
-  const client = createIdpClient(accessToken);
-
   try {
-    return await apiCall(client);
+    return await apiCall(createIdpClient(accessToken));
   } catch (error) {
-    // If token expired error, try refresh once more
-    if (error.isTokenExpired && user.idpRefreshToken) {
-      console.log('🔄 Received 401, attempting token refresh...');
-      try {
-        const newTokens = await refreshIdpToken(user.idpRefreshToken);
+    if (!error.isTokenExpired) throw error;
+    if (!user.idpRefreshToken) throw signInExpired('IdP access token expired.');
+  }
 
-        user.idpAccessToken = newTokens.accessToken;
-        user.idpTokenExpiry = new Date(Date.now() + (newTokens.expiresIn * 1000));
-        if (newTokens.refreshToken !== user.idpRefreshToken) {
-          user.idpRefreshToken = newTokens.refreshToken;
-        }
-        await user.save();
-
-        // Retry with new token
-        const retryClient = createIdpClient(newTokens.accessToken);
-        return await apiCall(retryClient);
-      } catch (retryError) {
-        console.error('❌ Retry after token refresh failed:', retryError.message);
-        throw new Error('IdP authentication failed. User must re-authenticate.');
-      }
-    }
-    throw error;
+  console.log('🔄 Received 401, attempting token refresh...');
+  accessToken = await renewTokens(user);
+  try {
+    return await apiCall(createIdpClient(accessToken));
+  } catch (error) {
+    throw error.isTokenExpired ? signInExpired('IdP authentication failed.') : error;
   }
 };
 

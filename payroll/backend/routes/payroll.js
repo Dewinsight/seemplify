@@ -175,6 +175,10 @@ function isIdpUpstreamAuthFailure(error) {
 }
 
 function getIdpProxyErrorMessage(error, fallbackMessage) {
+  // The pass from Identity lasts about an hour, less than the Payroll session.
+  if (Number(error?.response?.status) === 401) {
+    return 'Your sign-in has expired, so nothing was saved. Sign out and in again, then retry.';
+  }
   return (
     error?.response?.data?.error ||
     error?.response?.data?.message ||
