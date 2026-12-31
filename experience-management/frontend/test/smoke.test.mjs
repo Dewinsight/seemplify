@@ -145,7 +145,7 @@ test('publishes public X-aware terms and privacy links at authentication surface
   const login = fs.readFileSync(path.join(source, 'pages', 'LoginPage.tsx'), 'utf8');
   const signup = fs.readFileSync(path.join(source, 'pages', 'SignupPage.tsx'), 'utf8');
   const authLayout = fs.readFileSync(path.join(source, 'components', 'auth', 'AuthLayout.tsx'), 'utf8');
-  for (const phrase of ['X credentials and data', 'Terms of Service', 'Privacy Policy', 'support@seemplify.com']) assert.match(legal, new RegExp(phrase));
+  for (const phrase of ['X credentials and data', 'Terms of Service', 'Privacy Policy', 'mayowa\\.olutuyo\\+hello@aiinnigeria\\.com']) assert.match(legal, new RegExp(phrase));
   for (const page of [login, signup]) assert.match(page, /AuthLayout/);
   assert.match(login, /href="\/api\/auth\/hub"/);
   assert.match(login, />Go to Hub<\/a>/);

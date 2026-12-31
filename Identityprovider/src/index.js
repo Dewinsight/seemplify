@@ -757,7 +757,7 @@ function getIdpBrand(req) {
       features: [
         {
           title: 'Single Sign-On',
-          desc: 'One identity for SmartHR, LMS, Chat, AI Assistant, and all connected apps.',
+          desc: 'One identity for Recruiter, LMS, Chat, AI Assistant, and all connected apps.',
           icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.42 1.88L19.42 4.48A1.2 1.2 0 0 1 20.2 5.6L20.2 11.4Q20.2 18.43 12.49 21.89A1.2 1.2 0 0 1 11.51 21.89Q3.8 18.43 3.8 11.4L3.8 5.6A1.2 1.2 0 0 1 4.58 4.48L11.58 1.88A1.2 1.2 0 0 1 12.42 1.88Z"/></svg>',
           color: 'blue'
         },
@@ -769,7 +769,7 @@ function getIdpBrand(req) {
         },
         {
           title: 'Enterprise Security',
-          desc: 'SOC 2 ready with end-to-end encryption, SAML/OIDC, and organization-level controls.',
+          desc: 'Encrypted connections, SAML/OIDC, and organization-level controls.',
           icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM10.65 13.89L8.38 11.62A1.1 1.1 0 0 0 7.6 11.3A1.1 1.1 0 0 0 6.82 11.62A1.1 1.1 0 0 0 6.82 13.18L9.92 16.28A1.1 1.1 0 0 0 10.7 16.6A1.1 1.1 0 0 0 11.48 16.28A1.1 1.1 0 0 0 11.53 16.23L17.23 9.73A1.1 1.1 0 0 0 17.5 8.93A1.1 1.1 0 0 0 17.13 8.17A1.1 1.1 0 0 0 15.57 8.27L10.65 13.89Z"/></svg>',
           color: 'accent'
         }
@@ -1607,7 +1607,7 @@ app.get('/interaction/:uid', async (req, res) => {
             <div class="marketing-inner">
               <div class="marketing-pill">
                 <span class="status-dot"></span>
-                ${brand.marketing ? brand.marketing.pill : 'Enterprise-ready &bull; SOC 2 Ready'}
+                ${brand.marketing ? brand.marketing.pill : 'Enterprise-ready'}
               </div>
 
               <h2 class="marketing-heading">
@@ -1620,9 +1620,9 @@ app.get('/interaction/:uid', async (req, res) => {
 
               <div class="feature-cards">
                 ${(brand.marketing ? brand.marketing.features : [
-                  { title: 'Single Sign-On', desc: 'One identity for SmartHR, LMS, Chat, AI Assistant, and all connected apps.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.42 1.88L19.42 4.48A1.2 1.2 0 0 1 20.2 5.6L20.2 11.4Q20.2 18.43 12.49 21.89A1.2 1.2 0 0 1 11.51 21.89Q3.8 18.43 3.8 11.4L3.8 5.6A1.2 1.2 0 0 1 4.58 4.48L11.58 1.88A1.2 1.2 0 0 1 12.42 1.88Z"/></svg>', color: 'blue' },
+                  { title: 'Single Sign-On', desc: 'One identity for Recruiter, LMS, Chat, AI Assistant, and all connected apps.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.42 1.88L19.42 4.48A1.2 1.2 0 0 1 20.2 5.6L20.2 11.4Q20.2 18.43 12.49 21.89A1.2 1.2 0 0 1 11.51 21.89Q3.8 18.43 3.8 11.4L3.8 5.6A1.2 1.2 0 0 1 4.58 4.48L11.58 1.88A1.2 1.2 0 0 1 12.42 1.88Z"/></svg>', color: 'blue' },
                   { title: 'Instant Access', desc: 'Adaptive MFA and session continuity for seamless, secure access across your tools.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.12 2.75A1.1 1.1 0 0 1 13.03 2.3A1.1 1.1 0 0 1 13.8 2.64A1.1 1.1 0 0 1 14.1 3.43L13.93 9.3L18.4 9.3A1.1 1.1 0 0 1 19.08 9.53A1.1 1.1 0 0 1 19.49 10.27A1.1 1.1 0 0 1 19.27 11.08L11.27 21.28A1.1 1.1 0 0 1 10.31 21.7A1.1 1.1 0 0 1 9.3 20.51L9.8 14.5L5.6 14.5A1.1 1.1 0 0 1 4.95 14.28A1.1 1.1 0 0 1 4.51 13.56A1.1 1.1 0 0 1 4.72 12.75L12.12 2.75Z"/></svg>', color: 'purple' },
-                  { title: 'Enterprise Security', desc: 'SOC 2 ready with end-to-end encryption, SAML/OIDC, and organization-level controls.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM10.65 13.89L8.38 11.62A1.1 1.1 0 0 0 7.6 11.3A1.1 1.1 0 0 0 6.82 11.62A1.1 1.1 0 0 0 6.82 13.18L9.92 16.28A1.1 1.1 0 0 0 10.7 16.6A1.1 1.1 0 0 0 11.48 16.28A1.1 1.1 0 0 0 11.53 16.23L17.23 9.73A1.1 1.1 0 0 0 17.5 8.93A1.1 1.1 0 0 0 17.13 8.17A1.1 1.1 0 0 0 15.57 8.27L10.65 13.89Z"/></svg>', color: 'accent' }
+                  { title: 'Enterprise Security', desc: 'Encrypted connections, SAML/OIDC, and organization-level controls.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM10.65 13.89L8.38 11.62A1.1 1.1 0 0 0 7.6 11.3A1.1 1.1 0 0 0 6.82 11.62A1.1 1.1 0 0 0 6.82 13.18L9.92 16.28A1.1 1.1 0 0 0 10.7 16.6A1.1 1.1 0 0 0 11.48 16.28A1.1 1.1 0 0 0 11.53 16.23L17.23 9.73A1.1 1.1 0 0 0 17.5 8.93A1.1 1.1 0 0 0 17.13 8.17A1.1 1.1 0 0 0 15.57 8.27L10.65 13.89Z"/></svg>', color: 'accent' }
                 ]).map(f => `
                 <div class="feature-card">
                   <div class="feature-icon feature-icon--${f.color}">
@@ -1909,7 +1909,7 @@ app.get('/signup/:uid', async (req, res) => {
           <div class="marketing-inner">
             <div class="marketing-pill">
               <span class="status-dot"></span>
-              ${brand.marketing ? brand.marketing.pill : 'Enterprise-ready &bull; SOC 2 Ready'}
+              ${brand.marketing ? brand.marketing.pill : 'Enterprise-ready'}
             </div>
 
             <h2 class="marketing-heading">
@@ -1917,7 +1917,7 @@ app.get('/signup/:uid', async (req, res) => {
             </h2>
 
             <p class="marketing-desc">
-              ${brand.marketing ? brand.marketing.desc : 'Create your identity once. Launch SmartHR, LMS, Chat, and more via single sign-on with org-level controls.'}
+              ${brand.marketing ? brand.marketing.desc : 'Create your identity once. Launch Recruiter, LMS, Chat, and more via single sign-on with org-level controls.'}
             </p>
 
             <div class="feature-cards">
@@ -3824,8 +3824,8 @@ app.get('/subscription-required', async (req, res) => {
 
     // App name display mapping
     const appDisplayNames = {
-      'recruiter': 'SmartHR Recruiter',
-      'smarthr': 'SmartHR Recruiter',
+      'recruiter': 'Recruiter',
+      'smarthr': 'Recruiter',
       'leave-management': 'Leave Management',
       'payroll-management': 'Payroll Management',
       'performance-management': 'Performance Management',
@@ -9994,7 +9994,7 @@ function renderHubLoginPage(req, errorMsg, returnTo = '', pendingInviteInfo = nu
           <div class="marketing-inner">
             <div class="marketing-pill">
               <span class="status-dot"></span>
-              ${brand.marketing ? brand.marketing.pill : 'Enterprise-ready &bull; SOC 2 Ready'}
+              ${brand.marketing ? brand.marketing.pill : 'Enterprise-ready'}
             </div>
 
             <h2 class="marketing-heading">
@@ -10007,9 +10007,9 @@ function renderHubLoginPage(req, errorMsg, returnTo = '', pendingInviteInfo = nu
 
             <div class="feature-cards">
               ${(brand.marketing ? brand.marketing.features : [
-                { title: 'Single Sign-On', desc: 'One identity for SmartHR, LMS, Chat, AI Assistant, and all connected apps.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.42 1.88L19.42 4.48A1.2 1.2 0 0 1 20.2 5.6L20.2 11.4Q20.2 18.43 12.49 21.89A1.2 1.2 0 0 1 11.51 21.89Q3.8 18.43 3.8 11.4L3.8 5.6A1.2 1.2 0 0 1 4.58 4.48L11.58 1.88A1.2 1.2 0 0 1 12.42 1.88Z"/></svg>', color: 'blue' },
+                { title: 'Single Sign-On', desc: 'One identity for Recruiter, LMS, Chat, AI Assistant, and all connected apps.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.42 1.88L19.42 4.48A1.2 1.2 0 0 1 20.2 5.6L20.2 11.4Q20.2 18.43 12.49 21.89A1.2 1.2 0 0 1 11.51 21.89Q3.8 18.43 3.8 11.4L3.8 5.6A1.2 1.2 0 0 1 4.58 4.48L11.58 1.88A1.2 1.2 0 0 1 12.42 1.88Z"/></svg>', color: 'blue' },
                 { title: 'Instant Access', desc: 'Adaptive MFA and session continuity for seamless, secure access across your tools.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.12 2.75A1.1 1.1 0 0 1 13.03 2.3A1.1 1.1 0 0 1 13.8 2.64A1.1 1.1 0 0 1 14.1 3.43L13.93 9.3L18.4 9.3A1.1 1.1 0 0 1 19.08 9.53A1.1 1.1 0 0 1 19.49 10.27A1.1 1.1 0 0 1 19.27 11.08L11.27 21.28A1.1 1.1 0 0 1 10.31 21.7A1.1 1.1 0 0 1 9.3 20.51L9.8 14.5L5.6 14.5A1.1 1.1 0 0 1 4.95 14.28A1.1 1.1 0 0 1 4.51 13.56A1.1 1.1 0 0 1 4.72 12.75L12.12 2.75Z"/></svg>', color: 'purple' },
-                { title: 'Enterprise Security', desc: 'SOC 2 ready with end-to-end encryption, SAML/OIDC, and organization-level controls.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM10.65 13.89L8.38 11.62A1.1 1.1 0 0 0 7.6 11.3A1.1 1.1 0 0 0 6.82 11.62A1.1 1.1 0 0 0 6.82 13.18L9.92 16.28A1.1 1.1 0 0 0 10.7 16.6A1.1 1.1 0 0 0 11.48 16.28A1.1 1.1 0 0 0 11.53 16.23L17.23 9.73A1.1 1.1 0 0 0 17.5 8.93A1.1 1.1 0 0 0 17.13 8.17A1.1 1.1 0 0 0 15.57 8.27L10.65 13.89Z"/></svg>', color: 'accent' }
+                { title: 'Enterprise Security', desc: 'Encrypted connections, SAML/OIDC, and organization-level controls.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM10.65 13.89L8.38 11.62A1.1 1.1 0 0 0 7.6 11.3A1.1 1.1 0 0 0 6.82 11.62A1.1 1.1 0 0 0 6.82 13.18L9.92 16.28A1.1 1.1 0 0 0 10.7 16.6A1.1 1.1 0 0 0 11.48 16.28A1.1 1.1 0 0 0 11.53 16.23L17.23 9.73A1.1 1.1 0 0 0 17.5 8.93A1.1 1.1 0 0 0 17.13 8.17A1.1 1.1 0 0 0 15.57 8.27L10.65 13.89Z"/></svg>', color: 'accent' }
               ]).map(f => `
               <div class="feature-card">
                 <div class="feature-icon feature-icon--${f.color}">
@@ -10119,8 +10119,8 @@ function renderHubSignupPage(req, errorMsg, attributionValues = {}) {
   const brand = getIdpBrand(req)
   const hiddenAttributionInputs = buildHiddenAttributionInputs(attributionValues)
   const marketingFeatures = brand.marketing ? brand.marketing.features : [
-    { title: 'Single Sign-On', desc: `One identity for ${brand.name}, SmartHR, LMS, AI Assistant, and all connected apps.`, icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.42 1.88L19.42 4.48A1.2 1.2 0 0 1 20.2 5.6L20.2 11.4Q20.2 18.43 12.49 21.89A1.2 1.2 0 0 1 11.51 21.89Q3.8 18.43 3.8 11.4L3.8 5.6A1.2 1.2 0 0 1 4.58 4.48L11.58 1.88A1.2 1.2 0 0 1 12.42 1.88Z"/></svg>', color: 'blue' },
-    { title: 'Adaptive Security', desc: 'MFA, session continuity, and SOC 2-ready controls baked in from day one.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM10.65 13.89L8.38 11.62A1.1 1.1 0 0 0 7.6 11.3A1.1 1.1 0 0 0 6.82 11.62A1.1 1.1 0 0 0 6.82 13.18L9.92 16.28A1.1 1.1 0 0 0 10.7 16.6A1.1 1.1 0 0 0 11.48 16.28A1.1 1.1 0 0 0 11.53 16.23L17.23 9.73A1.1 1.1 0 0 0 17.5 8.93A1.1 1.1 0 0 0 17.13 8.17A1.1 1.1 0 0 0 15.57 8.27L10.65 13.89Z"/></svg>', color: 'purple' },
+    { title: 'Single Sign-On', desc: `One identity for ${brand.name}, Recruiter, LMS, AI Assistant, and all connected apps.`, icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.42 1.88L19.42 4.48A1.2 1.2 0 0 1 20.2 5.6L20.2 11.4Q20.2 18.43 12.49 21.89A1.2 1.2 0 0 1 11.51 21.89Q3.8 18.43 3.8 11.4L3.8 5.6A1.2 1.2 0 0 1 4.58 4.48L11.58 1.88A1.2 1.2 0 0 1 12.42 1.88Z"/></svg>', color: 'blue' },
+    { title: 'Adaptive Security', desc: 'MFA and session continuity baked in from day one.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2A10 10 0 0 0 2 12ZM10.65 13.89L8.38 11.62A1.1 1.1 0 0 0 7.6 11.3A1.1 1.1 0 0 0 6.82 11.62A1.1 1.1 0 0 0 6.82 13.18L9.92 16.28A1.1 1.1 0 0 0 10.7 16.6A1.1 1.1 0 0 0 11.48 16.28A1.1 1.1 0 0 0 11.53 16.23L17.23 9.73A1.1 1.1 0 0 0 17.5 8.93A1.1 1.1 0 0 0 17.13 8.17A1.1 1.1 0 0 0 15.57 8.27L10.65 13.89Z"/></svg>', color: 'purple' },
     { title: 'Instant Setup', desc: 'Free trial, no credit card required. Invite your team and start in minutes.', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M12.12 2.75A1.1 1.1 0 0 1 13.03 2.3A1.1 1.1 0 0 1 13.8 2.64A1.1 1.1 0 0 1 14.1 3.43L13.93 9.3L18.4 9.3A1.1 1.1 0 0 1 19.08 9.53A1.1 1.1 0 0 1 19.49 10.27A1.1 1.1 0 0 1 19.27 11.08L11.27 21.28A1.1 1.1 0 0 1 10.31 21.7A1.1 1.1 0 0 1 9.3 20.51L9.8 14.5L5.6 14.5A1.1 1.1 0 0 1 4.95 14.28A1.1 1.1 0 0 1 4.51 13.56A1.1 1.1 0 0 1 4.72 12.75L12.12 2.75Z"/></svg>', color: 'accent' }
   ]
   const marketingPill = brand.marketing ? brand.marketing.pill : 'Start free &bull; No credit card required'
