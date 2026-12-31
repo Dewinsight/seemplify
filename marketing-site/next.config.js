@@ -1,5 +1,11 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  async redirects() {
+    return [
+      { source: '/products/core-hr-onboarding', destination: '/products/people-transitions', permanent: true },
+      { source: '/africa/:path*', destination: '/', permanent: true },
+    ]
+  },
   images: {
     unoptimized: true,
     remotePatterns: [

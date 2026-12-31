@@ -19,8 +19,6 @@
   color: var(--marketing-brand);
   font-size: 12px;
   font-weight: 800;
-  letter-spacing: .08em;
-  text-transform: uppercase;
 }
 
 .heading h2 {
@@ -61,7 +59,7 @@
 .workflow span,
 .viewNumber {
   color: var(--marketing-brand);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   font-weight: 800;
 }

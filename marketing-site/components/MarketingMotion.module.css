@@ -76,7 +76,7 @@
 .handoffNode small {
   margin-top: 3px;
   color: var(--marketing-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .storyRail {
@@ -127,7 +127,7 @@
 .storyTabs button span {
   color: var(--marketing-brand);
   font-family: var(--marketing-heading);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .storyViewport {

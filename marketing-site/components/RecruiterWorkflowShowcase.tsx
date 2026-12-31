@@ -1,6 +1,5 @@
 import {
   ArrowRight,
-  BriefcaseBusiness,
   FileUp,
   ScanSearch,
   UserRoundCheck,
@@ -10,53 +9,53 @@ import Link from 'next/link'
 import styles from './RecruiterWorkflowShowcase.module.css'
 
 const workflow = [
-  'Open role',
-  'Candidate intake',
-  'Match and shortlist',
+  'Post the job',
+  'Collect candidates',
+  'Shortlist',
   'Interview',
   'Decision',
 ]
 
 const views = [
   {
-    eyebrow: 'Candidate intake',
-    title: 'Bring every application into one usable talent record.',
+    eyebrow: 'Collect candidates',
+    title: 'Get every CV into one place.',
     description:
-      'Receive applications or add candidates directly. For high-volume hiring, upload CVs in bulk and let Recruiter keep the processing state visible while each file becomes a record the team can review.',
-    detail: 'Bulk upload supports PDF, DOC and DOCX files, with a clear route back to the candidate workspace.',
+      'Receive applications or add people yourself. Hiring a lot? Upload many CVs at once and watch each one turn into a candidate you can review.',
+    detail: 'You can upload PDF, DOC and DOCX files.',
     image: '/images/product-showcases/recruiter-cv-upload.png',
     width: 1669,
     height: 980,
     alt: 'Recruiter bulk CV upload workspace with a large drag-and-drop area for candidate files',
-    label: 'Bulk CV upload',
+    label: 'CV upload',
     crop: 'upload',
     Icon: FileUp,
   },
   {
-    eyebrow: 'AI matching and pipeline',
-    title: 'Review fit in the context of the role—not in a separate AI tool.',
+    eyebrow: 'Shortlist',
+    title: 'See who fits the job, and why.',
     description:
-      'Open a job to review applicants, hiring stages, interviews, insights and questions together. When AI matching is enabled, ranked suggestions and explanation controls sit beside the shortlist so recruiters can verify the evidence and move the pipeline themselves.',
-    detail: 'The role, applicants, shortlist and hiring pipeline stay connected to the same job record.',
+      'Open a job to see its applicants, stages and interviews. If you turn on AI matching, it suggests who fits and explains why. You check, then move people forward yourself.',
+    detail: 'Everything about the job stays on one page.',
     image: '/images/product-showcases/recruiter.png',
     width: 1982,
     height: 973,
     alt: 'Recruiter job workspace showing applicants, hiring pipeline, interviews and AI matching for an open role',
-    label: 'Role and matching workspace',
+    label: 'Job page',
     crop: 'full',
     Icon: ScanSearch,
   },
   {
-    eyebrow: 'Candidate experience',
-    title: 'Give candidates a focused interview workspace of their own.',
+    eyebrow: 'Interview',
+    title: 'Give candidates a calm place to answer.',
     description:
-      'Candidates follow the question sequence, see their progress and answer by text or voice without entering the recruiter dashboard. The hiring team can return to the transcript and question-level evidence before deciding what happens next.',
-    detail: 'The candidate sees the active question, time remaining, progress and answer controls in one place.',
+      'Candidates answer one question at a time, by text or voice. Your team reads the answers before deciding what happens next.',
+    detail: 'They can always see the time left and how many questions remain.',
     image: '/images/product-showcases/recruiter-candidate-interview.png',
     width: 1957,
     height: 926,
     alt: 'Candidate-facing AI Interview workspace showing question progress, interviewer messages and answer controls',
-    label: 'Candidate AI Interview',
+    label: 'AI Interview',
     crop: 'full',
     Icon: UserRoundCheck,
     href: '/products/recruiter/ai-interview',
@@ -69,12 +68,10 @@ export default function RecruiterWorkflowShowcase() {
       <div className="marketing-container">
         <header className={styles.heading}>
           <div>
-            <span><BriefcaseBusiness aria-hidden="true" size={17} /> Complete recruiting workflow</span>
-            <h2 id="recruiter-workspace-story-title">More than interviews. One workspace from role to decision.</h2>
+            <h2 id="recruiter-workspace-story-title">From open job to new hire.</h2>
           </div>
           <p>
-            Recruiter covers the work before, during and after an interview: publishing roles, receiving and uploading candidates,
-            reviewing matches, managing the pipeline, gathering evidence and recording the outcome.
+            Post the job, collect candidates, shortlist, interview and record your decision.
           </p>
         </header>
 
@@ -97,7 +94,7 @@ export default function RecruiterWorkflowShowcase() {
                 <p>{view.description}</p>
                 <div className={styles.detail}>{view.detail}</div>
                 {view.href ? (
-                  <Link href={view.href}>Explore AI Interview <ArrowRight aria-hidden="true" size={17} /></Link>
+                  <Link href={view.href}>See AI Interview <ArrowRight aria-hidden="true" size={17} /></Link>
                 ) : null}
               </div>
 

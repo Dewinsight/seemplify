@@ -9,13 +9,13 @@ export function PeopleJourneyStory() {
       <div className="marketing-container">
         <div className={styles.heading}>
           <div>
-            <h2 id="visual-journey-title">Follow the handoff, not just the task.</h2>
+            <h2 id="visual-journey-title">Add someone once. Use their details everywhere.</h2>
             <p>
-              The work changes as someone moves from candidate to colleague. Their identity and
-              organisational context should not have to start over each time.
+              A candidate becomes a colleague, takes leave, gets paid and grows. Their details move with
+              them, so nobody has to start again.
             </p>
           </div>
-          <span><ShieldCheck size={17} aria-hidden="true" /> Illustrated product journey</span>
+          <span><ShieldCheck size={17} aria-hidden="true" /> Example</span>
         </div>
 
         <div className={styles.journeyLayout}>
@@ -27,7 +27,7 @@ export function PeopleJourneyStory() {
               height={784}
               sizes="(max-width: 900px) 100vw, 54vw"
             />
-            <p aria-hidden="true">Interview / welcome / everyday work / pay review</p>
+            <p aria-hidden="true">Interview / welcome / everyday work / payday</p>
           </div>
           <div className={styles.railWrap}>
             <ProductStoryRail />
@@ -50,8 +50,7 @@ export function DistributedWorkIllustration() {
       />
       <figcaption>
         <MapPin size={17} aria-hidden="true" />
-        One organisation can include office, remote and field work while keeping country-specific
-        payroll coverage explicit.
+        Office, remote and field teams can all work in one organisation.
       </figcaption>
     </figure>
   )

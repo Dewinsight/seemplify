@@ -1,5 +1,3 @@
-'use client'
-
 import type { SeemplifyIcon } from '@/components/SeemplifyIcons'
 import {
   BarChart3,
@@ -15,52 +13,37 @@ import {
   UserRoundCheck,
   WalletCards,
 } from '@/components/SeemplifyIcons'
-import Marquee from '../motion/Marquee'
 import styles from '../LandingEffects.module.css'
 
-// Every chip is a capability the page already describes for one of the eight workspaces.
-const ROW_A: Array<[string, SeemplifyIcon]> = [
-  ['CV understanding & matching', ScanSearch],
-  ['Guided AI interviews', Mic2],
-  ['Structured onboarding journeys', UserRoundCheck],
-  ['Leave balances & approvals', CalendarDays],
-  ['OKRs & review cycles', Target],
-  ['Geofenced attendance', MapPin],
+// Every line is something one of the apps does.
+const CAPABILITIES: Array<[string, SeemplifyIcon]> = [
+  ['Read and match CVs', ScanSearch],
+  ['AI interviews', Mic2],
+  ['Onboarding tasks', UserRoundCheck],
+  ['Leave balances and approvals', CalendarDays],
+  ['Goals and appraisals', Target],
+  ['Clock in at work', MapPin],
+  ['Pay runs with approvals', WalletCards],
+  ['Courses and certificates', GraduationCap],
+  ['One sign-in', KeyRound],
+  ['Roles and permissions', ShieldCheck],
+  ['Hiring requests', MessageSquareText],
+  ['Employee surveys', BarChart3],
 ]
-
-const ROW_B: Array<[string, SeemplifyIcon]> = [
-  ['Pay runs with approval gates', WalletCards],
-  ['Courses & development tracking', GraduationCap],
-  ['Single sign-on', KeyRound],
-  ['Organisation-aware roles', ShieldCheck],
-  ['Recruiter assistant', MessageSquareText],
-  ['Employee listening & journeys', BarChart3],
-]
-
-function Chip({ label, Icon }: { label: string; Icon: SeemplifyIcon }) {
-  return (
-    <span className={styles.bandChip}>
-      <Icon aria-hidden="true" size={15} />
-      {label}
-    </span>
-  )
-}
 
 export default function CapabilityBand() {
   return (
-    <section className={styles.band} aria-label="What the suite covers">
-      <p className={styles.bandKicker}>Everything people operations touches, in one place</p>
-      <div className={styles.bandRows}>
-        <Marquee speed={42}>
-          {ROW_A.map(([label, Icon]) => (
-            <Chip key={label} label={label} Icon={Icon} />
+    <section className={styles.band} aria-labelledby="capability-band-heading">
+      <div className="marketing-container">
+        <h2 id="capability-band-heading" className={styles.bandKicker}>What you can do in Seemplify</h2>
+        <ul className={styles.bandList}>
+          {CAPABILITIES.map(([label, Icon]) => (
+            <li key={label}>
+              <Icon aria-hidden="true" size={16} />
+              {label}
+            </li>
           ))}
-        </Marquee>
-        <Marquee speed={36} reverse>
-          {ROW_B.map(([label, Icon]) => (
-            <Chip key={label} label={label} Icon={Icon} />
-          ))}
-        </Marquee>
+        </ul>
       </div>
     </section>
   )

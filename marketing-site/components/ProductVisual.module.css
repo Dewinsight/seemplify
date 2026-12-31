@@ -152,7 +152,7 @@
   border-right: 1px solid var(--marketing-line-strong);
   border-bottom: 1px solid var(--marketing-line-strong);
   color: var(--marketing-muted);
-  font-size: 11px;
+  font-size: 12px;
   text-align: center;
 }
 
@@ -183,7 +183,7 @@
   padding: 12px 4px;
   border-bottom: 1px solid var(--marketing-line-strong);
   color: var(--marketing-muted);
-  font-size: 11px;
+  font-size: 12px;
   text-align: center;
 }
 
@@ -271,7 +271,7 @@
 
 .performanceStage > span {
   color: var(--marketing-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .performanceStage > svg:not(:last-child) {
@@ -350,7 +350,7 @@
 .courseOutline li div small {
   margin-top: 3px;
   color: var(--marketing-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .timeLedger li > svg,
@@ -365,7 +365,7 @@
   gap: 8px;
   padding: 14px 18px;
   color: var(--marketing-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .ruleLine svg,
@@ -391,7 +391,7 @@
 .courseHeader > div span {
   margin-top: 3px;
   color: var(--marketing-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .pendingState {
@@ -400,7 +400,7 @@
   border-radius: 5px;
   padding: 5px 7px;
   color: var(--marketing-muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
 }
@@ -419,7 +419,7 @@
   gap: 9px;
   padding: 12px;
   border-right: 1px solid var(--marketing-line-strong);
-  font-size: 11px;
+  font-size: 12px;
   text-align: center;
 }
 
@@ -469,7 +469,7 @@
 
 .experienceStep > span {
   color: var(--marketing-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .experienceStep > svg:not(.flowArrow) {

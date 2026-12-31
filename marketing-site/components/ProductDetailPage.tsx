@@ -15,10 +15,9 @@ import {
 import Link from 'next/link'
 import type { ProductPageData, ProductVisualKind } from '@/app/products/product-data'
 import { productPages } from '@/app/products/product-data'
+import { productHref } from '@/app/products/product-list'
 import { absoluteUrl, idpUrl, siteConfig } from '@/app/site-config'
-
-const productHref = (slug: string) => (slug === 'recruiter' ? siteConfig.recruiterSiteUrl : `/products/${slug}`)
-import { BookDemoButton } from '@/components/BookDemoModal'
+import RequestDemoLink, { DemoEmailNote } from '@/components/RequestDemoLink'
 import JsonLd from '@/components/JsonLd'
 import MarketingPageShell from '@/components/MarketingPageShell'
 import ProductShowcase from '@/components/ProductShowcase'
@@ -62,7 +61,7 @@ function structuredData(product: ProductPageData) {
         '@type': 'BreadcrumbList',
         itemListElement: [
           { '@type': 'ListItem', position: 1, name: 'Home', item: siteConfig.url },
-          { '@type': 'ListItem', position: 2, name: 'Products', item: absoluteUrl('/#modules') },
+          { '@type': 'ListItem', position: 2, name: 'Apps', item: absoluteUrl('/#modules') },
           { '@type': 'ListItem', position: 3, name: product.name, item: pageUrl },
         ],
       },
@@ -85,7 +84,7 @@ export default function ProductDetailPage({ product }: { product: ProductPageDat
           <nav className={styles.breadcrumbs} aria-label="Breadcrumb">
             <ol>
               <li><Link href="/">Home</Link></li>
-              <li><Link href="/#modules">Products</Link></li>
+              <li><Link href="/#modules">Apps</Link></li>
               <li><span aria-current="page">{product.name}</span></li>
             </ol>
           </nav>
@@ -108,12 +107,12 @@ export default function ProductDetailPage({ product }: { product: ProductPageDat
                 >
                   Start your 7-day trial <ArrowRight aria-hidden="true" size={17} />
                 </Link>
-                <BookDemoButton
+                <RequestDemoLink
                   className="marketing-button marketing-button--secondary"
                   trackingLabel={`product-${product.slug}-book-demo`}
                 >
-                  Book a demo
-                </BookDemoButton>
+                  Request a demo
+                </RequestDemoLink>
               </div>
             </div>
 
@@ -124,7 +123,6 @@ export default function ProductDetailPage({ product }: { product: ProductPageDat
                 <div>
                   <h2 id={`${product.slug}-boundary-title`}>{product.boundary.title}</h2>
                   <p>{product.boundary.description}</p>
-                  {product.slug === 'payroll' ? <Link href="/africa">Review published regional coverage <ArrowRight aria-hidden="true" size={15} /></Link> : null}
                 </div>
               </aside>
             </div>
@@ -136,8 +134,7 @@ export default function ProductDetailPage({ product }: { product: ProductPageDat
         <section className={styles.section} aria-labelledby={`${product.slug}-capabilities`}>
           <div className="marketing-container">
             <div className={styles.sectionHeading}>
-              <h2 id={`${product.slug}-capabilities`}>What {product.name} supports</h2>
-              <p>Focused capabilities drawn from the work people complete in this Seemplify workspace.</p>
+              <h2 id={`${product.slug}-capabilities`}>What you can do</h2>
             </div>
             <div className={styles.capabilityRows}>
               {product.capabilities.map((capability, index) => (
@@ -153,8 +150,8 @@ export default function ProductDetailPage({ product }: { product: ProductPageDat
         <section className={`${styles.section} ${styles.workflowSection}`} aria-labelledby={`${product.slug}-workflow`}>
           <div className={`marketing-container ${styles.workflowLayout}`}>
             <div className={styles.sectionHeading}>
-              <h2 id={`${product.slug}-workflow`}>How the work moves</h2>
-              <p>The workflow stays explicit from the first record to the reviewed outcome.</p>
+              <h2 id={`${product.slug}-workflow`}>How it works</h2>
+              <p>Four steps, from start to finish.</p>
             </div>
             <ol className={styles.workflow}>
               {product.workflow.map((step, index) => (
@@ -170,8 +167,8 @@ export default function ProductDetailPage({ product }: { product: ProductPageDat
         <section className={styles.section} aria-labelledby={`${product.slug}-connections`}>
           <div className={`marketing-container ${styles.connectionsLayout}`}>
             <div className={styles.sectionHeading}>
-              <h2 id={`${product.slug}-connections`}>What this connects to</h2>
-              <p>Carry the person and decision context into the next workspace while each product keeps its own records and controls.</p>
+              <h2 id={`${product.slug}-connections`}>Works well with</h2>
+              <p>These apps share the same people, teams and roles.</p>
             </div>
             <div className={styles.connections}>
               {product.connections.map((connection) => (
@@ -187,20 +184,20 @@ export default function ProductDetailPage({ product }: { product: ProductPageDat
         <section className={styles.controlSection} aria-labelledby={`${product.slug}-controls`}>
           <div className="marketing-container">
             <div className={styles.sectionHeading}>
-              <h2 id={`${product.slug}-controls`}>Control stays visible</h2>
-              <p>Shared identity provides the starting context. Each workspace still applies its own permissions, records and review rules.</p>
+              <h2 id={`${product.slug}-controls`}>You stay in control</h2>
+              <p>Every Seemplify app works the same way.</p>
             </div>
             <ul className={styles.controlList}>
-              <li><Check aria-hidden="true" size={18} /><span><strong>One signed-in identity</strong> across the Seemplify workspaces your organisation enables.</span></li>
-              <li><Check aria-hidden="true" size={18} /><span><strong>Organisation and role context</strong> supplied to the workspace responsible for the action.</span></li>
-              <li><Check aria-hidden="true" size={18} /><span><strong>Product-specific boundaries</strong> kept beside AI, location, statutory or decision-making claims.</span></li>
+              <li><Check aria-hidden="true" size={18} /><span><strong>One sign-in</strong> for every app your organisation uses.</span></li>
+              <li><Check aria-hidden="true" size={18} /><span><strong>Roles you set</strong> decide what each person can see and do.</span></li>
+              <li><Check aria-hidden="true" size={18} /><span><strong>People decide.</strong> AI can help, but it does not approve, hire, rate or pay anyone.</span></li>
             </ul>
           </div>
         </section>
 
-        <nav className={styles.adjacent} aria-label="More Seemplify products">
+        <nav className={styles.adjacent} aria-label="More Seemplify apps">
           <div className="marketing-container">
-            <h2>Continue through the suite</h2>
+            <h2>See another app</h2>
             <div>
               <Link href={productHref(previous.slug)} rel="prev"><ArrowLeft aria-hidden="true" size={17} /><span><small>Previous</small><strong>{previous.navigationName}</strong></span></Link>
               <Link href={productHref(next.slug)} rel="next"><span><small>Next</small><strong>{next.navigationName}</strong></span><ArrowRight aria-hidden="true" size={17} /></Link>
@@ -210,10 +207,10 @@ export default function ProductDetailPage({ product }: { product: ProductPageDat
 
         <section className={styles.cta}>
           <div className={`marketing-container ${styles.ctaInner}`}>
-            <div><h2>See {product.name} in your own workflow.</h2><p>Bring us the process you want to improve and we will walk through the relevant workspace and its boundaries.</p></div>
+            <div><h2>See {product.name} with your own team in mind.</h2><p>Tell us what you want to improve, and we will show you how it works.</p><DemoEmailNote /></div>
             <div>
-              <BookDemoButton className="marketing-button marketing-button--primary" trackingLabel={`product-${product.slug}-footer-demo`}>Book a demo</BookDemoButton>
-              <Link href="/#modules" className="marketing-button marketing-button--secondary">View all products</Link>
+              <RequestDemoLink className="marketing-button marketing-button--primary" trackingLabel={`product-${product.slug}-footer-demo`}>Request a demo</RequestDemoLink>
+              <Link href="/#modules" className="marketing-button marketing-button--secondary">See all apps</Link>
             </div>
           </div>
         </section>

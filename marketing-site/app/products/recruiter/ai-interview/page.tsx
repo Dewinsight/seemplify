@@ -13,17 +13,17 @@ import {
   UserRoundCheck,
 } from '@/components/SeemplifyIcons'
 import { absoluteUrl, idpUrl, siteConfig } from '@/app/site-config'
-import { BookDemoButton } from '@/components/BookDemoModal'
+import RequestDemoLink, { DemoEmailNote } from '@/components/RequestDemoLink'
 import JsonLd from '@/components/JsonLd'
 import MarketingPageShell from '@/components/MarketingPageShell'
 import styles from './page.module.css'
 
 const canonical = '/products/recruiter/ai-interview'
 const summary =
-  'Prepare structured interview questions, invite candidates to a guided voice or text experience, and review transcripts and scoring evidence while recruiters keep the hiring decision.'
+  'Send every candidate the same first interview. They answer by voice or text when it suits them, and you read their answers before you decide.'
 
 export const metadata: Metadata = {
-  title: 'AI Interview for structured candidate interviews',
+  title: 'AI Interview: first interviews that fit everyone’s day',
   description: summary,
   alternates: { canonical },
   openGraph: {
@@ -50,23 +50,23 @@ export const metadata: Metadata = {
 const journey = [
   {
     icon: Lightbulb,
-    title: 'Prepare from the role',
-    description: 'Build or generate role-specific questions, scoring criteria and follow-up prompts, then set the interview timing and voice options.',
+    title: 'Write the questions',
+    description: 'Write your own or start from a draft. Choose the time limits and whether candidates can speak or type.',
   },
   {
     icon: ShieldCheck,
     title: 'Invite the candidate',
-    description: 'Send a candidate-specific interview link with a defined window, so the experience begins with the right job and question set.',
+    description: 'Send each candidate their own link and the dates it works between.',
   },
   {
     icon: Mic2,
-    title: 'Guide the conversation',
-    description: 'Present one question at a time through voice or text, let the candidate ask for clarification and keep the interview moving within its timers.',
+    title: 'Let them answer',
+    description: 'They see one question at a time and can ask what it means before they answer.',
   },
   {
     icon: FileText,
-    title: 'Return to the evidence',
-    description: 'Review the transcript, time spent, question-level scoring evidence, strengths, concerns and follow-up context before choosing the next step.',
+    title: 'Read and decide',
+    description: 'Read their answers and the suggested score for each question, then choose who to meet.',
   },
 ]
 
@@ -95,22 +95,22 @@ const structuredData = {
 
 function InterviewReviewVisual() {
   return (
-    <div className={styles.reviewVisual} role="img" aria-label="Illustrative recruiter review showing an interview transcript, evidence and a human review step">
+    <div className={styles.reviewVisual} role="img" aria-label="Example of a recruiter reading a candidate’s answers before deciding">
       <div className={styles.reviewHeader}>
-        <div><span>Candidate interview</span><strong>Evidence ready for review</strong></div>
-        <span>Human review</span>
+        <div><span>Candidate interview</span><strong>Answers ready to read</strong></div>
+        <span>You decide</span>
       </div>
       <div className={styles.reviewBody}>
         <div className={styles.transcript}>
           <span>Question 04 of 06</span>
           <p>Tell us how you brought a delayed project back on track.</p>
           <div><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /></div>
-          <small>Answer transcript retained with the interview record</small>
+          <small>Saved with the candidate</small>
         </div>
         <div className={styles.reviewNotes}>
-          <div><Check aria-hidden="true" size={16} /><span>Evidence connected to the question</span></div>
-          <div><Check aria-hidden="true" size={16} /><span>Strengths and concerns separated</span></div>
-          <div><UserRoundCheck aria-hidden="true" size={16} /><span>Recruiter decides the next step</span></div>
+          <div><Check aria-hidden="true" size={16} /><span>Each score shows the answer behind it</span></div>
+          <div><Check aria-hidden="true" size={16} /><span>Strengths and concerns listed</span></div>
+          <div><UserRoundCheck aria-hidden="true" size={16} /><span>You choose the next step</span></div>
         </div>
       </div>
     </div>
@@ -134,20 +134,20 @@ export default function AiInterviewPage() {
           <header className={styles.hero}>
             <div className={styles.heroCopy}>
               <div className={styles.eyebrow}><Mic2 aria-hidden="true" size={19} /><span>Recruiter · AI Interview</span></div>
-              <h1>A structured first interview, ready when the candidate is.</h1>
+              <h1>A fair first interview, whenever it suits the candidate.</h1>
               <p className={styles.heroLead}>
-                Give every candidate the same clear interview path without losing the human judgement that hiring needs.
-                Prepare the questions once, let people respond by voice or text, and return to evidence you can actually review.
+                Write your questions once. Every candidate gets the same ones and answers by voice or text.
+                You read what they said and decide who to meet.
               </p>
               <div className={styles.heroActions}>
                 <Link href={idpUrl('/signup')} className="marketing-button marketing-button--primary" data-track-cta="ai-interview-start-trial">
                   Start your 7-day trial <ArrowRight aria-hidden="true" size={17} />
                 </Link>
-                <BookDemoButton className="marketing-button marketing-button--secondary" trackingLabel="ai-interview-book-demo">
-                  Book a demo
-                </BookDemoButton>
+                <RequestDemoLink className="marketing-button marketing-button--secondary" trackingLabel="ai-interview-book-demo">
+                  Request a demo
+                </RequestDemoLink>
               </div>
-              <p className={styles.humanBoundary}><ShieldCheck aria-hidden="true" size={17} /> AI scoring and summaries support review. They do not make the hiring decision.</p>
+              <p className={styles.humanBoundary}><ShieldCheck aria-hidden="true" size={17} /> AI suggests scores. Your team makes the decision.</p>
             </div>
             <div className={styles.heroMedia}>
               <Image
@@ -166,9 +166,8 @@ export default function AiInterviewPage() {
         <section className={styles.storySection} aria-labelledby="interview-journey-title">
           <div className="marketing-container">
             <div className={styles.sectionHeading}>
-              <p>From an open role to a reviewable conversation</p>
-              <h2 id="interview-journey-title">A better interview journey for both sides of the table.</h2>
-              <span>Candidates get clarity and space to answer. Recruiters get a consistent structure and a record they can revisit.</span>
+              <h2 id="interview-journey-title">How it works</h2>
+              <span>Four steps, from your questions to your decision.</span>
             </div>
             <ol className={styles.journey}>
               {journey.map((step, index) => {
@@ -189,19 +188,18 @@ export default function AiInterviewPage() {
         <section className={styles.candidateSection} aria-labelledby="candidate-experience-title">
           <div className={`marketing-container ${styles.candidateLayout}`}>
             <div className={styles.candidateCopy}>
-              <p>Designed for the candidate, not the automation</p>
-              <h2 id="candidate-experience-title">A conversation that explains itself as it goes.</h2>
+              <h2 id="candidate-experience-title">Easy for candidates.</h2>
               <p>
-                The candidate opens the interview in a browser, receives a clear welcome and answers one question at a time.
-                They can ask for clarification, see the time available and complete the experience without navigating a recruiter dashboard.
+                They open a link in their browser, read a short welcome and answer one question at a time.
+                There is no app to learn.
               </p>
               <ul>
-                <li><MessageSquareText aria-hidden="true" size={18} /><span><strong>Clear pacing</strong> with one active question and visible progress.</span></li>
-                <li><Mic2 aria-hidden="true" size={18} /><span><strong>Voice or text responses</strong> according to the configured interview.</span></li>
-                <li><Clock3 aria-hidden="true" size={18} /><span><strong>Defined timing</strong> for the interview and individual questions.</span></li>
+                <li><MessageSquareText aria-hidden="true" size={18} /><span><strong>One question at a time</strong>, and they can see how many are left.</span></li>
+                <li><Mic2 aria-hidden="true" size={18} /><span><strong>Voice or text</strong>, whichever you allow.</span></li>
+                <li><Clock3 aria-hidden="true" size={18} /><span><strong>Clear time limits</strong> for each question and the whole interview.</span></li>
               </ul>
             </div>
-            <div className={styles.conversation} aria-label="Illustrative candidate interview conversation">
+            <div className={styles.conversation} aria-label="Example of a candidate interview">
               <div className={styles.conversationTop}><span>Interview in progress</span><strong>03 / 06</strong></div>
               <div className={styles.question}>
                 <small>Interview question</small>
@@ -210,7 +208,7 @@ export default function AiInterviewPage() {
               <div className={styles.answer}>
                 <div><Mic2 aria-hidden="true" size={18} /><strong>Your response</strong></div>
                 <span className={styles.voiceLine} aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /><i /><i /></span>
-                <small>You can ask for clarification before answering.</small>
+                <small>You can ask what the question means first.</small>
               </div>
             </div>
           </div>
@@ -219,14 +217,12 @@ export default function AiInterviewPage() {
         <section className={styles.reviewSection} aria-labelledby="review-evidence-title">
           <div className={`marketing-container ${styles.reviewLayout}`}>
             <div className={styles.reviewCopy}>
-              <p>When the interview ends</p>
-              <h2 id="review-evidence-title">The recruiter returns to the conversation—not just a number.</h2>
+              <h2 id="review-evidence-title">Read the answers, not just a score.</h2>
               <p>
-                The interview record can bring together the transcript, time spent, question-level scoring evidence, strengths,
-                concerns and suggested follow-up. It gives the recruiter a useful place to begin the review, while the job requirements,
-                candidate record and human feedback remain in view.
+                You get the full answers, the time taken, a suggested score for each question, and strengths and concerns to
+                look into. Everything stays with the candidate and the job.
               </p>
-              <Link href="/products/recruiter">See everything in Recruiter <ArrowRight aria-hidden="true" size={17} /></Link>
+              <Link href="/products/recruiter">See Recruiter <ArrowRight aria-hidden="true" size={17} /></Link>
             </div>
             <InterviewReviewVisual />
           </div>
@@ -235,24 +231,23 @@ export default function AiInterviewPage() {
         <section className={styles.controlSection} aria-labelledby="ai-interview-controls-title">
           <div className="marketing-container">
             <div className={styles.sectionHeading}>
-              <p>Responsible by design</p>
-              <h2 id="ai-interview-controls-title">Keep the useful structure. Keep people accountable.</h2>
+              <h2 id="ai-interview-controls-title">Fair to candidates, and in your control.</h2>
             </div>
             <div className={styles.controlGrid}>
-              <article><h3>Candidate transparency</h3><p>The experience should clearly present itself as an AI-guided interview and explain its format before the candidate begins.</p></article>
-              <article><h3>Recruiter responsibility</h3><p>Scores, rankings, summaries and concerns are review aids. A person verifies the evidence and owns the hiring outcome.</p></article>
-              <article><h3>Bounded monitoring</h3><p>Configured activity events can support review, but they do not prove a candidate's identity, intent or suitability.</p></article>
-              <article><h3>Workspace controls</h3><p>Question sets, timers, voice options, access windows and AI runtime availability stay tied to the configured organisation workflow.</p></article>
+              <article><h3>Tell candidates it is AI</h3><p>Make sure people know an AI is asking the questions, and how the interview works, before they start.</p></article>
+              <article><h3>People decide</h3><p>Scores and summaries are suggestions. Someone on your team checks the answers and makes the decision.</p></article>
+              <article><h3>Activity is not proof</h3><p>Notes about what happened during the interview do not prove who someone is or whether they are right for the job.</p></article>
+              <article><h3>You set the rules</h3><p>You choose the questions, time limits, voice options and dates.</p></article>
             </div>
           </div>
         </section>
 
         <section className={styles.cta}>
           <div className={`marketing-container ${styles.ctaInner}`}>
-            <div><p>AI Interview in Recruiter</p><h2>Give your next candidate a clearer first conversation.</h2></div>
+            <div><h2>See AI Interview with your own questions.</h2><DemoEmailNote /></div>
             <div>
-              <BookDemoButton className="marketing-button marketing-button--primary" trackingLabel="ai-interview-footer-demo">Book a demo</BookDemoButton>
-              <Link href="/products/recruiter" className="marketing-button marketing-button--secondary">Explore Recruiter</Link>
+              <RequestDemoLink className="marketing-button marketing-button--primary" trackingLabel="ai-interview-footer-demo">Request a demo</RequestDemoLink>
+              <Link href="/products/recruiter" className="marketing-button marketing-button--secondary">See Recruiter</Link>
             </div>
           </div>
         </section>
