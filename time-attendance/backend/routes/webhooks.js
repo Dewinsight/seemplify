@@ -2,6 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const router = express.Router();
 const { processLifecycleEvent } = require('../services/lifecycleService');
+const sessionStore = require('../services/sessionStore');
 
 function verifySignature(req, source) {
     const secret = source === 'idp'
@@ -16,6 +17,41 @@ function verifySignature(req, source) {
     return crypto.timingSafeEqual(Buffer.from(received, 'hex'), Buffer.from(expected, 'hex'));
 }
 
+// Sessions keep the access they started with for up to a day. End the ones an
+// Identity change can affect; signing in again brings the current access.
+async function endAffectedSessions(event, data = {}) {
+    const subject = String(data.subject || data.userId || '').trim();
+    switch (event) {
+        case 'team.member.added':
+        case 'team.member.removed':
+        case 'team.member.role_changed':
+        case 'organization.member.added':
+        case 'organization.member.removed':
+        case 'organization.member.deactivated':
+        case 'organization.member.role_changed':
+        case 'organization.member.app_access_changed':
+        case 'organization.member.app_access_updated':
+        case 'user.session.invalidate':
+            await sessionStore.invalidateUserSessions(subject);
+            break;
+        case 'team.manager.changed':
+            await sessionStore.invalidateUserSessions(data.oldManagerId);
+            await sessionStore.invalidateUserSessions(data.newManagerId);
+            break;
+        case 'organization.access_control.updated': {
+            const appIds = Array.isArray(data.appIds) ? data.appIds.map(String) : null;
+            if (appIds && !appIds.some(appId => appId === 'time-attendance' || appId === 'identity')) break;
+            if (data.scope === 'member' && subject) await sessionStore.invalidateUserSessions(subject);
+            else await sessionStore.invalidateOrganizationSessions(data.organizationId);
+            break;
+        }
+        default:
+    }
+}
+
+// These change access only. They carry no staff details for the roster.
+const ACCESS_ONLY_EVENTS = new Set(['organization.access_control.updated', 'user.session.invalidate']);
+
 async function handle(source, req, res) {
     if (!verifySignature(req, source)) return res.status(401).json({ error: 'Invalid webhook signature' });
     if (source === 'idp' && req.body?.event === 'system.webhook_probe') {
@@ -24,6 +60,17 @@ async function handle(source, req, res) {
             event: req.body.event,
             eventId: req.body.eventId
         });
+    }
+    if (source === 'idp') {
+        try {
+            await endAffectedSessions(req.body?.event, req.body?.data);
+        } catch (error) {
+            console.error('Could not end sessions after an access change:', error.message);
+            return res.status(503).json({ error: 'Sessions could not be ended', retryable: true });
+        }
+        if (ACCESS_ONLY_EVENTS.has(req.body?.event)) {
+            return res.status(200).json({ received: true, event: req.body.event, eventId: req.body.eventId });
+        }
     }
     try {
         const result = await processLifecycleEvent(
