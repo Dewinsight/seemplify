@@ -31,7 +31,7 @@ const marks = [
 const shape = (m, uid, spin = '') => `<mask id="${uid}" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48"><rect width="48" height="48" fill="#fff"/><g class="cut" fill="#000">${m.cut}</g></mask><g mask="url(#${uid})"><path class="${spin}" d="${outline(m.body)}"/>${m.tail ? `<path d="${m.tail}"/>` : ''}</g>`;
 
 const out = (path, text) => { const file = join(here, path); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
-const safe = (name) => name.replace('&', '&amp;');
+const safe = (name) => name.replaceAll('&', '&amp;');
 /* On dark backgrounds every mark is mixed with 42% white, as suite.css does. */
 const lift = (hex) => `#${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * .58 + 255 * .42).toString(16).padStart(2, '0')).join('')}`;
 const bare = (m) => shape(m, 'cut').replace(/ class="[^"]*"/g, '');
@@ -132,7 +132,7 @@ const html = readFileSync(join(here, 'page.html'), 'utf8')
   .replace('/*NOW*/', marks.map((m) => `[data-colours='now'] [data-id='${m.id}']{--c:${m.now}}`).join(''))
   .replace(/\{\{mark (\w+) (\d+) ?(\w*)\}\}/g, (_, id, px, cls) => mark(id, px, cls))
   .replace(/\{\{loader (\d+) ?(plain)?\}\}/g, (_, px, plain) => loader(px, !plain))
-  .replace('{{family}}', marks.map((m) => `<li><div class="big">${mark(m.id, 76)}</div><h3>${m.name.replace('&', '&amp;')}</h3><p>${m.why}</p><div class="sizes">${mark(m.id, 32)}${mark(m.id, 24)}${mark(m.id, 16)}</div></li>`).join('\n'))
-  .replace('{{portal}}', marks.slice(1).map((m) => `<li>${mark(m.id, 30)}<span>${m.name.replace('&', '&amp;')}</span></li>`).join(''));
+  .replace('{{family}}', marks.map((m) => `<li><div class="big">${mark(m.id, 76)}</div><h3>${m.name.replaceAll('&', '&amp;')}</h3><p>${m.why}</p><div class="sizes">${mark(m.id, 32)}${mark(m.id, 24)}${mark(m.id, 16)}</div></li>`).join('\n'))
+  .replace('{{portal}}', marks.slice(1).map((m) => `<li>${mark(m.id, 30)}<span>${m.name.replaceAll('&', '&amp;')}</span></li>`).join(''));
 writeFileSync(join(here, '..', 'logos.html'), html);
 console.log(`${marks.length} marks written to design-system/logos/svg, page at design-system/logos.html`);
