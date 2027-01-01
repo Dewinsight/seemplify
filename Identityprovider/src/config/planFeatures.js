@@ -1,5 +1,5 @@
 export const PLAN_FEATURES = Object.freeze([
-  { key: 'recruiter', label: 'Recruiter (SmartHR)', appIds: ['smarthr', 'recruiter'] },
+  { key: 'recruiter', label: 'Recruiter', appIds: ['smarthr', 'recruiter'] },
   { key: 'leaveManagement', label: 'Leave Management', appIds: ['leave-management'] },
   { key: 'payrollManagement', label: 'Payroll Management', appIds: ['payroll-management'] },
   { key: 'performanceManagement', label: 'Performance Management', appIds: ['performance-management'] },

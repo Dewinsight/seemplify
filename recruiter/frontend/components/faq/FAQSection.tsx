@@ -27,7 +27,7 @@ const faqs = [
   },
   {
     question: "Is my data secure?",
-    answer: "Absolutely. We use enterprise-grade encryption, are SOC 2 Type II compliant, and follow GDPR and CCPA regulations. Your data is hosted on secure, redundant servers with regular backups."
+    answer: "Absolutely. We use enterprise-grade encryption and follow GDPR and CCPA regulations. Your data is hosted on secure, redundant servers with regular backups."
   },
   {
     question: "Can I customize the interview process?",
