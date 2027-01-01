@@ -30,10 +30,19 @@ api.interceptors.request.use(
   }
 );
 
+const isSignInExpired = (error: AxiosError) =>
+  (error.response?.data as { code?: string } | undefined)?.code === 'SIGN_IN_EXPIRED' && error.response?.status === 401;
+
 // Response interceptor for error handling
 api.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
+    if (isSignInExpired(error) && typeof window !== 'undefined') {
+      // The app still knows this person, so its own login page would send them
+      // straight back. Only Identity can issue a new pass.
+      authApi.login();
+      return Promise.reject(error);
+    }
     if (error.response?.status === 401) {
       // Only redirect if not already on login page
       if (typeof window !== 'undefined') {

@@ -12,6 +12,17 @@ const {
   recruiterOrganizationAuthorized
 } = require('../services/sharedAIUserSecurity');
 
+const SIGN_IN_EXPIRED = 'Your sign-in has expired. Sign in again to continue.';
+
+/** An expired sign-in needs the person; an outage only needs time. Say which. */
+const sendIdpFailure = (res, idpError) => (idpError.code === 'idp_auth_required'
+  ? res.status(401).json({ msg: SIGN_IN_EXPIRED, code: 'idp_auth_required' })
+  : res.status(503).json({
+    msg: 'Identity Provider unavailable. Please try again later.',
+    code: 'idp_unavailable',
+    error: idpError.message
+  }));
+
 // Create organization - REQUIRES IdP as the source of truth
 exports.createOrganization = async (req, res) => {
   try {
@@ -65,7 +76,7 @@ exports.createOrganization = async (req, res) => {
       console.error('❌ IdP organization creation FAILED:', idpError.message);
 
       // Check if it's an authentication issue
-      if (idpError.message?.includes('re-authenticate') || idpError.message?.includes('token')) {
+      if (idpError.code === 'idp_auth_required') {
         return res.status(401).json({
           msg: 'Your Identity Provider session has expired. Please log in again.',
           code: 'idp_auth_required',
@@ -189,8 +200,8 @@ exports.getUserOrganizations = async (req, res) => {
       if (!user.idpAccessToken) {
         console.error('❌ No IdP access token for user:', user.email);
         return res.status(401).json({
-          msg: 'Not authenticated with Identity Provider. Please log in again.',
-          code: 'idp_token_missing'
+          msg: SIGN_IN_EXPIRED,
+          code: 'idp_auth_required'
         });
       }
 
@@ -278,11 +289,7 @@ exports.getUserOrganizations = async (req, res) => {
 
       // NO FALLBACK - IdP is the single source of truth
       // If IdP is unavailable, user cannot proceed
-      return res.status(503).json({
-        msg: 'Identity Provider unavailable. Please try again later.',
-        code: 'idp_unavailable',
-        error: idpError.message
-      });
+      return sendIdpFailure(res, idpError);
     }
 
   } catch (error) {
@@ -404,11 +411,7 @@ exports.switchOrganization = async (req, res) => {
 
     } catch (idpError) {
       console.error('❌ Failed to verify membership via IdP:', idpError.message);
-      return res.status(503).json({
-        msg: 'Identity Provider unavailable. Please try again later.',
-        code: 'idp_unavailable',
-        error: idpError.message
-      });
+      return sendIdpFailure(res, idpError);
     }
 
   } catch (error) {
@@ -719,11 +722,7 @@ exports.getOrganization = async (req, res) => {
       console.error('❌ Failed to fetch organization from IdP:', idpError.message);
 
       // NO FALLBACK - If IdP fails, return error
-      return res.status(503).json({
-        msg: 'Identity Provider unavailable. Please try again later.',
-        code: 'idp_unavailable',
-        error: idpError.message
-      });
+      return sendIdpFailure(res, idpError);
     }
 
   } catch (error) {
@@ -918,11 +917,7 @@ exports.getOrganizationMembers = async (req, res) => {
       } catch (idpError) {
         console.error('❌ IdP member fetch failed:', idpError.message);
         // Return error - IdP is the source of truth, no fallback
-        return res.status(503).json({
-          msg: 'Identity Provider unavailable. Please try again later.',
-          code: 'idp_unavailable',
-          error: idpError.message
-        });
+        return sendIdpFailure(res, idpError);
       }
     }
 

@@ -401,6 +401,12 @@ router.post('/switch-organization', requireAuth, async (req, res) => {
       user.accessToken
     );
 
+    // Identity refused the pass, which only lasts about an hour. That says nothing
+    // about the company's plan, so ask for a new sign-in instead of denying access.
+    if (subscriptionCheck.reason === 'verification_failed' && subscriptionCheck.status === 401) {
+      return res.status(401).json({ error: 'Your sign-in has expired. Sign in again to continue.', code: 'SIGN_IN_EXPIRED' });
+    }
+
     if (!subscriptionCheck.allowed) {
       console.log('❌ Organization switch denied - no subscription:', subscriptionCheck.reason);
       return res.status(403).json({

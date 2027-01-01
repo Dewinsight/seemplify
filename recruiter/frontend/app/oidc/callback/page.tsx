@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { ShieldCheck } from '@/components/SeemplifyIcons'
 import { tokenManager } from '@/utils/tokenManager'
 import { markCentralSessionEstablished } from '@/utils/centralSession'
+import { pageBeforeSignIn } from '@/utils/signInAgain'
 import {
   IdentityHandoff,
   identityHandoffStyles as styles,
@@ -34,6 +35,7 @@ export default function OidcCallbackPage() {
         const organizationCheckUrl = workspace
           ? `/organization/check?workspace=${encodeURIComponent(workspace)}`
           : '/organization/check'
+        const nextUrl = pageBeforeSignIn() || organizationCheckUrl
         const workspaceLabel = workspace ? 'People Transitions' : 'your Recruiter workspace'
 
         if (token) {
@@ -51,13 +53,13 @@ export default function OidcCallbackPage() {
           document.cookie = 'dev_refreshToken=; Max-Age=0; path=/'
           document.cookie = 'dev_expiresIn=; Max-Age=0; path=/'
           setStatus(`Opening ${workspaceLabel}…`)
-          window.location.assign(organizationCheckUrl)
+          window.location.assign(nextUrl)
           return
         }
 
         if (tokenManager.getAccessToken()) {
           setStatus(`Opening ${workspaceLabel}…`)
-          window.location.assign(organizationCheckUrl)
+          window.location.assign(nextUrl)
           return
         }
 

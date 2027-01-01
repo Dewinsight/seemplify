@@ -26,6 +26,7 @@ const rulePackRoutes = require('./routes/rulePacks');
 const schedulingRoutes = require('./routes/scheduling');
 const presenceRoutes = require('./routes/presence');
 const webhookRoutes = require('./routes/webhooks');
+const { initSessionStore } = require('./services/sessionStore');
 const notificationRoutes = require('./routes/notifications');
 const performanceIntegrationRoutes = require('./routes/performanceIntegration');
 const exceptionRoutes = require('./routes/exceptions');
@@ -75,15 +76,17 @@ app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
 // Session configuration
+const timeSessionStore = MongoStore.create({
+    mongoUrl: process.env.MONGODB_URI,
+    collectionName: 'sessions',
+    ttl: 24 * 60 * 60, // 1 day
+});
+initSessionStore(timeSessionStore);
 app.use(session({
     secret: process.env.SESSION_SECRET || 'time-attendance-session-secret',
     resave: false,
     saveUninitialized: false,
-    store: MongoStore.create({
-        mongoUrl: process.env.MONGODB_URI,
-        collectionName: 'sessions',
-        ttl: 24 * 60 * 60, // 1 day
-    }),
+    store: timeSessionStore,
     cookie: {
         secure: process.env.NODE_ENV === 'production',
         httpOnly: true,

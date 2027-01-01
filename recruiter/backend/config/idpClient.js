@@ -102,7 +102,10 @@ const refreshIdpToken = async (refreshToken) => {
     };
   } catch (error) {
     console.error('❌ Token refresh failed:', error.response?.data || error.message);
-    throw new Error('Failed to refresh IdP token');
+    const refreshError = new Error('Failed to refresh IdP token');
+    // 400 and 401 mean Identity refused the token. Anything else is an outage.
+    refreshError.refused = [400, 401].includes(error.response?.status);
+    throw refreshError;
   }
 };
 

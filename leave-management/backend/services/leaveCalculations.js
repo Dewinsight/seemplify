@@ -34,6 +34,21 @@ function createHolidayMatcher(holidays = []) {
 }
 
 /**
+ * The calendar day a leave date means, as local midnight. A date without a time
+ * ('2026-12-21', stored as UTC midnight) is that day everywhere; converting it
+ * would move it to the day before west of UTC. Other values are real moments.
+ */
+function toCalendarDay(value, timezone) {
+  const date = new Date(value);
+  const dateOnly = !Number.isNaN(date.getTime()) && date.getTime() % (24 * 60 * 60 * 1000) === 0;
+  const day = dateOnly
+    ? new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+    : utcToZonedTime(typeof value === 'string' ? parseISO(value) : date, timezone);
+  day.setHours(0, 0, 0, 0);
+  return day;
+}
+
+/**
  * Calculate the number of working days between two dates
  * Excludes weekends and holidays
  */
@@ -65,17 +80,8 @@ function calculateLeaveDayBreakdown(startDate, endDate, policy = {}) {
     workingDays = [1, 2, 3, 4, 5], // Monday to Friday
   } = policy;
 
-  // Convert to timezone if needed
-  let start = typeof startDate === 'string' ? parseISO(startDate) : new Date(startDate);
-  let end = typeof endDate === 'string' ? parseISO(endDate) : new Date(endDate);
-
-  // Convert to organization timezone
-  start = utcToZonedTime(start, timezone);
-  end = utcToZonedTime(end, timezone);
-
-  // Normalize to start of day
-  start.setHours(0, 0, 0, 0);
-  end.setHours(0, 0, 0, 0);
+  const start = toCalendarDay(startDate, timezone);
+  const end = toCalendarDay(endDate, timezone);
 
   let days = 0;
   let current = new Date(start);
@@ -117,12 +123,8 @@ function validateLeaveDates(startDate, endDate, policy = {}, options = {}) {
 
   const errors = [];
 
-  let start = typeof startDate === 'string' ? parseISO(startDate) : new Date(startDate);
-  let end = typeof endDate === 'string' ? parseISO(endDate) : new Date(endDate);
-
-  // Convert to timezone
-  start = utcToZonedTime(start, timezone);
-  end = utcToZonedTime(end, timezone);
+  const start = toCalendarDay(startDate, timezone);
+  const end = toCalendarDay(endDate, timezone);
   const now = utcToZonedTime(new Date(), timezone);
 
   // Check date order
@@ -133,8 +135,7 @@ function validateLeaveDates(startDate, endDate, policy = {}, options = {}) {
   // Check start date is not in the past
   const today = new Date(now);
   today.setHours(0, 0, 0, 0);
-  const startDay = new Date(start);
-  startDay.setHours(0, 0, 0, 0);
+  const startDay = start;
 
   if (startDay < today) {
     errors.push('Start date cannot be in the past');
@@ -150,7 +151,7 @@ function validateLeaveDates(startDate, endDate, policy = {}, options = {}) {
   // If advanceNoticeDays is 0, no advance notice is required
 
   // Calculate leave days
-  const days = calculateLeaveDays(start, end, { timezone, holidays, workingDays });
+  const days = calculateLeaveDays(startDate, endDate, { timezone, holidays, workingDays });
 
   const requestLimit = Object.prototype.hasOwnProperty.call(options, 'maxConsecutiveDays')
     ? options.maxConsecutiveDays

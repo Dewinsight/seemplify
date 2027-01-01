@@ -38,6 +38,12 @@ api.interceptors.response.use(
                 // Keep the original blob when the provider did not return JSON.
             }
         }
+        if (typeof window !== 'undefined' && error.response?.status === 401 && error.response?.data?.code === 'SIGN_IN_EXPIRED') {
+            // The app still knows this person, so its own login page would send them
+            // straight back. Only Identity can issue a new pass.
+            window.location.href = `${API_URL}/auth/oidc/start?returnTo=${encodeURIComponent(window.location.origin)}`;
+            return Promise.reject(error);
+        }
         // Only handle auth errors if we're not already on a public route
         if (typeof window !== 'undefined') {
             const currentPath = window.location.pathname;
