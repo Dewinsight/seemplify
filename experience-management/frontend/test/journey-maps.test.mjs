@@ -95,7 +95,7 @@ test('governed exports use authenticated binary downloads with a fresh idempoten
   assert.match(client, /'Idempotency-Key': idempotencyKey/u);
   assert.match(client, /credentials: 'same-origin'/u);
   assert.match(client, /headers\.set\('x-seemplify-space', selectedSpace\)/u);
-  assert.match(client, /new URLSearchParams\(\{ versionId \}\)/u);
+  assert.match(client, /if \(versionId\) query\.set\('versionId', versionId\)/u);
   assert.match(client, /response\.headers\.get\('content-disposition'\)/u);
   assert.match(client, /blob: await response\.blob\(\)/u);
   assert.match(page, /saveExportBlob\(artifact\.blob, artifact\.filename\)/u);

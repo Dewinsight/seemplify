@@ -139,7 +139,7 @@ test('the analytics workspace renders suppressed states, a sentiment lane and go
   assert.match(page, /function SentimentLane\(/u);
   assert.match(page, /role="img"/u);
   assert.match(page, /the text alternative to the chart/u);
-  assert.match(page, /Individual posts are never shown and are not customer journey paths/u);
+  assert.match(page, /Individual posts are never shown[\s\S]*not an individual customer path/u);
 
   // Governed export controls, gated on the export entitlement.
   assert.match(page, /downloadJourneyMetricAnalyticsExport/u);

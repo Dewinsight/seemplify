@@ -86,8 +86,8 @@ test('controls provide versioned definitions, survey bindings, segments and rebu
   assert.match(page, /createJourneyMetricSegment/u);
   assert.match(page, /updateJourneyMetricSegment/u);
   assert.match(page, /queueJourneyMetricRebuild/u);
-  assert.match(page, /Native ticket and social metric adapters are not yet shipped/u);
-  assert.match(page, /Operational imports require an authorised server source and published schema/u);
+  assert.match(page, /Native measures read only deterministic aggregates from the authorised source of record/u);
+  assert.match(page, /ticket notes, mention content, authors or profiles/u);
   assert.doesNotMatch(page, /mock metric|sample trend|demo observation/iu);
 });
 
