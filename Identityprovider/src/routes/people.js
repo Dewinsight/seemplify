@@ -103,6 +103,7 @@ export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, loadHist
         q: req.query.q,
         department: req.query.department,
         designation: req.query.designation,
+        team: req.query.team,
         page: req.query.page
       })
     }
@@ -128,8 +129,11 @@ export function createPeopleRouter({ sessionAuth, apiAuth, loadContext, loadHist
   router.get('/people', preAuthLimiter, sessionAuth, peopleLimiter, (req, res) => {
     const orgId = currentOrganizationId(req.user)
     if (!orgId) return res.redirect('/organizations?error=Select an organization to view people')
-    const query = req.query.q ? `?q=${encodeURIComponent(String(req.query.q))}` : ''
-    return res.redirect(`/organizations/${encodeURIComponent(orgId)}/people${query}`)
+    const params = new URLSearchParams()
+    if (req.query.q) params.set('q', String(req.query.q))
+    if (req.query.team === 'mine') params.set('team', 'mine')
+    const query = params.toString()
+    return res.redirect(`/organizations/${encodeURIComponent(orgId)}/people${query ? `?${query}` : ''}`)
   })
 
   router.get('/organizations/:orgId/people', preAuthLimiter, sessionAuth, peopleLimiter, async (req, res) => {

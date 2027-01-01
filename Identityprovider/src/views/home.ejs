@@ -2044,6 +2044,19 @@
       gap: 24px;
       margin-top: 0;
     }
+    .quick-access { display: grid; gap: 22px; }
+    .quick-access__group h3 { margin: 0 0 10px; color: var(--hub-ink-soft); font-size: 14px; font-weight: 550; letter-spacing: 0; }
+    .quick-access__group ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(216px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+    .quick-access__item { display: flex; align-items: center; gap: 12px; min-height: 64px; height: 100%; padding: 12px 14px; border: 1px solid var(--hub-line); border-radius: 14px; background: var(--hub-canvas-raised); color: var(--hub-ink); text-decoration: none; transition: border-color .15s ease; }
+    .quick-access__item:hover { border-color: var(--hub-line-strong); }
+    .quick-access__item:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+    .quick-access__icon { display: grid; flex: none; width: 28px; height: 28px; place-items: center; }
+    .quick-access__icon .product-mark { width: 28px; height: 28px; }
+    .quick-access__icon .suite-glyph { width: 22px; height: 22px; }
+    .quick-access__text { display: grid; min-width: 0; gap: 2px; }
+    .quick-access__label { font-size: 14px; font-weight: 600; line-height: 1.3; }
+    .quick-access__detail { color: var(--hub-ink-soft); font-size: 12px; line-height: 1.35; }
+    @media (max-width: 520px) { .quick-access__group ul { grid-template-columns: 1fr; gap: 8px; } }
     .apps-heading-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
     .section-title {
       margin: 0;
@@ -2695,6 +2708,26 @@
 
     <div class="workspace-layout">
       <div class="workspace-primary">
+        <% if (typeof quickAccess !== 'undefined' && quickAccess.length) { %>
+          <section class="workspace-section quick-access" aria-labelledby="quick-access-heading">
+            <h2 class="section-title" id="quick-access-heading">Quick access</h2>
+            <% quickAccess.forEach(group => { %>
+              <div class="quick-access__group">
+                <h3 id="quick-access-<%= group.key %>"><%= group.title %></h3>
+                <ul aria-labelledby="quick-access-<%= group.key %>">
+                  <% group.items.forEach(item => { %>
+                    <li>
+                      <a class="quick-access__item" href="<%= item.href %>" data-quick-access="<%= item.key %>">
+                        <span class="quick-access__icon"><% if (item.iconSvg) { %><%- item.iconSvg %><% } else if (item.key === 'create-employee') { %><svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M10 10.6A4.2 4.2 0 0 1 5.8 6.4A4.2 4.2 0 0 1 10 2.2A4.2 4.2 0 0 1 14.2 6.4A4.2 4.2 0 0 1 10 10.6ZM11.5 18Q11.5 15.3 13.4 13.4Q14.1 12.7 14.9 12.3C14.3 12.1 13.5 12 12.7 12L7.3 12C4 12 2.6 13.4 2.6 16.7C2.6 20 4 21.4 7.3 21.4L12.4 21.4Q11.5 19.9 11.5 18ZM14.5 21.5A5 5 0 0 1 13 18A5 5 0 0 1 14.5 14.5A5 5 0 0 1 18 13A5 5 0 0 1 21.5 14.5A5 5 0 0 1 23 18A5 5 0 0 1 21.5 21.5A5 5 0 0 1 18 23A5 5 0 0 1 14.5 21.5ZM18.9 17.1L18.9 15.6A.9 .9 0 0 0 18 14.7A.9 .9 0 0 0 17.1 15.6L17.1 17.1L15.6 17.1A.9 .9 0 0 0 14.7 18A.9 .9 0 0 0 15.6 18.9L17.1 18.9L17.1 20.4A.9 .9 0 0 0 18 21.3A.9 .9 0 0 0 18.9 20.4L18.9 18.9L20.4 18.9A.9 .9 0 0 0 21.3 18A.9 .9 0 0 0 20.4 17.1L18.9 17.1Z"/></svg><% } else { %><svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M13.8 8.9A3.4 3.4 0 0 0 16.2 9.9A3.4 3.4 0 0 0 18.6 8.9A3.4 3.4 0 0 0 19.6 6.4A3.4 3.4 0 0 0 18.6 4A3.4 3.4 0 0 0 16.2 3A3.4 3.4 0 0 0 13.8 4A3.4 3.4 0 0 0 13.4 4.5Q14.1 5.7 14.1 7.2Q14.1 8.1 13.8 8.9ZM8.6 11.2A4 4 0 0 1 4.6 7.2A4 4 0 0 1 8.6 3.2A4 4 0 0 1 12.6 7.2A4 4 0 0 1 8.6 11.2ZM18.4 18.7L17 18.7Q17.1 17.9 17.1 17Q17.1 14 15.6 12.5Q14.6 11.4 12.8 11.1C13.1 11.1 13.5 11 14 11L18.4 11C21.1 11 22.3 12.2 22.3 14.9C22.3 17.6 21.1 18.7 18.4 18.7ZM6 12.5L11.2 12.5C14.3 12.5 15.6 13.9 15.6 17C15.6 20.1 14.3 21.4 11.2 21.4L6 21.4C2.9 21.4 1.6 20.1 1.6 17C1.6 13.9 2.9 12.5 6 12.5Z"/></svg><% } %></span>
+                        <span class="quick-access__text"><span class="quick-access__label"><%= item.label %></span><span class="quick-access__detail"><%= item.detail %></span></span>
+                      </a>
+                    </li>
+                  <% }) %>
+                </ul>
+              </div>
+            <% }) %>
+          </section>
+        <% } %>
         <section class="workspace-section apps" aria-labelledby="applications-heading">
           <% const appPresentation = {
             smarthr: { subtitle: 'Hire with signal', category: 'talent', metricLabel: 'Workspace', metricValue: 'Recruitment', description: 'AI-powered sourcing, screening, and interview coordination for every req.' },
