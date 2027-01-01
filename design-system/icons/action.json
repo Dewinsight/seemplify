@@ -1,0 +1,107 @@
+{
+ "colours": {
+  "leave": "#23774f",
+  "payroll": "#a85f08",
+  "time": "#0a6a9c",
+  "performance": "#9a2f86",
+  "recruiter": "#4457c7"
+ },
+ "icons": [
+  {
+   "name": "request",
+   "use": "Ask for something new"
+  },
+  {
+   "name": "requests",
+   "use": "What I have asked for"
+  },
+  {
+   "name": "approvals",
+   "use": "Decide on requests"
+  },
+  {
+   "name": "calendar",
+   "use": "Dates"
+  },
+  {
+   "name": "people",
+   "use": "A group of people"
+  },
+  {
+   "name": "person",
+   "use": "One person"
+  },
+  {
+   "name": "invite",
+   "use": "Add a person"
+  },
+  {
+   "name": "run",
+   "use": "Run payroll"
+  },
+  {
+   "name": "history",
+   "use": "What happened before"
+  },
+  {
+   "name": "payslip",
+   "use": "Payslips and receipts"
+  },
+  {
+   "name": "money",
+   "use": "Extra pay and expenses"
+  },
+  {
+   "name": "goal",
+   "use": "Goals"
+  },
+  {
+   "name": "teamGoal",
+   "use": "Goals for a team"
+  },
+  {
+   "name": "review",
+   "use": "Write a review"
+  },
+  {
+   "name": "results",
+   "use": "Results"
+  },
+  {
+   "name": "report",
+   "use": "Reports"
+  },
+  {
+   "name": "start",
+   "use": "Start something"
+  },
+  {
+   "name": "settings",
+   "use": "Settings and administration"
+  },
+  {
+   "name": "balance",
+   "use": "Make ratings fair"
+  },
+  {
+   "name": "clock",
+   "use": "Time"
+  },
+  {
+   "name": "job",
+   "use": "Jobs"
+  },
+  {
+   "name": "upload",
+   "use": "Bring files in"
+  },
+  {
+   "name": "assistant",
+   "use": "The assistant"
+  },
+  {
+   "name": "document",
+   "use": "Documents"
+  }
+ ]
+}

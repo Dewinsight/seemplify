@@ -1,0 +1,100 @@
+[
+ {
+  "id": "seemplify",
+  "name": "Seemplify",
+  "color": "#7048e8",
+  "dark": "#ac95f2",
+  "about": "The loader at rest. Two eyes, from the “ee” in the name."
+ },
+ {
+  "id": "recruiter",
+  "name": "Recruiter",
+  "color": "#4457c7",
+  "dark": "#939edf",
+  "about": "One eye behind a lens: looking closely at people."
+ },
+ {
+  "id": "leave",
+  "name": "Leave",
+  "color": "#23774f",
+  "dark": "#7fb099",
+  "about": "Eyes closed, shape lying down: resting."
+ },
+ {
+  "id": "payroll",
+  "name": "Payroll",
+  "color": "#a85f08",
+  "dark": "#cda270",
+  "about": "A coin with the two bars of the naira sign."
+ },
+ {
+  "id": "time",
+  "name": "Time & Attendance",
+  "color": "#0a6a9c",
+  "dark": "#71a9c6",
+  "about": "The two eyes become clock hands."
+ },
+ {
+  "id": "performance",
+  "name": "Performance",
+  "color": "#9a2f86",
+  "dark": "#c486b9",
+  "about": "The two eyes at different heights: progress."
+ },
+ {
+  "id": "learning",
+  "name": "Learning",
+  "color": "#0f766e",
+  "dark": "#74b0ab",
+  "about": "The two eyes become the pages of an open book."
+ },
+ {
+  "id": "experience",
+  "name": "Experience",
+  "color": "#c23b4e",
+  "dark": "#dc8d98",
+  "about": "The only mark that smiles: how people feel."
+ },
+ {
+  "id": "approver",
+  "name": "Approver",
+  "color": "#6a35a8",
+  "dark": "#a98acd",
+  "about": "A soft seal with a tick."
+ },
+ {
+  "id": "workspace",
+  "name": "Workspace",
+  "color": "#5f6654",
+  "dark": "#a2a69c",
+  "about": "Two shapes joined, one eye each: working together."
+ },
+ {
+  "id": "community",
+  "name": "Community",
+  "color": "#56720f",
+  "dark": "#9dad74",
+  "about": "Four rounds grown into one group."
+ },
+ {
+  "id": "transitions",
+  "name": "People Transitions",
+  "color": "#b84a14",
+  "dark": "#d69677",
+  "about": "A doorway and an arrow: joining, moving and leaving."
+ },
+ {
+  "id": "interview",
+  "name": "AI Interview",
+  "color": "#24405f",
+  "dark": "#8090a2",
+  "about": "The eyes become a voice."
+ },
+ {
+  "id": "mailer",
+  "name": "Mailer",
+  "color": "#2356c5",
+  "dark": "#7f9ddd",
+  "about": "The two eyes lean in and become an envelope flap."
+ }
+]

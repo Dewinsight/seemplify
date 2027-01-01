@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seemplify design system</title>
+<link rel="stylesheet" href="suite/suite.css">
+<link rel="stylesheet" href="react/BusyMark.module.css">
+<style>
+  :root { --suite-accent: #7047eb; --suite-action: #171613; --suite-action-ink: #fff; }
+  :root.dark { --suite-accent: #8b6cff; --suite-action: #faf9fb; --suite-action-ink: #17151b; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--suite-canvas); color: var(--suite-ink); font: 400 .875rem/1.5 var(--suite-font); }
+  main { max-width: 64rem; margin: auto; padding: 2rem 1.25rem 4rem; }
+  header, .row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+  header { justify-content: space-between; }
+  h1 { margin: 0; font-size: 1.5rem; font-weight: 600; line-height: 1.25; }
+  h2 { margin: 0 0 1rem; font-size: 1.125rem; font-weight: 600; }
+  p { margin: .25rem 0 0; color: var(--suite-muted); max-width: 65ch; }
+  section { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--suite-line-strong); }
+  .colours { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .75rem; }
+  .colours i { display: block; height: 3rem; margin-bottom: .375rem; border: 1px solid var(--suite-line-strong); border-radius: var(--suite-radius); }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1.5rem; align-items: start; }
+  .type > div { margin-bottom: .75rem; }
+  .shape { width: 6rem; height: 4rem; background: var(--suite-surface); border: 1px solid var(--suite-line-strong); display: grid; place-items: center; }
+  .scroll { overflow-x: auto; }
+  .stack > * + * { margin-top: .75rem; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>Seemplify design system</h1><p>Every shared piece on one page. The rules are in DESIGN.md.</p></div>
+    <button class="suite-button suite-button--secondary" id="theme" type="button">Show dark</button>
+  </header>
+
+  <section><h2>Colour</h2><div class="colours" id="colours"></div></section>
+
+  <section class="type"><h2>Type</h2>
+    <div style="font-size:1.5rem;font-weight:600;line-height:1.25">Page title, 24px, 600</div>
+    <div style="font-size:1.125rem;font-weight:600">Section title, 18px, 600</div>
+    <div>Body, 14px, 400. Net pay for March is ₦1,284,500.00.</div>
+    <div style="font-weight:500">Label or button, 14px, 500</div>
+    <div style="font-size:.75rem;color:var(--suite-muted)">Supporting text, 12px, 400</div>
+  </section>
+
+  <section><h2>Buttons</h2><div class="row">
+    <button class="suite-button">Approve payroll</button>
+    <button class="suite-button suite-button--secondary">Export</button>
+    <button class="suite-button suite-button--quiet">Cancel</button>
+    <button class="suite-button suite-button--danger">Remove NHF</button>
+    <button class="suite-button suite-button--small">Small</button>
+    <button class="suite-button" disabled>Not available</button>
+    <button class="suite-button" aria-disabled="true"><span data-busy="16"></span>Saving</button>
+  </div></section>
+
+  <section><h2>Fields</h2><div class="pair">
+    <div><label class="suite-field-label" for="a">Monthly basic pay</label><input class="suite-field" id="a" value="₦450,000.00"><div class="suite-help">Before tax and pension.</div></div>
+    <div><label class="suite-field-label" for="b">Bank account number</label><input class="suite-field" id="b" value="01234" aria-invalid="true" aria-describedby="b-e"><div class="suite-help suite-help--error" id="b-e">Enter all 10 digits.</div></div>
+  </div></section>
+
+  <section><h2>Table and status</h2><div class="suite-card scroll" style="padding:0"><table class="suite-table">
+    <thead><tr><th>Employee</th><th>Status</th><th class="is-number">Gross</th><th class="is-number">Net</th></tr></thead>
+    <tbody>
+      <tr><td>Ada Example</td><td><span class="suite-status suite-status--positive">Paid</span></td><td class="is-number">₦611,111.00</td><td class="is-number">₦498,200.50</td></tr>
+      <tr><td>Bola Example</td><td><span class="suite-status suite-status--warning">Needs bank details</span></td><td class="is-number">₦450,000.00</td><td class="is-number">₦377,940.00</td></tr>
+      <tr><td>Chidi Example</td><td><span class="suite-status suite-status--danger">Failed</span></td><td class="is-number">₦388,888.00</td><td class="is-number">₦331,410.75</td></tr>
+      <tr><td>Dami Example</td><td><span class="suite-status">Draft</span></td><td class="is-number">₦290,000.00</td><td class="is-number">₦256,300.00</td></tr>
+    </tbody></table></div></section>
+
+  <section><h2>Notices and dialog</h2><div class="pair">
+    <div class="stack">
+      <div class="suite-notice">Payroll closes on Friday.</div>
+      <div class="suite-notice suite-notice--positive">March payroll is approved. You can download the bank file.</div>
+      <div class="suite-notice suite-notice--warning">Two employees have no bank details. Add them before you approve.</div>
+      <div class="suite-notice suite-notice--danger">The file did not upload. Check your connection and try again.</div>
+    </div>
+    <div class="suite-dialog" style="width:auto"><h2 style="margin-bottom:.5rem">Remove NHF from this template?</h2><p>It will also be taken out of the tax calculation.</p>
+      <div class="row" style="margin-top:1.25rem;justify-content:flex-end"><button class="suite-button suite-button--secondary">Keep it</button><button class="suite-button suite-button--danger">Remove NHF</button></div></div>
+  </div></section>
+
+  <section><h2>Loading</h2><div class="row" style="gap:1.5rem;color:var(--suite-accent)"><span data-busy="16"></span><span data-busy="24"></span><span data-busy="40"></span><span data-busy="56"></span>
+    <span class="row" role="status" style="color:var(--suite-ink)"><span data-busy="40" style="color:var(--suite-accent)"></span>Loading payroll runs</span></div></section>
+
+  <section><h2>Shape and depth</h2><div class="row" style="gap:1.5rem">
+    <div class="shape" style="border-radius:var(--suite-radius-sm)">4px</div>
+    <div class="shape" style="border-radius:var(--suite-radius)">8px</div>
+    <div class="shape" style="border-radius:var(--suite-radius-lg)">12px</div>
+    <div class="shape" style="border-radius:var(--suite-radius);box-shadow:var(--suite-shadow)">Raised</div>
+    <div class="shape" style="border-radius:var(--suite-radius-lg);box-shadow:var(--suite-shadow-overlay)">Overlay</div>
+  </div></section>
+</main>
+<script>
+  for (const name of ['canvas','surface','surface-muted','ink','muted','subtle','line','line-strong','accent','positive','positive-soft','warning','warning-soft','danger','danger-soft'])
+    document.getElementById('colours').insertAdjacentHTML('beforeend', `<div><i style="background:var(--suite-${name})"></i>${name}</div>`);
+  document.querySelectorAll('[data-busy]').forEach((el, n) => {
+    const size = Number(el.dataset.busy), eyes = size >= 24;
+    el.style.display = 'inline-flex';
+    el.innerHTML = `<svg class="mark" aria-hidden="true" viewBox="0 0 48 48" fill="currentColor" style="width:${size}px;height:${size}px">${eyes ? `<mask id="m${n}" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48"><rect width="48" height="48" fill="#fff"/><g class="eyes"><rect x="17" y="18" width="4" height="9" rx="2"/><rect x="27" y="18" width="4" height="9" rx="2"/></g></mask>` : ''}<g ${eyes ? `mask="url(#m${n})"` : ''}><ellipse class="turn" cx="24.5" cy="24" rx="21" ry="16.5"/><ellipse class="turnBack" cx="23.5" cy="24" rx="20" ry="17"/></g></svg>`;
+  });
+  const theme = document.getElementById('theme');
+  const show = (dark) => { document.documentElement.classList.toggle('dark', dark); theme.textContent = dark ? 'Show light' : 'Show dark'; };
+  theme.addEventListener('click', () => show(!document.documentElement.classList.contains('dark')));
+  if (location.hash === '#dark') show(true);
+</script>
+</body>
+</html>
