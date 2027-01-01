@@ -3,6 +3,9 @@ const router = express.Router();
 
 const taxJurisdictionService = require('../services/TaxJurisdictionService');
 const { requirePayrollSettings } = require('../middleware/rbac');
+const { payrollSettingsLimiter } = require('../middleware/rateLimiter');
+// Before the permission checks, which read the database too.
+router.use(payrollSettingsLimiter);
 
 const getUserInfo = (req) => ({
   userId: req.session?.user?.sub || req.session?.user?.id,

@@ -85,7 +85,12 @@ export default function MessageRenderer({ content, isUser = false, onActionClick
     let cleaned = rawContent
 
     // Remove HTML comments (they contain technical data not meant for users)
-    cleaned = cleaned.replace(/<!--[\s\S]*?-->/g, '')
+    // Repeated, because removing one can leave the parts of another.
+    let before: string
+    do {
+      before = cleaned
+      cleaned = cleaned.replace(/<!--[\s\S]*?-->/g, '')
+    } while (cleaned !== before)
 
     // Remove any leftover JSON code blocks that might be technical artifacts
     cleaned = cleaned.replace(/```json\s*\{[\s\S]*?\}\s*```/g, '')

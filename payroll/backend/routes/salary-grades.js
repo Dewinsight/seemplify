@@ -2,6 +2,9 @@ const express = require('express');
 const router = express.Router();
 const SalaryGrade = require('../models/SalaryGrade');
 const { requireAnyPermission, requireHRAdmin } = require('../middleware/rbac');
+const { payrollSettingsLimiter } = require('../middleware/rateLimiter');
+// Before the permission checks, which read the database too.
+router.use(payrollSettingsLimiter);
 
 // Pay bands are confidential: managers and payroll staff, not every employee.
 const readGrades = requireAnyPermission('salarygrade:view', 'salarygrade:manage');

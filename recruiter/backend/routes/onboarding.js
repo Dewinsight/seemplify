@@ -7,6 +7,7 @@ const crypto = require('crypto');
 
 const authMiddleware = require('../middleware/authMiddleware');
 const { requireOrganization } = require('../middleware/organizationMiddleware');
+const { createSessionLimiter } = require('../middleware/requestLimits');
 const Candidate = require('../models/Candidate');
 const Organization = require('../models/Organization');
 const User = require('../models/User');
@@ -92,7 +93,7 @@ const upload = multer({
   }
 });
 
-router.use(authMiddleware, requireOrganization);
+router.use(createSessionLimiter(), authMiddleware, requireOrganization);
 
 // People Transitions holds bank details, identity documents and reasons for
 // leaving, so it is for HR. Two things stay open to everyone else: the

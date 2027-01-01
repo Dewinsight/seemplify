@@ -8,7 +8,7 @@ const employerEntityService = require('../services/PayrollEmployerEntityService'
 const { emailService } = require('../services/emailService');
 const { requireHRAdmin, requirePayrollSettings, requirePermission } = require('../middleware/rbac');
 // Cycle writes read the database in their guards and handlers (CodeQL js/missing-rate-limiting).
-const { payrollWriteLimiter } = require('../middleware/rateLimiter');
+const { payrollSettingsLimiter, payrollWriteLimiter } = require('../middleware/rateLimiter');
 // SS-16 phase 6: no new legacy cycle work once the organization is on Pay Templates.
 const { requireLegacyEngine, requireOwnRecord, requireRetractableAfterSwitch } = require('../services/payrollEngine');
 const { IN_FLIGHT_CYCLE_STATUSES } = require('../services/legacyPayrollMapping');
@@ -186,7 +186,7 @@ router.post('/accounting-deliveries/:id/revoke', payrollWriteLimiter, requireHRA
   } catch (error) { errorResponse(res, error); }
 });
 
-router.get('/approval-policies', requirePayrollSettings, async (req, res) => {
+router.get('/approval-policies', payrollSettingsLimiter, requirePayrollSettings, async (req, res) => {
   // The pay template run policy (appliesTo 'template_runs') is managed by /pay-runs/approval-policy.
   try { res.json(await PayrollApprovalPolicy.find({ organizationId: actor(req).organizationId, appliesTo: { $ne: 'template_runs' } }).sort({ isDefault: -1, name: 1 }).lean()); }
   catch (error) { errorResponse(res, error); }
@@ -226,7 +226,7 @@ router.delete('/approval-policies/:id', payrollWriteLimiter, requirePayrollSetti
   } catch (error) { errorResponse(res, error); }
 });
 
-router.get('/accounting-contacts', requirePayrollSettings, async (req, res) => {
+router.get('/accounting-contacts', payrollSettingsLimiter, requirePayrollSettings, async (req, res) => {
   try { res.json(await PayrollAccountingContact.find({ organizationId: actor(req).organizationId }).sort({ name: 1 }).lean()); }
   catch (error) { errorResponse(res, error); }
 });

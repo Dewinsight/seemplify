@@ -4,6 +4,9 @@ const PayrollEmployerEntity = require('../models/PayrollEmployerEntity');
 const employerEntityService = require('../services/PayrollEmployerEntityService');
 
 const router = express.Router();
+const { payrollSettingsLimiter } = require('../middleware/rateLimiter');
+// Before the permission checks, which read the database too.
+router.use(payrollSettingsLimiter);
 
 function actor(req) {
   return {

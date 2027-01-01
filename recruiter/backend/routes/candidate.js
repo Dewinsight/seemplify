@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
+const { createExportLimiter } = require('../middleware/requestLimits');
 const candidateController = require('../controllers/candidateController');
 const authMiddleware = require('../middleware/authMiddleware');
 const { adminAuth, requirePermission: requireAdminPermission } = require('../middleware/adminAuth');
@@ -244,7 +245,7 @@ router.get('/', authMiddleware, requireOrganization, candidateController.getAllC
 // @route   GET api/candidates/export
 // @desc    Export candidates to Excel
 // @access  Private
-router.get('/export', authMiddleware, requireOrganization, candidateController.exportCandidates);
+router.get('/export', createExportLimiter(), authMiddleware, requireOrganization, candidateController.exportCandidates);
 
 // @route   GET api/candidates/:id
 // @desc    Get a single candidate by ID

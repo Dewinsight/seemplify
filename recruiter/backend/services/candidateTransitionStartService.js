@@ -86,9 +86,9 @@ async function sendInvitation({ onboarding, candidate, account, organization, re
 async function startCandidateTransition({ candidate, organization, processType = 'onboarding', userId, req, options = {}, afterCreate }) {
   await assertMayStart({ candidate, organization, processType });
   const copy = processCopy(processType);
-  const typeFilter = processType === 'onboarding' ? { $in: ['onboarding', null] } : processType;
+  const typeFilter = processType === 'onboarding' ? { $in: ['onboarding', null] } : String(processType);
   const template = options.templateId
-    ? await OnboardingTemplate.findOne({ _id: options.templateId, organization: organization._id, processType: typeFilter, status: 'active' })
+    ? await OnboardingTemplate.findOne({ _id: String(options.templateId), organization: organization._id, processType: typeFilter, status: 'active' })
     : null;
   const account = await candidateAccountFor(candidate, organization);
   const onboarding = await CandidateOnboarding.create({

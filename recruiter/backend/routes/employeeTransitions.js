@@ -2,6 +2,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const authMiddleware = require('../middleware/authMiddleware');
 const { requireOrganization } = require('../middleware/organizationMiddleware');
+const { createSessionLimiter } = require('../middleware/requestLimits');
 const Candidate = require('../models/Candidate');
 const CandidateOnboarding = require('../models/CandidateOnboarding');
 const Organization = require('../models/Organization');
@@ -28,7 +29,7 @@ const { organizationOf, requireTransitionManager, requireTransitionRequester, tr
 //   POST  /employee-changes/:id/retry
 //   POST  /employee-changes/:id/cancel
 const router = express.Router();
-router.use(authMiddleware, requireOrganization);
+router.use(createSessionLimiter(), authMiddleware, requireOrganization);
 
 const answer = (handler) => async (req, res) => {
   try {
@@ -100,7 +101,7 @@ router.post('/candidates/:id/offer', answer(async ({ req, access, organization }
 
 router.get('/employee-changes', requireTransitionRequester, answer(async ({ req, access, organization }) => {
   const query = { organization: organization._id, 'decision.status': { $exists: true }, ...(access.canManage ? {} : { startedBy: access.user._id }) };
-  if (service.TYPES.includes(req.query.processType)) query.processType = req.query.processType;
+  if (service.TYPES.includes(req.query.processType)) query.processType = String(req.query.processType);
   if (req.query.status) query.status = String(req.query.status);
   const data = await CandidateOnboarding.find(query)
     .select('subject processType status decision exitDetails.finalWorkingDay positionChange.effectiveAt progress createdAt')

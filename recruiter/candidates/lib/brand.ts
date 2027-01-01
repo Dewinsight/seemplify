@@ -75,18 +75,10 @@ export const CANDIDATE_BRANDS: Record<CandidateBrandId, CandidateBrand> = {
 }
 
 export function detectCandidateBrandFromHostname(hostname?: string | null): CandidateBrand {
-  const host = String(hostname || "").toLowerCase()
+  // Only the end of the address says whose it is; it may carry a port.
+  const host = String(hostname || "").toLowerCase().replace(/:\d+$/, "")
 
-  if (
-    host.includes("candidate-ibom.aiinnigeria.com") ||
-    host.includes("candidate-ibom-dev.aiinnigeria.com") ||
-    host.includes("candidate.ibom.aiinnigeria.com") ||
-    host.includes("candidate-dev.ibom.aiinnigeria.com") ||
-    host.includes("ibom.aiinnigeria.com") ||
-    host.includes("akwaibom.aiinnigeria.com") ||
-    host.includes("akwa.aiinnigeria.com") ||
-    host.includes("jetstone.aiinnigeria.com")
-  ) {
+  if (/(^|[.-])(ibom|ibom-dev|akwaibom|akwa|jetstone)\.aiinnigeria\.com$/.test(host)) {
     return CANDIDATE_BRANDS["akwa-ibom"]
   }
 

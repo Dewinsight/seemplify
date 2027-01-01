@@ -7,6 +7,7 @@ const ownRecord = require('../middleware/ownRecord');
 const ownJob = ownRecord('job', (req) => req.params.jobId);
 const { requireOrganization, requirePermission } = require('../middleware/organizationMiddleware');
 const { requireCredits, deductCredits } = require('../middleware/creditsMiddleware');
+const { createPublicJobLimiter } = require('../middleware/requestLimits');
 const multer = require('multer');
 const path = require('path');
 const Job = require('../models/Job');
@@ -34,9 +35,11 @@ const upload = multer({
   }
 });
 
+const publicJobLimiter = createPublicJobLimiter();
+
 // Public endpoint to get all public, active jobs (no authentication required)
 // IMPORTANT: This route MUST come before /public/:id to avoid route conflicts
-router.get('/public', async (req, res) => {
+router.get('/public', publicJobLimiter, async (req, res) => {
   try {
     const {
       search,
@@ -165,7 +168,7 @@ router.get('/public', async (req, res) => {
 });
 
 // Public endpoint to get job by ID (no authentication required)
-router.get('/public/:id', async (req, res) => {
+router.get('/public/:id', publicJobLimiter, async (req, res) => {
   try {
     const { id } = req.params;
     if (!mongoose.isObjectIdOrHexString(id)) return res.status(404).json({ msg: 'Public job not found' });

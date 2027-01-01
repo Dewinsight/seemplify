@@ -6,6 +6,7 @@ const Organization = require('../models/Organization');
 const PeopleTransition = require('../models/CandidateOnboarding');
 const OnboardingAuditEvent = require('../models/OnboardingAuditEvent');
 const { completeWhenReady } = require('../services/employeeTransitionService');
+const { createWebhookLimiter } = require('../middleware/requestLimits');
 
 const router = express.Router();
 
@@ -25,7 +26,7 @@ function actionForEvent(event, transition) {
   return 'provision';
 }
 
-router.post('/', async (req, res) => {
+router.post('/', createWebhookLimiter(), async (req, res) => {
   if (!verifySignature(req)) return res.status(401).json({ error: 'Invalid IDP webhook signature' });
   const payload = req.body || {};
   const data = payload.data || {};
@@ -35,7 +36,7 @@ router.post('/', async (req, res) => {
   // A promotion or transfer that was planned for a later date has been made.
   if (event === 'organization.member.updated' && data.transitionId && !data.deactivationScheduled) {
     const change = mongoose.isValidObjectId(data.transitionId) && await PeopleTransition.findOne({
-      _id: data.transitionId,
+      _id: String(data.transitionId),
       processType: { $in: ['promotion', 'transfer'] },
       status: 'in_progress',
       'subject.idpAccountId': { $in: [data.userId, data.idpSubject].filter(Boolean).map(String) }
