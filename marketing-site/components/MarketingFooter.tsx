@@ -1,22 +1,14 @@
 import Link from 'next/link'
+import { productHref, productList } from '@/app/products/product-list'
 import { idpUrl, siteConfig } from '@/app/site-config'
 import SeemplifyLogo from '@/components/SeemplifyLogo'
 import MarketingPrivacyChoices from '@/components/MarketingPrivacyChoices'
 
-const productLinks = [
-  { href: '/#modules', label: 'Product suite' },
-  { href: '/#ai', label: 'AI in Seemplify' },
+const aboutLinks = [
   { href: '/#how-it-works', label: 'How it works' },
-  { href: '/#platform', label: 'Platform and security' },
+  { href: '/#ai', label: 'AI in Seemplify' },
+  { href: '/#platform', label: 'Roles and approvals' },
   { href: '/#faq', label: 'Questions' },
-]
-
-const marketLinks = [
-  { href: '/africa', label: 'Africa overview' },
-  { href: '/africa/nigeria', label: 'Nigeria' },
-  { href: '/africa/ghana', label: 'Ghana' },
-  { href: '/africa/kenya', label: 'Kenya' },
-  { href: '/africa/south-africa', label: 'South Africa' },
 ]
 
 export default function MarketingFooter() {
@@ -28,7 +20,7 @@ export default function MarketingFooter() {
             <SeemplifyLogo size="sm" animated={false} className="marketing-footer__logo" />
           </Link>
           <p className="marketing-footer__statement">
-            AI-powered people operations, from the first candidate conversation to payroll review.
+            Hire, manage and pay your people in one place.
           </p>
           <Link
             href={idpUrl('/')}
@@ -37,16 +29,23 @@ export default function MarketingFooter() {
           >
             Sign in to Seemplify
           </Link>
+          <Link
+            href={idpUrl('/signup')}
+            className="marketing-footer__sign-in"
+            data-track-cta="footer-start-free-trial-link"
+          >
+            Start free trial
+          </Link>
         </div>
 
         <nav className="marketing-footer__navigation" aria-label="Footer navigation">
           <div className="marketing-footer__link-group">
-            <h2 className="marketing-footer__link-heading">Product</h2>
+            <h2 className="marketing-footer__link-heading">Apps</h2>
             <ul className="marketing-footer__link-list">
-              {productLinks.map((item) => (
-                <li key={item.href}>
-                  <Link href={item.href} className="marketing-footer__link">
-                    {item.label}
+              {productList.map((app) => (
+                <li key={app.slug}>
+                  <Link href={productHref(app.slug)} className="marketing-footer__link">
+                    {app.name}
                   </Link>
                 </li>
               ))}
@@ -54,9 +53,9 @@ export default function MarketingFooter() {
           </div>
 
           <div className="marketing-footer__link-group">
-            <h2 className="marketing-footer__link-heading">Africa</h2>
+            <h2 className="marketing-footer__link-heading">About</h2>
             <ul className="marketing-footer__link-list">
-              {marketLinks.map((item) => (
+              {aboutLinks.map((item) => (
                 <li key={item.href}>
                   <Link href={item.href} className="marketing-footer__link">
                     {item.label}
@@ -84,7 +83,7 @@ export default function MarketingFooter() {
               </li>
               <li>
                 <a href={`mailto:${siteConfig.contactEmail}`} className="marketing-footer__link">
-                  Contact
+                  Email us
                 </a>
               </li>
             </ul>

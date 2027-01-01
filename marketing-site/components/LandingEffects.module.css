@@ -289,7 +289,7 @@
 
 .numbersGrid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   border-left: 1px solid var(--marketing-line-strong);
 }
 
@@ -334,17 +334,35 @@
 .band {
   border-bottom: 1px solid var(--marketing-line);
   background: var(--marketing-canvas);
-  padding-block: 22px;
+  padding-block: 28px;
 }
 
 .bandKicker {
-  margin-bottom: 14px;
-  text-align: center;
-  color: var(--marketing-faint);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  margin-bottom: 16px;
+  color: var(--marketing-text);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+
+.bandList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px 24px;
+  list-style: none;
+}
+
+.bandList li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--marketing-muted);
+  font-size: 14px;
+}
+
+.bandList svg {
+  flex: 0 0 auto;
+  color: var(--marketing-brand);
 }
 
 .bandRows {
@@ -494,87 +512,11 @@
   z-index: 1;
 }
 
-/* ---------- markets globe ---------- */
-
-.globeFigure {
-  position: relative;
-  margin: 0;
-  overflow: hidden;
-  border: 1px solid var(--marketing-line-strong);
-  background: var(--marketing-surface-sunken);
-}
-
-.globeStage {
-  position: relative;
-  display: grid;
-  place-items: center;
-  aspect-ratio: 1536 / 900;
-  padding: 24px;
-}
-
-.globeGlow {
-  position: absolute;
-  width: 62%;
-  aspect-ratio: 1;
-  border-radius: 999px;
-  background: none;
-  filter: blur(18px);
-  pointer-events: none;
-}
-
-.globeCanvas {
-  position: relative;
-  width: min(100%, 460px);
-  aspect-ratio: 1;
-  cursor: grab;
-  touch-action: none;
-  transition: opacity 900ms ease;
-}
-
-.globeLegend {
-  position: absolute;
-  top: 16px;
-  left: 16px;
-  display: grid;
-  gap: 4px;
-  border: 1px solid var(--marketing-line-strong);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--marketing-surface) 92%, transparent);
-  padding: 10px 12px;
-  font-size: 12px;
-  color: var(--marketing-muted);
-  backdrop-filter: blur(6px);
-}
-
-.globeLegend strong {
-  font-family: var(--marketing-heading);
-  font-size: 13px;
-  color: var(--marketing-text);
-}
-
-.globeCaption {
-  display: grid;
-  align-items: start;
-  gap: 10px;
-  grid-template-columns: 19px 1fr;
-  border-top: 1px solid var(--marketing-line-strong);
-  background: var(--marketing-surface);
-  color: var(--marketing-muted);
-  font-size: 13px;
-  line-height: 1.5;
-  padding: 14px 16px;
-}
-
-.globeCaption svg {
-  margin-top: 2px;
-  color: var(--marketing-brand);
-}
-
 /* ---------- responsive ---------- */
 
 @media (max-width: 960px) {
   .numbersGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     border-top: 1px solid var(--marketing-line-strong);
   }
 
@@ -585,11 +527,7 @@
 
 @media (max-width: 560px) {
   .numbersCell {
-    padding: 22px 18px 20px;
-  }
-
-  .globeLegend {
-    display: none;
+    padding: 22px 12px 20px;
   }
 }
 

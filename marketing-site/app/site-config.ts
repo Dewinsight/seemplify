@@ -3,13 +3,14 @@ export const siteConfig = {
   shortName: 'Seemplify',
   url: (process.env.NEXT_PUBLIC_SITE_URL || 'https://seemplifyai.com').replace(/\/$/, ''),
   idpBaseUrl: (process.env.NEXT_PUBLIC_IDP_BASE_URL || 'https://auth.seemplifyai.com').replace(/\/$/, ''),
-  /** Recruiter has its own marketing site; product links hand off to it. */
-  recruiterSiteUrl: (process.env.NEXT_PUBLIC_RECRUITER_SITE_URL || 'https://app.seemplifyai.com').replace(/\/$/, ''),
-  title: 'AI-Powered People Operations | Seemplify',
+  title: 'HR software for hiring, people and payroll | Seemplify',
   description:
-    'Seemplify connects recruiting, onboarding, leave, performance, time, payroll, experience and learning, with ChatGPT or Local AI where teams choose to use it.',
+    'Hire, manage and pay your people in one place. Seemplify brings recruiting, onboarding, leave, time, performance, payroll, surveys and learning together.',
   ogImage: '/opengraph-image',
-  contactEmail: 'michael.egbo@aiinnigeria.com',
+  /** Goes to one inbox, which passes each message on to the rest of the team. */
+  contactEmail: 'mayowa.olutuyo+hello@aiinnigeria.com',
+  /** Google Calendar booking page where people choose a time for their demo. */
+  demoBookingUrl: 'https://calendar.app.google/SyENMz3BqhJEbD2VA',
   keywords: [
     'people operations platform',
     'AI recruiting software',
@@ -30,7 +31,6 @@ export const akwaIbomConfig = {
   url: 'https://akwaibom.aiinnigeria.com',
   idpBaseUrl: 'https://akwa.aiinnigeria.com',
   appUrl: 'https://ibom.aiinnigeria.com',
-  recruiterSiteUrl: 'https://ibom.aiinnigeria.com',
   title: 'Akwa Ibom State — Human Resource Management Portal',
   description: 'Official Akwa Ibom State government Human Resource Management Portal. Fair, transparent public-sector hiring.',
   ogImage: '/opengraph-image',

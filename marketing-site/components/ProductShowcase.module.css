@@ -206,12 +206,12 @@
 .process span {
   color: var(--marketing-brand);
   font-family: var(--marketing-heading);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .process strong {
   font-family: var(--marketing-heading);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
   line-height: 1.35;
 }

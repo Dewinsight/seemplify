@@ -1,3 +1,4 @@
+import { siteConfig } from '@/app/site-config'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import MarketingPageShell from '@/components/MarketingPageShell'
@@ -45,7 +46,7 @@ const sections = [
         <ul>
           <li><strong>Personal Identity Information:</strong> Name, contact details, job title, and company information.</li>
           <li><strong>Employment Data:</strong> Information related to your employment, performance reviews, and organizational role if applicable.</li>
-          <li><strong>Demo Request Information:</strong> The name, work email, company, role, and message you choose to submit when requesting a walkthrough.</li>
+          <li><strong>Demo Request Information:</strong> You request a demo on a Google Calendar booking page. Google shares the details you enter there, such as your name, work email, company, role, message and chosen time, with us.</li>
         </ul>
       </>
     ),
@@ -79,7 +80,7 @@ const sections = [
         </p>
         <p>
           If you decline, the marketing site does not create analytics identifiers, persist attribution information, or send page-view and
-          call-to-action analytics. Declining does not affect navigation, sign-in, or the demo request form. You can review or change your choice
+          call-to-action analytics. Declining does not affect navigation, sign-in, or requesting a demo. You can review or change your choice
           at any time through <strong>Privacy choices</strong> in the site footer. Turning analytics off clears the attribution information stored by this site.
         </p>
         <p>
@@ -120,7 +121,7 @@ const sections = [
     content: (
       <p>
         If you have questions or comments about this policy, you may email us at{' '}
-        <a href="mailto:privacy@seemplify.com">privacy@seemplify.com</a>.
+        <a href={`mailto:${siteConfig.contactEmail}`}>{siteConfig.contactEmail}</a>.
       </p>
     ),
   },

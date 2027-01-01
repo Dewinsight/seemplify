@@ -52,8 +52,6 @@
   color: var(--marketing-brand);
   font-size: 12px;
   font-weight: 800;
-  letter-spacing: .08em;
-  text-transform: uppercase;
 }
 
 .hero h1 {
@@ -105,6 +103,8 @@
 }
 
 .heroMedia img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -141,13 +141,10 @@
 
 .sectionHeading > p,
 .candidateCopy > p:first-child,
-.reviewCopy > p:first-child,
-.ctaInner > div > p {
+.reviewCopy > p:first-child {
   color: var(--marketing-brand);
   font-size: 12px;
   font-weight: 800;
-  letter-spacing: .08em;
-  text-transform: uppercase;
 }
 
 .sectionHeading h2,
@@ -186,7 +183,7 @@
   padding: 26px;
 }
 
-.stepNumber { color: var(--marketing-muted); font-size: 11px; font-weight: 800; }
+.stepNumber { color: var(--marketing-muted); font-size: 12px; font-weight: 800; }
 .journey svg { margin-top: 46px; color: var(--marketing-brand); }
 .journey h3 { margin-top: 18px; font-family: var(--marketing-heading); font-size: 21px; letter-spacing: -.025em; }
 .journey p { margin-top: 12px; color: var(--marketing-muted); font-size: 14px; line-height: 1.65; }
@@ -250,7 +247,7 @@
 .conversationTop strong { color: var(--marketing-brand); font-variant-numeric: tabular-nums; }
 
 .question { padding-block: clamp(38px, 6vw, 74px); text-align: center; }
-.question small { color: var(--marketing-brand); font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.question small { color: var(--marketing-brand); font-size: 12px; font-weight: 800; }
 .question p { max-width: 600px; margin: 18px auto 0; font-family: var(--marketing-heading); font-size: clamp(26px, 3.2vw, 42px); line-height: 1.15; letter-spacing: -.035em; }
 
 .answer { border-top: 1px solid var(--marketing-line-strong); padding-top: 22px; }
@@ -286,18 +283,18 @@
 .reviewVisual { border: 1px solid #403b4b; background: #211e29; padding: 24px; }
 .reviewHeader { display: flex; align-items: start; justify-content: space-between; gap: 20px; border-bottom: 1px solid #403b4b; padding-bottom: 18px; }
 .reviewHeader div > span, .reviewHeader div > strong { display: block; }
-.reviewHeader div > span { color: #9a93a2; font-size: 11px; }
+.reviewHeader div > span { color: #9a93a2; font-size: 12px; }
 .reviewHeader div > strong { margin-top: 5px; font-family: var(--marketing-heading); font-size: 18px; }
-.reviewHeader > span { border: 1px solid #5b516e; padding: 5px 8px; color: #c3afff; font-size: 10px; font-weight: 800; text-transform: uppercase; }
+.reviewHeader > span { border: 1px solid #5b516e; padding: 5px 8px; color: #c3afff; font-size: 12px; font-weight: 800; }
 .reviewBody { display: grid; gap: 24px; grid-template-columns: minmax(0, 1.25fr) minmax(210px, .75fr); padding-top: 24px; }
 .transcript { border-left: 3px solid #a88cff; background: #292531; padding: 22px; }
-.transcript > span { color: #a88cff; font-size: 11px; font-weight: 800; }
+.transcript > span { color: #a88cff; font-size: 12px; font-weight: 800; }
 .transcript p { margin-top: 14px; font-family: var(--marketing-heading); font-size: 20px; line-height: 1.3; }
 .transcript > div { display: grid; gap: 8px; margin-top: 26px; }
 .transcript > div span { display: block; height: 7px; background: #4b4555; }
 .transcript > div span:nth-child(2) { width: 84%; }
 .transcript > div span:nth-child(3) { width: 61%; }
-.transcript small { display: block; margin-top: 22px; color: #9a93a2; font-size: 11px; line-height: 1.5; }
+.transcript small { display: block; margin-top: 22px; color: #9a93a2; font-size: 12px; line-height: 1.5; }
 .reviewNotes { border-top: 1px solid #403b4b; }
 .reviewNotes div { display: grid; gap: 10px; grid-template-columns: 18px minmax(0, 1fr); border-bottom: 1px solid #403b4b; padding-block: 16px; color: #bbb5c2; font-size: 12px; line-height: 1.5; }
 .reviewNotes svg { color: #a88cff; }

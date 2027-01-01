@@ -2,7 +2,7 @@ import { ImageResponse } from 'next/og'
 import { headers } from 'next/headers'
 import { akwaIbomConfig, getSiteConfig } from './site-config'
 
-export const alt = 'People operations platform'
+export const alt = 'HR software for hiring, people and payroll'
 export const size = { width: 1200, height: 630 }
 export const contentType = 'image/png'
 
@@ -51,12 +51,12 @@ export default async function OpenGraphImage() {
 
       <div style={{ display: 'flex', flexDirection: 'column', maxWidth: 980 }}>
         <div style={{ color: accent, fontSize: 20, fontWeight: 700, letterSpacing: 3, textTransform: 'uppercase' }}>
-          {isAkwaIbom ? 'Official human resource portal' : 'One connected people operations suite'}
+          {isAkwaIbom ? 'Official human resource portal' : 'HR software for growing teams'}
         </div>
         <div style={{ marginTop: 18, fontFamily: 'Georgia, serif', fontSize: 72, lineHeight: 1.02 }}>
           {isAkwaIbom
             ? 'Fair, transparent public-sector hiring.'
-            : 'People work, connected. From hire to payroll.'}
+            : 'Hire, manage and pay your people in one place.'}
         </div>
         <div style={{ marginTop: 24, maxWidth: 850, fontSize: 25, lineHeight: 1.45, color: isAkwaIbom ? '#3f6212' : '#59544b' }}>
           {config.description}

@@ -66,8 +66,7 @@
   border: 1px solid var(--marketing-line-strong);
   border-radius: 5px;
   padding: 4px 7px;
-  font-size: 10px;
-  text-transform: uppercase;
+  font-size: 12px;
 }
 
 .hero h1 {
@@ -180,8 +179,6 @@
   color: var(--marketing-brand);
   font-size: 12px;
   font-weight: 800;
-  letter-spacing: .08em;
-  text-transform: uppercase;
 }
 
 .featureStoryCopy h2 {
@@ -424,7 +421,7 @@
 
 .adjacent small {
   color: var(--marketing-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .adjacent strong {

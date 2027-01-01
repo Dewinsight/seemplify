@@ -18,33 +18,33 @@ const storySteps = [
   {
     number: '01',
     label: 'Hire',
-    title: 'Make the decision with the evidence beside it.',
-    description: 'Applications, CV analysis, matching and interview notes stay connected to the role and candidate record.',
-    handoff: 'Recruiter to Core HR',
+    title: 'Choose the right person.',
+    description: 'See applications, CVs and interview notes together before you decide.',
+    handoff: 'Recruiter',
     icon: BriefcaseBusiness,
   },
   {
     number: '02',
     label: 'Welcome',
-    title: 'Carry the person into the organisation without re-entering them.',
-    description: 'The new colleague moves into team membership, access, documents and structured onboarding work.',
-    handoff: 'Core HR to onboarding',
+    title: 'Get them ready for day one.',
+    description: 'Give your new colleague their team, their apps, their documents and a list of first tasks.',
+    handoff: 'People Transitions',
     icon: UserRoundCheck,
   },
   {
     number: '03',
     label: 'Support',
-    title: 'Keep everyday people work in the same context.',
-    description: 'Leave, attendance, goals, feedback and learning use the same person and organisation structure.',
-    handoff: 'Time, leave, performance and learning',
+    title: 'Help them do good work.',
+    description: 'Handle leave, hours, goals, feedback and courses without adding them again.',
+    handoff: 'Leave, Time, Performance and Learning',
     icon: CalendarCheck2,
   },
   {
     number: '04',
     label: 'Pay',
-    title: 'Review payroll with the underlying decisions visible.',
-    description: 'Prepare pay runs, adjustments and exports with approval gates and explicit jurisdiction coverage.',
-    handoff: 'People records to payroll review',
+    title: 'Pay them correctly.',
+    description: 'Bring in approved hours, check the pay run, get approval and share payslips.',
+    handoff: 'Payroll',
     icon: WalletCards,
   },
 ] as const
@@ -83,13 +83,13 @@ export function SuiteHandoffGraphic() {
   const prefersReducedMotion = useReducedMotion()
   const nodes = [
     { label: 'Candidate', detail: 'Recruiter', icon: BriefcaseBusiness },
-    { label: 'Colleague', detail: 'Core HR', icon: UserRoundCheck },
-    { label: 'Workday', detail: 'Time & leave', icon: Clock3 },
-    { label: 'Pay review', detail: 'Payroll', icon: WalletCards },
+    { label: 'New starter', detail: 'People Transitions', icon: UserRoundCheck },
+    { label: 'At work', detail: 'Time and leave', icon: Clock3 },
+    { label: 'Payday', detail: 'Payroll', icon: WalletCards },
   ]
 
   return (
-    <div className={styles.handoff} role="img" aria-label="Illustrative handoff from candidate to colleague, workday and payroll review">
+    <div className={styles.handoff} role="img" aria-label="Example: a candidate becomes a new starter, goes to work and gets paid">
       <div className={styles.handoffLine} aria-hidden="true">
         <motion.span
           className={styles.handoffLineHorizontal}
@@ -153,8 +153,8 @@ export function ProductStoryRail() {
   }
 
   return (
-    <div className={styles.storyRail} aria-label="Connected people journey">
-      <div className={styles.storyTabs} role="tablist" aria-label="People journey stages">
+    <div className={styles.storyRail} aria-label="From hiring to payday">
+      <div className={styles.storyTabs} role="tablist" aria-label="Stages">
         {storySteps.map((step, index) => (
           <button
             key={step.label}
@@ -197,10 +197,10 @@ export function ProductStoryRail() {
       <div className={styles.storyControls}>
         <p>{activeIndex + 1} of {storySteps.length}</p>
         <div>
-          <button type="button" onClick={() => selectStory(activeIndex - 1)} aria-label="Previous journey stage">
+          <button type="button" onClick={() => selectStory(activeIndex - 1)} aria-label="Previous stage">
             <ArrowLeft size={18} aria-hidden="true" />
           </button>
-          <button type="button" onClick={() => selectStory(activeIndex + 1)} aria-label="Next journey stage">
+          <button type="button" onClick={() => selectStory(activeIndex + 1)} aria-label="Next stage">
             <ArrowRight size={18} aria-hidden="true" />
           </button>
         </div>

@@ -6,7 +6,6 @@ import "../design-system/suite.css";
 import { Providers } from './providers'
 import { akwaIbomConfig, getSiteConfig } from './site-config'
 import { themeInitScript } from '@/lib/theme-sync'
-import AmbientField from '@/components/effects/AmbientField'
 
 export async function generateMetadata(): Promise<Metadata> {
   const h = await headers()
@@ -63,7 +62,7 @@ export async function generateMetadata(): Promise<Metadata> {
           url: config.ogImage,
           width: 1200,
           height: 630,
-          alt: `${config.name} ${config === akwaIbomConfig ? 'HR software' : 'people operations platform'}`,
+          alt: `${config.name} ${config === akwaIbomConfig ? 'HR software' : 'HR software for hiring, people and payroll'}`,
         },
       ],
     },
@@ -103,7 +102,6 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body>
-        <AmbientField />
         <Providers>{children}</Providers>
       </body>
     </html>

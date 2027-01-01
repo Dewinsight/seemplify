@@ -1,111 +1,29 @@
 import type { SeemplifyIcon } from '@/components/SeemplifyIcons'
 import {
   ArrowRight,
-  BarChart3,
   BrainCircuit,
-  BriefcaseBusiness,
-  CalendarDays,
   Check,
-  Clock3,
-  GraduationCap,
   KeyRound,
-  MapPin,
   MessageSquareText,
   Mic2,
   ScanSearch,
   ShieldCheck,
   Lightbulb,
-  Target,
-  UsersRound,
-  WalletCards,
 } from '@/components/SeemplifyIcons'
 import Image from 'next/image'
 import Link from 'next/link'
-import { absoluteUrl, getSiteConfig, idpUrl, siteConfig } from '@/app/site-config'
-import { homeFaqs, primaryMarkets } from '@/app/seo-markets'
-import { BookDemoButton } from '@/components/BookDemoModal'
+import { appLogo, productHref, productList } from '@/app/products/product-list'
+import { absoluteUrl, getSiteConfig, idpUrl } from '@/app/site-config'
+import { homeFaqs } from '@/app/home-faqs'
+import RequestDemoLink, { DemoEmailNote } from '@/components/RequestDemoLink'
 import JsonLd from '@/components/JsonLd'
 import MarketingFooter from '@/components/MarketingFooter'
 import MarketingHeader from '@/components/MarketingHeader'
 import { PageProgress, Reveal, SuiteHandoffGraphic } from '@/components/MarketingMotion'
-import AuroraLayer from '@/components/effects/AuroraLayer'
-import Parallax from '@/components/motion/Parallax'
-import ShinyText from '@/components/motion/ShinyText'
 import { PeopleJourneyStory } from '@/components/MarketingVisualStories'
-import MarketsGlobe from '@/components/globe/MarketsGlobe'
-import Magnetic from '@/components/motion/Magnetic'
-import ShimmerLink from '@/components/motion/ShimmerLink'
-import TextReveal from '@/components/motion/TextReveal'
-import ElectricBorder from '@/components/effects/ElectricBorder'
-import StarBorderLink from '@/components/effects/StarBorderLink'
 import CapabilityBand from '@/components/sections/CapabilityBand'
-import RingsBackdrop from '@/components/sections/RingsBackdrop'
-import landing from '@/components/LandingEffects.module.css'
 import SuiteCard from '@/components/sections/SuiteCard'
 import SuiteNumbers from '@/components/sections/SuiteNumbers'
-import HeroOrbit from '@/components/three/HeroOrbit'
-
-type SuiteApp = {
-  name: string
-  description: string
-  icon: SeemplifyIcon
-  slug: string
-  status?: 'Beta' | 'New'
-}
-
-const suiteApps: SuiteApp[] = [
-  {
-    name: 'Recruiter',
-    slug: 'recruiter',
-    description: 'Source, screen and interview candidates, analyse CVs and keep every hiring decision in one place.',
-    icon: BriefcaseBusiness,
-  },
-  {
-    name: 'Core HR & onboarding',
-    slug: 'core-hr-onboarding',
-    description: 'Manage people, teams, branches, role access, documents and structured onboarding journeys.',
-    icon: UsersRound,
-  },
-  {
-    name: 'Leave Management',
-    slug: 'leave',
-    description: 'Give employees a clear request flow while managers keep policies, balances and approvals in view.',
-    icon: CalendarDays,
-  },
-  {
-    name: 'Performance Management',
-    slug: 'performance',
-    description: 'Run OKRs, review cycles, feedback and manager actions with the right organisational context.',
-    icon: Target,
-    status: 'Beta',
-  },
-  {
-    name: 'Time & Attendance',
-    slug: 'time-attendance',
-    description: 'Track clock-ins, breaks, geofenced attendance, timesheets, exceptions, approvals and reports.',
-    icon: Clock3,
-    status: 'New',
-  },
-  {
-    name: 'Payroll',
-    slug: 'payroll',
-    description: 'Prepare pay runs, salaries, adjustments, approvals, reports and exports with jurisdiction-aware controls.',
-    icon: WalletCards,
-    status: 'Beta',
-  },
-  {
-    name: 'Experience Management',
-    slug: 'experience-management',
-    description: 'Bring research, listening, journeys and evidence together to understand the employee experience.',
-    icon: BarChart3,
-  },
-  {
-    name: 'Learning',
-    slug: 'learning',
-    description: 'Assign courses, track development and keep training connected to the people and teams it supports.',
-    icon: GraduationCap,
-  },
-]
 
 const aiCapabilities: Array<{
   icon: SeemplifyIcon
@@ -115,23 +33,23 @@ const aiCapabilities: Array<{
 }> = [
   {
     icon: ScanSearch,
-    title: 'CV understanding and matching',
-    description: 'Turn uploaded CVs into structured candidate profiles, then compare people against the role with explainable evidence.',
+    title: 'Read and match CVs',
+    description: 'Turn a CV into a clear profile, then see how it fits the job and why.',
   },
   {
     icon: Lightbulb,
-    title: 'Job and interview content',
-    description: 'Draft job descriptions, requirements and interview questions inside the workflow where they will be used.',
+    title: 'Write job descriptions and questions',
+    description: 'Start from a draft, then edit it before you use it.',
   },
   {
     icon: MessageSquareText,
-    title: 'Recruiter assistant',
-    description: 'Ask questions about jobs and candidates, then move directly to the record or action that needs attention.',
+    title: 'Ask about your jobs and candidates',
+    description: 'Get an answer, then go straight to the person or job it is about.',
   },
   {
     icon: Mic2,
-    title: 'Guided AI interviews',
-    description: 'Give candidates a structured voice or text interview, then return transcripts and scoring evidence for recruiter review.',
+    title: 'Run a first interview',
+    description: 'Candidates answer by voice or text. You read what they said and decide what happens next.',
     href: '/products/recruiter/ai-interview',
   },
 ]
@@ -157,19 +75,19 @@ function getHomeStructuredData(config: ReturnType<typeof getSiteConfig>, hostnam
         '@type': 'SoftwareApplication',
         name: config.name,
         applicationCategory: 'BusinessApplication',
-        applicationSubCategory: 'AI-powered people operations software',
+        applicationSubCategory: 'HR software',
         operatingSystem: 'Web',
         url: config.url,
         description: config.description,
         featureList: [
-          'AI-assisted recruiting and CV analysis',
-          'Employee onboarding and organisation management',
+          'Recruiting with help from AI',
+          'Onboarding, exits and retirement',
           'Leave management',
           'Performance management',
           'Time and attendance',
-          'Payroll operations',
+          'Payroll',
           'Experience management',
-          'Learning management',
+          'Learning',
         ],
       },
       {
@@ -186,18 +104,18 @@ function getHomeStructuredData(config: ReturnType<typeof getSiteConfig>, hostnam
 
 function AiWorkflowGraphic() {
   const steps = [
-    ['CV uploaded', 'Stored securely'],
-    ['Text extracted', 'Candidate details'],
-    ['AI analysis', 'Skills and evidence'],
-    ['Profile ready', 'Review and match'],
+    ['CV uploaded', 'Saved with the candidate'],
+    ['Details read', 'Name, skills and experience'],
+    ['Compared with the job', 'What fits and what is missing'],
+    ['Ready for you', 'You check it and decide'],
   ]
 
   return (
     <div className="marketing-ai-flow" aria-label="CV analysis workflow">
       <div className="marketing-ai-flow__header">
         <div>
-          <span>Recruiter workflow</span>
-          <strong>From CV to reviewable profile</strong>
+          <span>In Recruiter</span>
+          <strong>From CV to a profile you can check</strong>
         </div>
         <ShieldCheck aria-hidden="true" size={20} />
       </div>
@@ -213,8 +131,8 @@ function AiWorkflowGraphic() {
       <div className="marketing-ai-flow__runtime">
         <BrainCircuit aria-hidden="true" size={18} />
         <div>
-          <strong>Use ChatGPT or Local inference</strong>
-          <span>Choose the runtime by activity and workspace policy.</span>
+          <strong>Use ChatGPT or your own AI</strong>
+          <span>You choose which tasks can use it.</span>
         </div>
       </div>
     </div>
@@ -235,107 +153,89 @@ export default function MarketingHomePage({ initialHostname }: { initialHostname
         <section className="marketing-people-hero">
           <div className="marketing-container marketing-people-hero__layout">
             <div className="marketing-people-hero__copy">
-              <p className="marketing-section-kicker"><span aria-hidden="true" /> AI-powered people operations</p>
+              <p className="marketing-section-kicker"><span aria-hidden="true" /> HR software for growing teams</p>
               <h1>
-                <TextReveal text="Run the work around your people in" />{' '}
-                <span className="marketing-people-hero__connected">
-                  <TextReveal text="one connected platform." delay={0.42} />
-                </span>
+                Hire, manage and pay your people{' '}
+                <span className="marketing-people-hero__connected">in one place.</span>
               </h1>
               <p className="marketing-people-hero__lead">
-                Hire, onboard, manage time and leave, support performance and prepare payroll - with shared identity,
-                clear approvals and AI inside the workflows that need it.
+                Fill jobs, welcome new starters, approve leave, track time, review performance and run payroll.
+                Add each person once and every app knows who they are.
               </p>
               <div className="marketing-people-hero__actions">
-                <Magnetic>
-                  <ShimmerLink href={signupUrl} className="marketing-button marketing-button--primary" data-track-cta="hero-start-free-trial">
-                    Start your 7-day trial <ArrowRight aria-hidden="true" size={17} />
-                  </ShimmerLink>
-                </Magnetic>
-                <BookDemoButton className="marketing-button marketing-button--secondary" trackingLabel="hero-book-demo">
-                  Book a demo
-                </BookDemoButton>
+                <Link href={signupUrl} className="marketing-button marketing-button--primary" data-track-cta="hero-start-free-trial">
+                  Start your 7-day trial <ArrowRight aria-hidden="true" size={17} />
+                </Link>
+                <RequestDemoLink className="marketing-button marketing-button--secondary" trackingLabel="hero-book-demo">
+                  Request a demo
+                </RequestDemoLink>
               </div>
               <ul className="marketing-people-hero__trust" aria-label="Platform highlights">
-                <li><KeyRound aria-hidden="true" size={16} /> One secure identity</li>
-                <li><BrainCircuit aria-hidden="true" size={16} /> ChatGPT or Local AI</li>
-                <li><ShieldCheck aria-hidden="true" size={16} /> Human review controls</li>
+                <li><KeyRound aria-hidden="true" size={16} /> One sign-in for every app</li>
+                <li><BrainCircuit aria-hidden="true" size={16} /> AI only where you want it</li>
+                <li><ShieldCheck aria-hidden="true" size={16} /> People make the decisions</li>
               </ul>
             </div>
 
             <figure className="marketing-people-hero__media">
-              {/* 3D identity orbit when the browser can run it; the photograph stays as SSR markup and fallback. */}
-              <HeroOrbit>
-                <Image
-                  src="/images/seemplify-people-operations-hero.png"
-                  alt="A diverse workplace team collaborating around a table and planning wall"
-                  width={1536}
-                  height={1024}
-                  priority
-                  sizes="(max-width: 920px) 100vw, 52vw"
-                />
-              </HeroOrbit>
-              <div className="marketing-people-hero__media-label" aria-hidden="true">
-                <span>One shared identity</span>
-                <strong>Context stays with the person</strong>
-              </div>
+              <Image
+                src="/images/seemplify-people-operations-hero.png"
+                alt="Five colleagues working together around a table, a laptop and a planning wall"
+                width={1536}
+                height={1024}
+                priority
+                sizes="(max-width: 920px) 100vw, 52vw"
+              />
               <figcaption>
-                <span><i aria-hidden="true" /> Connected people operations</span>
-                <strong>From first conversation to every working day.</strong>
+                <span><i aria-hidden="true" /> From hiring to payday</span>
+                <strong>Everything about a person stays together.</strong>
               </figcaption>
             </figure>
           </div>
           <div className="marketing-container marketing-people-hero__handoff">
             <div className="marketing-people-hero__handoff-intro">
-              <span>One person. One record.</span>
-              <strong>The context moves. The work keeps flowing.</strong>
-              <p>No duplicate entry or piecing the story together between teams.</p>
+              <span>Add people once</span>
+              <strong>Hire someone, and they are ready for every other app.</strong>
+              <p>No typing the same details again for leave, time or payroll.</p>
             </div>
             <SuiteHandoffGraphic />
           </div>
         </section>
 
-        <SuiteNumbers marketCount={primaryMarkets.length} />
+        <SuiteNumbers />
         <CapabilityBand />
 
         <section id="modules" className="marketing-section marketing-suite-section">
           <div className="marketing-container">
             <Reveal className="marketing-heading-row">
               <div>
-                <h2>One suite for the full people journey.</h2>
-                <p>Start with the workspaces you need. The identity, organisation and access layer stays consistent underneath.</p>
+                <h2>Everything you need, from hiring to payday.</h2>
+                <p>Start with one app and add more when you are ready. They all use the same people, teams and roles.</p>
               </div>
-              <Link href="#how-it-works" className="marketing-inline-link">See how the work connects <ArrowRight aria-hidden="true" size={16} /></Link>
+              <Link href="#how-it-works" className="marketing-inline-link">See how the apps work together <ArrowRight aria-hidden="true" size={16} /></Link>
             </Reveal>
             <div className="marketing-suite-grid">
-              {suiteApps.map((app) => {
-                const Icon = app.icon
-                return (
-                  <SuiteCard
-                    key={app.name}
-                    href={app.slug === 'recruiter' ? siteConfig.recruiterSiteUrl : `/products/${app.slug}`}
-                    name={app.name}
-                    description={app.description}
-                    status={app.status}
-                    icon={<Icon aria-hidden="true" size={20} />}
-                  />
-                )
-              })}
+              {productList.map((app) => (
+                <SuiteCard
+                  key={app.name}
+                  href={productHref(app.slug)}
+                  name={app.name}
+                  description={app.description}
+                  status={'status' in app ? app.status : undefined}
+                  icon={<Image src={appLogo(app.slug)} alt="" width={32} height={32} unoptimized />}
+                />
+              ))}
             </div>
           </div>
         </section>
 
-        <section id="ai" className={`marketing-section marketing-ai-section ${landing.aiSection}`}>
-          <AuroraLayer className={landing.auroraLayer} />
+        <section id="ai" className="marketing-section marketing-ai-section">
           <div className="marketing-container marketing-ai-section__layout">
             <div className="marketing-ai-section__copy">
-              <p className="marketing-section-kicker">
-                <ShinyText text="AI where it earns its place" shineColor="#f7f5fa" />
-              </p>
-              <h2>Helpful automation, with the model choice left open.</h2>
+              <p className="marketing-section-kicker">AI that helps, not decides</p>
+              <h2>AI does the first draft. Your team decides.</h2>
               <p>
-                Seemplify is not tied to one model. Connect ChatGPT for supported activities or use your organisation's Local
-                runtime. Policies decide where AI can run, and people remain responsible for the decision.
+                Use ChatGPT or your organisation’s own AI. You choose which tasks can use it, and you can leave it off.
               </p>
               <div className="marketing-ai-capabilities">
                 {aiCapabilities.map((capability) => {
@@ -348,7 +248,7 @@ export default function MarketingHomePage({ initialHostname }: { initialHostname
                         <p>{capability.description}</p>
                         {capability.href ? (
                           <Link href={capability.href} className="marketing-ai-capabilities__link">
-                            Explore AI Interview <ArrowRight aria-hidden="true" size={15} />
+                            See AI Interview <ArrowRight aria-hidden="true" size={15} />
                           </Link>
                         ) : null}
                       </div>
@@ -357,9 +257,7 @@ export default function MarketingHomePage({ initialHostname }: { initialHostname
                 })}
               </div>
             </div>
-            <ElectricBorder color="#a88cff" speed={0.7} chaos={0.08} borderRadius={10}>
-              <AiWorkflowGraphic />
-            </ElectricBorder>
+            <AiWorkflowGraphic />
           </div>
 
           <div className="marketing-container marketing-ai-interview-highlight">
@@ -377,19 +275,19 @@ export default function MarketingHomePage({ initialHostname }: { initialHostname
               </div>
             </div>
             <div className="marketing-ai-interview-highlight__copy">
-              <p className="marketing-section-kicker">Featured in Recruiter</p>
-              <h3>Let candidates interview when they are ready. Return to evidence, not an empty calendar.</h3>
+              <p className="marketing-section-kicker">AI Interview, part of Recruiter</p>
+              <h3>Let candidates interview when it suits them.</h3>
               <p>
-                Prepare role-specific questions, send a controlled interview link and give every candidate the same guided path.
-                Recruiters can review the transcript, question-level evidence, strengths and concerns before deciding what happens next.
+                Write your questions once and send a link. Every candidate gets the same questions, and you read their answers
+                before you decide who to meet.
               </p>
               <ol>
-                <li><span>01</span><strong>Prepare</strong><small>Questions, scoring criteria and timing</small></li>
-                <li><span>02</span><strong>Invite</strong><small>A candidate-specific interview window</small></li>
-                <li><span>03</span><strong>Review</strong><small>Transcript, evidence and human decision</small></li>
+                <li><span>01</span><strong>Prepare</strong><small>Your questions and time limits</small></li>
+                <li><span>02</span><strong>Invite</strong><small>A link for each candidate</small></li>
+                <li><span>03</span><strong>Review</strong><small>Their answers, then your decision</small></li>
               </ol>
               <Link href="/products/recruiter/ai-interview" className="marketing-button marketing-button--secondary">
-                See the AI Interview story <ArrowRight aria-hidden="true" size={17} />
+                See how AI Interview works <ArrowRight aria-hidden="true" size={17} />
               </Link>
             </div>
           </div>
@@ -400,66 +298,34 @@ export default function MarketingHomePage({ initialHostname }: { initialHostname
         <section id="platform" className="marketing-section marketing-platform-story">
           <div className="marketing-container marketing-platform-story__layout">
             <div className="marketing-platform-story__image-wrap">
-              <Parallax className={landing.parallaxFill} offset={56}>
-                <Image
-                  src="/images/seemplify-team-culture.png"
-                  alt="Colleagues laughing and building something together during a workplace break"
-                  width={1536}
-                  height={1024}
-                  sizes="(max-width: 920px) 100vw, 50vw"
-                />
-              </Parallax>
+              <Image
+                src="/images/seemplify-team-culture.png"
+                alt="Colleagues laughing and building something together during a workplace break"
+                width={1536}
+                height={1024}
+                sizes="(max-width: 920px) 100vw, 50vw"
+              />
             </div>
             <div className="marketing-platform-story__copy">
               <p className="marketing-section-kicker">Built around people</p>
-              <h2>Corporate software does not have to make work feel cold.</h2>
+              <h2>Less admin. More time for people.</h2>
               <p>
-                Good people operations give teams clarity without taking away their humanity. Seemplify keeps routine work organised
-                so managers and employees have more time for useful conversations, development and the work itself.
+                Seemplify keeps requests, approvals and records in order, so managers and employees can spend their time on
+                the work and on each other.
               </p>
               <ul>
-                <li><Check aria-hidden="true" size={17} /> Single sign-on across enabled applications</li>
-                <li><Check aria-hidden="true" size={17} /> Organisation-aware roles and permissions</li>
-                <li><Check aria-hidden="true" size={17} /> Clear workflow histories and approval ownership</li>
-                <li><Check aria-hidden="true" size={17} /> AI activity controls and visible CV-processing states in supported Recruiter workflows</li>
+                <li><Check aria-hidden="true" size={17} /> One sign-in for every app you use</li>
+                <li><Check aria-hidden="true" size={17} /> Each person sees only what their role allows</li>
+                <li><Check aria-hidden="true" size={17} /> See who approved what, and when</li>
+                <li><Check aria-hidden="true" size={17} /> Turn AI on or off for each task</li>
               </ul>
-            </div>
-          </div>
-        </section>
-
-        <section id="africa" className="marketing-section marketing-regions-section">
-          <div className="marketing-container">
-            <Reveal className="marketing-heading-row">
-              <div>
-                <h2>Built for teams operating across Africa and beyond.</h2>
-                <p>
-                  Use the same core workspaces across locations. Country-specific payroll and statutory calculations remain available
-                  only where the published jurisdiction coverage says they are ready.
-                </p>
-              </div>
-              <Link href="/africa" className="marketing-inline-link">Review regional coverage <ArrowRight aria-hidden="true" size={16} /></Link>
-            </Reveal>
-            <div className="marketing-regions-layout">
-              <MarketsGlobe
-                markets={primaryMarkets.map((market) => ({ country: market.country, cities: [...market.cities] }))}
-                caption="One organisation can include office, remote and field work while keeping country-specific payroll coverage explicit."
-              />
-              <div className="marketing-regions-list">
-                {primaryMarkets.map((market) => (
-                  <Link href={`/africa/${market.slug}`} key={market.slug}>
-                    <MapPin aria-hidden="true" size={18} />
-                    <div><strong>{market.country}</strong><span>{market.cities.join(' / ')}</span></div>
-                    <ArrowRight aria-hidden="true" size={17} />
-                  </Link>
-                ))}
-              </div>
             </div>
           </div>
         </section>
 
         <section id="faq" className="marketing-section marketing-faq-section">
           <div className="marketing-container marketing-faq-section__layout">
-            <div><h2>Questions teams ask before they begin.</h2><p>For a rollout or coverage question specific to your organisation, book a walkthrough.</p></div>
+            <div><h2>Questions people ask first.</h2><p>Can’t see yours? Request a demo and ask us.</p></div>
             <div className="marketing-faq-list">
               {homeFaqs.map((faq, index) => (
                 <details key={faq.question} open={index === 0}>
@@ -471,15 +337,14 @@ export default function MarketingHomePage({ initialHostname }: { initialHostname
           </div>
         </section>
 
-        <section id="cta" className={`marketing-final-cta ${landing.ctaHost}`}>
-          <RingsBackdrop />
+        <section id="cta" className="marketing-final-cta">
           <div className="marketing-container marketing-final-cta__inner">
-            <div><h2>Make the next people workflow easier to run.</h2><p>Start a seven-day trial or show us the work you want to bring together.</p></div>
+            <div><h2>See if Seemplify fits your team.</h2><p>Try it free for 7 days, or ask us to show you around.</p><DemoEmailNote /></div>
             <div>
-              <StarBorderLink href={signupUrl} className="marketing-button marketing-button--primary" data-track-cta="footer-start-free-trial">
-                Start free trial <ArrowRight aria-hidden="true" size={17} />
-              </StarBorderLink>
-              <BookDemoButton className="marketing-button marketing-button--secondary" trackingLabel="footer-book-demo">Book a demo</BookDemoButton>
+              <Link href={signupUrl} className="marketing-button marketing-button--primary" data-track-cta="footer-start-free-trial">
+                Start your 7-day trial <ArrowRight aria-hidden="true" size={17} />
+              </Link>
+              <RequestDemoLink className="marketing-button marketing-button--secondary" trackingLabel="footer-book-demo">Request a demo</RequestDemoLink>
             </div>
           </div>
         </section>

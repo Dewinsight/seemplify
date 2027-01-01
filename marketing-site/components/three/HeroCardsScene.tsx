@@ -48,7 +48,7 @@ const PERSON = { name: 'Amara Nwosu', role: 'Product designer · Design', initia
 
 const RECORDS: RecordView[] = [
   { workspace: 'Recruiter', tone: 'brand', rows: [['Stage', 'Shortlist'], ['Interview', 'Thu · 10:00']], status: 'CV analysed' },
-  { workspace: 'Core HR', tone: 'neutral', rows: [['Team', 'Design · Lagos'], ['Onboarding', '4 of 6 tasks']], status: 'Active member', progress: 4 / 6 },
+  { workspace: 'People Transitions', tone: 'neutral', rows: [['Team', 'Design · Lagos'], ['Onboarding', '4 of 6 tasks']], status: 'Active member', progress: 4 / 6 },
   { workspace: 'Leave', tone: 'positive', rows: [['Request', 'Annual · 16–17 Jun'], ['Balance', '14 days']], status: 'Ready for decision' },
   { workspace: 'Performance', tone: 'brand', rows: [['Cycle', 'Q3 goals'], ['Key results', '3 tracked']], status: 'Check-in due', progress: 0.45 },
   { workspace: 'Time', tone: 'positive', rows: [['Clock in', '08:58'], ['Timesheet', 'Week 24 · draft']], status: 'On site' },

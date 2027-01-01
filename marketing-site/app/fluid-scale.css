@@ -108,14 +108,10 @@
     padding: clamp(18px, 1.66vw, 24px);
   }
 
-  /* ---- platform story / regions ---- */
+  /* ---- platform story ---- */
 
   .marketing-platform-story__image-wrap {
     min-height: clamp(380px, 34.7vw, 500px);
-  }
-
-  .marketing-regions-layout {
-    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
   }
 
   /* ---- closing CTA ---- */
