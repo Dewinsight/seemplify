@@ -10,9 +10,8 @@ import {
 } from '../middleware/permissions.js'
 import { requireAuthOrAPIToken, requireScopes } from '../middleware/apiAuth.js'
 import { invalidateClaimsCache } from '../index.js'
-import { subscriptionService } from '../services/subscriptionService.js'
 import { deleteOrganizationCascade } from '../services/adminOrganizationManagementService.js'
-import { seedDefaultOrganizationTeams } from '../services/organizationStructureService.js'
+import { createOrganizationWithTrial } from '../services/organizationCreationService.js'
 
 const router = express.Router()
 
@@ -72,75 +71,16 @@ router.post('/',
         return res.status(400).json({ error: 'Organization name must be 100 characters or less' })
       }
 
-      // Create organization with current user as owner
-      const organization = await Organization.create({
-        name: name.trim(),
-        description: description?.trim(),
-        owner: req.user._id,
-        members: [{
-          account: req.user._id,
-          role: 'owner',
-          appAccess: {
-            mode: 'all',
-            appIds: []
-          },
-          joinedAt: new Date(),
-          status: 'active'
-        }]
+      const { organization, subscription: trialSubscription, trialWelcome } = await createOrganizationWithTrial({
+        owner: req.user,
+        name,
+        description
       })
-
-      try {
-        await seedDefaultOrganizationTeams(organization)
-      } catch (structureError) {
-        await Team.deleteMany({ organization: organization._id }).catch(() => {})
-        await Organization.findByIdAndDelete(organization._id).catch(() => {})
-        throw structureError
-      }
-
-      let trialSubscription = null
-      try {
-        trialSubscription = await subscriptionService.assignDefaultTrialToOrganization(
-          organization._id,
-          req.user._id
-        )
-      } catch (trialError) {
-        await Team.deleteMany({ organization: organization._id }).catch(() => {})
-        await Organization.findByIdAndDelete(organization._id).catch(() => {})
-        throw trialError
-      }
-
-      // Update user's organizations array and set as current organization
-      await Account.updateOne(
-        { _id: req.user._id },
-        {
-          $push: {
-            organizations: {
-              organization: organization._id,
-              role: 'owner',
-              appAccess: {
-                mode: 'all',
-                appIds: []
-              },
-              joinedAt: new Date(),
-              isActive: true
-            }
-          },
-          $set: { 
-            currentOrganization: organization._id,
-            updatedAt: new Date() // Update timestamp for cache invalidation
-          }
-        }
-      )
 
       // Invalidate claims cache for this user to ensure fresh organization context
       invalidateClaimsCache(req.user.sub)
 
       console.log('✅ Organization created:', organization.name, 'by', req.user.email)
-
-      const trialWelcome = subscriptionService.buildDefaultTrialWelcomePayload({
-        organizationName: organization.name,
-        subscription: trialSubscription
-      })
 
       res.status(201).json({
         id: organization._id,

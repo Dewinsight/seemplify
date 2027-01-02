@@ -74,6 +74,13 @@
       letter-spacing: 0.5px;
     }
 
+    .plan-badge--chosen {
+      background: var(--text);
+      color: var(--panel);
+      text-transform: none;
+      letter-spacing: 0;
+    }
+
     .plan-name {
       font-size: 24px;
       font-weight: 700;
@@ -398,8 +405,8 @@
       <% if (plans && plans.length > 0) { %>
         <% plans.forEach(plan => { %>
           <div class="plan-card <%= plan.isFeatured ? 'featured' : '' %>">
-            <% if (plan.badgeText) { %>
-              <div class="plan-badge"><%= plan.badgeText %></div>
+            <% if (plan.slug === chosenPlan || plan.badgeText) { %>
+              <div class="plan-badge<%= plan.slug === chosenPlan ? ' plan-badge--chosen' : '' %>"><%= plan.slug === chosenPlan ? 'You chose this plan' : plan.badgeText %></div>
             <% } %>
 
             <% if (currentSubscription && currentSubscription.plan._id.toString() === plan._id.toString()) { %>

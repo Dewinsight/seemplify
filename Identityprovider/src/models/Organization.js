@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { PlanChoiceSchema } from './PlanChoice.js'
 import { normalizeAppAccess } from '../utils/appAccess.js'
 import {
   buildSeedDepartments,
@@ -35,6 +36,7 @@ function getEmployeeIdKey(value = '') {
 const OrganizationSchema = new mongoose.Schema({
   // Country the company is registered in (ISO code). Decides the currency it is billed in.
   billingCountry: { type: String, trim: true, uppercase: true, maxLength: 2, default: null },
+  planChoice: { type: PlanChoiceSchema, default: null },
   name: {
     type: String,
     required: true,

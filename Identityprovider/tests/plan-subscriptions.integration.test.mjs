@@ -289,7 +289,7 @@ test('a chosen plan is kept through sign-in, sign-up and creating an organizatio
   const verify = signUp.headers.get('location')
   assert.match(verify, /^\/verify-email\//)
   assert.equal(new URL(verify, base).searchParams.get('return_to'), plan)
-  assert.ok((await go(verify)).text.includes(`nextUrl = "/login?return_to=${encoded}"`))
+  assert.ok((await go(verify)).text.includes(`signInUrl = "/login?return_to=${encoded}"`))
 
   // Signed in without an organization: create one first, then come back.
   const newcomer = await person('newcomer')
@@ -299,6 +299,84 @@ test('a chosen plan is kept through sign-in, sign-up and creating an organizatio
   assert.match(page.text, /data-next="\/request-plan\/[^"]+" data-open="true"/)
   assert.match((await call('GET', '/organizations?return_to=https://elsewhere.test', null, newcomer)).text, /data-next="\/" data-open="false"/)
   assert.doesNotMatch((await go('/verify-email/x?return_to=https://elsewhere.test')).text, /elsewhere/)
+})
+
+test('a company named at sign-up is ready, on its trial, once the email is confirmed', options, async () => {
+  const { otpService } = await import('../src/services/otpService.js')
+  const join = async (email, fields = {}) => {
+    const who = { cookie: '' }
+    const keep = response => { for (const cookie of response.headers.getSetCookie()) who.cookie = [who.cookie, cookie.split(';')[0]].filter(Boolean).join('; ') }
+    const response = await realFetch(`${base}/signup`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ name: 'Ada', email, password: 'test-only-1', confirmPassword: 'test-only-1', ...fields }) })
+    keep(response)
+    const account = await m.Account.findOne({ email })
+    const confirm = async (cookie = who.cookie, body = {}) => {
+      if (!(await m.Account.findOne({ email })).emailVerified) otpService.storeOTP(account.sub, '123456', 'email_verification')
+      const result = await realFetch(`${base}/verify-email`, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ accountId: account.sub, code: '123456', ...body }) })
+      if (cookie) keep(result)
+      return { status: result.status, cookies: result.headers.getSetCookie(), body: await result.json() }
+    }
+    return { who, account, confirm, location: response.headers.get('location') }
+  }
+  const owned = account => m.Organization.find({ owner: account._id })
+
+  const ada = await join('ada@example.test', { companyName: ' Ada Foods ', plan: 'growth', staff: '120', countries: '2', country: 'NG' })
+  assert.equal((await owned(ada.account)).length, 0, 'nothing before the email is confirmed')
+  const wrong = await realFetch(`${base}/verify-email`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: ada.who.cookie }, body: JSON.stringify({ accountId: ada.account.sub, code: '000000' }) })
+  assert.equal(wrong.status, 400)
+  assert.equal((await owned(ada.account)).length, 0)
+  const confirmed = await ada.confirm()
+  assert.deepEqual([confirmed.status, confirmed.body.next, confirmed.body.trialWelcome.organizationName], [200, '/', 'Ada Foods'])
+  const [organization] = await owned(ada.account)
+  const trial = await m.Subscription.findOne({ organization: organization._id }).populate('plan')
+  assert.deepEqual([trial.status, trial.plan.isTrial, trial.plan.trialDays], ['active', true, 7])
+  const saved = await m.Account.findById(ada.account._id)
+  assert.equal(String(saved.currentOrganization), String(organization._id))
+  assert.equal(saved.signupOrganization, undefined)
+
+  // Signed in already, and the numbers from the website are filled in.
+  const plansPage = await call('GET', '/plans', null, ada.who)
+  assert.match(plansPage.text, /You chose this plan/)
+  assert.match(plansPage.text, /₦480,000 a month for you/)
+  const form = await call('GET', `/request-plan/${plans.group._id}`, null, ada.who)
+  assert.match(form.text, /name="employees"[^>]*value="120"/)
+  const home = await call('GET', '/', null, ada.who)
+  assert.equal(home.status, 200)
+  assert.doesNotMatch(home.text, /Plan expiry reminder/, 'no expiry warning on the first day')
+  await m.Subscription.updateOne({ _id: trial._id }, { endDate: new Date(Date.now() + 2.5 * 86400000) })
+  assert.match((await call('GET', '/', null, ada.who)).text, /Plan expiry reminder/)
+  assert.doesNotMatch(home.text, /id="profileCompletionWizard"/, 'an owner is not stopped to fill in a profile')
+
+  // Confirming again neither signs anyone in nor makes a second company.
+  const again = await ada.confirm('')
+  assert.deepEqual([again.body.next, again.cookies.some(cookie => cookie.startsWith('_session='))], [undefined, false])
+  assert.equal((await owned(ada.account)).length, 1)
+
+  // The code typed in another browser confirms the email but does not sign in there.
+  const ben = await join('ben@example.test', { companyName: 'Ben Ltd' })
+  const elsewhere = await ben.confirm('')
+  assert.deepEqual([elsewhere.body.next, elsewhere.cookies.some(cookie => cookie.startsWith('_session='))], ['/login', false])
+  assert.equal((await owned(ben.account)).length, 1)
+
+  // No company: no organization, and the home page asks for one. Odd values are dropped.
+  const eve = await join('eve@example.test', { plan: '<b>', staff: '-4', country: 'zzz' })
+  assert.equal((await eve.confirm(undefined, { return_to: 'https://elsewhere.test' })).body.next, '/')
+  assert.equal((await owned(eve.account)).length, 0)
+  assert.match((await call('GET', '/', null, eve.who)).text, /Create your organization to start your free trial/)
+
+  // Mistakes keep what was chosen. Invited people are not asked for a company.
+  const long = await join('long@example.test', { companyName: 'x'.repeat(101), plan: 'starter', staff: '40' })
+  assert.equal(long.location, '/signup?plan=starter&staff=40&error=company_too_long')
+  const invited = await (await realFetch(`${base}/signup?return_to=${encodeURIComponent('/invitations/accept/confirm?token=x')}`)).text()
+  assert.doesNotMatch(invited, /name="companyName"/)
+})
+
+test('staff still fill in their profile first', options, async () => {
+  const worker = await person('worker')
+  const org = await organization()
+  await m.Organization.updateOne({ _id: org._id }, { $push: { members: { account: worker.account._id, role: 'staff', status: 'active' } } })
+  await m.Account.updateOne({ _id: worker.account._id }, { currentOrganization: org._id, organizations: [{ organization: org._id, role: 'staff', isActive: true }] })
+  assert.match((await call('GET', '/', null, worker)).text, /id="profileCompletionWizard"/)
 })
 
 test('dollar prices follow the naira rate; agreed prices and plans without it do not', options, async () => {

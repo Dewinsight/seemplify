@@ -1,11 +1,11 @@
 import express from 'express'
-import { createPlansLimiter } from '../middleware/accountRateLimits.js'
+import { createPublicPageLimiter } from '../middleware/accountRateLimits.js'
 import { subscriptionService } from '../services/subscriptionService.js'
 import { exchangeRate, getExchangeRateTable } from '../services/planExchangeRates.js'
 import { PlanPricingError, describeQuote, quotePlan } from '../utils/planPricing.js'
 
 const router = express.Router()
-const plansLimiter = createPlansLimiter()
+const plansLimiter = createPublicPageLimiter()
 
 /**
  * Public Plans API Routes

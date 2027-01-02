@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { PlanChoiceSchema } from './PlanChoice.js'
 
 const HubAppPinPreferenceSchema = new mongoose.Schema({
   pinnedAppIds: {
@@ -236,6 +237,15 @@ const AccountSchema = new mongoose.Schema({
     type: String,
     enum: ['local', 'oauth', 'oidc', 'saml', 'oidc-saml'],
     default: 'local'
+  },
+
+  // The company named at sign-up. Created, then removed, once the email is confirmed.
+  signupOrganization: {
+    type: new mongoose.Schema({
+      name: { type: String, trim: true, maxLength: 100 },
+      planChoice: { type: PlanChoiceSchema, default: null }
+    }, { _id: false }),
+    default: undefined
   },
 
   acquisition: {

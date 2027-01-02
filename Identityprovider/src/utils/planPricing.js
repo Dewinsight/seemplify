@@ -9,7 +9,7 @@
  * includes (limits.maxCountries), each for that amount a month.
  */
 export const MAX_PRICED_EMPLOYEES = 1000000
-const MAX_COUNTRIES = 249
+export const MAX_COUNTRIES = 249
 
 export class PlanPricingError extends Error {
   constructor(message, code = 'PLAN_PRICING_INVALID') {

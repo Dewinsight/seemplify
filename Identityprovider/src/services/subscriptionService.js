@@ -642,11 +642,10 @@ class SubscriptionService {
       planSlug: subscription?.plan?.slug || DEFAULT_TRIAL_PLAN_SLUG,
       trialDays,
       expiresAt: subscription?.endDate || null,
-      accessSummary: 'You can explore every app currently available in the Seemplify workspace during your trial.',
+      accessSummary: 'Every app is open to you during the trial:',
       accessibleApps: [...DEFAULT_TRIAL_APP_NAMES],
-      headline: `Congratulations, ${organizationName} is ready.`,
-      subheadline: `We've assigned your organization the default ${DEFAULT_TRIAL_PLAN_NAME} for ${trialDays} day${trialDays === 1 ? '' : 's'}.`,
-      closingMessage: 'Happy exploring.'
+      headline: `${organizationName} is ready`,
+      subheadline: `Your free trial lasts ${trialDays} day${trialDays === 1 ? '' : 's'}.`
     }
   }
 

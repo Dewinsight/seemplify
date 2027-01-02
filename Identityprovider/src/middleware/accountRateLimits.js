@@ -17,9 +17,9 @@ export const MEMBERS_PAGE_REQUESTS_PER_MINUTE = 120
 export const MEMBER_UPDATES_PER_MINUTE = 300
 // Sending and accepting invitations.
 export const INVITATION_REQUESTS_PER_MINUTE = 60
-// Plan pages and prices, which visitors open before signing in. Counted by
+// Plan, sign-up and sign-in pages, which people open before signing in. Counted by
 // address, which a whole office can share, so the limit is high.
-export const PLAN_REQUESTS_PER_MINUTE = 600
+export const PUBLIC_PAGE_REQUESTS_PER_MINUTE = 600
 
 const accountKey = (account) => `account:${account._id}`
 
@@ -27,7 +27,7 @@ function sendRateLimited(req, res, _next, limiterOptions) {
   res.set('Cache-Control', 'private, no-store')
   res.status(limiterOptions.statusCode)
   const message = 'Too many requests. Wait a minute, then try again.'
-  if (req.originalUrl.startsWith('/api/')) return res.json({ error: message })
+  if (req.originalUrl.startsWith('/api/') || req.is('json')) return res.json({ error: message })
   return res.render('error', { title: 'Too many requests', message, error: message })
 }
 
@@ -69,11 +69,11 @@ export function createMembersPageLimiter(loadAccount, options = {}) {
   })
 }
 
-// For public plan pages, where there may be no signed-in person to count.
-export function createPlansLimiter(options = {}) {
+// For pages where there may be no signed-in person to count.
+export function createPublicPageLimiter(options = {}) {
   return rateLimit({
     windowMs: WINDOW_MS,
-    limit: PLAN_REQUESTS_PER_MINUTE,
+    limit: PUBLIC_PAGE_REQUESTS_PER_MINUTE,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     handler: sendRateLimited,
