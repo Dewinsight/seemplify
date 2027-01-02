@@ -14,6 +14,7 @@ import MarketingThemeToggle from '@/components/MarketingThemeToggle'
 const navigation = [
   { href: '/#ai', label: 'AI' },
   { href: '/#how-it-works', label: 'How it works' },
+  { href: '/pricing', label: 'Pricing' },
   { href: '/#faq', label: 'Questions' },
 ]
 

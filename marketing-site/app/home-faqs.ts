@@ -14,7 +14,7 @@ export const homeFaqs = [
   },
   {
     question: 'Does payroll work in my country?',
-    answer: 'It depends on your country’s tax rules. We only calculate tax where we have built and checked the rules, so ask us about your country before you start.',
+    answer: 'Yes. Your HR or payroll person enters your country’s tax rules and contributions, and checks a sample payslip before anyone is paid. You can pay people in more than one country.',
   },
   {
     question: 'How does the free trial work?',

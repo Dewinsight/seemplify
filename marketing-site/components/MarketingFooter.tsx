@@ -8,6 +8,7 @@ const aboutLinks = [
   { href: '/#how-it-works', label: 'How it works' },
   { href: '/#ai', label: 'AI in Seemplify' },
   { href: '/#platform', label: 'Roles and approvals' },
+  { href: '/pricing', label: 'Pricing' },
   { href: '/#faq', label: 'Questions' },
 ]
 

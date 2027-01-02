@@ -1,0 +1,348 @@
+.intro {
+  padding-block: clamp(48px, 7vw, 88px) 32px;
+}
+
+.intro h1 {
+  max-width: 24ch;
+  text-wrap: balance;
+  font-size: clamp(36px, 5vw, 60px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+}
+
+.intro p {
+  max-width: 60ch;
+  margin-top: 20px;
+  color: var(--marketing-muted);
+  font-size: 18px;
+  line-height: 1.55;
+}
+
+.calculator {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--marketing-line);
+  padding-block: 24px 32px;
+}
+
+.field label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.field input,
+.field select {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid var(--marketing-line-strong);
+  border-radius: 8px;
+  padding: 0 14px;
+  background: var(--marketing-surface);
+  color: var(--marketing-text);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.field input:focus-visible,
+.field select:focus-visible,
+.tableScroll:focus-visible {
+  outline: 2px solid var(--marketing-brand);
+  outline-offset: 2px;
+}
+
+.field input[aria-invalid='true'] {
+  border-color: var(--marketing-warning);
+}
+
+.field input[aria-invalid='true'] + p {
+  color: var(--marketing-warning);
+}
+
+.field p {
+  margin-top: 8px;
+  color: var(--marketing-muted);
+  font-size: 13px;
+}
+
+.plans {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  list-style: none;
+}
+
+.plan {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--marketing-line);
+  border-radius: 8px;
+  padding: 24px;
+  background: var(--marketing-surface);
+}
+
+.plan[data-lowest] {
+  border-color: var(--marketing-brand);
+  box-shadow: 0 0 0 1px var(--marketing-brand);
+}
+
+.planName {
+  display: flex;
+  min-height: 28px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.planName h2 {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.planName span {
+  border-radius: 4px;
+  padding: 4px 8px;
+  background: var(--marketing-brand-soft);
+  color: var(--marketing-text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.planDescription {
+  min-height: 3em;
+  margin-top: 8px;
+  color: var(--marketing-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.price {
+  margin-top: 16px;
+  color: var(--marketing-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.price b {
+  color: var(--marketing-text);
+  font-weight: 600;
+}
+
+.total {
+  min-height: 132px;
+  margin-block: 16px;
+  border-radius: 8px;
+  padding: 14px 16px;
+  background: var(--marketing-surface-soft);
+}
+
+.total h3 {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.total p {
+  color: var(--marketing-muted);
+  font-size: 14px;
+}
+
+.price strong,
+.total strong {
+  display: inline-block;
+  color: var(--marketing-text);
+  font-size: clamp(26px, 2.6vw, 34px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+.total .noFit {
+  color: var(--marketing-text);
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.9;
+}
+
+.total small {
+  display: block;
+  margin-top: 4px;
+  color: var(--marketing-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.rates > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 1px solid var(--marketing-line);
+  padding-block: 10px;
+  font-size: 14px;
+}
+
+.rates dt {
+  color: var(--marketing-muted);
+}
+
+.rates dd {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  text-align: right;
+}
+
+.apps {
+  flex: 1;
+  border-top: 1px solid var(--marketing-line);
+  padding-block: 12px 24px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.hiring {
+  padding-block-start: clamp(56px, 7vw, 88px);
+}
+
+.hiring h2 {
+  font-size: clamp(26px, 3vw, 36px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.hiring > p {
+  max-width: 62ch;
+  margin-block: 12px 24px;
+  color: var(--marketing-muted);
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+.hiringName {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.credits {
+  display: grid;
+  gap: 32px;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  margin-top: 32px;
+}
+
+.credits table {
+  width: 100%;
+  align-self: start;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.credits caption {
+  padding-bottom: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.credits :is(th, td) {
+  border-top: 1px solid var(--marketing-line);
+  padding-block: 10px;
+  font-weight: 400;
+  text-align: left;
+}
+
+.credits thead th {
+  color: var(--marketing-muted);
+  font-size: 13px;
+}
+
+.credits :is(th, td):last-child {
+  padding-left: 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.section {
+  padding-block: clamp(56px, 7vw, 88px) 0;
+}
+
+.section h2 {
+  font-size: clamp(26px, 3vw, 36px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.tableScroll {
+  margin-top: 24px;
+  overflow-x: auto;
+}
+
+.tableScroll table {
+  width: 100%;
+  min-width: 860px;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.tableScroll th,
+.tableScroll td {
+  width: 21%;
+  border-bottom: 1px solid var(--marketing-line);
+  padding: 12px 16px 12px 0;
+  vertical-align: top;
+}
+
+.tableScroll th {
+  font-weight: 500;
+}
+
+.tableScroll tbody th {
+  width: 16%;
+  color: var(--marketing-muted);
+}
+
+.questions {
+  padding-bottom: clamp(56px, 7vw, 88px);
+}
+
+.questions dl {
+  display: grid;
+  gap: 32px 48px;
+  margin-top: 24px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.questions dt {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.questions dd {
+  max-width: 62ch;
+  margin-top: 8px;
+  color: var(--marketing-muted);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+@media (max-width: 900px) {
+  .calculator,
+  .plans,
+  .credits,
+  .questions dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .planDescription,
+  .total {
+    min-height: 0;
+  }
+}
