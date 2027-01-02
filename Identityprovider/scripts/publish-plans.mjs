@@ -11,8 +11,8 @@
  * running this again never undoes a change made on the admin plans page.
  */
 import { pathToFileURL } from 'node:url'
-import { STANDARD_PLANS } from '../src/config/standardPlans.js'
-import { formatMoney } from '../src/utils/planPricing.js'
+import { PLANS_ON_SALE } from '../src/config/standardPlans.js'
+import { describePrice } from '../src/utils/planPricing.js'
 import { applyExchangeRates } from '../src/services/planExchangeRates.js'
 
 /** True only for a database on this computer. Anything unclear is not. */
@@ -21,11 +21,11 @@ export function isLocalDatabase(uri) {
   return Boolean(hosts) && hosts.split(',').every(host => /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host))
 }
 
-const isStandard = plan => plan.pricing?.model === 'per_employee' && STANDARD_PLANS.some(standard => standard.slug === plan.slug)
+const isStandard = plan => plan.pricing?.model && plan.pricing.model !== 'flat' && PLANS_ON_SALE.some(standard => standard.slug === plan.slug)
 
 export async function publishPlans(Plan, { apply = false, rates, log = console.log } = {}) {
   // Worked out first, so a missing exchange rate stops this before anything is saved.
-  const standards = STANDARD_PLANS.map(plan => ({ ...plan, pricing: { ...plan.pricing, prices: applyExchangeRates(plan.pricing.prices, rates) } }))
+  const standards = PLANS_ON_SALE.map(plan => ({ ...plan, pricing: { ...plan.pricing, prices: applyExchangeRates(plan.pricing.prices, rates) } }))
   const existing = await Plan.find()
   const published = new Set(existing.filter(isStandard).map(plan => plan.slug))
   const taken = new Set(existing.flatMap(plan => [plan.name, plan.slug]))
@@ -33,7 +33,7 @@ export async function publishPlans(Plan, { apply = false, rates, log = console.l
   // First make room: names and slugs are unique.
   for (const plan of existing) {
     if (isStandard(plan)) continue
-    const clashes = STANDARD_PLANS.some(standard => standard.slug === plan.slug || standard.name === plan.name)
+    const clashes = PLANS_ON_SALE.some(standard => standard.slug === plan.slug || standard.name === plan.name)
     if (!clashes && !(plan.isPublic && plan.isActive)) continue
     const before = plan.name
     if (clashes) {
@@ -54,7 +54,7 @@ export async function publishPlans(Plan, { apply = false, rates, log = console.l
       log(`"${standard.name}" is already there. Not changed.`)
       continue
     }
-    log(`Put "${standard.name}" on sale: ${standard.pricing.prices.map(price => `${formatMoney(price.perEmployee, price.currency)} per employee, from ${formatMoney(price.minimum, price.currency)}`).join(' or ')}.`)
+    log(`Put "${standard.name}" on sale: ${describePrice(standard)} a month.`)
     if (apply) await new Plan({ ...standard, isActive: true, isPublic: true, isRequestable: true, isTrial: false }).save()
   }
   log(apply ? 'Done.' : 'Nothing was saved. Add --apply to save.')

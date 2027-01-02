@@ -154,7 +154,7 @@ router.post('/:orgId/subscription/request',
   requireIdentityPermission('subscriptions.request'),
   async (req, res) => {
     try {
-      const { planId, billingCycle, contactInfo, message, employees, countries, billingCountry } = req.body
+      const { planId, billingCycle, contactInfo, message, employees, countries, billingCountry, aiHiringPlanId } = req.body
 
       // Validate required fields
       if (!planId) {
@@ -189,7 +189,8 @@ router.post('/:orgId/subscription/request',
           message,
           employees,
           countries,
-          billingCountry
+          billingCountry,
+          aiHiringPlanId
         },
         req.user
       )
@@ -426,9 +427,10 @@ router.get('/:orgId/subscription/verify',
         })
       }
 
-      const [features, limits] = await Promise.all([
+      const [features, limits, aiHiring] = await Promise.all([
         subscriptionService.getEffectiveFeatures(orgId),
-        subscriptionService.getEffectiveLimits(orgId)
+        subscriptionService.getEffectiveLimits(orgId),
+        subscriptionService.getAiHiring(orgId)
       ])
 
       // Determine which apps the org can access
@@ -451,6 +453,7 @@ router.get('/:orgId/subscription/verify',
         features,
         limits,
         bankFiles: subscription.plan?.bankFiles || 'full',
+        aiHiring,
         expiresAt: subscription.endDate?.toISOString() || null,
         gracePeriodEnd: subscription.gracePeriodEnd?.toISOString() || null,
         isInGracePeriod: subscription.isInGracePeriod || false,

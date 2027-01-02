@@ -2,7 +2,7 @@ import express from 'express'
 import { createPublicPageLimiter } from '../middleware/accountRateLimits.js'
 import { subscriptionService } from '../services/subscriptionService.js'
 import { exchangeRate, getExchangeRateTable } from '../services/planExchangeRates.js'
-import { PlanPricingError, describeQuote, quotePlan } from '../utils/planPricing.js'
+import { PlanPricingError, describeQuote, formatMoney, quotePlan } from '../utils/planPricing.js'
 
 const router = express.Router()
 const plansLimiter = createPublicPageLimiter()
@@ -26,6 +26,8 @@ router.get('/', plansLimiter, async (req, res) => {
       id: plan._id,
       name: plan.name,
       slug: plan.slug,
+      product: plan.product,
+      aiCredits: plan.aiCredits,
       description: plan.description,
       pricing: {
         monthly: plan.pricing.monthly,
@@ -73,7 +75,7 @@ router.get('/exchange-rate', plansLimiter, async (_req, res) => {
 })
 
 /**
- * GET /api/plans/:slug/quote?country=NG&staff=40&countries=4&cycle=monthly
+ * GET /api/plans/:slug/quote?country=NG&staff=40&countries=4&cycle=monthly&ai=ai-hiring-start
  * The price for one company, worked out the same way as the request itself
  */
 router.get('/:slug/quote', plansLimiter, async (req, res) => {
@@ -83,13 +85,27 @@ router.get('/:slug/quote', plansLimiter, async (req, res) => {
     if (!plan || !plan.isActive || !plan.isPublic) {
       return res.status(404).json({ error: 'Plan not found' })
     }
+    const quote = describeQuote(quotePlan(plan, {
+      countryCode: req.query.country,
+      employees: req.query.staff,
+      countries: req.query.countries,
+      billingCycle: req.query.cycle
+    }))
+    if (!req.query.ai) return res.json({ quote })
+
+    const hiring = await subscriptionService.getPlanBySlug(String(req.query.ai))
+    if (hiring?.product !== 'ai_hiring' || !hiring.isActive || !hiring.isPublic) {
+      return res.status(404).json({ error: 'Plan not found' })
+    }
+    const added = quotePlan(hiring, { currency: quote.currency, billingCycle: quote.billingCycle })
+    const amount = quote.amount + added.amount
     res.json({
-      quote: describeQuote(quotePlan(plan, {
-        countryCode: req.query.country,
-        employees: req.query.staff,
-        countries: req.query.countries,
-        billingCycle: req.query.cycle
-      }))
+      quote: {
+        ...quote,
+        amount,
+        formattedAmount: formatMoney(amount, quote.currency),
+        explanation: `${quote.explanation} Plus ${hiring.name}: ${formatMoney(added.amount, quote.currency)} a ${quote.period}.`.trim()
+      }
     })
   } catch (error) {
     if (error instanceof PlanPricingError) {
@@ -117,6 +133,8 @@ router.get('/:slug', plansLimiter, async (req, res) => {
         id: plan._id,
         name: plan.name,
         slug: plan.slug,
+        product: plan.product,
+        aiCredits: plan.aiCredits,
         description: plan.description,
         pricing: {
           monthly: plan.pricing.monthly,

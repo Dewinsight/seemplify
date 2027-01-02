@@ -108,8 +108,8 @@ import { billingCountryOf, subscriptionService } from './services/subscriptionSe
 import { listCountries } from './services/geographyService.js'
 import { ORGANIZATION_NAME_MAX_LENGTH, createSignupOrganization } from './services/organizationCreationService.js'
 import { planChoiceParams, readPlanChoice } from './utils/planChoice.js'
-import { exchangeRate, getExchangeRateTable, startPlanPriceUpdates } from './services/planExchangeRates.js'
-import { normalizeCountryCode, planPriceCard, readEmployeeCount, sellsExtraCountries } from './utils/planPricing.js'
+import { startPlanPriceUpdates } from './services/planExchangeRates.js'
+import { PlanPricingError, describeQuote, normalizeCountryCode, planPriceCard, quotePlan, readEmployeeCount, sellsExtraCountries } from './utils/planPricing.js'
 import cloudinary, { isCloudinaryConfigured } from './services/cloudinaryService.js'
 import { hydrateMediaConfigurationEnvironment, seedMediaConfigurationFromEnvironment } from './services/mediaPlatformConfigurationService.js'
 import {
@@ -3831,8 +3831,11 @@ app.get('/plans', publicPageLimiter, async (req, res) => {
   res.set('Cache-Control', 'private, no-store')
   try {
     const sessionAccount = await getSessionFromCookies(req)
-    const plans = await subscriptionService.getPublicPlans()
+    const onSale = await subscriptionService.getPublicPlans()
+    const plans = onSale.filter(plan => plan.product !== 'ai_hiring')
+    const hiringPlans = onSale.filter(plan => plan.product === 'ai_hiring')
     const planPageErrorMessages = {
+      plan_required: 'Choose a plan first. You can add AI hiring on the same form.',
       plan_not_found: 'The requested plan could not be found.',
       plan_not_requestable: 'That plan is admin-assigned only and cannot be requested or renewed from here.'
     }
@@ -3855,10 +3858,10 @@ app.get('/plans', publicPageLimiter, async (req, res) => {
 
     const country = req.query.country !== undefined
       ? normalizeCountryCode(req.query.country)
-      // Before a company tells us, its visitor's country decides the currency shown.
+      // Before a company tells us, its visitor's country decides the currency shown. Dollars when that is not known.
       : billingCountryOf(organization) || organization?.planChoice?.billingCountry || visitorCountry(req)
     const employees = readEmployeeCount(req.query.staff) || Math.max(organization?.planChoice?.employees || 0, staffCount || 0) || null
-    const priceCards = Object.fromEntries(plans.map(plan => [
+    const priceCards = Object.fromEntries(onSale.map(plan => [
       plan._id.toString(),
       planPriceCard(plan, { countryCode: country, employees })
     ]))
@@ -3866,10 +3869,8 @@ app.get('/plans', publicPageLimiter, async (req, res) => {
     res.render('plans', {
       user: sessionAccount,
       plans,
+      hiringPlans,
       priceCards,
-      dollarRate: plans.some(plan => plan.pricing.prices?.some(price => price.followsCurrency)) && country !== 'NG'
-        ? exchangeRate(await getExchangeRateTable(), 'USD', 'NGN')
-        : null,
       planFeatures: PLAN_FEATURES,
       countries: listCountries(),
       country,
@@ -4083,6 +4084,24 @@ app.get('/request-plan/:planId', publicPageLimiter, async (req, res) => {
       return res.redirect('/plans?error=plan_not_requestable')
     }
 
+    const currentSubscription = await subscriptionService.getSubscriptionForOrg(account.currentOrganization._id)
+    let addOnQuote = null
+    if (plan.product === 'ai_hiring') {
+      try {
+        subscriptionService.assertTakesAiHiring(currentSubscription)
+        addOnQuote = describeQuote(quotePlan(plan, { currency: currentSubscription.currency, billingCycle: currentSubscription.billingCycle }))
+      } catch (error) {
+        if (!(error instanceof PlanPricingError)) throw error
+        return res.redirect(`/plans?error=${error.code === 'PLAN_REQUIRED' ? 'plan_required' : 'plan_not_found'}`)
+      }
+    }
+    const hiringPlans = addOnQuote
+      ? []
+      : (await subscriptionService.getPublicPlans()).filter(item => item.product === 'ai_hiring' && item.isRequestable !== false)
+    const ownHiring = currentSubscription?.aiHiring?.plan
+    // One taken off sale can still be kept.
+    if (!addOnQuote && ownHiring && !hiringPlans.some(item => item._id.equals(ownHiring._id))) hiringPlans.push(ownHiring)
+
     // Check if there's already a pending request
     const SubscriptionRequest = (await import('./models/SubscriptionRequest.js')).default
     const pendingRequest = await SubscriptionRequest.findOne({
@@ -4093,6 +4112,11 @@ app.get('/request-plan/:planId', publicPageLimiter, async (req, res) => {
     res.render('request-plan', {
       user: sessionAccount,
       plan,
+      addOnQuote,
+      addOnTo: addOnQuote ? currentSubscription.plan.name : null,
+      addOnReplaces: addOnQuote ? currentSubscription.aiHiring?.plan?.name || null : null,
+      hiringPlans,
+      ownHiringId: ownHiring?._id?.toString() || '',
       perEmployee: plan.pricing.model === 'per_employee',
       sellsCountries: sellsExtraCountries(plan),
       planFeatures: PLAN_FEATURES,

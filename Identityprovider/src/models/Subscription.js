@@ -29,6 +29,12 @@ const SubscriptionSchema = new mongoose.Schema({
     default: 'NGN',
     uppercase: true
   },
+  // AI hiring added to the plan. It ends with the plan, and its price is part of priceAtPurchase.
+  aiHiring: {
+    plan: { type: mongoose.Schema.Types.ObjectId, ref: 'AiinPlan' },
+    price: { type: Number },
+    startedAt: { type: Date }
+  },
   // What a per-employee price was worked out from
   employees: {
     type: Number,
@@ -233,9 +239,26 @@ SubscriptionSchema.methods.getEffectiveFeatures = async function() {
   return Object.keys(planFeatures).reduce((acc, key) => {
     acc[key] = customFeatures[key] !== undefined && customFeatures[key] !== null
       ? customFeatures[key]
-      : planFeatures[key]
+      // AI hiring works inside Recruiter, so it opens Recruiter on a plan without it.
+      : planFeatures[key] || (key === 'recruiter' && Boolean(this.aiHiring?.plan))
     return acc
   }, {})
+}
+
+/**
+ * The AI credits Recruiter gives each month, counted from startedAt. Null when
+ * neither plan says, which is every plan from before AI hiring was sold.
+ */
+SubscriptionSchema.methods.getAiHiring = async function() {
+  await this.populate(['plan', 'aiHiring.plan'])
+  const plan = this.aiHiring?.plan || this.plan
+  if (!plan || plan.aiCredits === null || plan.aiCredits === undefined) return null
+  return {
+    plan: plan.product === 'ai_hiring' ? plan.slug : null,
+    planName: plan.product === 'ai_hiring' ? plan.name : null,
+    monthlyCredits: plan.aiCredits,
+    startedAt: (this.aiHiring?.plan && this.aiHiring.startedAt) || this.startDate
+  }
 }
 
 // Method: Get effective limits
@@ -368,7 +391,7 @@ SubscriptionSchema.statics.findActiveForOrg = function(organizationId) {
       { endDate: { $gte: new Date() } },
       { gracePeriodEnd: { $gte: new Date() } }
     ]
-  }).populate('plan')
+  }).populate(['plan', 'aiHiring.plan'])
 }
 
 // Static: Find all subscriptions for organization

@@ -158,7 +158,8 @@ router.post('/', auditLog('create_subscription_direct'), async (req, res) => {
       notes,
       employees,
       countries,
-      billingCountry
+      billingCountry,
+      aiHiringPlanId
     } = req.body
 
     // Validate required fields
@@ -187,7 +188,8 @@ router.post('/', auditLog('create_subscription_direct'), async (req, res) => {
         notes,
         employees,
         countries,
-        billingCountry
+        billingCountry,
+        aiHiringPlanId
       },
       req.user._id
     )

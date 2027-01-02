@@ -401,6 +401,12 @@
                 <span class="detail-label">Price</span>
                 <span class="detail-value"><%= subscription.formattedPrice %></span>
               </div>
+              <% if (subscription.aiHiring?.plan) { %>
+                <div class="detail-row">
+                  <span class="detail-label">AI hiring</span>
+                  <span class="detail-value"><%= subscription.aiHiring.plan.name %>, <%= (subscription.aiHiring.plan.aiCredits || 0).toLocaleString('en-NG') %> AI credits a month</span>
+                </div>
+              <% } %>
               <% if (subscription.employees) { %>
                 <div class="detail-row">
                   <span class="detail-label">Priced for</span>

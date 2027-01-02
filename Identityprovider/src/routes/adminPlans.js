@@ -10,6 +10,14 @@ const router = express.Router()
 
 const readPricing = (pricing) => readPlanPricing(pricing, { countries: listCountries().map(country => country.code) })
 
+const readProduct = (product) => (product === 'ai_hiring' ? 'ai_hiring' : 'apps')
+const readAiCredits = (value) => {
+  if (value === undefined || value === null || value === '') return null
+  const credits = Number(value)
+  if (!Number.isSafeInteger(credits) || credits < 0) throw new PlanPricingError('AI credits must be a whole number, 0 or more.')
+  return credits
+}
+
 const sanitizeFeatures = (featuresInput = {}) => {
   if (!featuresInput || typeof featuresInput !== 'object') return {}
 
@@ -74,6 +82,8 @@ router.post('/', auditLog('create_plan'), async (req, res) => {
       pricing,
       limits,
       bankFiles,
+      product,
+      aiCredits,
       support,
       features,
       hideHubCards,
@@ -110,6 +120,8 @@ router.post('/', auditLog('create_plan'), async (req, res) => {
       pricing: readPricing(pricing || {}),
       limits: sanitizedLimits,
       bankFiles: bankFiles === 'preview' ? 'preview' : 'full',
+      product: readProduct(product),
+      aiCredits: readAiCredits(aiCredits),
       support: String(support || ''),
       features: sanitizedFeatures,
       hideHubCards: Array.isArray(hideHubCards) ? hideHubCards : [],
@@ -156,6 +168,8 @@ router.put('/:planId', auditLog('update_plan'), async (req, res) => {
       pricing,
       limits,
       bankFiles,
+      product,
+      aiCredits,
       support,
       features,
       hideHubCards,
@@ -186,6 +200,8 @@ router.put('/:planId', auditLog('update_plan'), async (req, res) => {
     if (limits !== undefined) planData.limits = readPlanLimits(limits)
     if (support !== undefined) planData.support = String(support || '')
     if (bankFiles !== undefined) planData.bankFiles = bankFiles === 'preview' ? 'preview' : 'full'
+    if (product !== undefined) planData.product = readProduct(product)
+    if (aiCredits !== undefined) planData.aiCredits = readAiCredits(aiCredits)
     if (features !== undefined) planData.features = sanitizeFeatures(features)
     if (hideHubCards !== undefined) planData.hideHubCards = Array.isArray(hideHubCards) ? hideHubCards : []
     if (showComingSoonCards !== undefined) planData.showComingSoonCards = Array.isArray(showComingSoonCards) ? showComingSoonCards : []

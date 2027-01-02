@@ -23,7 +23,7 @@ export function buildDefaultTrialPlanData() {
   return {
     name: `${DEFAULT_TRIAL_PLAN_NAME} (7 days)`,
     slug: DEFAULT_TRIAL_PLAN_SLUG,
-    description: '7 days free with every Seemplify app, for up to 25 staff, 2 companies and 2 countries.',
+    description: '7 days free with every Seemplify app, for up to 25 staff, 2 companies and 2 countries. AI hiring is not included.',
     pricing: {
       monthly: 0,
       yearly: 0,
@@ -39,6 +39,7 @@ export function buildDefaultTrialPlanData() {
       maxCountries: 2
     },
     bankFiles: 'preview',
+    aiCredits: 0,
     support: 'Email',
     hideHubCards: [],
     showComingSoonCards: [],

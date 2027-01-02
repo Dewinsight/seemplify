@@ -139,9 +139,10 @@
             <select id="planId" class="admin-form-select" required>
               <option value="">Select plan...</option>
               <% plans.forEach(plan => { %>
-                <option value="<%= plan._id %>"><%= plan.name %> - <%= plan.formattedMonthlyPrice %><%= plan.pricing?.model === 'per_employee' ? ' a month' : '/mo' %></option>
+                <option value="<%= plan._id %>"><%= plan.name %> - <%= plan.formattedMonthlyPrice %> a month</option>
               <% }) %>
             </select>
+            <small style="color: var(--muted);">An AI Hiring plan is added to the plan the organization has now.</small>
           </div>
 
           <div class="admin-form-group">

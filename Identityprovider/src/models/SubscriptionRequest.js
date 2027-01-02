@@ -28,7 +28,7 @@ const SubscriptionRequestSchema = new mongoose.Schema({
   // Request Type
   requestType: {
     type: String,
-    enum: ['new', 'upgrade', 'downgrade', 'renewal'],
+    enum: ['new', 'upgrade', 'downgrade', 'renewal', 'add_on'],
     default: 'new'
   },
 
@@ -108,6 +108,11 @@ const SubscriptionRequestSchema = new mongoose.Schema({
     type: String,
     default: 'NGN',
     uppercase: true
+  },
+  // AI hiring asked for with the plan. Its price is part of priceAtRequest.
+  aiHiring: {
+    plan: { type: mongoose.Schema.Types.ObjectId, ref: 'AiinPlan' },
+    price: { type: Number }
   },
   // What a per-employee price was worked out from
   employees: {
@@ -199,7 +204,8 @@ SubscriptionRequestSchema.virtual('requestTypeDisplay').get(function() {
     new: 'New Subscription',
     upgrade: 'Plan Upgrade',
     downgrade: 'Plan Downgrade',
-    renewal: 'Subscription Renewal'
+    renewal: 'Subscription Renewal',
+    add_on: 'AI hiring added to the plan'
   }
   return types[this.requestType] || this.requestType
 })
@@ -302,7 +308,7 @@ SubscriptionRequestSchema.statics.findPendingForOrg = function(organizationId) {
 SubscriptionRequestSchema.statics.findAllForOrg = function(organizationId) {
   return this.find({ organization: organizationId })
     .sort({ createdAt: -1 })
-    .populate(['plan', 'processedBy', 'createdSubscription'])
+    .populate(['plan', 'aiHiring.plan', 'processedBy', 'createdSubscription'])
 }
 
 // Static: Find expired pending requests

@@ -326,7 +326,7 @@
 
     <div class="request-header">
       <h1>Request Subscription</h1>
-      <p>Complete the form below to request the <%= plan.name %> plan for your organization.</p>
+      <p><%= addOnQuote ? `Ask us to add ${plan.name} to your ${addOnTo} plan.` : `Complete the form below to request the ${plan.name} plan for your organization.` %></p>
     </div>
 
     <% if (typeof error !== 'undefined' && error) { %>
@@ -346,6 +346,9 @@
     <div class="request-layout">
       <div class="request-form-card">
         <form id="requestForm" method="POST" action="/request-plan/<%= plan._id %>">
+          <% if (addOnQuote) { %>
+            <input type="hidden" id="billingCycle" value="<%= addOnQuote.billingCycle %>">
+          <% } else { %>
           <div class="form-section">
             <h3 class="form-section-title">Billing Cycle</h3>
             <div class="billing-toggle">
@@ -360,6 +363,7 @@
             </div>
             <input type="hidden" name="billingCycle" id="billingCycle" value="monthly">
           </div>
+          <% } %>
 
           <% if (perEmployee) { %>
           <div class="form-section">
@@ -384,6 +388,18 @@
               <label for="countries">Countries you pay staff in <span class="required">*</span></label>
               <input type="number" id="countries" name="countries" required step="1" min="1" max="249" value="<%= countryCount %>" oninput="updateQuote()" aria-describedby="countriesHelp">
               <p class="form-hint" id="countriesHelp"><%= plan.limits.maxCountries %> are included. Each extra country is charged every month.</p>
+            </div>
+            <% } %>
+            <% if (hiringPlans.length) { %>
+            <div class="form-group">
+              <label for="aiHiring">AI hiring</label>
+              <select id="aiHiring" onchange="updateQuote()" aria-describedby="aiHiringHelp">
+                <option value="">None</option>
+                <% hiringPlans.forEach(item => { %>
+                  <option value="<%= item._id %>" data-slug="<%= item.slug %>" <%= item._id.toString() === ownHiringId ? 'selected' : '' %>><%= item.name %>: <%= (item.aiCredits || 0).toLocaleString('en-NG') %> AI credits a month</option>
+                <% }) %>
+              </select>
+              <p class="form-hint" id="aiHiringHelp">Recruiter is in your plan. AI credits let it read CVs, write questions and interview candidates.</p>
             </div>
             <% } %>
           </div>
@@ -434,10 +450,13 @@
         </div>
 
         <div class="plan-summary-price">
-          <div class="plan-summary-price-amount" id="displayPrice"<% if (perEmployee) { %> aria-live="polite"<% } %>><%= perEmployee ? '' : plan.formattedMonthlyPrice %></div>
-          <div class="plan-summary-price-period" id="displayPeriod"><%= perEmployee ? '' : '/month' %></div>
+          <div class="plan-summary-price-amount" id="displayPrice"<% if (perEmployee) { %> aria-live="polite"<% } %>><%= addOnQuote ? addOnQuote.formattedAmount : perEmployee ? '' : plan.formattedMonthlyPrice %></div>
+          <div class="plan-summary-price-period" id="displayPeriod"><%= addOnQuote ? `a ${addOnQuote.period}, billed with your ${addOnTo} plan` : perEmployee ? '' : '/month' %></div>
         </div>
 
+        <% if (addOnQuote) { %>
+          <p class="plan-summary-org"><%= (plan.aiCredits || 0).toLocaleString('en-NG') %> AI credits a month.<% if (addOnReplaces) { %> This replaces <%= addOnReplaces %>.<% } %> Your plan and its end date stay the same.</p>
+        <% } else { %>
         <ul class="plan-summary-features">
           <% planFeatures.filter(feature => plan.features[feature.key]).forEach(feature => { %>
             <li>
@@ -475,6 +494,7 @@
                 </div>
               <% } %>
         </div>
+        <% } %>
       </div>
     </div>
   </div>
@@ -500,6 +520,8 @@
       const query = new URLSearchParams({ country, staff: employees, cycle: document.getElementById('billingCycle').value })
       const countries = document.getElementById('countries')
       if (countries) query.set('countries', countries.value)
+      const hiring = document.getElementById('aiHiring')?.selectedOptions[0]?.dataset.slug
+      if (hiring) query.set('ai', hiring)
       try {
         const response = await fetch('/api/plans/<%= encodeURIComponent(plan.slug) %>/quote?' + query)
         const result = await response.json()
@@ -562,6 +584,8 @@
         formData.employees = Number(document.getElementById('employees').value)
         const countries = document.getElementById('countries')
         if (countries) formData.countries = Number(countries.value)
+        const hiring = document.getElementById('aiHiring')
+        if (hiring) formData.aiHiringPlanId = hiring.value
       }
 
       try {

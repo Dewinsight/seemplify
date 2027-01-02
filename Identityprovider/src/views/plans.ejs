@@ -173,17 +173,10 @@
       padding: 4px 0;
     }
 
-    .price-rate {
-      margin: 0 0 24px;
-      color: var(--muted);
-      font-size: 13px;
-      text-align: center;
-    }
-
-    .price-rate a {
-      color: inherit;
-      text-decoration: underline;
-    }
+    .hiring { margin-top: 64px; }
+    .hiring .plans-header { margin-bottom: 32px; }
+    .hiring .plans-header h2 { margin: 0 0 12px; color: var(--text); font-size: 24px; font-weight: 700; }
+    .hiring .plans-header p { font-size: 16px; }
 
     .plan-limit span:last-child {
       font-weight: 600;
@@ -397,10 +390,6 @@
       </form>
     <% } %>
 
-    <% if (dollarRate) { %>
-      <p class="price-rate">Dollar prices follow the naira price each day. Today $1 is ₦<%= dollarRate.toLocaleString('en-NG', { maximumFractionDigits: 2 }) %>. <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer">Rates by Exchange Rate API</a></p>
-    <% } %>
-
     <div class="plans-grid">
       <% if (plans && plans.length > 0) { %>
         <% plans.forEach(plan => { %>
@@ -428,9 +417,9 @@
               <% } else if (priceCard.unavailable) { %>
                 <div class="plan-price-line"><%= priceCard.unavailable %></div>
               <% } else { %>
-                <span class="plan-price-amount"><%= priceCard.perEmployee %></span>
-                <span class="plan-price-period">per employee a month</span>
-                <% if (priceCard.minimum) { %><div class="plan-price-line">Plan price from <%= priceCard.minimum %> a month</div><% } %>
+                <span class="plan-price-amount"><%= priceCard.base %></span>
+                <span class="plan-price-period">a month</span>
+                <% if (priceCard.perEmployee) { %><div class="plan-price-line">Plus <strong><%= priceCard.perEmployee %></strong> for each employee a month</div><% } %>
                 <% if (priceCard.yearlyDiscount) { %><div class="plan-price-line">Save <%= priceCard.yearlyDiscount %>% when you pay yearly</div><% } %>
                 <% if (priceCard.notice) { %>
                   <div class="plan-price-line"><%= priceCard.notice %></div>
@@ -516,6 +505,38 @@
         </div>
       <% } %>
     </div>
+
+    <% if (hiringPlans.length) { const ownHiring = currentSubscription?.aiHiring?.plan?._id?.toString(); const canAdd = currentSubscription?.status === 'active' && !currentSubscription.plan.isTrial; %>
+      <section class="hiring" aria-labelledby="hiring-heading">
+        <div class="plans-header">
+          <h2 id="hiring-heading">Add AI hiring</h2>
+          <p>Recruiter is in every plan. Add AI hiring to have AI read CVs, write questions and interview candidates.</p>
+        </div>
+        <div class="plans-grid">
+          <% hiringPlans.forEach(plan => { const priceCard = priceCards[plan._id.toString()]; const isOwn = ownHiring === plan._id.toString(); %>
+            <div class="plan-card">
+              <h3 class="plan-name"><%= plan.name %></h3>
+              <div class="plan-price">
+                <% if (priceCard?.unavailable) { %>
+                  <div class="plan-price-line"><%= priceCard.unavailable %></div>
+                <% } else { %>
+                  <span class="plan-price-amount"><%= priceCard ? priceCard.base : plan.formattedMonthlyPrice %></span>
+                  <span class="plan-price-period">a month</span>
+                  <div class="plan-price-line"><strong><%= (plan.aiCredits || 0).toLocaleString('en-NG') %></strong> AI credits a month</div>
+                <% } %>
+              </div>
+              <% if (isOwn) { %>
+                <button class="plan-cta plan-cta-secondary" disabled>You have this</button>
+              <% } else if (canAdd && plan.isRequestable !== false) { %>
+                <a href="/request-plan/<%= plan._id %>" class="plan-cta plan-cta-primary">Add to <%= currentSubscription.plan.name %></a>
+              <% } else { %>
+                <div class="plan-cta-note">Choose a plan above and add this on the same form.</div>
+              <% } %>
+            </div>
+          <% }) %>
+        </div>
+      </section>
+    <% } %>
   </div>
 </body>
 

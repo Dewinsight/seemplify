@@ -23,21 +23,28 @@ const PlanSchema = new mongoose.Schema({
     trim: true
   },
 
+  // 'apps' gives a company its apps. 'ai_hiring' is added to one of those.
+  product: { type: String, enum: ['apps', 'ai_hiring'], default: 'apps' },
+
+  // AI credits a month in Recruiter. null = this plan does not say, so Recruiter
+  // keeps what the company had before AI hiring was sold on its own.
+  aiCredits: { type: Number, default: null, min: 0 },
+
   // Pricing (in smallest currency unit - kobo for NGN, cents for USD)
   pricing: {
     monthly: { type: Number, default: 0 },
     yearly: { type: Number, default: 0 },
     yearlyDiscount: { type: Number, default: 0 }, // Percentage discount for yearly
     currency: { type: String, default: 'NGN', uppercase: true },
-    // 'flat' uses monthly/yearly above. 'per_employee' uses prices below.
-    model: { type: String, enum: ['flat', 'per_employee'], default: 'flat' },
+    // 'flat' uses monthly/yearly above. The others use prices below.
+    model: { type: String, enum: ['flat', 'fixed', 'per_employee'], default: 'flat' },
     // One row per currency; see utils/planPricing.js.
     prices: {
       type: [{
         _id: false,
         currency: { type: String, required: true, uppercase: true, trim: true },
-        perEmployee: { type: Number, required: true, min: 0 }, // a month
-        minimum: { type: Number, default: 0, min: 0 }, // a month
+        base: { type: Number, required: true, min: 0 }, // the plan price, a month
+        perEmployee: { type: Number, default: 0, min: 0 }, // added for each employee, a month
         extraCountry: { type: Number, default: null, min: 0 }, // a month, each country above limits.maxCountries; null = not sold
         // Set: the amounts are worked out from this currency's row (services/planExchangeRates.js)
         followsCurrency: { type: String, default: null, uppercase: true, trim: true },

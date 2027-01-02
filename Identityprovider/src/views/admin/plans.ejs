@@ -175,10 +175,26 @@
 
           <div class="admin-form-row">
             <div class="admin-form-group">
+              <label class="admin-form-label" for="planProduct">What this plan is</label>
+              <select id="planProduct" class="admin-form-select">
+                <option value="apps">A plan with apps</option>
+                <option value="ai_hiring">AI hiring, added to a plan</option>
+              </select>
+            </div>
+            <div class="admin-form-group">
+              <label class="admin-form-label" for="aiCredits">AI credits a month in Recruiter</label>
+              <input type="number" id="aiCredits" class="admin-form-input" min="0" step="1">
+              <small style="color: var(--muted);">0 means no AI. Leave empty to keep what Recruiter gives today.</small>
+            </div>
+          </div>
+
+          <div class="admin-form-row">
+            <div class="admin-form-group">
               <label class="admin-form-label" for="pricingModel">How this plan is priced</label>
               <select id="pricingModel" class="admin-form-select" onchange="showPricingModel()">
                 <option value="flat">One price for the company</option>
-                <option value="per_employee">A price per employee</option>
+                <option value="fixed">One price, in several currencies</option>
+                <option value="per_employee">A plan price plus a price per employee</option>
               </select>
             </div>
             <div class="admin-form-group">
@@ -347,13 +363,14 @@
     let priceRowNumber = 0;
 
     function showPricingModel() {
-      const perEmployee = document.getElementById('pricingModel').value === 'per_employee';
-      document.getElementById('flatPricing').hidden = perEmployee;
-      document.getElementById('flatPricing').style.display = perEmployee ? 'none' : '';
-      document.getElementById('pricingMonthly').required = !perEmployee;
-      document.getElementById('pricingYearly').required = !perEmployee;
-      document.getElementById('employeePricing').hidden = !perEmployee;
-      if (perEmployee && !document.querySelector('.price-row')) addPriceRow();
+      const hasRows = document.getElementById('pricingModel').value !== 'flat';
+      document.getElementById('flatPricing').hidden = hasRows;
+      document.getElementById('flatPricing').style.display = hasRows ? 'none' : '';
+      document.getElementById('pricingMonthly').required = !hasRows;
+      document.getElementById('pricingYearly').required = !hasRows;
+      document.getElementById('employeePricing').hidden = !hasRows;
+      if (hasRows && !document.querySelector('.price-row')) addPriceRow();
+      showFollowing();
     }
 
     function addPriceRow(price = {}) {
@@ -371,14 +388,14 @@
             </select>
           </div>
           <div class="admin-form-group">
-            <label class="admin-form-label" for="${id}each">Each employee, a month</label>
+            <label class="admin-form-label" for="${id}base">Plan price, a month</label>
+            <input type="number" id="${id}base" class="admin-form-input" data-price="base" min="0" step="0.01" required>
+          </div>
+          <div class="admin-form-group" data-per-employee>
+            <label class="admin-form-label" for="${id}each">Plus each employee, a month</label>
             <input type="number" id="${id}each" class="admin-form-input" data-price="perEmployee" min="0" step="0.01" required>
           </div>
-          <div class="admin-form-group">
-            <label class="admin-form-label" for="${id}minimum">Plan price: the least a company pays, a month</label>
-            <input type="number" id="${id}minimum" class="admin-form-input" data-price="minimum" min="0" step="0.01" required>
-          </div>
-          <div class="admin-form-group">
+          <div class="admin-form-group" data-per-employee>
             <label class="admin-form-label" for="${id}extra">Each extra country, a month</label>
             <input type="number" id="${id}extra" class="admin-form-input" data-price="extraCountry" min="0" step="0.01" placeholder="Leave empty if not sold">
           </div>
@@ -401,7 +418,7 @@
       });
       row.querySelector('[data-price="currency"]').value = price.currency || '';
       row.querySelector('[data-price="perEmployee"]').value = price.perEmployee === undefined ? '' : price.perEmployee / 100;
-      row.querySelector('[data-price="minimum"]').value = price.minimum === undefined ? '' : price.minimum / 100;
+      row.querySelector('[data-price="base"]').value = price.base === undefined ? '' : price.base / 100;
       row.querySelector('[data-price="extraCountry"]').value = price.extraCountry == null ? '' : price.extraCountry / 100;
       row.querySelector('button').addEventListener('click', () => { row.remove(); showFollowing(); });
       row.querySelector('[data-follow] input').checked = Boolean(price.followsCurrency);
@@ -412,13 +429,16 @@
 
     // The first price has its own amounts. The others can follow it; the server fills those in.
     function showFollowing() {
+      const perEmployee = document.getElementById('pricingModel').value === 'per_employee';
       document.querySelectorAll('.price-row').forEach((row, index) => {
+        row.querySelectorAll('[data-per-employee]').forEach(field => { field.style.display = perEmployee ? '' : 'none'; });
         const follow = row.querySelector('[data-follow]');
         follow.hidden = index === 0;
         follow.style.display = index === 0 ? 'none' : '';
         if (index === 0) follow.querySelector('input').checked = false;
-        ['perEmployee', 'minimum', 'extraCountry'].forEach(key => {
-          row.querySelector(`[data-price="${key}"]`).disabled = follow.querySelector('input').checked;
+        ['base', 'perEmployee', 'extraCountry'].forEach(key => {
+          // A hidden field that is required would stop the form without saying why.
+          row.querySelector(`[data-price="${key}"]`).disabled = follow.querySelector('input').checked || (!perEmployee && key !== 'base');
         });
       });
     }
@@ -428,9 +448,9 @@
       return Array.from(document.querySelectorAll('.price-row')).map(row => ({
         currency: row.querySelector('[data-price="currency"]').value,
         followsCurrency: row.querySelector('[data-follow] input').checked ? document.querySelector('.price-row [data-price="currency"]').value : null,
-        perEmployee: Math.round(Number(row.querySelector('[data-price="perEmployee"]').value) * 100),
-        minimum: Math.round(Number(row.querySelector('[data-price="minimum"]').value) * 100),
-        extraCountry: row.querySelector('[data-price="extraCountry"]').value === '' ? null : Math.round(Number(row.querySelector('[data-price="extraCountry"]').value) * 100),
+        base: Math.round(Number(row.querySelector('[data-price="base"]').value) * 100),
+        perEmployee: document.getElementById('pricingModel').value !== 'per_employee' ? 0 : Math.round(Number(row.querySelector('[data-price="perEmployee"]').value) * 100),
+        extraCountry: document.getElementById('pricingModel').value !== 'per_employee' || row.querySelector('[data-price="extraCountry"]').value === '' ? null : Math.round(Number(row.querySelector('[data-price="extraCountry"]').value) * 100),
         countries: Array.from(row.querySelector('[data-price="countries"]').selectedOptions).map(option => option.value)
       }));
     }
@@ -505,7 +525,9 @@
           document.getElementById('pricingYearly').value = plan.pricing?.yearly || 0;
           document.getElementById('pricingModel').value = plan.pricing?.model || 'flat';
           document.getElementById('yearlyDiscount').value = plan.pricing?.yearlyDiscount || 0;
-          (plan.pricing?.prices || []).forEach(addPriceRow);
+          document.getElementById('planProduct').value = plan.product || 'apps';
+          document.getElementById('aiCredits').value = plan.aiCredits ?? '';
+          (plan.pricing?.prices || []).forEach(price => addPriceRow(price));
           document.getElementById('bankFilesPreview').checked = plan.bankFiles === 'preview';
           document.getElementById('planSupport').value = plan.support || '';
           document.getElementById('maxCompanies').value = plan.limits?.maxCompanies ?? '';
@@ -574,8 +596,10 @@
           yearly: parseInt(document.getElementById('pricingYearly').value) || 0,
           yearlyDiscount: Number(document.getElementById('yearlyDiscount').value) || 0,
           model: document.getElementById('pricingModel').value,
-          prices: document.getElementById('pricingModel').value === 'per_employee' ? readPriceRows() : []
+          prices: document.getElementById('pricingModel').value !== 'flat' ? readPriceRows() : []
         },
+        product: document.getElementById('planProduct').value,
+        aiCredits: optionalNumber('aiCredits'),
         bankFiles: document.getElementById('bankFilesPreview').checked ? 'preview' : 'full',
         support: document.getElementById('planSupport').value,
         limits: {

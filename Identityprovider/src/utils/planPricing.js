@@ -1,9 +1,12 @@
 /**
  * What a plan costs.
  *
- * Amounts are stored in hundredths of the currency (kobo, cents). A plan is
- * either one flat price, or a price per employee with a monthly minimum. A
- * per-employee plan has one price row per currency: a row lists the billing
+ * Amounts are stored in hundredths of the currency (kobo, cents). A plan has
+ * one of three models:
+ *   flat          one price in one currency
+ *   fixed         a plan price, in several currencies
+ *   per_employee  a plan price plus a price for each employee, in several currencies
+ * The last two have one price row per currency: a row lists the billing
  * countries it is for, and the row without countries is for everywhere else.
  * A row with an extraCountry price sells more Payroll countries than the plan
  * includes (limits.maxCountries), each for that amount a month.
@@ -20,6 +23,8 @@ export class PlanPricingError extends Error {
 }
 
 const isPerEmployee = plan => plan?.pricing?.model === 'per_employee'
+/** True when the plan has price rows, so the billing country decides the currency. */
+export const hasPriceRows = plan => ['fixed', 'per_employee'].includes(plan?.pricing?.model)
 const isSet = value => value !== null && value !== undefined
 
 /** True when a company can pay for more countries than the plan includes. */
@@ -75,11 +80,12 @@ const yearOf = (monthly, discount) => Math.round(monthly * 12 * (100 - (Number(d
 
 /**
  * The price an organization pays for one billing cycle. Flat plans ignore the
- * country and the number of employees.
+ * country and the number of employees. An add-on is priced in the currency of
+ * the plan it is added to, so `currency` comes before the country.
  */
-export function quotePlan(plan, { countryCode, employees, countries, billingCycle = 'monthly' } = {}) {
+export function quotePlan(plan, { countryCode, currency, employees, countries, billingCycle = 'monthly' } = {}) {
   const yearly = billingCycle === 'yearly'
-  if (!isPerEmployee(plan)) {
+  if (!hasPriceRows(plan)) {
     return {
       model: 'flat',
       billingCycle: yearly ? 'yearly' : 'monthly',
@@ -87,8 +93,27 @@ export function quotePlan(plan, { countryCode, employees, countries, billingCycl
       amount: yearly ? plan.pricing.yearly : plan.pricing.monthly,
       employees: null,
       perEmployee: null,
-      minimum: null,
-      minimumApplies: false,
+      base: null,
+      countries: null,
+      extraCountries: 0
+    }
+  }
+
+  const price = currency
+    ? plan.pricing.prices.find(item => item.currency === currency)
+    : priceForCountry(plan, countryCode)
+  if (!price) throw new PlanPricingError('This plan has no price for that country yet. Contact us for one.', 'NO_PRICE')
+  const yearlyDiscount = yearly ? plan.pricing.yearlyDiscount || 0 : 0
+  if (!isPerEmployee(plan)) {
+    return {
+      model: 'fixed',
+      billingCycle: yearly ? 'yearly' : 'monthly',
+      currency: price.currency,
+      amount: yearly ? yearOf(price.base, yearlyDiscount) : price.base,
+      employees: null,
+      perEmployee: null,
+      base: price.base,
+      yearlyDiscount,
       countries: null,
       extraCountries: 0
     }
@@ -100,22 +125,19 @@ export function quotePlan(plan, { countryCode, employees, countries, billingCycl
   if (maxMembers !== null && maxMembers !== undefined && count > maxMembers) {
     throw new PlanPricingError(`${plan.name} covers up to ${maxMembers} employees. Choose a larger plan.`, 'TOO_MANY_EMPLOYEES')
   }
-  const price = priceForCountry(plan, countryCode)
-  if (!price) throw new PlanPricingError('This plan has no price for that country yet. Contact us for one.', 'NO_PRICE')
 
   const countryCount = readCountryCount(plan, price, countries)
   const extraCountries = countryCount ? countryCount - plan.limits.maxCountries : 0
-  const monthly = Math.max(price.perEmployee * count, price.minimum) + extraCountries * (price.extraCountry || 0)
+  const monthly = price.base + price.perEmployee * count + extraCountries * (price.extraCountry || 0)
   return {
     model: 'per_employee',
     billingCycle: yearly ? 'yearly' : 'monthly',
     currency: price.currency,
-    amount: yearly ? yearOf(monthly, plan.pricing.yearlyDiscount) : monthly,
+    amount: yearly ? yearOf(monthly, yearlyDiscount) : monthly,
     employees: count,
     perEmployee: price.perEmployee,
-    minimum: price.minimum,
-    yearlyDiscount: yearly ? plan.pricing.yearlyDiscount || 0 : 0,
-    minimumApplies: price.perEmployee * count < price.minimum,
+    base: price.base,
+    yearlyDiscount,
     countries: countryCount,
     extraCountries,
     extraCountry: price.extraCountry ?? null
@@ -150,12 +172,12 @@ export function readPlanPricing(input, { countries }) {
     pricing.yearlyDiscount = discount
   }
   if (input.model !== undefined) {
-    if (!['flat', 'per_employee'].includes(input.model)) throw new PlanPricingError('Choose one price or a price per employee.')
+    if (!['flat', 'fixed', 'per_employee'].includes(input.model)) throw new PlanPricingError('Choose how this plan is priced.')
     pricing.model = input.model
   }
   if (input.prices !== undefined) pricing.prices = readPrices(input.prices, new Set(countries))
-  if (pricing.model === 'per_employee' && !pricing.prices?.length) {
-    throw new PlanPricingError('Add at least one price per employee.')
+  if (hasPriceRows({ pricing }) && !pricing.prices?.length) {
+    throw new PlanPricingError('Add at least one price.')
   }
   return pricing
 }
@@ -175,8 +197,8 @@ function readPrices(input, knownCountries) {
       currency: currencyCode(row?.currency),
       followsCurrency,
       // A row that follows another is filled in when the plan is saved.
+      base: wholeAmount(row?.base, 'The plan price'),
       perEmployee: wholeAmount(row?.perEmployee, 'The price per employee'),
-      minimum: wholeAmount(row?.minimum, 'The monthly minimum'),
       extraCountry: isSet(row?.extraCountry) && row.extraCountry !== '' ? wholeAmount(row.extraCountry, 'The price for an extra country') : null,
       countries
     }
@@ -193,17 +215,18 @@ function readPrices(input, knownCountries) {
   return prices
 }
 
-/** "₦2,500 per employee": for lists, where no country or head count is known. */
+/** "₦30,000 + ₦1,500 per employee": for lists, where no country or head count is known. */
 export function describePrice(plan, billingCycle = 'monthly') {
-  if (isPerEmployee(plan)) {
+  const yearly = billingCycle === 'yearly'
+  if (hasPriceRows(plan)) {
     const rows = plan.pricing.prices || []
     if (!rows.length) return 'No price yet'
-    return rows.map(row => formatMoney(
-      billingCycle === 'yearly' ? yearOf(row.perEmployee, plan.pricing.yearlyDiscount) : row.perEmployee,
-      row.currency
-    )).join(' or ') + ' per employee'
+    return rows.map(row => {
+      const money = amount => formatMoney(yearly ? yearOf(amount, plan.pricing.yearlyDiscount) : amount, row.currency)
+      return isPerEmployee(plan) ? `${money(row.base)} + ${money(row.perEmployee)} per employee` : money(row.base)
+    }).join(' or ')
   }
-  const amount = billingCycle === 'yearly' ? plan.pricing.yearly : plan.pricing.monthly
+  const amount = yearly ? plan.pricing.yearly : plan.pricing.monthly
   return amount === 0 ? 'Free' : formatMoney(amount, plan.pricing.currency)
 }
 
@@ -212,7 +235,7 @@ export function describeQuote(quote) {
   const period = quote.billingCycle === 'yearly' ? 'year' : 'month'
   const extra = !quote.extraCountries
     ? ''
-    : ` Plus ${quote.extraCountries} extra ${quote.extraCountries === 1 ? 'country' : 'countries'} at ${formatMoney(quote.extraCountry, quote.currency)} each a month.`
+    : ` Plus ${quote.extraCountries} extra ${quote.extraCountries === 1 ? 'country' : 'countries'} at ${formatMoney(quote.extraCountry, quote.currency)} each.`
   const discount = quote.yearlyDiscount ? ` Less ${quote.yearlyDiscount}% for paying yearly.` : ''
   return {
     ...quote,
@@ -220,27 +243,25 @@ export function describeQuote(quote) {
     formattedAmount: quote.amount === 0 ? 'Free' : formatMoney(quote.amount, quote.currency),
     explanation: quote.model !== 'per_employee'
       ? ''
-      : quote.minimumApplies
-        ? `The plan price of ${formatMoney(quote.minimum, quote.currency)} covers ${quote.employees} ${quote.employees === 1 ? 'employee' : 'employees'}.${extra}${discount}`
-        : `${quote.employees} ${quote.employees === 1 ? 'employee' : 'employees'} at ${formatMoney(quote.perEmployee, quote.currency)} each a month.${extra}${discount}`
+      : `${formatMoney(quote.base, quote.currency)} plan price, plus ${quote.employees} ${quote.employees === 1 ? 'employee' : 'employees'} at ${formatMoney(quote.perEmployee, quote.currency)} each, a month.${extra}${discount}`
   }
 }
 
 /**
  * A plan card for one visitor. `total` needs a number of employees; without one
- * the card shows the price per employee and the minimum.
+ * the card shows the plan price and the price per employee.
  */
 export function planPriceCard(plan, { countryCode, employees } = {}) {
-  if (!isPerEmployee(plan)) return null
+  if (!hasPriceRows(plan)) return null
   const price = priceForCountry(plan, countryCode)
   if (!price) return { unavailable: 'No price for this country yet. Contact us for one.' }
   const card = {
-    perEmployee: formatMoney(price.perEmployee, price.currency),
-    minimum: price.minimum ? formatMoney(price.minimum, price.currency) : '',
+    base: formatMoney(price.base, price.currency),
+    perEmployee: isPerEmployee(plan) ? formatMoney(price.perEmployee, price.currency) : '',
     extraCountry: isSet(price.extraCountry) && isSet(plan.limits?.maxCountries) ? formatMoney(price.extraCountry, price.currency) : '',
     yearlyDiscount: plan.pricing.yearlyDiscount || 0
   }
-  if (!readEmployeeCount(employees)) return card
+  if (!isPerEmployee(plan) || !readEmployeeCount(employees)) return card
   try {
     return { ...card, total: describeQuote(quotePlan(plan, { countryCode, employees })) }
   } catch (error) {
