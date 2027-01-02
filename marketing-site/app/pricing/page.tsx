@@ -57,10 +57,6 @@ const questions = [
     answer: 'We multiply your number of employees by the price for each one. If that comes to less than the plan price, you pay the plan price. On Group, each country after the third adds a fixed amount.',
   },
   {
-    question: 'Which currency do I pay in?',
-    answer: 'Companies registered in Nigeria pay in naira. Everyone else pays in US dollars, at our naira price and the day’s exchange rate. Once you start a plan, your price stays the same until you renew. A group pays in the currency of the company that pays the bill.',
-  },
-  {
     question: 'What happens when my free trial ends?',
     answer: 'You choose a plan to keep using Seemplify. The trial is free, and we do not ask for a card to start it.',
   },
