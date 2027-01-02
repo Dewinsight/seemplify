@@ -495,17 +495,10 @@
             <% } else if (plan.isRequestable === false) { %>
               <button class="plan-cta plan-cta-secondary" disabled>Admin Assigned Only</button>
               <div class="plan-cta-note">This plan cannot be requested or renewed by organizations directly.</div>
-            <% } else if (typeof user !== 'undefined' && user && typeof organization !== 'undefined' && organization) { %>
-              <a href="/request-plan/<%= plan._id %><%= priceCards[plan._id.toString()] ? `?country=${encodeURIComponent(country)}&staff=${employees || ''}` : '' %>" class="plan-cta plan-cta-primary">
-                Request This Plan
-              </a>
-            <% } else if (typeof user !== 'undefined' && user) { %>
-              <a href="/organizations" class="plan-cta plan-cta-secondary">
-                Select an Organization First
-              </a>
             <% } else { %>
-              <a href="/login?redirect=/plans" class="plan-cta plan-cta-primary">
-                Login to Subscribe
+              <%# Anyone who still has to sign in or create an organization is brought back to this plan. %>
+              <a href="/request-plan/<%= plan._id %><%= priceCards[plan._id.toString()] ? `?country=${encodeURIComponent(country)}&staff=${employees || ''}` : '' %>" class="plan-cta plan-cta-primary">
+                Request this plan
               </a>
             <% } %>
           </div>

@@ -1,9 +1,11 @@
 import express from 'express'
+import { createPlansLimiter } from '../middleware/accountRateLimits.js'
 import { subscriptionService } from '../services/subscriptionService.js'
 import { exchangeRate, getExchangeRateTable } from '../services/planExchangeRates.js'
 import { PlanPricingError, describeQuote, quotePlan } from '../utils/planPricing.js'
 
 const router = express.Router()
+const plansLimiter = createPlansLimiter()
 
 /**
  * Public Plans API Routes
@@ -15,7 +17,7 @@ const router = express.Router()
  * GET /api/plans
  * Get all active public plans
  */
-router.get('/', async (req, res) => {
+router.get('/', plansLimiter, async (req, res) => {
   try {
     const plans = await subscriptionService.getPublicPlans()
 
@@ -57,7 +59,7 @@ router.get('/', async (req, res) => {
  * GET /api/plans/exchange-rate
  * The naira rate that dollar prices follow, for the website's pricing page
  */
-router.get('/exchange-rate', async (_req, res) => {
+router.get('/exchange-rate', plansLimiter, async (_req, res) => {
   try {
     const table = await getExchangeRateTable()
     const rate = exchangeRate(table, 'USD', 'NGN')
@@ -74,7 +76,7 @@ router.get('/exchange-rate', async (_req, res) => {
  * GET /api/plans/:slug/quote?country=NG&staff=40&countries=4&cycle=monthly
  * The price for one company, worked out the same way as the request itself
  */
-router.get('/:slug/quote', async (req, res) => {
+router.get('/:slug/quote', plansLimiter, async (req, res) => {
   res.set('Cache-Control', 'no-store')
   try {
     const plan = await subscriptionService.getPlanBySlug(req.params.slug)
@@ -102,7 +104,7 @@ router.get('/:slug/quote', async (req, res) => {
  * GET /api/plans/:slug
  * Get a specific plan by slug
  */
-router.get('/:slug', async (req, res) => {
+router.get('/:slug', plansLimiter, async (req, res) => {
   try {
     const plan = await subscriptionService.getPlanBySlug(req.params.slug)
 

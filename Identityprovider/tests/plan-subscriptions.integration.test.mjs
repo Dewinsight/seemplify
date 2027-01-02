@@ -269,6 +269,38 @@ test('the plans page opens for visitors, with and without a country', options, a
   assert.doesNotMatch(odd.text, /<script>&employees/)
 })
 
+test('a chosen plan is kept through sign-in, sign-up and creating an organization', options, async () => {
+  const plan = `/request-plan/${plans.starter._id}?country=KE&staff=40`
+  const go = async (path, cookie = '') => {
+    const response = await realFetch(base + path, { redirect: 'manual', headers: { cookie } })
+    return { location: response.headers.get('location'), text: await response.text() }
+  }
+  const encoded = encodeURIComponent(plan)
+  assert.ok((await go('/plans?country=KE&staff=40')).text.includes('href="/request-plan/'))
+
+  // Signed out: sign in, or create an account, and come back.
+  const signIn = (await go(plan)).location
+  assert.equal(signIn, `/login?return_to=${encoded}`)
+  const login = (await go(signIn)).text
+  assert.ok(login.includes(`href="/signup?return_to=${encoded}"`))
+  assert.match((await go(`/signup?return_to=${encoded}`)).text, /name="return_to" value="\/request-plan\//)
+  const signUp = await realFetch(`${base}/signup`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ name: 'New Person', email: 'new-person@example.test', password: 'test-only-1', confirmPassword: 'test-only-1', return_to: plan }) })
+  const verify = signUp.headers.get('location')
+  assert.match(verify, /^\/verify-email\//)
+  assert.equal(new URL(verify, base).searchParams.get('return_to'), plan)
+  assert.ok((await go(verify)).text.includes(`nextUrl = "/login?return_to=${encoded}"`))
+
+  // Signed in without an organization: create one first, then come back.
+  const newcomer = await person('newcomer')
+  const organizations = (await go(plan, newcomer.cookie)).location
+  assert.equal(new URL(organizations, base).searchParams.get('return_to'), plan)
+  const page = await call('GET', organizations, null, newcomer)
+  assert.match(page.text, /data-next="\/request-plan\/[^"]+" data-open="true"/)
+  assert.match((await call('GET', '/organizations?return_to=https://elsewhere.test', null, newcomer)).text, /data-next="\/" data-open="false"/)
+  assert.doesNotMatch((await go('/verify-email/x?return_to=https://elsewhere.test')).text, /elsewhere/)
+})
+
 test('dollar prices follow the naira rate; agreed prices and plans without it do not', options, async () => {
   const { refreshPlanPrices } = await import('../src/services/planExchangeRates.js')
   const dollars = async slug => (await m.Plan.findOne({ slug })).pricing.prices.find(price => price.currency === 'USD').perEmployee

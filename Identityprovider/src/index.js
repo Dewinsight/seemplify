@@ -120,7 +120,7 @@ import {
 import { claimsCacheEnabled } from './utils/claimsCachePolicy.js'
 import { createWebhookReadinessVerifier } from './middleware/webhookReadinessAuth.js'
 import { retiredAutomations } from './middleware/retiredAutomations.js'
-import { INVITATION_REQUESTS_PER_MINUTE, createHubLimiter, createMembersPageLimiter } from './middleware/accountRateLimits.js'
+import { INVITATION_REQUESTS_PER_MINUTE, createHubLimiter, createMembersPageLimiter, createPlansLimiter } from './middleware/accountRateLimits.js'
 import {
   createBrowserNotificationClientRouter,
   createInternalBrowserNotificationRouter
@@ -2352,7 +2352,8 @@ app.get('/verify-email/:accountId', async (req, res) => {
   const safeInteractionVerificationPath = escapeAttribute(interactionVerificationPath)
   const safeAccountId = escapeAttribute(accountId)
   const serializedAccountId = serializeForInlineScript(accountId)
-  const serializedIssuerUrl = serializeForInlineScript(ISSUER_URL)
+  const returnTo = normalizeInternalReturnTo(req.query.return_to)
+  const serializedNextUrl = serializeForInlineScript(returnTo ? buildInternalLoginRedirect(returnTo) : ISSUER_URL)
   const serializedInteractionResume = interactionUid ? 'true' : 'false'
 
   const errorMessages = {
@@ -2531,7 +2532,7 @@ app.get('/verify-email/:accountId', async (req, res) => {
         const btnText = document.getElementById('btnText');
         const resendLink = document.getElementById('resendLink');
         const verificationAccountId = ${serializedAccountId};
-        const identityProviderUrl = ${serializedIssuerUrl};
+        const nextUrl = ${serializedNextUrl};
         const interactionResume = ${serializedInteractionResume};
 
         // Auto-submit when 6 digits entered
@@ -2576,7 +2577,7 @@ app.get('/verify-email/:accountId', async (req, res) => {
             successDiv.classList.add('show');
             
             setTimeout(() => {
-              window.location.href = identityProviderUrl;
+              window.location.href = nextUrl;
             }, 2000);
             
           } catch (error) {
@@ -3794,8 +3795,10 @@ function visitorCountry(req) {
   return listCountries().some(country => country.code === code) ? code : ''
 }
 
+const plansPageLimiter = createPlansLimiter()
+
 // Public Plans Page - View available subscription plans
-app.get('/plans', async (req, res) => {
+app.get('/plans', plansPageLimiter, async (req, res) => {
   res.set('Cache-Control', 'private, no-store')
   try {
     const sessionAccount = await getSessionFromCookies(req)
@@ -3946,7 +3949,7 @@ app.get('/subscription', async (req, res) => {
     const sessionAccount = await getSessionFromCookies(req)
 
     if (!sessionAccount) {
-      return res.redirect('/login?redirect=/subscription')
+      return res.redirect(buildInternalLoginRedirect('/subscription'))
     }
 
     const account = await Account.findOne({ sub: sessionAccount.sub })
@@ -4020,12 +4023,12 @@ app.get('/subscription', async (req, res) => {
 })
 
 // Request Plan Page - Form to request a subscription
-app.get('/request-plan/:planId', async (req, res) => {
+app.get('/request-plan/:planId', plansPageLimiter, async (req, res) => {
   try {
     const sessionAccount = await getSessionFromCookies(req)
 
     if (!sessionAccount) {
-      return res.redirect('/login?redirect=/request-plan/' + req.params.planId)
+      return res.redirect(buildInternalLoginRedirect(req.originalUrl))
     }
 
     const account = await Account.findOne({ sub: sessionAccount.sub })
@@ -4036,7 +4039,7 @@ app.get('/request-plan/:planId', async (req, res) => {
     }
 
     if (!account.currentOrganization) {
-      return res.redirect('/organizations?error=select_org_first')
+      return res.redirect(`/organizations?${new URLSearchParams({ return_to: req.originalUrl })}`)
     }
 
     // Get the plan
@@ -4473,7 +4476,7 @@ app.get('/signup', async (req, res) => {
   }
   const errorMsg = req.query.error ? errorMessages[req.query.error] || 'An error occurred' : ''
 
-  res.send(renderHubSignupPage(req, errorMsg, req.query))
+  res.send(renderHubSignupPage(req, errorMsg, req.query, normalizeInternalReturnTo(req.query.return_to)))
 })
 
 // Hub Signup Handler
@@ -4483,11 +4486,13 @@ app.post('/signup', async (req, res) => {
     const password = String(req.body?.password || '')
     const confirmPassword = String(req.body?.confirmPassword || '')
     const name = String(req.body?.name || '').trim()
+    const returnTo = normalizeInternalReturnTo(req.body?.return_to)
     const attributionQuery = collectSignupAttribution(req.body)
 
     if (password !== confirmPassword) {
       return res.redirect(buildPathWithQuery('/signup', attributionQuery, {
-        error: 'passwords_mismatch'
+        error: 'passwords_mismatch',
+        return_to: returnTo
       }))
     }
 
@@ -4495,7 +4500,8 @@ app.post('/signup', async (req, res) => {
     const existing = await Account.findOne({ email })
     if (existing) {
       return res.redirect(buildPathWithQuery('/signup', attributionQuery, {
-        error: 'account_exists'
+        error: 'account_exists',
+        return_to: returnTo
       }))
     }
 
@@ -4580,12 +4586,13 @@ app.post('/signup', async (req, res) => {
     }
 
     // Redirect to verification page
-    res.redirect(`/verify-email/${sub}?email=${encodeURIComponent(email)}`)
+    res.redirect(`/verify-email/${sub}?${new URLSearchParams({ email, ...(returnTo && { return_to: returnTo }) })}`)
 
   } catch (err) {
     console.error('Hub signup error:', err)
     res.redirect(buildPathWithQuery('/signup', req.body, {
-      error: 'signup_failed'
+      error: 'signup_failed',
+      return_to: normalizeInternalReturnTo(req.body?.return_to)
     }))
   }
 })
@@ -6853,7 +6860,8 @@ app.get('/organizations', getSessionUser, async (req, res) => {
       user: req.user,
       pendingInvitationsCount,
       error: req.query.error,
-      success: req.query.success
+      success: req.query.success,
+      returnTo: normalizeInternalReturnTo(req.query.return_to)
     })
   } catch (error) {
     console.error('Organizations page error:', error)
@@ -10056,7 +10064,7 @@ function renderHubLoginPage(req, errorMsg, returnTo = '', pendingInviteInfo = nu
             <div class="divider"><span>or</span></div>
 
             <div class="signup-link">
-              Don't have an account? <a class="link" href="/signup">Create free account</a>
+              Don't have an account? <a class="link" href="${escapeAttribute(buildPathWithQuery('/signup', {}, { return_to: normalizeInternalReturnTo(returnTo) }))}">Create free account</a>
             </div>
 
             <div class="signup-link" style="margin-top: 12px;">
@@ -10191,7 +10199,7 @@ function renderHubLoginPage(req, errorMsg, returnTo = '', pendingInviteInfo = nu
 }
 
 // Hub Signup Page Renderer
-function renderHubSignupPage(req, errorMsg, attributionValues = {}) {
+function renderHubSignupPage(req, errorMsg, attributionValues = {}, returnTo = '') {
   const brand = getIdpBrand(req)
   const hiddenAttributionInputs = buildHiddenAttributionInputs(attributionValues)
   const marketingFeatures = brand.marketing ? brand.marketing.features : [
@@ -10247,6 +10255,7 @@ function renderHubSignupPage(req, errorMsg, attributionValues = {}) {
 
             <form id="signupForm" action="/signup" method="POST">
               ${hiddenAttributionInputs}
+              ${renderInternalReturnToInput(returnTo)}
 
               <div class="form-group">
                 <label for="name">Full name <span class="label-hint">(optional)</span></label>
@@ -10289,7 +10298,7 @@ function renderHubSignupPage(req, errorMsg, attributionValues = {}) {
             <div class="divider"><span>or</span></div>
 
             <div class="signup-link">
-              Already have an account? <a class="link" href="/login">Sign in</a>
+              Already have an account? <a class="link" href="${escapeAttribute(buildInternalLoginRedirect(returnTo))}">Sign in</a>
             </div>
           </div>
         </div>

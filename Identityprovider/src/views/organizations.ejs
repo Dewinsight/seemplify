@@ -41,6 +41,17 @@
       </div>
     </div>
 
+    <% const nextPage = typeof returnTo === 'string' ? returnTo : ''; %>
+    <% if (nextPage.startsWith('/request-plan/')) { %>
+      <div class="alert">
+        <% if (organizations.length) { %>
+          Switch to the organization the plan is for, or create one. <a href="<%= nextPage %>">Continue to your plan</a>
+        <% } else { %>
+          Name your organization first. Then we take you back to the plan you chose.
+        <% } %>
+      </div>
+    <% } %>
+
     <% if (typeof error !=='undefined' && error) { %>
       <div class="alert alert-error">
         <%= error %>
@@ -151,7 +162,7 @@
         <h2>Create Organization</h2>
         <button class="modal-close" onclick="hideCreateModal()">&times;</button>
       </div>
-      <form action="/api/organizations" method="POST" id="createForm">
+      <form action="/api/organizations" method="POST" id="createForm" data-next="<%= nextPage || '/' %>" data-open="<%= Boolean(nextPage) && !organizations.length && !pendingInvitationsCount %>">
         <div class="form-group">
           <label for="name">Organization Name *</label>
           <input type="text" id="name" name="name" required maxlength="100" placeholder="Enter organization name">
@@ -387,7 +398,7 @@
 
         if (response.ok) {
           persistTrialWelcome(data.trialWelcome);
-          window.location.href = '/';
+          window.location.href = form.dataset.next;
         } else {
           alert(data.error || 'Failed to create organization');
         }
@@ -447,6 +458,10 @@
 
     // Auto-show invitations popup if there are pending invitations and we haven't shown it today
     document.addEventListener('DOMContentLoaded', () => {
+      if (document.getElementById('createForm').dataset.open === 'true') {
+        showCreateModal();
+        document.getElementById('name').focus();
+      }
       if (pendingInvitationsCount > 0 && !sessionStorage.getItem(popupShownKey)) {
         // Small delay to let the page render first
         setTimeout(() => {
