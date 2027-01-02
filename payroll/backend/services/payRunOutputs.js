@@ -10,9 +10,9 @@
 
 const { toCsv, toXlsx, toZip } = require('./payOutputFiles');
 const { NIGERIA_STATES } = require('./payTemplateStarters');
+const payPeriods = require('./payPeriods');
 
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 // ---------------------------------------------------------------------------
 // Money
@@ -44,9 +44,7 @@ function baseMinorOf(line) {
   return null;
 }
 
-function periodLabel(payPeriod) {
-  return `${MONTH_LONG[payPeriod.month - 1]} ${payPeriod.year}`;
-}
+const { periodLabel } = payPeriods;
 
 // ---------------------------------------------------------------------------
 // Nigerian banks (CBN codes)
@@ -152,6 +150,13 @@ function bankOf(account) {
 }
 
 /**
+ * The Nigerian bank rules (10-digit NUBAN, CBN codes) are only for people paid
+ * on a Nigerian pay template. A template with no country is an older Nigerian one.
+ */
+const HOME_COUNTRY = 'NG';
+const bankCountryOf = (countryCode) => String(countryCode || HOME_COUNTRY).trim().toUpperCase();
+
+/**
  * What makes an approved account unusable in a bank file, or null. Shared by
  * export and by calculate (QA M1), so a bad account blocks the run before
  * approval instead of surfacing only at export:
@@ -162,8 +167,12 @@ function bankOf(account) {
  * A bank with no CBN code is not a problem here: export lists it as paid
  * another way (review N5).
  */
-function accountProblem(account) {
+function accountProblem(account, countryCode = HOME_COUNTRY) {
   if (!account) return null;
+  if (bankCountryOf(countryCode) !== HOME_COUNTRY) {
+    if (String(account.bankName || '').trim()) return null;
+    return { code: 'BANK_NAME_MISSING', message: 'The approved bank account has no bank name. Add it under Banking, approve it, then recalculate.' };
+  }
   const number = String(account.accountNumber || '').trim();
   if (!/^\d{10}$/.test(number)) {
     return { code: 'INVALID_ACCOUNT_NUMBER', message: 'The approved account number is not 10 digits (NUBAN). Correct it under Banking, approve it, then recalculate.' };
@@ -200,7 +209,14 @@ const DEFAULT_NARRATION_PREFIX = 'Salary';
 
 /** "Salary Jan 2026": the prefix is the organization's (PayrollOutputSettings). */
 function narrationFor(payPeriod, prefix = DEFAULT_NARRATION_PREFIX) {
-  const head = String(prefix || DEFAULT_NARRATION_PREFIX).trim().slice(0, NARRATION_PREFIX_MAX) || DEFAULT_NARRATION_PREFIX;
+  const text = String(prefix || DEFAULT_NARRATION_PREFIX).trim();
+  if (payPeriods.isWeekBased(payPeriod)) {
+    // The last day, so two weeks of one month never share a narration.
+    const end = payPeriods.toDate(payPeriod.endDate);
+    const day = ` ${String(end.getUTCDate()).padStart(2, '0')} ${MONTH_SHORT[end.getUTCMonth()]} ${end.getUTCFullYear()}`;
+    return `${text.slice(0, NARRATION_MAX - day.length).trim() || DEFAULT_NARRATION_PREFIX}${day}`;
+  }
+  const head = text.slice(0, NARRATION_PREFIX_MAX) || DEFAULT_NARRATION_PREFIX;
   return `${head} ${MONTH_SHORT[payPeriod.month - 1]} ${payPeriod.year}`.slice(0, NARRATION_MAX);
 }
 
@@ -250,7 +266,21 @@ const KUDA_BUSINESS_PLACEHOLDER = Object.freeze({
 });
 
 /** Spec 4.5: built-in formats as code constants. `standard_ng` is the default. */
+const INTERNATIONAL_COLUMNS = Object.freeze([
+  { header: 'S/N', key: 'serial', type: 'number' },
+  { header: 'Beneficiary Name', key: 'beneficiaryName', type: 'text' },
+  { header: 'Account Number', key: 'accountNumber', type: 'string' },
+  { header: 'IBAN', key: 'iban', type: 'string' },
+  { header: 'SWIFT/BIC', key: 'swiftCode', type: 'string' },
+  { header: 'Bank or Branch Code', key: 'bankCode', type: 'string' },
+  { header: 'Bank Name', key: 'bankName', type: 'text' },
+  { header: 'Currency', key: 'currency', type: 'text' },
+  { header: 'Amount', key: 'amount', type: 'money' },
+  { header: 'Narration', key: 'narration', type: 'text' },
+]);
+
 const BANK_FORMATS = Object.freeze({
+  standard_any: Object.freeze({ key: 'standard_any', label: 'Standard', verified: true, international: true, columns: INTERNATIONAL_COLUMNS }),
   standard_ng: Object.freeze({ key: 'standard_ng', label: 'Standard (Nigeria)', verified: true, columns: STANDARD_COLUMNS }),
   kuda_business: Object.freeze({
     key: 'kuda_business',
@@ -261,6 +291,10 @@ const BANK_FORMATS = Object.freeze({
   }),
 });
 const DEFAULT_BANK_FORMAT = 'standard_ng';
+const INTERNATIONAL_BANK_FORMAT = 'standard_any';
+/** The layouts a run in this country can use. */
+const bankFormatsFor = (countryCode) => Object.values(BANK_FORMATS)
+  .filter((format) => Boolean(format.international) === (bankCountryOf(countryCode) !== HOME_COUNTRY));
 const FILE_TYPES = Object.freeze(['csv', 'xlsx']);
 
 /**
@@ -272,7 +306,8 @@ const FILE_TYPES = Object.freeze(['csv', 'xlsx']);
  * payslips: [{ _id, userId, netPay, employeeSnapshot }]
  * profileOf: Map(userId -> profile with bankAccounts)
  */
-function bankFileRows({ payslips, profileOf, payPeriod, narrationPrefix }) {
+function bankFileRows({ payslips, profileOf, payPeriod, narrationPrefix, countryCode = HOME_COUNTRY }) {
+  const international = bankCountryOf(countryCode) !== HOME_COUNTRY;
   const narration = narrationFor(payPeriod, narrationPrefix);
   const rows = [];
   const problems = [];
@@ -290,12 +325,14 @@ function bankFileRows({ payslips, profileOf, payPeriod, narrationPrefix }) {
       continue;
     }
     const number = String(account.accountNumber || '').trim();
-    const invalid = accountProblem(account);
+    const invalid = accountProblem(account, countryCode);
     if (invalid) {
       problems.push({ userId: slip.userId, name, ...invalid });
       continue;
     }
-    const bank = bankOf(account);
+    const bank = international
+      ? { code: String(account.branchCode || account.routingNumber || '').trim(), name: String(account.bankName).trim() }
+      : bankOf(account);
     if (!bank) {
       // Review N5: banks without a CBN code (most fintech and microfinance
       // banks use NIP codes only) cannot go in this file. They are left out
@@ -314,6 +351,9 @@ function bankFileRows({ payslips, profileOf, payPeriod, narrationPrefix }) {
       accountNumber: number,
       bankCode: bank.code,
       bankName: bank.name,
+      ...(international ? {
+        iban: String(account.iban || '').trim(), swiftCode: String(account.swiftCode || '').trim(), currency: slip.currency || '',
+      } : {}),
       amountMinor: netMinor,
       amount: minorText(netMinor),
       narration,
@@ -546,6 +586,10 @@ module.exports = {
   NIGERIAN_BANKS,
   BANK_FORMATS,
   DEFAULT_BANK_FORMAT,
+  INTERNATIONAL_BANK_FORMAT,
+  HOME_COUNTRY,
+  bankCountryOf,
+  bankFormatsFor,
   FILE_TYPES,
   KUDA_BUSINESS_PLACEHOLDER,
   STANDARD_COLUMNS,

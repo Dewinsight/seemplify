@@ -1,5 +1,5 @@
 import api from '@/lib/api';
-import { FieldError, toApiError } from '@/lib/payTemplates';
+import { FieldError, PayFrequency, toApiError } from '@/lib/payTemplates';
 
 /**
  * Pay template runs API client (SS-16 phase 4): the run grid, run inputs,
@@ -74,9 +74,13 @@ export type PayRunHeader = {
   runNumber: string;
   status: PayRunStatus;
   revision: number;
-  period: { year: number; month: number; label: string; startDate: string; endDate: string; paymentDate: string };
+  /** The company that pays this run; null when its templates are not linked to one. */
+  company?: { id: string; name: string; countryCode: string | null } | null;
+  period: { type?: PayFrequency; year: number; month: number; label: string; startDate: string; endDate: string; paymentDate: string };
   templates: Array<{ id: string; name: string; version: number; currency: string }>;
   totals: PayRunTotals;
+  /** Only on a draft: how many people the run will pay once calculated. */
+  assignedEmployees?: number;
   createdBy: string;
   createdAt: string;
   calculatedAt: string | null;
@@ -212,7 +216,7 @@ export async function getPayRun(id: string) {
   return asRun((await api.get(`${BASE}/${encodeURIComponent(id)}`)).data);
 }
 
-export async function createPayRun(body: { year: number; month: number; paymentDate?: string; templateIds: string[] }) {
+export async function createPayRun(body: { payFrequency?: PayFrequency; year?: number; month?: number; startDate?: string; paymentDate?: string; templateIds: string[] }) {
   return asRun((await api.post(BASE, body)).data);
 }
 
@@ -281,6 +285,8 @@ export type RunOutputs = {
   revision: number;
   settings: OutputSettings;
   bankFile: {
+    /** The plan shows the payments but does not give the file (free trial). */
+    previewOnly?: boolean;
     rowCount: number;
     total: string;
     narration: string;

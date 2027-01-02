@@ -14,6 +14,7 @@
  * since they are shown in lists and written to the import error report.
  */
 
+const { periodsPerYear } = require('./payPeriods');
 const { _internal: engineInternal } = require('./PayTemplateEngine');
 
 const { parseAmountToMinor, minorToString } = engineInternal;
@@ -230,7 +231,7 @@ function openingError(field, code, message) {
  * object whose fields are all blank means "none". Returns { value, errors }
  * with value null (none) or the normalised object to store.
  */
-function validateOpeningYtd(raw, { currentYear = new Date().getUTCFullYear() } = {}) {
+function validateOpeningYtd(raw, { currentYear = new Date().getUTCFullYear(), payFrequency = 'monthly' } = {}) {
   if (raw === undefined || raw === null) return { value: null, errors: [] };
   if (typeof raw !== 'object' || Array.isArray(raw)) {
     return { value: null, errors: [openingError('openingYtd', 'NOT_AN_OBJECT', 'Send the opening year-to-date figures as an object.')] };
@@ -245,8 +246,11 @@ function validateOpeningYtd(raw, { currentYear = new Date().getUTCFullYear() } =
   }
   const periodsText = isBlank(raw.periods) ? '' : String(raw.periods).trim();
   const periods = /^\d{1,2}$/.test(periodsText) ? Number(periodsText) : NaN;
-  if (!Number.isInteger(periods) || periods < 0 || periods > 11) {
-    errors.push(openingError('periods', 'INVALID_PERIODS', 'Months already paid this tax year must be a whole number from 0 to 11.'));
+  // A weekly tax year can have a 53rd week (and a 27th fortnight) before it ends.
+  const most = payFrequency === 'monthly' ? 11 : periodsPerYear(payFrequency);
+  const unit = payFrequency === 'monthly' ? 'months' : 'pay periods';
+  if (!Number.isInteger(periods) || periods < 0 || periods > most) {
+    errors.push(openingError('periods', 'INVALID_PERIODS', `${unit === 'months' ? 'Months' : 'Pay periods'} already paid this tax year must be a whole number from 0 to ${most}.`));
   }
   const money = (field, label) => {
     if (isBlank(raw[field])) {
@@ -264,7 +268,7 @@ function validateOpeningYtd(raw, { currentYear = new Date().getUTCFullYear() } =
     const taxMinor = parseAmountToMinor(tax, 'tax').minor;
     if (taxMinor > taxableMinor) errors.push(openingError('tax', 'TAX_ABOVE_TAXABLE', 'Tax paid to date cannot be more than taxable pay to date.'));
     if (Number.isInteger(periods) && periods === 0 && (taxableMinor > 0n || taxMinor > 0n)) {
-      errors.push(openingError('periods', 'PERIODS_REQUIRED', 'Enter how many months the previous employer paid this tax year.'));
+      errors.push(openingError('periods', 'PERIODS_REQUIRED', `Enter how many ${unit} the previous employer paid this tax year.`));
     }
   }
   if (errors.length > 0) return { value: null, errors };

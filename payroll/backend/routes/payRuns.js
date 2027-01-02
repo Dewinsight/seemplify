@@ -5,6 +5,8 @@ const payRunService = require('../services/PayRunService');
 const policyService = require('../services/PayRunApprovalPolicyService');
 const paySetupService = require('../services/PaySetupService');
 const outputService = require('../services/PayRunOutputService');
+const payScope = require('../services/payCountryScope');
+const planAllowance = require('../services/planAllowance');
 
 /**
  * Pay template runs API (SS-16 phase 4). Mounted at /api/payroll/pay-runs.
@@ -122,6 +124,16 @@ function policyWriter(req) {
   return (work) => inTransaction(deadline, 'payRunPolicy', work);
 }
 
+// Someone limited to some countries gets "not found" for any other run.
+router.param('id', async (req, res, next, id) => {
+  try {
+    if (req.payRunActor.canView) await payScope.assertRun(req.payRunActor.organizationId, req.payRunActor.countries, id);
+    return next();
+  } catch (error) {
+    return respondError(res, error);
+  }
+});
+
 // --- approval settings -------------------------------------------------------
 
 router.get('/approval-policy', allow((actor) => actor.isHRAdmin || actor.canConfigure, 'hr'), handle(async (_req, res, actor) => {
@@ -150,10 +162,13 @@ router.put('/output-settings', configurer, handle(async (req, res, actor) => {
 // --- runs ----------------------------------------------------------------------
 
 router.get('/', viewer, handle(async (req, res, actor) => {
-  res.json({ runs: await payRunService.listRuns(actor.organizationId, actor, { status: req.query.status || null, limit: req.query.limit }) });
+  const scope = await payScope.loadScope(actor.organizationId, actor.countries);
+  res.json({ runs: await payRunService.listRuns(actor.organizationId, actor, { status: req.query.status || null, limit: req.query.limit, ...(scope ? { scope } : {}) }) });
 }));
 
 router.post('/', hr, handle(async (req, res, actor) => {
+  const scope = await payScope.loadScope(actor.organizationId, actor.countries);
+  if (scope) (Array.isArray(req.body?.templateIds) ? req.body.templateIds : []).forEach((id) => payScope.assertTemplate(scope, id));
   res.status(201).json(await payRunService.createRun(actor.organizationId, req.body || {}, actor, writeOptions(req)));
 }));
 
@@ -188,10 +203,13 @@ router.post('/:id/retract', hr, orgAdmin, handle(async (req, res, actor) => {
 // --- outputs of an approved run (phase 5) ------------------------------------
 
 router.get('/:id/outputs', downloader, handle(async (req, res, actor) => {
-  res.json(await outputService.getOutputs(actor.organizationId, req.params.id, actor));
+  const files = await outputService.getOutputs(actor.organizationId, req.params.id, actor);
+  const plan = await planAllowance.forRequest(req, actor.organizationId)();
+  res.json(plan.bankFiles === 'preview' ? { ...files, bankFile: { ...files.bankFile, previewOnly: true } } : files);
 }));
 
 router.post('/:id/bank-file', downloader, handle(async (req, res, actor) => {
+  await planAllowance.assertBankFile(planAllowance.forRequest(req, actor.organizationId));
   const result = await outputService.exportBankFile(actor.organizationId, req.params.id, req.body || {}, actor, writeOptions(req));
   return sendFile(res, result, {
     'X-Export-Id': result.entry.exportId,

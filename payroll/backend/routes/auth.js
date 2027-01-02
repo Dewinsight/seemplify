@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const { Issuer, generators } = require('openid-client');
 const { requireAuth } = require('../middleware/rbac');
 const { verifySubscriptionAccess, getSubscriptionRequiredUrl } = require('../services/idpSubscriptionService');
+const planAllowance = require('../services/planAllowance');
 const { getPayrollOidcClientConfig, getPayrollFrontendUrl } = require('../config/identityProvider');
 
 const isProduction = process.env.NODE_ENV === 'production';
@@ -280,6 +281,7 @@ router.get('/oidc/callback', async (req, res) => {
         );
         return res.redirect(subscriptionUrl);
       }
+      planAllowance.remember(req.session, req.session.currentOrganizationId, subscriptionCheck.subscription);
       console.log('✅ Subscription access verified for payroll-management');
     }
 
@@ -417,6 +419,8 @@ router.post('/switch-organization', requireAuth, async (req, res) => {
       });
     }
     console.log('✅ Subscription access verified for payroll-management');
+
+    planAllowance.remember(req.session, organizationId, subscriptionCheck.subscription);
 
     // Switch the active organization - update both ID and full object
     req.session.currentOrganizationId = organizationId;

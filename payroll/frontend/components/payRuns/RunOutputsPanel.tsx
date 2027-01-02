@@ -148,7 +148,8 @@ function BankFileCard({ run, controller }: { run: PayRun; controller: RunOutputs
   const usable = settings.formats.filter((item) => item.verified);
   const chosen = format ?? settings.defaultBankFormat;
   const layout = usable.find((item) => item.key === chosen) || usable[0];
-  const canExport = Boolean(run.actions.canExportBankFile);
+  const previewOnly = Boolean(bankFile.previewOnly);
+  const canExport = Boolean(run.actions.canExportBankFile) && !previewOnly;
   const currency = run.totals.currency;
   const previous = bankFile.lastExport;
   const manual = bankFile.manual;
@@ -205,6 +206,10 @@ function BankFileCard({ run, controller }: { run: PayRun; controller: RunOutputs
             {bankFile.problems.map((problem) => <li key={`${problem.userId}-${problem.code}`}><span className="font-medium">{problem.name}</span>: {problem.message}</li>)}
           </ul>
         </div>
+      ) : null}
+
+      {previewOnly && run.status !== 'paid' ? (
+        <p className="mt-4 border-t border-zinc-800 pt-4 text-sm text-zinc-300">Bank files can be downloaded on a paid plan. On the free trial you can check every payment here first.</p>
       ) : null}
 
       {canExport ? (

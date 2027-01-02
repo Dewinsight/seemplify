@@ -245,6 +245,18 @@ describe('payroll identity ownership routes', () => {
     );
   });
 
+  test.each(['members', 'teams'])('an expired Identity pass asks for sign-in instead of an empty %s list', async (list) => {
+    axios.get.mockRejectedValueOnce({ response: { status: 401, data: { error: 'Token expired' } } });
+    const expired = await fetch(`${baseUrl}/api/payroll/idp/${list}`);
+    expect(expired.status).toBe(401);
+    await expect(expired.json()).resolves.toMatchObject({ code: 'SIGN_IN_EXPIRED' });
+
+    axios.get.mockRejectedValueOnce({ response: { status: 403, data: { error: 'Forbidden' } } });
+    const refused = await fetch(`${baseUrl}/api/payroll/idp/${list}`);
+    expect(refused.status).toBe(200);
+    await expect(refused.json()).resolves.toMatchObject({ [list]: [], syncAvailable: false });
+  });
+
   test('starts onboarding in Recruiter People Transitions instead of the retired IDP workflow', async () => {
     peopleTransitionsClient.startMemberOnboarding.mockResolvedValueOnce({
       transitionId: 'transition-1',

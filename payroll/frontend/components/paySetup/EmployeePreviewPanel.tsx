@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, Calculator } from '@/components/SeemplifyIcons';
 
 import { fieldClass } from '@/components/payTemplates/draft';
-import { formatMoneyString, KIND_LABELS } from '@/lib/payTemplates';
+import { formatMoneyString, KIND_LABELS, MONTH_NAMES as MONTHS } from '@/lib/payTemplates';
 import { EmployeePreview, OpeningYtdDraft, previewPaySetupEmployee, toPaySetupError } from '@/lib/paySetup';
 import { BusyMark } from '@/components/BusyMark';
 
@@ -14,9 +14,10 @@ type EmployeePreviewPanelProps = {
   payInputs: Record<string, string>;
   openingYtd: OpeningYtdDraft | null;
   taxYearStartMonth: number;
+  /** Weekly pay, or a tax year that starts mid-month, goes by payment date. */
+  byPaymentDate?: boolean;
 };
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const TOTAL_ROWS: Array<{ key: 'gross' | 'deductions' | 'tax' | 'net' | 'employerCost'; label: string; strong?: boolean }> = [
   { key: 'gross', label: 'Gross pay' },
   { key: 'deductions', label: 'Deductions' },
@@ -31,17 +32,18 @@ const TOTAL_ROWS: Array<{ key: 'gross' | 'deductions' | 'tax' | 'net' | 'employe
  * saves anything. Payslips already approved this year are counted from
  * phase 4 (runs); until then month 1 of the tax year shows a regular month.
  */
-export default function EmployeePreviewPanel({ userId, templateId, payInputs, openingYtd, taxYearStartMonth }: EmployeePreviewPanelProps) {
+export default function EmployeePreviewPanel({ userId, templateId, payInputs, openingYtd, taxYearStartMonth, byPaymentDate = false }: EmployeePreviewPanelProps) {
   const [period, setPeriod] = useState(() => ({ year: new Date().getFullYear(), month: taxYearStartMonth }));
+  const [paymentDate, setPaymentDate] = useState('');
   const [result, setResult] = useState<EmployeePreview | null>(null);
   const [loading, setLoading] = useState(false);
   const [requestError, setRequestError] = useState('');
-  const requestKey = JSON.stringify({ userId, templateId, payInputs, openingYtd, period });
+  const requestKey = JSON.stringify({ userId, templateId, payInputs, openingYtd, period: byPaymentDate ? (paymentDate ? { ...period, paymentDate } : undefined) : period });
 
   // Recalculate on the server (an external system) shortly after edits stop;
   // an older answer can never land after a newer one (abort + cleanup).
   useEffect(() => {
-    const body = JSON.parse(requestKey) as { userId: string; templateId: string; payInputs: Record<string, string>; openingYtd: OpeningYtdDraft | null; period: { year: number; month: number } };
+    const body = JSON.parse(requestKey) as { userId: string; templateId: string; payInputs: Record<string, string>; openingYtd: OpeningYtdDraft | null; period?: { year: number; month: number; paymentDate?: string } };
     if (!body.templateId) return undefined;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
@@ -80,7 +82,13 @@ export default function EmployeePreviewPanel({ userId, templateId, payInputs, op
         </h2>
         {busy ? <BusyMark className="h-4 w-4 text-zinc-400" aria-label="Calculating" /> : null}
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2">
+      {byPaymentDate ? (
+        <label className="mt-3 block text-xs text-zinc-400">
+          Payment date
+          <input type="date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} className={`${fieldClass} mt-1 min-h-11`} />
+          <span className="mt-1 block">Leave blank for the first pay period of the tax year.</span>
+        </label>
+      ) : <div className="mt-3 grid grid-cols-2 gap-2">
         <label className="text-xs text-zinc-400">
           Month
           <select value={period.month} onChange={(event) => setPeriod({ ...period, month: Number(event.target.value) })} className={`${fieldClass} mt-1 min-h-11`}>
@@ -93,7 +101,7 @@ export default function EmployeePreviewPanel({ userId, templateId, payInputs, op
             {years.map((year) => <option key={year} value={year}>{year}</option>)}
           </select>
         </label>
-      </div>
+      </div>}
       <p className="mt-2 text-xs text-zinc-400">Uses the form as it is now, saved or not. Payslips from earlier runs this year are not counted yet.</p>
 
       {!templateId ? <p className="mt-4 text-sm text-zinc-400">Choose a pay template to see a preview.</p> : null}
@@ -127,7 +135,7 @@ export default function EmployeePreviewPanel({ userId, templateId, payInputs, op
                 Every line ({visibleLines.length})
               </summary>
               <table className="mt-1 w-full text-sm">
-                <caption className="sr-only">Pay lines for {MONTHS[period.month - 1]} {period.year}</caption>
+                <caption className="sr-only">Pay lines for {byPaymentDate ? 'this pay period' : `${MONTHS[period.month - 1]} ${period.year}`}</caption>
                 <thead className="sr-only"><tr><th scope="col">Line</th><th scope="col">Amount</th></tr></thead>
                 <tbody className="divide-y divide-zinc-800/70">
                   {visibleLines.map((line) => (

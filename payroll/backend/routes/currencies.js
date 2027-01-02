@@ -88,10 +88,7 @@ router.get('/settings', requirePayrollSettings, async (req, res) => {
             userId,
             name
         });
-        const activeRateCount = await ExchangeRate.countDocuments({
-            organizationId,
-            isActive: true
-        });
+        const activeRateCount = (await ExchangeRate.getActiveRates(organizationId)).length;
 
         res.json({
             settings,

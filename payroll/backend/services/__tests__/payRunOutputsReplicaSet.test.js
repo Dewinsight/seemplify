@@ -723,7 +723,7 @@ describe('reports', () => {
 
     // Downloads: finance may (report:export); the file matches the table.
     const csv = await call('GET', '/pay-reports/component-totals?from=2026-01&to=2026-02&component=paye&payee=LA&format=csv', { user: 'finA' });
-    expect(csv.bytes.toString('utf8')).toBe('\uFEFFMonth,Component,Code,Kind,Payee,Employees,Amount\r\nJan 2026,PAYE tax,paye,tax,Lagos State IRS,1,142250.00\r\nFeb 2026,PAYE tax,paye,tax,Lagos State IRS,1,142250.00\r\n');
+    expect(csv.bytes.toString('utf8')).toBe('\uFEFFMonth,Component,Code,Kind,Payee,Employees,Amount,Currency\r\nJan 2026,PAYE tax,paye,tax,Lagos State IRS,1,142250.00,NGN\r\nFeb 2026,PAYE tax,paye,tax,Lagos State IRS,1,142250.00,NGN\r\n');
     const xlsx = await call('GET', '/pay-reports/payments?from=2026-01&to=2026-02&format=xlsx');
     expect(xlsx.headers.get('content-type')).toMatch(/spreadsheetml/);
     expect((await call('GET', '/pay-reports/payments?from=2026-03&to=2026-01')).status).toBe(400);

@@ -4,6 +4,7 @@ const Payslip = require('../models/Payslip');
 const PayrollProfile = require('../models/PayrollProfile');
 const CompensationRequest = require('../models/CompensationRequest');
 const TimeAttendanceImport = require('../models/TimeAttendanceImport');
+const payPeriods = require('./payPeriods');
 
 const RETRACTION_BLOCKED_STATUSES = new Set([
   'calculating',
@@ -138,7 +139,7 @@ class PayrollRetractionService {
     ).lean();
     if (own.length === 0 || !year || !month) return;
     const userIds = [...new Set(own.map((slip) => slip.userId))];
-    const window = { 'payPeriod.year': { $gte: year, $lte: year + 1 } };
+    const window = { 'payPeriod.year': { $gte: year - 1, $lte: year + 1 } };
     const later = await this.Payslip.find(
       {
         organizationId,
@@ -171,21 +172,20 @@ class PayrollRetractionService {
     // when either side's tax year puts the later month with this one.
     const PayTemplate = require('../models/PayTemplate');
     const templates = await PayTemplate.find({ _id: { $in: guardIds }, organizationId }, '_id taxYear', { session }).lean();
-    const startOf = new Map(templates.map((template) => [String(template._id), template.taxYear?.startMonth || 1]));
-    const taxYearOf = (y, m, start) => (m >= start ? y : y - 1);
-    const ownStartByUser = new Map(own.map((slip) => [slip.userId, startOf.get(String(slip.templateRef.templateId)) || 1]));
+    const startOf = new Map(templates.map((template) => [String(template._id), template.taxYear || {}]));
+    const ownStartByUser = new Map(own.map((slip) => [slip.userId, startOf.get(String(slip.templateRef.templateId)) || {}]));
     const blocking = later.filter((slip) => {
-      const isLater = slip.payPeriod.year > year || (slip.payPeriod.year === year && slip.payPeriod.month > month);
-      if (!isLater) return false;
-      return [ownStartByUser.get(slip.userId), startOf.get(String(slip.templateRef.templateId)) || 1]
-        .some((start) => taxYearOf(slip.payPeriod.year, slip.payPeriod.month, start) === taxYearOf(year, month, start));
+      if (payPeriods.comparePeriods(slip.payPeriod, run.payPeriod) <= 0) return false;
+      return [ownStartByUser.get(slip.userId), startOf.get(String(slip.templateRef.templateId)) || {}]
+        .some((start) => payPeriods.taxYearOf(slip.payPeriod, start) === payPeriods.taxYearOf(run.payPeriod, start));
     });
     if (blocking.length > 0) {
-      const first = blocking.sort((a, b) => (a.payPeriod.year - b.payPeriod.year) || (a.payPeriod.month - b.payPeriod.month))[0];
-      const label = new Date(Date.UTC(first.payPeriod.year, first.payPeriod.month - 1, 1)).toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+      const first = blocking.sort((a, b) => payPeriods.comparePeriods(a.payPeriod, b.payPeriod))[0];
+      const label = payPeriods.periodLabel(first.payPeriod);
+      const word = (period) => (payPeriods.isWeekBased(period) ? 'period' : 'month');
       const people = [...new Set(blocking.map((slip) => slip.userId))];
       const error = payrollRetractionError(
-        `${label} is already approved for ${people.length === 1 ? 'someone' : 'people'} in this run, and its tax counts this month. Retract the later month first.`,
+        `${label} is already approved for ${people.length === 1 ? 'someone' : 'people'} in this run, and its tax counts this ${word(run.payPeriod)}. Retract the later ${word(first.payPeriod)} first.`,
         409,
         'PAY_RUN_LATER_PERIOD_LOCKED'
       );

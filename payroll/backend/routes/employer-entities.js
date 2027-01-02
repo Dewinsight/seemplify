@@ -2,6 +2,9 @@ const express = require('express');
 const { requirePayrollSettings } = require('../middleware/rbac');
 const PayrollEmployerEntity = require('../models/PayrollEmployerEntity');
 const employerEntityService = require('../services/PayrollEmployerEntityService');
+const { resolveEngine } = require('../services/payrollEngine');
+const payCompanyService = require('../services/PayCompanyService');
+const planAllowance = require('../services/planAllowance');
 
 const router = express.Router();
 const { payrollSettingsLimiter } = require('../middleware/rateLimiter');
@@ -16,6 +19,13 @@ function actor(req) {
     name: req.session?.user?.name || '',
   };
 }
+
+const countryOf = (value) => String(value || '').trim().toUpperCase();
+
+/** The same plan limits as the Companies page (services/planAllowance.js). */
+const assertPlan = (req, current, countryCode, exceptId = null) => payCompanyService.assertPlan(
+  current.organizationId, { countryCode: countryOf(countryCode) }, { plan: planAllowance.forRequest(req, current.organizationId) }, exceptId,
+);
 
 function respondError(res, error) {
   if (error?.code === 11000) {
@@ -35,7 +45,10 @@ router.get('/adapter-candidates', requirePayrollSettings, (req, res) => {
 router.get('/', requirePayrollSettings, async (req, res) => {
   try {
     const current = actor(req);
-    await employerEntityService.ensurePlatformDefaults(current.organizationId, current);
+    // Pay Templates organisations add their own companies, in any country.
+    if ((await resolveEngine(current.organizationId)).engine !== 'templates') {
+      await employerEntityService.ensurePlatformDefaults(current.organizationId, current);
+    }
     const entities = await employerEntityService.list(current.organizationId, { status: req.query.status });
     res.json({ entities });
   } catch (error) {
@@ -46,6 +59,7 @@ router.get('/', requirePayrollSettings, async (req, res) => {
 router.post('/', requirePayrollSettings, async (req, res) => {
   try {
     const current = actor(req);
+    await assertPlan(req, current, req.body?.countryCode);
     const entity = await employerEntityService.create(current.organizationId, req.body || {}, current);
     res.status(201).json({ entity });
   } catch (error) {
@@ -67,6 +81,12 @@ router.get('/:id', requirePayrollSettings, async (req, res) => {
 router.put('/:id', requirePayrollSettings, async (req, res) => {
   try {
     const current = actor(req);
+    const existing = await employerEntityService.get(req.params.id, current.organizationId);
+    const country = countryOf(req.body?.countryCode || existing?.countryCode);
+    const active = (req.body?.status || existing?.status) === 'active';
+    if (existing && active && (existing.status !== 'active' || country !== existing.countryCode)) {
+      await assertPlan(req, current, country, existing._id);
+    }
     const entity = await employerEntityService.update(req.params.id, current.organizationId, req.body || {}, current);
     res.json({ entity });
   } catch (error) {

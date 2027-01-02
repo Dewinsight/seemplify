@@ -404,6 +404,8 @@ const PayslipSchema = new Schema({
       templateId: { type: Schema.Types.ObjectId, required: true },
       version: { type: Number, required: true },
       contentHash: String,
+      // The country whose tax this payslip paid (services/PayRunService.js sameTaxCountry).
+      countryCode: String,
     }, { _id: false }),
     default: undefined,
   },
@@ -468,8 +470,13 @@ PayslipSchema.index({ organizationId: 1, payslipNumber: 1 }, { unique: true });
 // SS-16 phase 4: a pay template payslip exists only once a run is approved
 // (retraction deletes it), so at most one per employee and month. Two runs
 // that both include someone can never both lock.
+// The type and first day are in the key so weekly payslips of one month do not
+// collide; a month always starts on its 1st, so monthly pay is as strict as it
+// was. Databases made before weekly pay also have the older index without them
+// (template_payslip_period_unique), which allows one payslip a month: run
+// scripts/enableWeeklyPay.js to drop it (PayRunService.assertWeeklyPayReady).
 PayslipSchema.index(
-  { organizationId: 1, userId: 1, 'payPeriod.year': 1, 'payPeriod.month': 1 },
+  { organizationId: 1, userId: 1, 'payPeriod.year': 1, 'payPeriod.month': 1, 'payPeriod.type': 1, 'payPeriod.startDate': 1 },
   {
     unique: true,
     // Only an employee's payslip from a template run (it always has the
@@ -480,7 +487,7 @@ PayslipSchema.index(
       'payPeriod.year': { $type: 'number' },
       'payPeriod.month': { $type: 'number' },
     },
-    name: 'template_payslip_period_unique',
+    name: 'template_payslip_period_unique_v2',
   }
 );
 
@@ -488,9 +495,7 @@ PayslipSchema.index(
 
 // Virtual for period display (e.g., "December 2024")
 PayslipSchema.virtual('periodDisplay').get(function() {
-  const months = ['January', 'February', 'March', 'April', 'May', 'June',
-                  'July', 'August', 'September', 'October', 'November', 'December'];
-  return `${months[this.payPeriod?.month - 1]} ${this.payPeriod?.year}`;
+  return require('../services/payPeriods').periodLabel(this.payPeriod || {});
 });
 
 // ===== METHODS =====

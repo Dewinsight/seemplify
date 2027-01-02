@@ -243,15 +243,29 @@ ExchangeRateSchema.statics.convert = async function (organizationId, amount, fro
 };
 
 /**
- * Get all active rates for organization
+ * The rate in force now for each currency pair, and any that start later.
+ * The daily sync keeps every older rate (past payrolls refer to them), so
+ * returning them all would grow without end; one pair's past rates are in
+ * GET /currencies/history.
  */
-ExchangeRateSchema.statics.getActiveRates = async function (organizationId, baseCurrency = null) {
-    const query = { organizationId, isActive: true };
+ExchangeRateSchema.statics.getActiveRates = async function (organizationId, baseCurrency = null, now = new Date()) {
+    const query = {
+        organizationId,
+        isActive: true,
+        $or: [{ expiresAt: null }, { expiresAt: { $gte: now } }]
+    };
     if (baseCurrency) {
         query.baseCurrency = baseCurrency.toUpperCase();
     }
 
-    const rates = await this.find(query).sort({ effectiveDate: -1 });
+    const inForce = new Set();
+    const rates = (await this.find(query).sort({ effectiveDate: -1 })).filter((rate) => {
+        if (rate.effectiveDate > now) return true;
+        const pair = `${rate.baseCurrency}/${rate.targetCurrency}`;
+        if (inForce.has(pair)) return false;
+        inForce.add(pair);
+        return true;
+    });
 
     return rates.sort((a, b) => {
         const baseCompare = String(a.baseCurrency || '').localeCompare(String(b.baseCurrency || ''));

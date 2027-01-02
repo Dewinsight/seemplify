@@ -10,8 +10,9 @@ import { fieldClass } from '@/components/payTemplates/draft';
 import EmployeePreviewPanel from '@/components/paySetup/EmployeePreviewPanel';
 import PaySetupHistory from '@/components/paySetup/PaySetupHistory';
 import PayInputFields, { payInputId } from '@/components/paySetup/PayInputFields';
+import { useStaffPage } from '@/lib/hooks';
 import { useLeaveGuard } from '@/lib/leaveGuard';
-import { FieldError, getPayTemplate, listPayTemplates, PayTemplate, PayTemplateSummary } from '@/lib/payTemplates';
+import { FieldError, getPayTemplate, listPayTemplates, paidByMonth, PayTemplate, PayTemplateSummary } from '@/lib/payTemplates';
 import {
   getPaySetupEmployee, OpeningYtdDraft, PaySetupEmployee, savePaySetupEmployee, STATE_LABELS, STATE_TONES,
   toPaySetupError, unassignPaySetupEmployee,
@@ -59,6 +60,8 @@ function payloadOf(form: FormState, template: PayTemplate | undefined) {
   };
 }
 
+const NO_PROFILE = 'This employee has no payroll profile yet. Set up their payroll profile first.';
+
 function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
   setup: PaySetupEmployee;
   templates: PayTemplateSummary[];
@@ -66,6 +69,7 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
   onReload: () => void;
 }) {
   const userId = setup.employee.userId;
+  const staffPage = useStaffPage();
   const [form, setForm] = useState<FormState>(() => formFrom(setup));
   const [revision, setRevision] = useState(setup.revision);
   const [assigned, setAssigned] = useState(setup);
@@ -124,6 +128,7 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
   };
 
   const setValue = (key: string, value: string) => setForm((current) => ({ ...current, values: { ...current.values, [key]: value } }));
+  const weekly = (template?.payFrequency || 'monthly') !== 'monthly';
   const setOpening = (key: keyof OpeningYtdDraft, value: string) => setForm((current) => ({ ...current, opening: { ...current.opening, [key]: value } }));
 
   const errorLabel = (error: FieldError) => {
@@ -217,8 +222,8 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
   return (
     <>
       <div className="mb-6">
-        <Link href="/admin/employees" className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-zinc-400 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Employees
+        <Link href={staffPage.href} className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-zinc-400 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {staffPage.label}
         </Link>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
@@ -305,7 +310,7 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
                 {templateError ? <p id="pay-template-error" className="mt-1 text-sm text-red-300">{templateError.message}</p> : null}
                 {choices.length === 0 ? (
                   <p className="mt-2 text-sm text-zinc-400">
-                    No pay templates yet. <Link href="/admin/settings/pay-templates" className="font-medium text-amber-300 underline underline-offset-4">Create one from the Nigeria starter</Link>.
+                    No pay templates yet. <Link href="/admin/settings/pay-templates" className="font-medium text-amber-300 underline underline-offset-4">Create one</Link>.
                   </p>
                 ) : null}
               </div>
@@ -357,7 +362,7 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
                   const id = `opening-${field.key}`;
                   return (
                     <div key={field.key}>
-                      <label htmlFor={id} className="text-sm font-medium text-zinc-200">{field.label}</label>
+                      <label htmlFor={id} className="text-sm font-medium text-zinc-200">{weekly && field.key === 'periods' ? 'Pay periods already paid' : field.label}</label>
                       <input
                         id={id}
                         type="text"
@@ -369,7 +374,7 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
                         aria-describedby={`${id}-hint${error ? ` ${id}-error` : ''}`}
                         className={`${fieldClass} mt-1.5 min-h-11 ${field.money ? 'text-right font-mono tabular-nums' : 'font-mono'}`}
                       />
-                      <p id={`${id}-hint`} className="mt-1 text-xs text-zinc-400">{field.hint}</p>
+                      <p id={`${id}-hint`} className="mt-1 text-xs text-zinc-400">{weekly && field.key === 'periods' ? 'By the previous employer this tax year' : field.hint}</p>
                       {error ? <p id={`${id}-error`} className="mt-1 text-sm text-red-300">{error.message}</p> : null}
                     </div>
                   );
@@ -394,6 +399,7 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
           payInputs={payload.payInputs}
           openingYtd={payload.openingYtd}
           taxYearStartMonth={template?.taxYear?.startMonth || 1}
+          byPaymentDate={Boolean(template) && !paidByMonth(template || {})}
         />
       </div>
 
@@ -417,6 +423,7 @@ function PaySetupEditor({ setup, templates, initialTemplate, onReload }: {
 export default function EmployeePaySetupPage() {
   const params = useParams<{ id: string }>();
   const userId = params?.id ? decodeURIComponent(params.id) : '';
+  const staffPage = useStaffPage();
   const [data, setData] = useState<{ setup: PaySetupEmployee; templates: PayTemplateSummary[]; template: PayTemplate | null } | null>(null);
   const [loadCount, setLoadCount] = useState(0);
   const [error, setError] = useState('');
@@ -432,7 +439,7 @@ export default function EmployeePaySetupPage() {
       setLoadCount((count) => count + 1);
     } catch (loadError) {
       const apiError = toPaySetupError(loadError, 'This employee’s pay setup could not be loaded.');
-      setError(apiError.status === 404 ? 'This employee has no payroll profile yet. Set up their payroll profile first.' : apiError.message);
+      setError(apiError.status === 404 ? NO_PROFILE : apiError.message);
     }
   }, [userId]);
 
@@ -443,9 +450,9 @@ export default function EmployeePaySetupPage() {
       <div className="mx-auto max-w-6xl">
         {error ? (
           <div>
-            <Link href="/admin/employees" className="mb-4 inline-flex min-h-11 items-center gap-2 text-sm text-zinc-400 hover:text-amber-300"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> Employees</Link>
+            <Link href={staffPage.href} className="mb-4 inline-flex min-h-11 items-center gap-2 text-sm text-zinc-400 hover:text-amber-300"><ArrowLeft className="h-4 w-4" aria-hidden="true" /> {staffPage.label}</Link>
             <h1 className="mb-3 text-2xl font-semibold text-zinc-100">Pay setup</h1>
-            <div role="alert" className="rounded-lg border border-red-500/40 pt-tone-error bg-red-950/30 p-4 text-sm text-red-200">{error}</div>
+            <div role="alert" className="rounded-lg border border-red-500/40 pt-tone-error bg-red-950/30 p-4 text-sm text-red-200">{error === NO_PROFILE && staffPage.href === '/admin/staff-pay' ? 'This person is not in a country you work on, or has no payroll profile yet.' : error}</div>
           </div>
         ) : !data ? (
           <div className="flex min-h-64 items-center justify-center" role="status">

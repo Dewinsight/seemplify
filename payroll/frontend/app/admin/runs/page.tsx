@@ -17,6 +17,7 @@ import {
 import type { SeemplifyIcon } from '@/components/SeemplifyIcons';
 import PayRunList from '@/components/payRuns/PayRunList';
 import { BusyMark } from '@/components/BusyMark';
+import { useUserContext } from '@/lib/hooks';
 
 interface PayrollRun {
     _id: string;
@@ -93,14 +94,18 @@ export default function PayrollRunsPage() {
     const [loading, setLoading] = useState(true);
     const [runs, setRuns] = useState<PayrollRun[]>([]);
     const [error, setError] = useState('');
+    const { canManagePayroll, canRunPayroll, isLoading: userLoading } = useUserContext();
 
     useEffect(() => {
         if (!isAuthenticated()) {
             router.push('/login');
             return;
         }
+        if (userLoading) return;
+        // Salary-profile runs have no country, so HR of some countries does not see them.
+        if (!canManagePayroll) { setLoading(false); return; }
         fetchRuns();
-    }, [router]);
+    }, [router, userLoading, canManagePayroll]);
 
     const fetchRuns = async () => {
         setError('');
@@ -138,12 +143,12 @@ export default function PayrollRunsPage() {
                     <h1 className="text-3xl font-bold tracking-tight text-zinc-100">Payroll Run History</h1>
                     <p className="mt-1 text-sm text-zinc-500">Review previous payroll runs, totals, and processing status.</p>
                 </div>
-                <Link
+                {canRunPayroll ? <Link
                     href="/admin/run"
                     className="inline-flex h-10 items-center justify-center self-start rounded-lg bg-amber-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-amber-500 sm:self-auto"
                 >
                     New Run
-                </Link>
+                </Link> : null}
             </div>
 
             <div className="mb-8">

@@ -19,6 +19,7 @@ const PayTemplateVersionSchema = new Schema({
   // Canonical plain copy of the template content at this version.
   snapshot: { type: Schema.Types.Mixed, required: true },
   createdBy: { type: String, default: null },
+  createdByName: { type: String, default: null },
 }, {
   timestamps: { createdAt: true, updatedAt: false },
   minimize: false,

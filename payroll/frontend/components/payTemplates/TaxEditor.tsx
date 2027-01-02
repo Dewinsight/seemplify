@@ -4,11 +4,16 @@ import { InputHTMLAttributes, useId, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Plus, Trash2 } from '@/components/SeemplifyIcons';
 
-import type { FieldError, TaxBand, TaxConfig, TaxMethod } from '@/lib/payTemplates';
+import { PERIODS_PER_YEAR } from '@/lib/payTemplates';
+import type { FieldError, PayFrequency, TaxBand, TaxConfig, TaxMethod } from '@/lib/payTemplates';
 import { BAND_LIMIT_MESSAGE, DraftComponent, fieldClass, focusFirstOf, iconButtonClass, monoFieldClass, parseBandLimit } from './draft';
+import { parseTaxable, taxableFormula } from './editing';
 
 type TaxEditorProps = {
   component: DraftComponent;
+  /** The other pay lines, to tick what comes off before tax. */
+  lines: DraftComponent[];
+  payFrequency: PayFrequency;
   errors: FieldError[];
   onChange: (tax: TaxConfig) => void;
 };
@@ -38,11 +43,20 @@ function RateInput({ value, onValue, ...props }: { value: number; onValue: (valu
 
 const grouped = (value: number | null) => (value === null ? '' : String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ','));
 
-export default function TaxEditor({ component, errors, onChange }: TaxEditorProps) {
+export default function TaxEditor({ component, lines, payFrequency, errors, onChange }: TaxEditorProps) {
   const id = useId();
   const tax: TaxConfig = component.tax || { taxableFormula: '', bands: [], method: 'cumulative' };
   const label = component.name || component.code;
   const errorId = `${id}-errors`;
+  // Bands are stored per year. Many countries publish them per month, so HR can type them that way.
+  const [limitsPer, setLimitsPer] = useState<'year' | 'period'>('year');
+  const perLimit = limitsPer === 'year' ? 1 : PERIODS_PER_YEAR[payFrequency];
+  const periodWord = payFrequency === 'monthly' ? 'month' : payFrequency === 'weekly' ? 'week' : 'two weeks';
+  const toShown = (value: number | null) => (value === null ? null : Math.round((value / perLimit) * 100) / 100);
+  const [writing, setWriting] = useState(false);
+  const simple = writing ? null : parseTaxable(tax.taxableFormula);
+  const reliefs = lines.filter((line) => line.code && (line.kind === 'deduction' || line.kind === 'info'));
+  const readable = simple !== null && simple.less.every((code) => reliefs.some((line) => line.code === code));
   const set = (patch: Partial<TaxConfig>) => onChange({ ...tax, ...patch });
   const setBand = (index: number, patch: Partial<TaxBand>) => set({ bands: tax.bands.map((band, i) => (i === index ? { ...band, ...patch } : band)) });
   const removeBandId = (index: number) => `${id}-remove-band-${index}`;
@@ -74,7 +88,30 @@ export default function TaxEditor({ component, errors, onChange }: TaxEditorProp
       ) : null}
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <label className="text-sm text-zinc-300">
+        {simple && readable ? (
+          <fieldset className="text-sm text-zinc-300">
+            <legend>Pay that is taxed</legend>
+            <select aria-label={`Pay that is taxed for ${label}`} value={simple.base} onChange={(event) => set({ taxableFormula: taxableFormula({ ...simple, base: event.target.value as 'gross' | 'gross_taxable' }) })} className={`${fieldClass} mt-1`}>
+              <option value="gross_taxable">Pay lines ticked as taxable</option>
+              <option value="gross">All pay</option>
+            </select>
+            {reliefs.length ? <p className="mt-3 text-xs text-zinc-400">Take these off before working out tax:</p> : null}
+            <div className="mt-1 flex flex-wrap gap-x-5">
+              {reliefs.map((line) => (
+                <label key={line._key} className="inline-flex min-h-10 items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={simple.less.includes(line.code)}
+                    onChange={(event) => set({ taxableFormula: taxableFormula({ ...simple, less: event.target.checked ? [...simple.less, line.code] : simple.less.filter((code) => code !== line.code) }) })}
+                    className="h-6 w-6 accent-amber-500"
+                  />
+                  {line.name || line.code}
+                </label>
+              ))}
+            </div>
+            <button type="button" onClick={() => setWriting(true)} className="min-h-10 text-xs font-medium text-amber-300 underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">Write a formula instead</button>
+          </fieldset>
+        ) : <label className="text-sm text-zinc-300">
           Pay that is taxed
           <input
             value={tax.taxableFormula}
@@ -85,7 +122,7 @@ export default function TaxEditor({ component, errors, onChange }: TaxEditorProp
             className={`${monoFieldClass} mt-1`}
           />
           <span className="mt-1 block text-xs text-zinc-400">Gross pay, less what comes off before tax, such as pension and rent relief. Example: <code className="font-mono">gross - pension_ee - rent_relief</code>.</span>
-        </label>
+        </label>}
         <label className="text-sm text-zinc-300">
           Who pays no tax
           <input
@@ -98,11 +135,11 @@ export default function TaxEditor({ component, errors, onChange }: TaxEditorProp
           <span className="mt-1 block text-xs text-zinc-400">Staff who match this pay no tax. <code className="font-mono">gross * 12 &lt;= 840000</code> means anyone paid 840,000 a year or less.</span>
         </label>
         <fieldset className="text-sm text-zinc-300">
-          <legend>How tax is worked out each month</legend>
+          <legend>How tax is worked out each time people are paid</legend>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             {([
-              ['cumulative', 'Across the year', 'Counts pay and tax so far this year, so a bonus month is not over-taxed.'],
-              ['annualized', 'Each month on its own', 'Treats every month as if the whole year were the same. A bonus month is taxed more.'],
+              ['cumulative', 'Across the year', 'Counts pay and tax so far this year, so a one-off bonus is not over-taxed.'],
+              ['annualized', 'Each pay period on its own', 'Treats every pay period as if the whole year were the same. A one-off bonus is taxed more.'],
             ] as [TaxMethod, string, string][]).map(([value, title, hint]) => (
               <label key={value} className={`flex cursor-pointer gap-3 rounded-lg border px-3 py-2.5 ${tax.method === value ? 'border-amber-500/70 bg-amber-500/10' : 'border-zinc-700'}`}>
                 <input type="radio" name={`${id}-method`} value={value} checked={tax.method === value} onChange={() => set({ method: value })} className="mt-1 h-6 w-6 shrink-0 accent-amber-500" />
@@ -114,29 +151,37 @@ export default function TaxEditor({ component, errors, onChange }: TaxEditorProp
         {tax.method === 'cumulative' ? (
           <label className="flex items-start gap-3 self-end text-sm text-zinc-300">
             <input type="checkbox" checked={Boolean(tax.allowRefund)} onChange={(event) => set({ allowRefund: event.target.checked })} className="mt-0.5 h-6 w-6 shrink-0 accent-amber-500" />
-            <span>Give tax back when too much was taken<span className="block text-xs text-zinc-400">If this is off, tax for that month is 0 and later months even it out.</span></span>
+            <span>Give tax back when too much was taken<span className="block text-xs text-zinc-400">If this is off, tax for that pay period is 0 and later ones even it out.</span></span>
           </label>
         ) : null}
       </div>
 
       <div className="mt-5">
-        <div className="flex items-center justify-between">
-          <h4 className="text-sm font-medium text-zinc-200">Yearly tax bands</h4>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h4 className="text-sm font-medium text-zinc-200">Tax bands</h4>
+          <label className="ml-auto flex items-center gap-2 text-xs text-zinc-400">
+            Limits are for
+            <select value={limitsPer} onChange={(event) => { set({ bands: tax.bands.map((band) => (band.draftText !== undefined && parseBandLimit(band.draftText).ok ? { ...band, draftText: undefined } : band)) }); setLimitsPer(event.target.value as 'year' | 'period'); }} aria-label={`Tax band limits for ${label} are for`} className={`${fieldClass} min-h-10 w-auto`}>
+              <option value="year">a year</option>
+              <option value="period">{payFrequency === 'bi-weekly' ? 'two weeks' : `a ${periodWord}`}</option>
+            </select>
+          </label>
           <button id={`${id}-add-band`} type="button" onClick={addBand} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-700 px-3 text-xs font-medium text-zinc-200 hover:border-amber-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
             <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add band
           </button>
         </div>
-        <table className="mt-2 w-full max-w-xl text-left text-sm">
-          <caption className="sr-only">Annual tax bands for {label}</caption>
-          <thead className="text-xs uppercase tracking-wide text-zinc-400">
-            <tr>
-              <th scope="col" className="py-2 pr-3 font-medium">Band</th>
-              <th scope="col" className="py-2 pr-3 font-medium">Up to (yearly)</th>
+        {/* On a phone each band is two lines, so the limit has room for its digits. */}
+        <table className="mt-2 block w-full max-w-xl text-left text-sm sm:table">
+          <caption className="sr-only">Tax bands for {label}</caption>
+          <thead className="block text-xs uppercase tracking-wide text-zinc-400 sm:table-header-group">
+            <tr className="grid grid-cols-[minmax(0,1fr)_5rem_2.5rem] sm:table-row">
+              <th scope="col" className="hidden py-2 pr-3 font-medium sm:table-cell">Band</th>
+              <th scope="col" className="py-2 pr-3 font-medium">Up to</th>
               <th scope="col" className="py-2 pr-3 font-medium">Rate %</th>
               <th scope="col" className="py-2"><span className="sr-only">Remove</span></th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-800/80">
+          <tbody className="block divide-y divide-zinc-800/80 sm:table-row-group">
             {tax.bands.map((band, index) => {
               const from = index === 0 ? 0 : tax.bands[index - 1].upTo;
               // While the typed text isn't a number, keep it on screen (with an
@@ -144,16 +189,16 @@ export default function TaxEditor({ component, errors, onChange }: TaxEditorProp
               const invalid = band.draftText !== undefined && !parseBandLimit(band.draftText).ok;
               const limitErrorId = `${id}-band-${index}-error`;
               return (
-                <tr key={index} className="align-top">
-                  <td className="py-2 pr-3 pt-4 font-mono text-xs tabular-nums text-zinc-400">{index + 1}. from {grouped(from) || '0'}</td>
+                <tr key={index} className="grid grid-cols-[minmax(0,1fr)_5rem_2.5rem] align-top sm:table-row">
+                  <td className="col-span-3 pr-3 pt-3 font-mono text-xs tabular-nums text-zinc-400 sm:py-2 sm:pt-4">{index + 1}. from {grouped(toShown(from)) || '0'}</td>
                   <td className="py-2 pr-3">
                     <input
                       inputMode="decimal"
-                      value={band.draftText ?? grouped(band.upTo)}
+                      value={band.draftText ?? grouped(toShown(band.upTo))}
                       onChange={(event) => {
                         const parsed = parseBandLimit(event.target.value);
                         setBand(index, parsed.ok
-                          ? { upTo: parsed.value, draftText: event.target.value }
+                          ? { upTo: parsed.value === null ? null : Math.round(parsed.value * perLimit * 100) / 100, draftText: event.target.value }
                           : { draftText: event.target.value });
                       }}
                       onBlur={() => {
@@ -161,7 +206,7 @@ export default function TaxEditor({ component, errors, onChange }: TaxEditorProp
                         if (band.draftText !== undefined && parseBandLimit(band.draftText).ok) setBand(index, { draftText: undefined });
                       }}
                       placeholder="No limit"
-                      aria-label={`Band ${index + 1} upper limit, yearly. Leave blank for no limit.`}
+                      aria-label={`Band ${index + 1} upper limit, for ${limitsPer === 'year' ? 'a year' : payFrequency === 'bi-weekly' ? 'two weeks' : `a ${periodWord}`}. Leave blank for no limit.`}
                       aria-invalid={invalid}
                       aria-describedby={invalid ? limitErrorId : undefined}
                       className={`${monoFieldClass} text-right tabular-nums`}
@@ -173,7 +218,7 @@ export default function TaxEditor({ component, errors, onChange }: TaxEditorProp
                       value={band.rate}
                       onValue={(rate) => setBand(index, { rate })}
                       aria-label={`Band ${index + 1} rate in percent`}
-                      className={`${fieldClass} w-24 text-right font-mono tabular-nums`}
+                      className={`${fieldClass} max-w-24 text-right font-mono tabular-nums`}
                     />
                   </td>
                   <td className="py-2 text-right">

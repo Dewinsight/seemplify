@@ -6,7 +6,10 @@ import { AlertTriangle, Calculator, RotateCcw } from '@/components/SeemplifyIcon
 import {
   EditablePayTemplate,
   formatMoneyString,
+  hasNoMinorUnit,
   KIND_LABELS,
+  MONTH_NAMES,
+  paidByMonth,
   previewPayTemplate,
   PreviewLine,
   PreviewResult,
@@ -23,7 +26,10 @@ type PreviewPanelProps = {
   payload: EditablePayTemplate;
 };
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** The Nigerian sample has every field the Nigeria starter asks for; elsewhere, just a basic salary. */
+const sampleFor = (template: EditablePayTemplate): Record<string, string> => (template.countryCode === 'NG' || (!template.countryCode && template.currency === 'NGN')
+  ? { ...SAMPLE_EMPLOYEE_INPUTS }
+  : { basic: hasNoMinorUnit(template.currency) ? '500000' : '5000.00' });
 
 function TraceView({ line }: { line: PreviewLine }) {
   if (!line.trace) return null;
@@ -47,14 +53,16 @@ function TraceView({ line }: { line: PreviewLine }) {
 }
 
 export default function PreviewPanel({ templateId, payload }: PreviewPanelProps) {
-  const [inputs, setInputs] = useState<Record<string, string>>({ ...SAMPLE_EMPLOYEE_INPUTS });
+  const [inputs, setInputs] = useState<Record<string, string>>(() => sampleFor(payload));
   const [period, setPeriod] = useState({ year: new Date().getFullYear(), month: 1 });
+  const [paymentDate, setPaymentDate] = useState('');
+  const byMonth = paidByMonth(payload);
   const [result, setResult] = useState<PreviewResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [requestError, setRequestError] = useState('');
 
   const templateKey = useMemo(() => JSON.stringify(payload), [payload]);
-  const inputKey = JSON.stringify({ inputs, period });
+  const inputKey = JSON.stringify({ inputs, period: byMonth ? period : paymentDate ? { paymentDate } : undefined });
 
   // Recalculate on the server (the external system) shortly after edits stop.
   useEffect(() => {
@@ -63,7 +71,7 @@ export default function PreviewPanel({ templateId, payload }: PreviewPanelProps)
       setLoading(true);
       try {
         const template = JSON.parse(templateKey) as EditablePayTemplate;
-        const { inputs: values, period: when } = JSON.parse(inputKey) as { inputs: Record<string, string>; period: { year: number; month: number } };
+        const { inputs: values, period: when } = JSON.parse(inputKey) as { inputs: Record<string, string>; period?: { year: number; month: number } | { paymentDate: string } };
         const employeeKeys = new Set(template.inputs.filter((input) => input.scope === 'employee').map((input) => input.key));
         const employeeInputs: Record<string, string> = {};
         const runInputs: Record<string, string> = {};
@@ -176,14 +184,19 @@ export default function PreviewPanel({ templateId, payload }: PreviewPanelProps)
       <form className="border-t border-zinc-800 px-5 py-4" onSubmit={(event) => event.preventDefault()} aria-label="Sample employee">
         <h3 className="mb-3 text-sm font-medium text-zinc-200">Sample employee</h3>
         <div className="grid grid-cols-2 gap-3">
-          <label className="text-xs text-zinc-400">Month
+          {byMonth ? <><label className="text-xs text-zinc-400">Month
             <select value={period.month} onChange={(event) => setPeriod({ ...period, month: Number(event.target.value) })} className={`${fieldClass} mt-1`}>
-              {MONTHS.map((month, index) => <option key={month} value={index + 1}>{month}</option>)}
+              {MONTH_NAMES.map((month, index) => <option key={month} value={index + 1}>{month}</option>)}
             </select>
           </label>
           <label className="text-xs text-zinc-400">Year
             <input inputMode="numeric" value={period.year} onChange={(event) => setPeriod({ ...period, year: Number(event.target.value.replace(/\D/g, '')) || period.year })} className={`${fieldClass} mt-1 font-mono`} />
-          </label>
+          </label></> : (
+            <label className="col-span-2 text-xs text-zinc-400">Payment date
+              <input type="date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} className={`${fieldClass} mt-1`} />
+              <span className="mt-1 block">Leave blank for the first pay period of the tax year.</span>
+            </label>
+          )}
           {visibleInputs.map((input) => (
             <label key={input.key} className="text-xs text-zinc-400">
               {input.label || input.key}{input.scope === 'run' ? <span className="text-zinc-400"> (this run)</span> : null}
@@ -204,8 +217,8 @@ export default function PreviewPanel({ templateId, payload }: PreviewPanelProps)
             </label>
           ))}
         </div>
-        <button type="button" onClick={() => { setInputs({ ...SAMPLE_EMPLOYEE_INPUTS }); setPeriod({ ...period, month: 1 }); }} className="mt-3 inline-flex min-h-9 items-center gap-1.5 text-xs font-medium text-amber-300 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
-          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Use the sample employee (₦1,000,000 a month)
+        <button type="button" onClick={() => { setInputs(sampleFor(payload)); setPeriod({ ...period, month: 1 }); setPaymentDate(''); }} className="mt-3 inline-flex min-h-9 items-center gap-1.5 text-xs font-medium text-amber-300 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Use the sample employee
         </button>
       </form>
     </aside>

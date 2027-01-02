@@ -4,20 +4,24 @@ import { Fragment, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from '@/components/SeemplifyIcons';
 
-import { ComponentKind, FieldError, KIND_LABELS, Remittance } from '@/lib/payTemplates';
+import { ComponentKind, FieldError, hasNoMinorUnit, KIND_LABELS, PayFrequency, Remittance } from '@/lib/payTemplates';
 import { Draft, DraftComponent, DraftInput, fieldClass, focusFirstOf, iconButtonClass, monoFieldClass, newKey } from './draft';
 import AddAmountForm from './AddAmountForm';
+import AddContributionForm from './AddContributionForm';
 import ConfirmDialog from './ConfirmDialog';
-import { addAmount, giveLineAnInput, linesUsing, needsAmountInput, NewAmount, plainMessage, removeLine } from './editing';
+import { addAmount, addContribution, giveLineAnInput, linesUsing, needsAmountInput, NewAmount, NewContribution, plainMessage, removeLine } from './editing';
 import TaxEditor from './TaxEditor';
 
 const ADD_LINE_ID = 'pay-template-add-line';
 const ADD_AMOUNT_ID = 'pay-template-add-amount';
+const ADD_CONTRIBUTION_ID = 'pay-template-add-contribution';
 const removeLineId = (key?: string) => (key ? `${key}-remove` : null);
 
 type ComponentsTableProps = {
   components: DraftComponent[];
   inputs: DraftInput[];
+  currency: string;
+  payFrequency: PayFrequency;
   errorsByComponent: Map<string, FieldError[]>;
   onChange: (components: DraftComponent[]) => void;
   /** For edits that touch a pay line and its input together. */
@@ -43,10 +47,11 @@ const DEFAULT_TAX = {
   allowRefund: false,
 };
 
-export default function ComponentsTable({ components, inputs, errorsByComponent, onChange, onRowsChange, readOnly = false }: ComponentsTableProps) {
+export default function ComponentsTable({ components, inputs, currency, payFrequency, errorsByComponent, onChange, onRowsChange, readOnly = false }: ComponentsTableProps) {
   const moveButtons = useRef(new Map<string, HTMLButtonElement>());
   const [announcement, setAnnouncement] = useState('');
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<'amount' | 'contribution' | null>(null);
+  const unit = hasNoMinorUnit(currency) ? 1 : 0.01;
   const [pendingRemoval, setPendingRemoval] = useState<DraftComponent | null>(null);
   const inputKeys = inputs.map((input) => input.key);
   const usedBy = pendingRemoval ? linesUsing({ inputs, components }, pendingRemoval.code) : [];
@@ -91,21 +96,29 @@ export default function ComponentsTable({ components, inputs, errorsByComponent,
   };
 
   const closeAdd = () => {
-    flushSync(() => setAdding(false));
-    focusFirstOf([ADD_AMOUNT_ID]);
+    const opener = adding === 'contribution' ? ADD_CONTRIBUTION_ID : ADD_AMOUNT_ID;
+    flushSync(() => setAdding(null));
+    focusFirstOf([opener]);
   };
 
   const submitAmount = (amount: NewAmount) => {
-    const { code: _code, ...rows } = addAmount({ inputs, components }, amount);
+    const { code: _code, ...rows } = addAmount({ inputs, components }, { ...amount, unit });
     onRowsChange(rows);
     closeAdd();
     setAnnouncement(`${amount.name.trim()} added. It has its own field for each employee or run. Save to keep it.`);
   };
 
+  const submitContribution = (contribution: NewContribution) => {
+    const { code: _code, ...rows } = addContribution({ inputs, components }, { ...contribution, unit });
+    onRowsChange(rows);
+    closeAdd();
+    setAnnouncement(`${contribution.name.trim()} added. Save to keep it.`);
+  };
+
   const add = () => {
     onChange([...components, {
       _key: newKey('cmp'), code: `new_line_${components.length + 1}`, name: 'New pay line', kind: 'earning', formula: '0',
-      taxable: true, showOnPayslip: true, rounding: { unit: 0.01, mode: 'half_up' }, active: true,
+      taxable: true, showOnPayslip: true, rounding: { unit, mode: 'half_up' }, active: true,
     }]);
   };
 
@@ -121,21 +134,25 @@ export default function ComponentsTable({ components, inputs, errorsByComponent,
 
   return (
     <section aria-labelledby="components-heading" className="rounded-xl border border-zinc-800 bg-zinc-900/40">
-      <div className="flex flex-col gap-2 border-b border-zinc-800 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 border-b border-zinc-800 px-5 py-4">
         <div>
           <h2 id="components-heading" className="text-base font-semibold text-zinc-100">Pay lines</h2>
-          <p className="mt-1 text-sm text-zinc-400">Shown on payslips in this order. For lunch, utility or any amount you type for staff, choose <span className="text-zinc-200">Add allowance or deduction</span>. For an amount worked out from others, add a formula line, for example <code className="rounded bg-zinc-800 px-1 font-mono text-zinc-200">basic * 0.08</code>.</p>
+          <p className="mt-1 text-sm text-zinc-400">Shown on payslips in this order. For an amount you type for staff, such as lunch, choose <span className="text-zinc-200">Add allowance or deduction</span>. For a percentage of pay, such as pension, choose <span className="text-zinc-200">Add contribution</span>. Anything else can be a formula line, for example <code className="rounded bg-zinc-800 px-1 font-mono text-zinc-200">basic * 0.08</code>.</p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
-        <button id={ADD_AMOUNT_ID} type="button" onClick={() => setAdding(true)} disabled={readOnly} aria-expanded={adding} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-amber-500/60 px-3 text-sm font-medium text-amber-200 hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:opacity-60">
+        <button id={ADD_AMOUNT_ID} type="button" onClick={() => setAdding('amount')} disabled={readOnly} aria-expanded={adding === 'amount'} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-amber-500/60 px-3 text-sm font-medium text-amber-200 hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:opacity-60">
           <Plus className="h-4 w-4" aria-hidden="true" /> Add allowance or deduction
+        </button>
+        <button id={ADD_CONTRIBUTION_ID} type="button" onClick={() => setAdding('contribution')} disabled={readOnly} aria-expanded={adding === 'contribution'} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-amber-500/60 px-3 text-sm font-medium text-amber-200 hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:opacity-60">
+          <Plus className="h-4 w-4" aria-hidden="true" /> Add contribution
         </button>
         <button id={ADD_LINE_ID} type="button" onClick={add} disabled={readOnly} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-zinc-700 px-3 text-sm font-medium text-zinc-200 hover:border-amber-500/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:opacity-60">
           <Plus className="h-4 w-4" aria-hidden="true" /> Add formula line
         </button>
         </div>
       </div>
-      {adding && !readOnly ? <AddAmountForm onAdd={submitAmount} onCancel={closeAdd} /> : null}
+      {adding === 'amount' && !readOnly ? <AddAmountForm onAdd={submitAmount} onCancel={closeAdd} /> : null}
+      {adding === 'contribution' && !readOnly ? <AddContributionForm earnings={components.filter((component) => component.kind === 'earning' && component.code)} onAdd={submitContribution} onCancel={closeAdd} /> : null}
       <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
       <div className="relative overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400" {...(readOnly ? { tabIndex: 0, role: 'region', 'aria-label': 'Pay lines table' } : {})}>
         {/* Read-only (archived): the controls are disabled here, inside the
@@ -217,8 +234,8 @@ export default function ComponentsTable({ components, inputs, errorsByComponent,
                     </td>
                     <td className="px-3 py-2.5">
                       <select value={String(component.rounding?.unit ?? 0.01)} onChange={(event) => update(component._key, { rounding: { unit: Number(event.target.value) as 0.01 | 1, mode: 'half_up' } })} aria-label={`Rounding for ${label}`} className={fieldClass}>
-                        <option value="0.01">Kobo</option>
-                        <option value="1">Naira</option>
+                        <option value="0.01">2 decimals</option>
+                        <option value="1">Whole units</option>
                       </select>
                     </td>
                     <td className="px-3 py-2.5 text-center">
@@ -291,6 +308,8 @@ export default function ComponentsTable({ components, inputs, errorsByComponent,
           <TaxEditor
             key={component._key}
             component={component}
+            lines={components}
+            payFrequency={payFrequency}
             errors={errorsByComponent.get(component.code) || []}
             onChange={(tax) => update(component._key, { tax })}
           />

@@ -40,9 +40,11 @@ const { validateRunInputs, runInputDefs, isBlank } = require('./paySetupValidati
 const paySetupService = require('./PaySetupService');
 const policyService = require('./PayRunApprovalPolicyService');
 const retractionService = require('./PayrollRetractionService');
-const { bankOf, accountProblem } = require('./payRunOutputs');
+const { bankOf, accountProblem, bankCountryOf, HOME_COUNTRY } = require('./payRunOutputs');
 const { resolveEngine } = require('./payrollEngine');
 const salaryRevisions = require('./salaryRevisionService');
+const PayrollEmployerEntity = require('../models/PayrollEmployerEntity');
+const payPeriods = require('./payPeriods');
 
 const { minorToString } = engineInternal;
 const {
@@ -52,11 +54,18 @@ const {
 const LOCKED_PAYSLIP_STATUSES = Object.freeze(['approved', 'exported', 'processing', 'paid', 'disputed', 'revised']);
 const LOCKED_RUN_STATUSES = Object.freeze(['approved', 'exported', 'processing_payment', 'paid', 'partially_paid']);
 const ACTIVE_PROFILE_STATUSES = Object.freeze(['active', 'on_notice', 'on_leave']);
+
+/** Who a run on these templates pays. */
+const assignedTo = (organizationId, templateIds) => ({
+  organizationId,
+  'payTemplate.templateId': { $in: templateIds },
+  status: { $in: ACTIVE_PROFILE_STATUSES },
+  isActive: { $ne: false },
+});
 const EDITABLE_STATUSES = Object.freeze(['draft', 'calculated']);
 const RETRACTABLE_STATUSES = Object.freeze(['approved', 'exported']);
 const MAX_TEMPLATES = 10;
 const MAX_COMMENT = 1000;
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 const PROFILE_FIELDS = 'userId organizationId employeeInfo status isActive payTemplate payInputs openingYtd paySetupRevision bankAccounts';
 
@@ -92,13 +101,7 @@ function sortedObject(value) {
   return Object.fromEntries(Object.entries(value || {}).sort(([left], [right]) => left.localeCompare(right)));
 }
 
-function periodKey(year, month) {
-  return `${year}-${String(month).padStart(2, '0')}`;
-}
-
-function periodLabel(year, month) {
-  return `${MONTHS[month - 1]} ${year}`;
-}
+const { periodKey, periodLabel, comparePeriods, overlapConditions } = payPeriods;
 
 function parseRevision(value) {
   if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value;
@@ -202,14 +205,37 @@ async function reserveSequence(key, count, session) {
 // Create
 // ---------------------------------------------------------------------------
 
-function readPeriod(body) {
-  const errors = [];
+/** A weekly or two-weekly period: { payFrequency, startDate, paymentDate? }. It lasts 7 or 14 days. */
+function readWeekPeriod(body, payFrequency, errors) {
+  const startDate = payPeriods.parseDay(body.startDate);
+  if (!startDate || startDate.getUTCFullYear() < 2000 || startDate.getUTCFullYear() > 2200) {
+    errors.push({ path: 'startDate', field: 'startDate', code: 'INVALID', message: 'Enter the first day of the pay period.' });
+    return null;
+  }
+  const lastDay = new Date(startDate.getTime() + (payPeriods.FREQUENCIES[payFrequency].days - 1) * payPeriods.DAY_MS);
+  const paymentDate = isBlank(body.paymentDate) ? lastDay : payPeriods.parseDay(body.paymentDate);
+  if (!paymentDate) {
+    errors.push({ path: 'paymentDate', field: 'paymentDate', code: 'INVALID', message: 'Enter the payment date as YYYY-MM-DD.' });
+    return null;
+  }
+  return {
+    type: payFrequency,
+    year: paymentDate.getUTCFullYear(),
+    month: paymentDate.getUTCMonth() + 1,
+    startDate,
+    endDate: new Date(lastDay.getTime() + payPeriods.DAY_MS - 1),
+    paymentDate,
+  };
+}
+
+function readMonthPeriod(body, errors) {
   const year = Number(body?.year);
   const month = Number(body?.month);
   if (!Number.isInteger(year) || year < 2000 || year > 2200) errors.push({ path: 'year', field: 'year', code: 'INVALID', message: 'Enter a year between 2000 and 2200.' });
   if (!Number.isInteger(month) || month < 1 || month > 12) errors.push({ path: 'month', field: 'month', code: 'INVALID', message: 'Choose a month.' });
+  if (errors.length > 0) return null;
   let paymentDate = null;
-  if (errors.length === 0) {
+  {
     const endDate = new Date(Date.UTC(year, month, 0));
     if (isBlank(body.paymentDate)) paymentDate = endDate;
     else if (typeof body.paymentDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.paymentDate.trim())) {
@@ -218,21 +244,73 @@ function readPeriod(body) {
     }
     if (!paymentDate) errors.push({ path: 'paymentDate', field: 'paymentDate', code: 'INVALID', message: 'Enter the payment date as YYYY-MM-DD.' });
   }
+  return {
+    type: 'monthly',
+    month,
+    year,
+    startDate: new Date(Date.UTC(year, month - 1, 1)),
+    endDate: new Date(Date.UTC(year, month, 0, 23, 59, 59, 999)),
+    paymentDate,
+  };
+}
+
+function readPeriod(body) {
+  const errors = [];
+  const payFrequency = isBlank(body?.payFrequency) ? 'monthly' : String(body.payFrequency);
+  let payPeriod = null;
+  if (!payPeriods.PAY_FREQUENCIES.includes(payFrequency)) {
+    errors.push({ path: 'payFrequency', field: 'payFrequency', code: 'INVALID', message: 'Choose monthly, every two weeks or weekly.' });
+  } else payPeriod = payFrequency === 'monthly' ? readMonthPeriod(body, errors) : readWeekPeriod(body, payFrequency, errors);
   const templateIds = Array.isArray(body?.templateIds) ? [...new Set(body.templateIds.map(String))] : [];
   const objectIds = templateIds.map(toObjectId);
   if (templateIds.length === 0 || templateIds.length > MAX_TEMPLATES || objectIds.some((id) => !id)) {
     errors.push({ path: 'templateIds', field: 'templateIds', code: 'REQUIRED', message: `Choose between 1 and ${MAX_TEMPLATES} pay templates.` });
   }
   if (errors.length > 0) throw invalid(errors);
-  return {
-    year,
-    month,
-    startDate: new Date(Date.UTC(year, month - 1, 1)),
-    endDate: new Date(Date.UTC(year, month, 0, 23, 59, 59, 999)),
-    paymentDate,
-    templateIds: objectIds,
-  };
+  return { payPeriod, templateIds: objectIds };
 }
+
+const LEGACY_PERIOD_INDEX = 'template_payslip_period_unique';
+/**
+ * A database made before weekly pay still has the index that allows one
+ * payslip per person per month, so a second week could never be approved.
+ * Say so before anyone prepares a run (scripts/enableWeeklyPay.js removes it).
+ */
+async function assertWeeklyPayReady() {
+  const indexes = await Payslip.collection.indexes().catch((error) => {
+    if (error?.codeName === 'NamespaceNotFound') return [];
+    throw error;
+  });
+  if (indexes.some((index) => index.name === LEGACY_PERIOD_INDEX)) {
+    throw new PayRunError(409, 'WEEKLY_PAY_NOT_READY', 'Weekly pay is not switched on for this system yet. Ask your Seemplify administrator to finish the weekly pay setup.');
+  }
+}
+
+/**
+ * One run is one company, one country, one currency and one pay period
+ * length: its bank file, tax and payslips all belong to that company.
+ */
+function templateMixProblem(templates) {
+  const differ = (read) => new Set(templates.map(read)).size > 1;
+  if (differ((template) => String(template.employerEntityId || ''))) return { code: 'MIXED_COMPANY', message: 'Choose pay templates from the same company, or run each company separately.' };
+  if (differ((template) => bankCountryOf(template.countryCode))) return { code: 'MIXED_COUNTRY', message: 'Choose pay templates from the same country, or run each country separately.' };
+  if (differ((template) => template.currency)) return { code: 'MIXED_CURRENCY', message: 'Choose pay templates that pay in the same currency, or run them separately.' };
+  if (differ((template) => template.payFrequency || 'monthly')) return { code: 'MIXED_FREQUENCY', message: 'Choose pay templates that pay equally often, or run them separately.' };
+  return null;
+}
+
+/** The company these templates belong to, or null for an organisation that has not set companies up. */
+async function companyOf(organizationId, templates, session) {
+  const id = templates[0]?.employerEntityId;
+  if (!id) return null;
+  return PayrollEmployerEntity.findOne({ _id: id, organizationId })
+    .select('code legalName employerType countryCode jurisdictionCode defaultCurrency status').session(session).lean();
+}
+
+const companySnapshot = (company) => (company ? {
+  code: company.code, legalName: company.legalName, employerType: company.employerType,
+  countryCode: company.countryCode, jurisdictionCode: company.jurisdictionCode, currency: company.defaultCurrency,
+} : undefined);
 
 /**
  * POST / { year, month, paymentDate?, templateIds }: a draft run. One live
@@ -256,7 +334,9 @@ async function assertNotMigrationPending(organizationId, templates, session) {
 async function createRun(organizationId, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
   deadline.kind = deadline.kind || 'payRun';
   const period = readPeriod(body);
-  const keys = period.templateIds.map((id) => `${id}:${periodKey(period.year, period.month)}`);
+  const { payPeriod } = period;
+  const keys = period.templateIds.flatMap((id) => payPeriods.claimKeys(id, payPeriod));
+  if (payPeriods.isWeekBased(payPeriod)) await assertWeeklyPayReady();
   try {
     return await inTransaction(deadline, 'payRun', async (session, beforeWrite) => {
       const templates = await PayTemplate.find({ _id: { $in: period.templateIds }, organizationId }).session(session).lean();
@@ -267,22 +347,29 @@ async function createRun(organizationId, body = {}, actor = {}, { deadline = wri
       if (archived) throw new PayRunError(409, 'PAY_TEMPLATE_ARCHIVED', `“${archived.name}” is archived, so it can’t be run.`);
       await assertNotMigrationPending(organizationId, templates, session);
       const currencies = [...new Set(templates.map((template) => template.currency))];
-      if (currencies.length > 1) {
-        throw invalid([{ path: 'templateIds', field: 'templateIds', code: 'MIXED_CURRENCY', message: 'Choose pay templates that pay in the same currency, or run them separately.' }]);
+      const mixed = templateMixProblem(templates);
+      if (mixed) throw invalid([{ path: 'templateIds', field: 'templateIds', ...mixed }]);
+      if ((templates[0].payFrequency || 'monthly') !== payPeriod.type) {
+        throw invalid([{ path: 'payFrequency', field: 'payFrequency', code: 'WRONG_FREQUENCY', message: 'The pay period does not match how often these templates pay. Reload and choose again.' }]);
+      }
+      const company = await companyOf(organizationId, templates, session);
+      if (company && company.status === 'inactive') {
+        throw new PayRunError(409, 'PAY_COMPANY_INACTIVE', `“${company.legalName}” is not active. Restore it under Companies, then run payroll.`);
       }
       const ordered = period.templateIds.map((id) => templates.find((template) => String(template._id) === String(id)));
       // Right before each write, never once for several (reviews S6, D1).
       beforeWrite();
-      const sequence = await reserveSequence(`payroll-run:${organizationId}:${periodKey(period.year, period.month)}`, 1, session);
+      const sequence = await reserveSequence(`payroll-run:${organizationId}:${periodKey(payPeriod)}`, 1, session);
       beforeWrite();
       const [run] = await PayrollRun.create([{
-        runNumber: `PR-${periodKey(period.year, period.month)}-${String(sequence).padStart(3, '0')}`,
+        runNumber: `PR-${periodKey(payPeriod)}-${String(sequence).padStart(3, '0')}`,
         organizationId,
         engine: 'templates',
-        payPeriod: { type: 'monthly', month: period.month, year: period.year, startDate: period.startDate, endDate: period.endDate, paymentDate: period.paymentDate },
+        payPeriod,
+        ...(company ? { employerEntityId: company._id, employerEntitySnapshot: companySnapshot(company) } : {}),
         status: 'draft',
         payTemplateRefs: ordered.map((template) => ({
-          templateId: template._id, version: template.version, contentHash: template.contentHash, name: template.name, currency: template.currency,
+          templateId: template._id, version: template.version, contentHash: template.contentHash, name: template.name, currency: template.currency, countryCode: template.countryCode || null,
         })),
         templatePeriodKeys: keys,
         runInputs: [],
@@ -298,8 +385,8 @@ async function createRun(organizationId, body = {}, actor = {}, { deadline = wri
     });
   } catch (error) {
     if (error?.code === 11000 && /template_period_unique|templatePeriodKeys/.test(String(error.message))) {
-      const existing = await PayrollRun.findOne({ organizationId, templatePeriodKeys: { $in: keys } }).select('_id runNumber status').lean();
-      throw new PayRunError(409, 'PAY_RUN_EXISTS', `There is already a payroll run for ${periodLabel(period.year, period.month)} with one of these templates${existing ? ` (${existing.runNumber})` : ''}. Open it, or cancel it first.`, {
+      const existing = await PayrollRun.findOne({ organizationId, templatePeriodKeys: { $in: keys } }).select('_id runNumber status payPeriod').lean();
+      throw new PayRunError(409, 'PAY_RUN_EXISTS', `There is already a payroll run for ${existing ? periodLabel(existing.payPeriod) : periodLabel(payPeriod)} with one of these templates${existing ? ` (${existing.runNumber})` : ''}. Open it, or cancel it first.`, {
         runId: existing ? String(existing._id) : null,
       });
     }
@@ -349,6 +436,12 @@ function approvedAccountOf(profile) {
  * still compared under it, so they do not all turn stale at once.
  */
 const PAYOUT_HASH_VERSION = 2;
+/**
+ * Version 3: people paid outside Nigeria. Their bank file carries the IBAN,
+ * SWIFT and local codes as typed, so a change to any of them must be seen.
+ */
+const INTERNATIONAL_HASH_VERSION = 3;
+const payoutVersionFor = (countryCode) => (bankCountryOf(countryCode) === HOME_COUNTRY ? PAYOUT_HASH_VERSION : INTERNATIONAL_HASH_VERSION);
 
 function payoutHashOf(profile, version = PAYOUT_HASH_VERSION) {
   const account = approvedAccountOf(profile || {});
@@ -358,6 +451,14 @@ function payoutHashOf(profile, version = PAYOUT_HASH_VERSION) {
   if (version === 1) {
     // The account's content, not its subdocument _id: re-saving an unchanged account is not a change (review N-F).
     return sha256({ account: account ? { number, bank: String(account.bankCode || account.bankName || ''), name } : null, joined });
+  }
+  if (version === INTERNATIONAL_HASH_VERSION) {
+    const fields = ['bankName', 'branchCode', 'bankCode', 'routingNumber', 'iban', 'swiftCode'];
+    return sha256({
+      v: 3,
+      account: account ? { number, name, ...Object.fromEntries(fields.map((field) => [field, String(account[field] || '').trim()])) } : null,
+      joined,
+    });
   }
   return sha256({
     v: 2,
@@ -378,16 +479,9 @@ function payoutChanged(row, profile) {
   return payoutHashOf(profile, row.payoutHashVersion || 1) !== row.payoutHash;
 }
 
-function taxYearOf(year, month, startMonth) {
-  return month >= startMonth ? year : year - 1;
-}
-
-function isBefore(slip, year, month) {
-  return slip.payPeriod.year < year || (slip.payPeriod.year === year && slip.payPeriod.month < month);
-}
+const periodWord = (payPeriod) => (payPeriods.isWeekBased(payPeriod) ? 'period' : 'month');
 
 const OPEN_RUN_STATUSES = Object.freeze(['calculated', 'pending_approval']);
-const comparePeriods = (left, right) => (left.year - right.year) || (left.month - right.month);
 
 /**
  * Review S1: months lock in order within a tax year, or cumulative PAYE and
@@ -403,18 +497,18 @@ const comparePeriods = (left, right) => (left.year - right.year) || (left.month 
 async function periodOrderIssues(organizationId, run, rows, session) {
   const issues = new Map();
   if (rows.length === 0) return issues;
-  const { year, month } = run.payPeriod;
-  const here = { year, month };
+  const here = run.payPeriod;
+  const { year } = here;
   const templateIds = [...new Set(rows.map((row) => String(row.templateId)))];
   const templates = await PayTemplate.find({ _id: { $in: templateIds }, organizationId }).select('_id taxYear').session(session).lean();
-  const startOf = new Map(templates.map((template) => [String(template._id), template.taxYear?.startMonth || 1]));
+  const startOf = new Map(templates.map((template) => [String(template._id), template.taxYear || {}]));
   const taxYearByUser = new Map(rows.map((row) => {
-    const startMonth = startOf.get(String(row.templateId)) || 1;
-    return [row.userId, { startMonth, taxYear: taxYearOf(year, month, startMonth) }];
+    const start = startOf.get(String(row.templateId)) || {};
+    return [row.userId, { start, taxYear: payPeriods.taxYearOf(here, start) }];
   }));
   const sameTaxYear = (userId, period) => {
-    const { startMonth, taxYear } = taxYearByUser.get(userId);
-    return taxYearOf(period.year, period.month, startMonth) === taxYear;
+    const { start, taxYear } = taxYearByUser.get(userId);
+    return payPeriods.taxYearOf(period, start) === taxYear;
   };
   const userIds = rows.map((row) => row.userId);
   const window = { 'payPeriod.year': { $gte: year - 1, $lte: year + 1 } };
@@ -431,7 +525,7 @@ async function periodOrderIssues(organizationId, run, rows, session) {
       if (!sameTaxYear(row.userId, other.payPeriod)) continue;
       issues.set(row.userId, {
         code: 'EARLIER_PERIOD_OPEN',
-        message: `${periodLabel(other.payPeriod.year, other.payPeriod.month)} (run ${other.runNumber}) is not approved yet. Approve or cancel it first, or exclude this employee from it, so this month’s tax counts it.`,
+        message: `${periodLabel(other.payPeriod)} (run ${other.runNumber}) is not approved yet. Approve or cancel it first, or exclude this employee from it, so this ${periodWord(here)}’s tax counts it.`,
       });
     }
   }
@@ -443,7 +537,7 @@ async function periodOrderIssues(organizationId, run, rows, session) {
     if (comparePeriods(slip.payPeriod, here) <= 0 || issues.has(slip.userId) || !sameTaxYear(slip.userId, slip.payPeriod)) continue;
     issues.set(slip.userId, {
       code: 'LATER_PERIOD_LOCKED',
-      message: `${periodLabel(slip.payPeriod.year, slip.payPeriod.month)} is already approved for this employee, so this earlier month would not be in its tax. Retract the later month first.`,
+      message: `${periodLabel(slip.payPeriod)} is already approved for this employee, so this earlier ${periodWord(here)} would not be in its tax. Retract the later ${periodWord(slip.payPeriod)} first.`,
     });
   }
   return issues;
@@ -452,27 +546,27 @@ async function periodOrderIssues(organizationId, run, rows, session) {
 /** Review S3: payslips for this month from any other run (legacy ones too). */
 async function samePeriodPayslips(organizationId, run, userIds, session) {
   if (userIds.length === 0) return [];
-  const { year, month } = run.payPeriod;
   return Payslip.find({
-    organizationId, userId: { $in: userIds }, 'payPeriod.year': year, 'payPeriod.month': month,
+    organizationId, userId: { $in: userIds }, $or: overlapConditions(run.payPeriod),
     status: { $ne: 'cancelled' }, payrollRunId: { $ne: run._id },
   }).select('userId payrollRunId').session(session).lean();
 }
 
 /** Locked pay template payslips for these employees from the year before this period on. */
-async function historyFor(organizationId, userIds, { year, month }, session) {
+async function historyFor(organizationId, userIds, payPeriod, session) {
   if (userIds.length === 0) return [];
   const slips = await Payslip.find({
     organizationId,
     userId: { $in: userIds },
     'templateRef.templateId': { $exists: true },
     status: { $in: LOCKED_PAYSLIP_STATUSES },
-    'payPeriod.year': { $gte: year - 1, $lte: year },
-  }).select('_id userId payrollRunId payPeriod netPay lines templateRef templateInputsHash earningsSummary deductionsSummary totalEmployerContributions')
+    // The year after too: a week that ends in December can be paid in January.
+    'payPeriod.year': { $gte: payPeriod.year - 1, $lte: payPeriod.year + 1 },
+  }).select('_id userId payrollRunId payPeriod currency netPay lines templateRef templateInputsHash earningsSummary deductionsSummary totalEmployerContributions')
     .session(session).lean();
   return slips
-    .filter((slip) => isBefore(slip, year, month))
-    .sort((left, right) => (right.payPeriod.year - left.payPeriod.year) || (right.payPeriod.month - left.payPeriod.month));
+    .filter((slip) => comparePeriods(slip.payPeriod, payPeriod) < 0)
+    .sort((left, right) => comparePeriods(right.payPeriod, left.payPeriod));
 }
 
 /**
@@ -518,6 +612,16 @@ function lineFromEngine(line) {
 }
 
 /** YTD in the engine's shape, plus the period totals before this run, from locked payslips. */
+/**
+ * Someone who moved to another country's template mid-year starts again
+ * there: tax paid in one country never counts in another. Payslips from
+ * before the country was recorded are matched on currency alone.
+ */
+function sameTaxCountry(slip, template) {
+  if (slip.currency && slip.currency !== template.currency) return false;
+  return !slip.templateRef?.countryCode || slip.templateRef.countryCode === bankCountryOf(template.countryCode);
+}
+
 function ytdFrom(slips) {
   const components = new Map();
   const taxable = new Map();
@@ -556,20 +660,22 @@ function hasValue(value) {
  * inputs that do not fit the templates, 409 when a template is gone.
  */
 async function computeRun(organizationId, run, { runInputs, excluded }, session) {
-  const { year, month } = run.payPeriod;
+  const { payPeriod } = run;
   const templateIds = run.payTemplateRefs.map((ref) => ref.templateId);
   const templates = await PayTemplate.find({ _id: { $in: templateIds }, organizationId }).session(session).lean();
   if (templates.length !== templateIds.length) {
     throw new PayRunError(409, 'PAY_TEMPLATE_GONE', 'A pay template of this run was deleted. Cancel this run and create a new one.');
   }
   await assertNotMigrationPending(organizationId, templates, session);
+  // A template moved to another company, country or pay frequency since this
+  // run was made no longer fits it.
+  const company = await companyOf(organizationId, templates, session);
+  if (templateMixProblem(templates) || (templates[0].payFrequency || 'monthly') !== payPeriods.frequencyOf(payPeriod)
+    || String(run.employerEntityId || '') !== String(company?._id || '')) {
+    throw new PayRunError(409, 'PAY_RUN_TEMPLATES_CHANGED', 'The company, country, currency or pay frequency of a pay template changed after this run was created. Cancel this run and create a new one.');
+  }
   const templatesById = new Map(templates.map((template) => [String(template._id), template]));
-  const profiles = await PayrollProfile.find({
-    organizationId,
-    'payTemplate.templateId': { $in: templateIds },
-    status: { $in: ACTIVE_PROFILE_STATUSES },
-    isActive: { $ne: false },
-  }).select(PROFILE_FIELDS).session(session).lean();
+  const profiles = await PayrollProfile.find(assignedTo(organizationId, templateIds)).select(PROFILE_FIELDS).session(session).lean();
   profiles.sort((left, right) => String(left.employeeInfo?.name || left.userId).localeCompare(String(right.employeeInfo?.name || right.userId)));
   const userIds = profiles.map((profile) => profile.userId);
   const known = new Set(userIds);
@@ -590,7 +696,7 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
   }
   if (fieldErrors.length > 0) throw invalid(fieldErrors, 'Some run inputs need attention. Fix them and recalculate.');
 
-  const history = await historyFor(organizationId, userIds, { year, month }, session);
+  const history = await historyFor(organizationId, userIds, payPeriod, session);
   const historyByUser = new Map();
   for (const slip of history) {
     if (!historyByUser.has(slip.userId)) historyByUser.set(slip.userId, []);
@@ -602,14 +708,14 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
   const orderIssues = await periodOrderIssues(organizationId, run, profiles.map((profile) => ({ userId: profile.userId, templateId: profile.payTemplate.templateId })), session);
   const otherRuns = await PayrollRun.find({
     organizationId, engine: 'templates', _id: { $ne: run._id }, status: { $in: ['draft', 'calculated', 'pending_approval'] },
-    'payPeriod.year': year, 'payPeriod.month': month,
+    $or: overlapConditions(payPeriod),
   }).select('runNumber excludedUserIds templateResults.userId templateResults.status').session(session).lean();
   const elsewhere = new Map();
-  for (const slip of samePeriodSlips) elsewhere.set(slip.userId, 'already has a payslip for this month from another run');
+  for (const slip of samePeriodSlips) elsewhere.set(slip.userId, `already has a payslip for this ${periodWord(payPeriod)} from another run`);
   for (const other of otherRuns) {
     const otherExcluded = new Set(other.excludedUserIds || []);
     for (const row of other.templateResults || []) {
-      if (row.status === 'ok' && !otherExcluded.has(row.userId) && !elsewhere.has(row.userId)) elsewhere.set(row.userId, `is included in run ${other.runNumber} for this month`);
+      if (row.status === 'ok' && !otherExcluded.has(row.userId) && !elsewhere.has(row.userId)) elsewhere.set(row.userId, `is included in run ${other.runNumber} for this ${periodWord(payPeriod)}`);
     }
   }
 
@@ -618,10 +724,9 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
   const results = [];
   for (const profile of profiles) {
     const template = templatesById.get(String(profile.payTemplate.templateId));
-    const startMonth = template.taxYear?.startMonth || 1;
-    const taxYear = taxYearOf(year, month, startMonth);
+    const { taxYear } = payPeriods.taxPosition(payPeriod, { payFrequency: template.payFrequency || 'monthly', taxYear: template.taxYear });
     const earlier = historyByUser.get(profile.userId) || [];
-    const ytdSlips = earlier.filter((slip) => taxYearOf(slip.payPeriod.year, slip.payPeriod.month, startMonth) === taxYear);
+    const ytdSlips = earlier.filter((slip) => sameTaxCountry(slip, template) && payPeriods.taxYearOf(slip.payPeriod, template.taxYear) === taxYear);
     const { ytd, beforeMinor } = ytdFrom(ytdSlips);
     const employeeInputs = templateInputs(template, plainInputs(profile.payInputs));
     const opening = plainOpening(profile.openingYtd);
@@ -631,7 +736,7 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
       employeeInputs,
       runInputs: values,
       ytd,
-      period: { year, month },
+      period: payPeriod,
       employment: { startDate: profile.employeeInfo?.dateOfJoining || null },
       openingYtd: opening || undefined,
     });
@@ -641,7 +746,7 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
       blockers.push({ code: 'NO_APPROVED_BANK_ACCOUNT', message: 'No approved primary bank account. The employee adds one under Banking, then HR approves it under Bank changes.' });
     } else {
       // QA M1: the bank file would refuse this account; say so before approval.
-      const invalid = accountProblem(account);
+      const invalid = accountProblem(account, template.countryCode);
       if (invalid) blockers.push(invalid);
     }
     if (orderIssues.has(profile.userId)) blockers.push(orderIssues.get(profile.userId));
@@ -655,7 +760,7 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
     const previous = earlier[0] || null;
     const reasons = [];
     const joined = profile.employeeInfo?.dateOfJoining ? new Date(profile.employeeInfo.dateOfJoining) : null;
-    const joinedThisPeriod = joined && joined.getUTCFullYear() === year && joined.getUTCMonth() + 1 === month;
+    const joinedThisPeriod = joined && joined >= new Date(payPeriod.startDate) && joined <= new Date(payPeriod.endDate);
     if (!previous) reasons.push(joinedThisPeriod ? 'new_starter' : 'no_previous_run');
     else {
       if (previous.templateInputsHash !== inputsHash) reasons.push('input_changed');
@@ -675,8 +780,8 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
       templateVersion: template.version,
       currency: template.currency,
       paySetupRevision: profile.paySetupRevision || 0,
-      payoutHash: payoutHashOf(profile),
-      payoutHashVersion: PAYOUT_HASH_VERSION,
+      payoutHash: payoutHashOf(profile, payoutVersionFor(template.countryCode)),
+      payoutHashVersion: payoutVersionFor(template.countryCode),
       inputsHash,
       status: blockers.length > 0 ? 'blocked' : 'ok',
       blockers,
@@ -705,8 +810,9 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
   const previousRun = await PayrollRun.findOne({
     organizationId, engine: 'templates', status: { $in: LOCKED_RUN_STATUSES },
     'payTemplateRefs.templateId': { $in: templateIds },
-    $or: [{ 'payPeriod.year': { $lt: year } }, { 'payPeriod.year': year, 'payPeriod.month': { $lt: month } }],
-  }).sort({ 'payPeriod.year': -1, 'payPeriod.month': -1 }).select('_id').session(session).lean();
+    _id: { $ne: run._id },
+    'payPeriod.endDate': { $lt: new Date(payPeriod.startDate) },
+  }).sort({ 'payPeriod.endDate': -1 }).select('_id').session(session).lean();
   if (previousRun) {
     const candidates = await Payslip.find({
       organizationId, payrollRunId: previousRun._id, userId: { $nin: userIds }, 'templateRef.templateId': { $in: templateIds },
@@ -740,10 +846,10 @@ async function computeRun(organizationId, run, { runInputs, excluded }, session)
 
   const refs = run.payTemplateRefs.map((ref) => {
     const template = templatesById.get(String(ref.templateId));
-    return { templateId: template._id, version: template.version, contentHash: template.contentHash, name: template.name, currency: template.currency };
+    return { templateId: template._id, version: template.version, contentHash: template.contentHash, name: template.name, currency: template.currency, countryCode: template.countryCode || null };
   });
   const excludedIds = [...excluded].filter((userId) => known.has(userId));
-  return { results, refs, excludedIds, ytdBasisHash: ytdBasisHashOf(history), runInputs: cleanedInputs };
+  return { company, results, refs, excludedIds, ytdBasisHash: ytdBasisHashOf(history), runInputs: cleanedInputs };
 }
 
 function summaryOf(results, excludedIds, currency) {
@@ -806,6 +912,7 @@ async function calculateRun(organizationId, runId, body = {}, actor = {}, { dead
       $set: {
         status: 'calculated',
         payTemplateRefs: computed.refs,
+        ...(computed.company ? { employerEntitySnapshot: companySnapshot(computed.company) } : {}),
         templateResults: computed.results,
         runInputs: storedInputs,
         excludedUserIds: computed.excludedIds,
@@ -1109,13 +1216,18 @@ function payslipFor(run, row, { number, profile, version, entry, runInputKeys })
   const sumOf = (kind, predicate = () => true) => lines.filter((line) => line.kind === kind && predicate(line)).reduce((total, line) => total + BigInt(line.amountMinor), 0n);
   const before = row.ytdBeforeMinor || {};
   const info = profile?.employeeInfo || {};
-  const { year, month } = run.payPeriod;
+  const company = run.employerEntityId ? run.employerEntitySnapshot : null;
   return {
-    payslipNumber: `PS-${periodKey(year, month)}-${String(number).padStart(4, '0')}`,
+    payslipNumber: `PS-${periodKey(run.payPeriod)}-${String(number).padStart(4, '0')}`,
     payrollRunId: run._id,
     userId: row.userId,
     organizationId: run.organizationId,
-    employerEntityId: null,
+    employerEntityId: run.employerEntityId || null,
+    ...(company ? {
+      employerEntitySnapshot: {
+        code: company.code, legalName: company.legalName, countryCode: company.countryCode, jurisdictionCode: company.jurisdictionCode, currency: company.currency,
+      },
+    } : {}),
     payPeriod: { ...run.payPeriod },
     employeeSnapshot: {
       name: row.employeeName || info.name || row.userId,
@@ -1169,7 +1281,9 @@ function payslipFor(run, row, { number, profile, version, entry, runInputKeys })
     approvals: [{ action: 'approved', actionBy: entry.actionBy, actionByName: entry.actionByName, actionAt: entry.actionAt, comments: entry.comments || '' }],
     createdBy: run.submittedBy,
     lastModifiedBy: entry.actionBy,
-    templateRef: { templateId: row.templateId, version: row.templateVersion, contentHash: version.contentHash },
+    templateRef: {
+      templateId: row.templateId, version: row.templateVersion, contentHash: version.contentHash, countryCode: bankCountryOf(version.snapshot?.countryCode),
+    },
     lines,
     templateInputsHash: row.inputsHash,
   };
@@ -1216,7 +1330,6 @@ async function lockRun(run, entry, session, beforeWrite) {
     const version = versionOf(ref.templateId, ref.version);
     templateRunKeys.set(String(ref.templateId), new Set((version.snapshot?.inputs || []).filter((def) => def.scope === 'run').map((def) => def.key)));
   }
-  const { year, month } = run.payPeriod;
   // Right before each write, never once for several (reviews S6, D1).
   // Review S2: on a standalone server (no transaction) claim the run first, so
   // a concurrent final approval loses here, before writing any payslip.
@@ -1227,7 +1340,7 @@ async function lockRun(run, entry, session, beforeWrite) {
     holder = await transition(run, { $set: { lockAttempt: attempt } }, null);
   }
   beforeWrite();
-  const first = await reserveSequence(`payslip:${organizationId}:${periodKey(year, month)}`, paidRows.length, session);
+  const first = await reserveSequence(`payslip:${organizationId}:${periodKey(run.payPeriod)}`, paidRows.length, session);
   const docs = paidRows.map((row, offset) => payslipFor(run, row, {
     number: first + offset,
     profile: profileOf.get(row.userId),
@@ -1472,13 +1585,17 @@ function serializeRunHeader(run, actor) {
     status: run.status,
     revision: run.revision || 0,
     period: {
+      type: payPeriods.frequencyOf(run.payPeriod),
       year: run.payPeriod.year,
       month: run.payPeriod.month,
-      label: periodLabel(run.payPeriod.year, run.payPeriod.month),
+      label: periodLabel(run.payPeriod),
       startDate: run.payPeriod.startDate,
       endDate: run.payPeriod.endDate,
       paymentDate: run.payPeriod.paymentDate,
     },
+    company: run.employerEntityId ? {
+      id: String(run.employerEntityId), name: run.employerEntitySnapshot?.legalName || '', countryCode: run.employerEntitySnapshot?.countryCode || null,
+    } : null,
     templates: (run.payTemplateRefs || []).map((ref) => ({ id: String(ref.templateId), name: ref.name, version: ref.version, currency: ref.currency })),
     totals: serializeSummary(run),
     createdBy: run.createdByName || run.createdBy,
@@ -1580,8 +1697,12 @@ async function inputDefsFor(organizationId, templateIds) {
 /** GET /:id: the run with its grid. */
 async function getRun(organizationId, runId, actor = {}) {
   const run = await loadRun(organizationId, runId);
-  const inputDefs = await inputDefsFor(organizationId, (run.payTemplateRefs || []).map((ref) => ref.templateId));
-  return serializeRun(run, actor, { inputDefs });
+  const templateIds = (run.payTemplateRefs || []).map((ref) => ref.templateId);
+  const inputDefs = await inputDefsFor(organizationId, templateIds);
+  const result = serializeRun(run, actor, { inputDefs });
+  // A draft has no figures yet, so say how many people it will pay.
+  if (run.status === 'draft') result.assignedEmployees = await PayrollProfile.countDocuments(assignedTo(organizationId, templateIds));
+  return result;
 }
 
 /** How long the post-write read may take when no write deadline is running (retract). */
@@ -1625,13 +1746,13 @@ function answeringWithInputDefs(write) {
  * GET /: pay template runs, newest first. `awaitingYou` marks the runs whose
  * current approval level this actor can approve (the approvals queue).
  */
-async function listRuns(organizationId, actor = {}, { status = null, limit = 50 } = {}) {
-  const query = { organizationId, engine: 'templates' };
+async function listRuns(organizationId, actor = {}, { status = null, limit = 50, scope = null } = {}) {
+  const query = { organizationId, engine: 'templates', ...(scope ? scope.runs : {}) };
   if (status) query.status = { $in: String(status).split(',').map((item) => item.trim()).filter(Boolean) };
   const size = Math.min(Math.max(Number.parseInt(limit, 10) || 50, 1), 200);
   const runs = await PayrollRun.find(query)
     .select('-templateResults -runInputs -employees')
-    .sort({ 'payPeriod.year': -1, 'payPeriod.month': -1, createdAt: -1 })
+    .sort({ 'payPeriod.year': -1, 'payPeriod.month': -1, 'payPeriod.endDate': -1, createdAt: -1 })
     .limit(size)
     .lean();
   return runs.map((run) => {

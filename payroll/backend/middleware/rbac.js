@@ -225,16 +225,34 @@ function getCurrentOrganization(user) {
 /**
  * Check if user has a specific permission
  */
-function claimedPermissions(user) {
-  if (!user) return null;
+function claimedOrganization(user) {
   const current = getCurrentOrganization(user);
   const currentId = current?.id || current?._id?.toString?.();
-  const organization = (user.organizations || user.userinfo?.organizations || []).find((item) =>
+  return (user.organizations || user.userinfo?.organizations || []).find((item) =>
     !currentId || String(item.id || item._id) === String(currentId)
   ) || current;
+}
+
+function claimedPermissions(user) {
+  if (!user) return null;
+  const organization = claimedOrganization(user);
   const permissionsByApp = organization?.authorization?.permissionsByApp || organization?.appPermissions;
   if (!permissionsByApp || !Object.prototype.hasOwnProperty.call(permissionsByApp, 'payroll-management')) return null;
   return new Set(permissionsByApp['payroll-management'] || []);
+}
+
+/**
+ * Payroll for some countries only: { countries, permissions }, or null.
+ * Identity takes the organization-wide payroll permissions out of such a
+ * person's matrix and sends them here with their countries. Every guard in
+ * this file reads the matrix, so they refuse; only the pay template routes
+ * read this, and they filter by country (services/payCountryScope.js).
+ */
+function countryGrant(user) {
+  const grant = user ? claimedOrganization(user)?.authorization?.payrollByCountry : null;
+  if (!grant) return null;
+  const countries = (Array.isArray(grant.countries) ? grant.countries : []).filter((code) => /^[A-Z]{2}$/.test(code));
+  return { countries, permissions: new Set(countries.length && Array.isArray(grant.permissions) ? grant.permissions : []) };
 }
 
 /** Reads and changes everyone's pay: what "HR admin" means in payroll. */
@@ -478,6 +496,24 @@ const requireHRAdmin = (req, res, next) => requireAuth(req, res, () => {
 });
 
 /**
+ * Middleware: runs payroll, for every country or for some. req.payCountries
+ * is null for every country, else the list; the route must apply it.
+ */
+const requirePayrollHR = (req, res, next) => requireAuth(req, res, () => {
+  if (!req.session?.user) return undefined; // requireAuth already responded
+  const grant = countryGrant(req.session.user);
+  if (!grant) {
+    req.payCountries = null;
+    return requireHRAdmin(req, res, next);
+  }
+  if (!managesPayroll(grant.permissions)) {
+    return res.status(403).json({ success: false, error: 'HR Admin access required', code: 'HR_ADMIN_REQUIRED', userRole: req.userRole });
+  }
+  req.payCountries = grant.countries;
+  return next();
+});
+
+/**
  * Middleware: Require access to payroll settings (not to anyone's pay)
  */
 const requirePayrollSettings = (req, res, next) => requireAuth(req, res, () => {
@@ -561,6 +597,8 @@ module.exports = {
   getManagedTeams,
   getCurrentOrganization,
   claimedPermissions,
+  countryGrant,
+  managesPayroll,
   hasPermission,
   canAccessUserData,
   requireAuth,
@@ -568,6 +606,7 @@ module.exports = {
   requireAnyPermission,
   requireUserAccess,
   requireHRAdmin,
+  requirePayrollHR,
   requirePayrollSettings,
   canManagePayroll,
   canConfigurePayroll,

@@ -9,7 +9,7 @@ import BulkAssignBar from '@/components/paySetup/BulkAssignBar';
 import Link from 'next/link';
 import { ExternalLink, FileUp, Search, X } from '@/components/SeemplifyIcons';
 import { BusyMark } from '@/components/BusyMark';
-import { canManagePayroll } from '@/lib/payrollAccess';
+import { canManagePayroll, canRunPayroll } from '@/lib/payrollAccess';
 
 type IdpMember = {
     id: string;
@@ -243,6 +243,7 @@ function EmployeesContent() {
     const [autoIncludingUsers, setAutoIncludingUsers] = useState<string[]>([]);
     const [resolutionUserId, setResolutionUserId] = useState('');
     const [syncNotice, setSyncNotice] = useState('');
+    const [staffListAvailable, setStaffListAvailable] = useState(true);
     const [pageError, setPageError] = useState('');
     // SS-16 phase 3: which pay template each employee is on (no input values).
     const [paySetupByUserId, setPaySetupByUserId] = useState<Map<string, PaySetupSummary>>(() => new Map());
@@ -279,7 +280,7 @@ function EmployeesContent() {
                     || me.user?.organizations?.[0];
 
                 if (!canManagePayroll(currentOrg)) {
-                    router.push('/dashboard');
+                    router.push(canRunPayroll(currentOrg) ? '/admin/staff-pay' : '/dashboard');
                     return;
                 }
 
@@ -353,6 +354,7 @@ function EmployeesContent() {
                 setEmployees(rows);
                 setSyncNotice(Array.from(new Set(notices.filter(Boolean))).join(' '));
                 setPageError('');
+                setStaffListAvailable(idpResult.status === 'fulfilled' && idpPayload?.syncAvailable !== false);
                 setTransitionsAvailable(idpPayload?.transitionSyncAvailable !== false);
             } catch (error: any) {
                 console.error('Failed to fetch employees:', error);
@@ -988,11 +990,13 @@ function EmployeesContent() {
                     {filteredEmployees.length === 0 && (
                         <div className="px-6 py-12 text-center">
                             <h2 className="text-base font-semibold text-suite-ink">
-                                {!employees.length ? 'No employees yet' : statusFilter === 'needs_setup' && !setupCount ? 'Everyone is set up' : 'No employees match'}
+                                {!employees.length ? (staffListAvailable ? 'No employees yet' : 'We could not load your staff list') : statusFilter === 'needs_setup' && !setupCount ? 'Everyone is set up' : 'No employees match'}
                             </h2>
                             <p className="mx-auto mt-1 max-w-md text-suite-muted">
                                 {!employees.length
-                                    ? 'People appear here once they are added to your organisation in Seemplify.'
+                                    ? (staffListAvailable
+                                        ? 'People appear here once they are added to your organisation in Seemplify.'
+                                        : 'This does not mean you have no employees. Sign out and in again, then come back to this page.')
                                     : statusFilter === 'needs_setup' && !setupCount
                                         ? 'All your employees can be included in the next payroll.'
                                         : 'Try another name, or clear the filters.'}

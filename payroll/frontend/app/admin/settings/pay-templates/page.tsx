@@ -2,16 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { ArrowLeft, Copy, Eye, FileStack, Pencil, Plus, Trash2 } from '@/components/SeemplifyIcons';
 
 import ConfirmDialog from '@/components/payTemplates/ConfirmDialog';
 import {
   checkPayTemplateDelete,
   clonePayTemplate,
-  createPayTemplate,
+  countryName,
   deletePayTemplate,
   DeletePlan,
+  FREQUENCY_LABELS,
   listPayTemplates,
   PayTemplateSummary,
   toApiError,
@@ -25,11 +25,9 @@ function plural(count: number, one: string, many: string) {
 }
 
 export default function PayTemplatesPage() {
-  const router = useRouter();
   const [templates, setTemplates] = useState<PayTemplateSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState('');
-  const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
@@ -54,19 +52,6 @@ export default function PayTemplatesPage() {
   }, [showArchived]);
 
   useEffect(() => { void load(); }, [load]);
-
-  const createFromStarter = async (starter = 'ng-standard') => {
-    if (creating) return;
-    setCreating(true);
-    setError('');
-    try {
-      const template = await createPayTemplate({ starter });
-      router.push(`/admin/settings/pay-templates/${template.id}`);
-    } catch (createError) {
-      setError(toApiError(createError, 'The template could not be created.').message);
-      setCreating(false);
-    }
-  };
 
   const cloneTemplate = async (template: PayTemplateSummary) => {
     if (busyId) return;
@@ -139,22 +124,9 @@ export default function PayTemplatesPage() {
               A pay template lists what employees earn, what is deducted and how tax is worked out. Seemplify calculates payroll and prepares bank and remittance files. Payments are made from your bank.
             </p>
           </div>
-          {templates.length > 0 ? <div className="flex shrink-0 flex-wrap gap-2"><button
-            type="button"
-            onClick={() => void createFromStarter('ng-contract')}
-            disabled={creating}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-zinc-600 px-4 text-sm font-medium text-zinc-100 hover:border-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:opacity-60"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" /> New for contract staff
-          </button><button
-            type="button"
-            onClick={() => void createFromStarter()}
-            disabled={creating}
-            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-60"
-          >
-            {creating ? <BusyMark className="h-4 w-4" aria-hidden="true" /> : <Plus className="h-4 w-4" aria-hidden="true" />}
-            New from Nigeria starter
-          </button></div> : null}
+          {templates.length > 0 ? <Link href="/admin/settings/pay-templates/new" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300">
+            <Plus className="h-4 w-4" aria-hidden="true" /> New pay template
+          </Link> : null}
         </div>
 
         {error ? <div role="alert" className="mb-5 rounded-lg border border-red-500/40 pt-tone-error bg-red-950/30 p-4 text-sm text-red-200">{error}</div> : null}
@@ -170,20 +142,11 @@ export default function PayTemplatesPage() {
             <FileStack className="mx-auto h-8 w-8 text-zinc-400" aria-hidden="true" />
             <h2 className="mt-3 text-base font-semibold text-zinc-100">No pay templates yet</h2>
             <p className="mx-auto mt-2 max-w-md text-sm text-zinc-400">
-              Start from the Nigeria starter. It already has PAYE, pension, NHF, NSITF and ITF set up, and you can change any rate before you use it.
+              Make one for each group of staff who are paid the same way. Nigerian tax and contributions come ready to check. For any other country, you enter the rates.
             </p>
-            <button
-              type="button"
-              onClick={() => void createFromStarter()}
-              disabled={creating}
-              className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-amber-500 px-4 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-60"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" /> New from Nigeria starter
-            </button>
-            <p className="mt-4 text-sm text-zinc-400">
-              Paying contract staff?{' '}
-              <button type="button" onClick={() => void createFromStarter('ng-contract')} disabled={creating} className="min-h-9 font-medium text-amber-300 underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">Start from the contract staff template</button>
-            </p>
+            <Link href="/admin/settings/pay-templates/new" className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-amber-500 px-4 text-sm font-semibold text-zinc-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300">
+              <Plus className="h-4 w-4" aria-hidden="true" /> New pay template
+            </Link>
           </section>
         ) : (
           <>
@@ -194,12 +157,13 @@ export default function PayTemplatesPage() {
             </label>
           </div>
           <div className="relative overflow-x-auto rounded-xl border border-zinc-800">
-            <table className="w-full min-w-[720px] text-left text-sm">
+            <table className="w-full min-w-[820px] text-left text-sm">
               <caption className="sr-only">Pay templates</caption>
               <thead className="bg-zinc-900 text-zinc-400">
                 <tr>
                   <th scope="col" className="px-4 py-3 font-medium">Template</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Country</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Company</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Paid</th>
                   <th scope="col" className="px-4 py-3 text-right font-medium">Employees</th>
                   <th scope="col" className="px-4 py-3 text-right font-medium">Version</th>
                   <th scope="col" className="px-4 py-3 font-medium"><span className="sr-only">Actions</span></th>
@@ -207,7 +171,7 @@ export default function PayTemplatesPage() {
               </thead>
               <tbody className="divide-y divide-zinc-800">
                 {templates.length === 0 ? (
-                  <tr><td colSpan={5} className="px-4 py-8 text-center text-sm text-zinc-400">No pay templates, active or archived.</td></tr>
+                  <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-zinc-400">No pay templates, active or archived.</td></tr>
                 ) : null}
                 {templates.map((template) => {
                   const isArchived = template.status === 'archived';
@@ -219,8 +183,13 @@ export default function PayTemplatesPage() {
                       </Link>
                       {isArchived ? <span className="ml-2 rounded-full border border-zinc-600 px-2 py-0.5 text-xs font-medium text-zinc-300">Archived</span> : null}
                       <p className="mt-1 text-xs text-zinc-400">{plural(template.componentCount, 'pay line', 'pay lines')} · {template.currency}</p>
+                      {template.rulesCheckDue ? <p className="mt-1 text-xs text-amber-300">New tax year. Check the rules.</p> : null}
                     </td>
-                    <td className="px-4 py-4">{template.countryCode || '—'}</td>
+                    <td className="px-4 py-4">
+                      {template.company?.name || 'Not linked'}
+                      {template.countryCode ? <p className="mt-1 text-xs text-zinc-400">{countryName(template.countryCode)}</p> : null}
+                    </td>
+                    <td className="px-4 py-4">{FREQUENCY_LABELS[template.payFrequency]}</td>
                     <td className="px-4 py-4 text-right font-mono tabular-nums">{template.employeesAssigned}</td>
                     <td className="px-4 py-4 text-right font-mono tabular-nums">v{template.version}</td>
                     <td className="px-4 py-4">

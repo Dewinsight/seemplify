@@ -43,8 +43,10 @@ const {
 } = require('./paySetupValidation');
 const csv = require('./paySetupCsv');
 const payTemplateService = require('./PayTemplateService');
+const payPeriods = require('./payPeriods');
 
 const { serializeCalculation } = payTemplateService._internal;
+const { previewPeriod } = payTemplateService;
 const MAX_BULK_EMPLOYEES = 1000;
 
 class PaySetupError extends Error {
@@ -228,6 +230,7 @@ function templateSummary(template) {
     version: template.version,
     currency: template.currency,
     countryCode: template.countryCode || null,
+    payFrequency: template.payFrequency || 'monthly',
   } : null;
 }
 
@@ -376,7 +379,7 @@ function planProfileChange(profile, template, { inputs, unknownInputs = 'error',
   errors.push(...inputResult.errors);
   let openingValue = plainOpening(profile.openingYtd);
   if (opening !== undefined) {
-    const openingResult = validateOpeningYtd(opening);
+    const openingResult = validateOpeningYtd(opening, { payFrequency: template.payFrequency });
     errors.push(...openingResult.errors);
     openingValue = openingResult.value;
   }
@@ -845,9 +848,11 @@ const FIXED_COLUMNS = new Set(csv.FIXED_COLUMNS);
  * values blank, so re-importing it must not erase them). Opening YTD columns:
  * all four blank keeps what is stored; all four filled replaces it.
  */
-async function planImport(organizationId, text, { session = null, actorId = null, now = new Date(), touch = null } = {}) {
+async function planImport(organizationId, text, { session = null, actorId = null, now = new Date(), touch = null, scope = null } = {}) {
   const file = csv.readImportFile(text);
-  const templates = await PayTemplate.find({ organizationId }).session(session).lean();
+  // HR of some countries: other countries' templates and people do not exist here.
+  const templates = (await PayTemplate.find({ organizationId }).session(session).lean())
+    .filter((template) => !scope || scope.templateIds.has(String(template._id)));
 
   // Header: every column must be known to at least one of this organization's templates.
   const inputKeys = new Set(templates.flatMap((template) => employeeInputDefs(template).map((def) => def.key)));
@@ -873,7 +878,8 @@ async function planImport(organizationId, text, { session = null, actorId = null
   // template deleted or archived meanwhile must not be assigned.
   const fresh = touch ? await loadTemplatesById(organizationId, resolved.filter((item) => item.template).map((item) => item.template._id), session) : null;
 
-  const profiles = await PayrollProfile.find({ organizationId }).select(PROFILE_FIELDS).session(session).lean();
+  const profiles = (await PayrollProfile.find({ organizationId }).select(PROFILE_FIELDS).session(session).lean())
+    .filter((profile) => !scope || scope.userIds.has(profile.userId));
   const index = indexProfiles(profiles);
   const seen = new Map();
   const rows = [];
@@ -986,9 +992,9 @@ function wrapCsvError(error) {
 }
 
 /** POST /import/preview (text/csv): what the import would do, row by row. Writes nothing. */
-async function importPreview(organizationId, text) {
+async function importPreview(organizationId, text, scope = null) {
   try {
-    const plan = await planImport(organizationId, text);
+    const plan = await planImport(organizationId, text, { scope });
     return {
       fileHash: fileHashOf(text),
       planHash: planHashOf(plan.rows),
@@ -1008,7 +1014,7 @@ async function importPreview(organizationId, text) {
  * previewed one (planHash), nothing is written either (409: preview again).
  * Re-importing the same file changes nothing (every row is "unchanged").
  */
-async function importCommit(organizationId, text, { planHash } = {}, actor = {}, { deadline = writeDeadline() } = {}) {
+async function importCommit(organizationId, text, { planHash, scope = null } = {}, actor = {}, { deadline = writeDeadline() } = {}) {
   deadline.kind = 'import';
   if (typeof planHash !== 'string' || !/^[a-f0-9]{64}$/.test(planHash)) {
     throw invalid([{ path: 'planHash', field: 'planHash', code: 'REQUIRED', message: 'Preview the file first, then confirm the import.' }]);
@@ -1023,6 +1029,7 @@ async function importCommit(organizationId, text, { planHash } = {}, actor = {},
         session,
         actorId: actor.userId,
         now,
+        scope,
         touch: session ? (ids) => touchGuards(organizationId, ids, session, 'import') : null,
       });
     } catch (error) {
@@ -1043,9 +1050,9 @@ async function importCommit(organizationId, text, { planHash } = {}, actor = {},
 }
 
 /** POST /import/errors (text/csv): the preview's row errors as a spreadsheet-safe CSV. */
-async function importErrorReport(organizationId, text) {
+async function importErrorReport(organizationId, text, scope = null) {
   try {
-    const plan = await planImport(organizationId, text);
+    const plan = await planImport(organizationId, text, { scope });
     return csv.errorReportCsv(plan.rows.filter((row) => row.errors.length > 0));
   } catch (error) {
     if (error instanceof csv.CsvFileError) {
@@ -1062,14 +1069,14 @@ async function importErrorReport(organizationId, text) {
  * employees match than one import file may hold, the first maxRows (by name)
  * are written and `capped` is true, so the client can say so.
  */
-async function importTemplateFile(organizationId, { templateId, employees = 'all' } = {}) {
+async function importTemplateFile(organizationId, { templateId, employees = 'all', scope = null } = {}) {
   const id = toObjectId(templateId);
   const template = id ? await PayTemplate.findOne({ _id: id, organizationId }).lean() : null;
   if (!template) throw new PaySetupError(404, 'PAY_TEMPLATE_NOT_FOUND', 'Pay template not found.');
   let rows = [];
   let capped = false;
   if (employees !== 'none') {
-    const filter = { organizationId, status: { $ne: 'terminated' } };
+    const filter = { organizationId, status: { $ne: 'terminated' }, ...(scope ? { userId: { $in: [...scope.userIds] } } : {}) };
     if (employees === 'unassigned') filter['payTemplate.templateId'] = { $exists: false };
     if (employees === 'assigned') filter['payTemplate.templateId'] = template._id;
     const profiles = await PayrollProfile.find(filter).select(PROFILE_FIELDS)
@@ -1105,10 +1112,12 @@ async function previewEmployee(organizationId, userId, body = {}) {
   const templateId = toObjectId(body.templateId) || profile.payTemplate?.templateId || null;
   const template = templateId ? await PayTemplate.findOne({ _id: templateId, organizationId }).lean() : null;
   if (!template) throw new PaySetupError(400, 'PAY_TEMPLATE_REQUIRED', 'Choose a pay template to preview.');
-  const startMonth = template.taxYear?.startMonth || 1;
-  const period = body.period && typeof body.period === 'object'
-    ? { year: Number(body.period.year), month: Number(body.period.month) }
-    : { year: new Date().getUTCFullYear(), month: startMonth };
+  const byMonth = (template.payFrequency || 'monthly') === 'monthly' && payPeriods.startDayOf(template.taxYear) === 1;
+  let period;
+  if (body.period && typeof body.period === 'object') {
+    period = { year: Number(body.period.year), month: Number(body.period.month), ...(body.period.paymentDate ? { paymentDate: body.period.paymentDate } : {}) };
+    if (!byMonth) period = previewPeriod(template, period);
+  } else period = byMonth ? { year: new Date().getUTCFullYear(), month: payPeriods.startMonthOf(template.taxYear) } : previewPeriod(template);
   // The form's values go through the same checks as save (QA F2, F3): one
   // parser for amounts ("1,200,000.00" is fine, 3 decimals or -5 are not),
   // and messages that name the field by its label.
@@ -1121,7 +1130,7 @@ async function previewEmployee(organizationId, userId, body = {}) {
     employeeInputs = checked.values;
   }
   if (Object.prototype.hasOwnProperty.call(body, 'openingYtd')) {
-    const checked = validateOpeningYtd(body.openingYtd);
+    const checked = validateOpeningYtd(body.openingYtd, { payFrequency: template.payFrequency });
     errors.push(...checked.errors);
     openingYtd = checked.value || undefined;
   }

@@ -23,9 +23,50 @@ const TAX_CURRENCY_CODES = Object.freeze(
   [...new Set(TAX_JURISDICTION_CURRENCIES.map((entry) => entry.currencyCode))].sort()
 );
 
+/**
+ * Every other country, from the platform's own ISO region names rather than a
+ * list kept here. `currencyCode` is null: the organisation chooses it when it
+ * sets up the company. EU is above; the rest are codes that are not countries.
+ */
+const NOT_COUNTRIES = new Set(['AC', 'CP', 'CQ', 'DG', 'EA', 'EU', 'EZ', 'IC', 'QO', 'TA', 'UK', 'UN', 'XA', 'XB', 'ZZ']);
+let isoCountries = null;
+function isoCountryIndex() {
+  if (isoCountries) return isoCountries;
+  const names = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
+  isoCountries = new Map();
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  for (const first of letters) {
+    for (const second of letters) {
+      const code = first + second;
+      if (NOT_COUNTRIES.has(code)) continue;
+      // Retired codes (DD, FX, SU...) canonicalise to another code.
+      let canonical;
+      try { canonical = new Intl.Locale(`und-${code}`).region; } catch { continue; }
+      if (canonical !== code) continue;
+      const name = names.of(code);
+      if (!name || name === code) continue;
+      const entry = Object.freeze({ countryCode: code, countryName: name, currencyCode: null, bankCountry: name, aliases: [] });
+      isoCountries.set(code, entry);
+      isoCountries.set(name.toUpperCase(), entry);
+    }
+  }
+  return isoCountries;
+}
+
 function normalizeTaxCountry(value) {
   const normalized = String(value || '').trim().toUpperCase();
   if (!normalized) return null;
+  return knownCountry(normalized) || isoCountryIndex().get(normalized) || null;
+}
+
+/** Every country, by name, for a country menu: { code, name, currency } (currency null when it is not known here). */
+function listCountries() {
+  return [...new Set(isoCountryIndex().values())]
+    .map(({ countryCode, countryName }) => ({ code: countryCode, name: countryName, currency: knownCountry(countryCode)?.currencyCode || null }))
+    .sort((left, right) => left.name.localeCompare(right.name));
+}
+
+function knownCountry(normalized) {
   return TAX_JURISDICTION_CURRENCIES.find((entry) => (
     entry.countryCode === normalized
     || entry.countryName.toUpperCase() === normalized
@@ -39,4 +80,5 @@ module.exports = Object.freeze({
   TAX_JURISDICTION_CURRENCIES,
   TAX_CURRENCY_CODES,
   normalizeTaxCountry,
+  listCountries,
 });

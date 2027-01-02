@@ -24,7 +24,7 @@ router.use(requireAuth);
 
 router.use((req, res, next) => {
   const actor = describeActor(req);
-  req.engineActor = { ...actor, isOwner: actor.isHRAdmin && actor.orgRole === 'owner' };
+  req.engineActor = { ...actor, isOwner: actor.isHRAdmin && !actor.countries && actor.orgRole === 'owner' };
   if (!actor.organizationId) {
     return res.status(403).json({ error: 'Choose an organization first.', code: 'ORGANIZATION_REQUIRED' });
   }
@@ -34,7 +34,8 @@ router.use((req, res, next) => {
 });
 
 function hr(req, res, next) {
-  if (req.engineActor.isHRAdmin) return next();
+  // The migration covers every country, so it is not for HR of some countries.
+  if (req.engineActor.isHRAdmin && !req.engineActor.countries) return next();
   return res.status(403).json({ success: false, error: 'HR Admin access required', code: 'HR_ADMIN_REQUIRED' });
 }
 

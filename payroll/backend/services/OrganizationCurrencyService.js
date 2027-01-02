@@ -94,6 +94,27 @@ class OrganizationCurrencyService {
     };
   }
 
+  /**
+   * The one currency this company pays in, from its active legal employers or,
+   * when it has none, its active pay templates. Null when they disagree.
+   */
+  async findCompanyCurrency(organizationId) {
+    const PayrollEmployerEntity = require('../models/PayrollEmployerEntity');
+    const PayTemplate = require('../models/PayTemplate');
+    let codes = await PayrollEmployerEntity.distinct('defaultCurrency', { organizationId, status: 'active' });
+    if (codes.length === 0) codes = await PayTemplate.distinct('currency', { organizationId, status: 'active' });
+    const [code] = codes;
+    return codes.length === 1 && this.getIsoCurrency(code)?.decimals === 2 ? normalizeCode(code) : null;
+  }
+
+  /** The policy's currency, or the company's own while the policy is still on the USD default. */
+  async getCompanyCurrency(organizationId, policy = null) {
+    const current = policy || await this.getPolicy(organizationId);
+    const saved = current.functionalCurrency || 'USD';
+    if (current.currencyChosenAt || saved !== 'USD' || (current.reportingCurrency || 'USD') !== 'USD') return saved;
+    return await this.findCompanyCurrency(organizationId) || saved;
+  }
+
   async getPolicy(organizationId, actor = {}) {
     if (!organizationId) {
       throw new CurrencyPolicyValidationError('An active organization is required.');
@@ -101,13 +122,14 @@ class OrganizationCurrencyService {
 
     let policy = await OrganizationCurrencyPolicy.findOne({ organizationId });
     if (!policy) {
+      const companyCurrency = await this.findCompanyCurrency(organizationId) || 'USD';
       policy = await OrganizationCurrencyPolicy.findOneAndUpdate(
         { organizationId },
         {
           $setOnInsert: {
             organizationId,
-            functionalCurrency: 'USD',
-            reportingCurrency: 'USD',
+            functionalCurrency: companyCurrency,
+            reportingCurrency: companyCurrency,
             enabledCurrencies: defaultTaxCurrencies(),
             taxCurrencyCatalogVersion: TAX_CURRENCY_CATALOG_VERSION,
             requireConfiguredPaymentCurrency: true,
@@ -212,6 +234,7 @@ class OrganizationCurrencyService {
 
     current.functionalCurrency = functionalCurrency;
     current.reportingCurrency = reportingCurrency;
+    if (payload.functionalCurrency || payload.reportingCurrency) current.currencyChosenAt = new Date();
     current.enabledCurrencies = enabledCurrencies;
     current.customCurrencies = customCurrencies;
     current.taxCurrencyCatalogVersion = TAX_CURRENCY_CATALOG_VERSION;
@@ -246,8 +269,9 @@ class OrganizationCurrencyService {
       && entry.paymentEnabled !== false
       && this.getIsoCurrency(entry.code)?.decimals === 2
     ));
+    const companyCurrency = await this.getCompanyCurrency(organizationId, policy);
     const functional = enabled.find((entry) => entry.code === policy.functionalCurrency);
-    const selected = functional || enabled[0];
+    const selected = enabled.find((entry) => entry.code === companyCurrency) || functional || enabled[0];
     if (!selected) {
       throw new CurrencyPolicyValidationError('At least one active payroll payment currency is required.');
     }

@@ -7,6 +7,7 @@
  *   synthetic-hr       HR manager (submits)
  *   synthetic-hr2      second HR manager (HR review level)
  *   synthetic-owner    organization owner (changes the approval policy)
+ *   synthetic-hr-rw    HR for Rwanda only, as Identity sends it: payrollByCountry
  *   synthetic-finance  staff member with the Identity "Payroll finance
  *                      approver" preset: roleKeys payroll_finance and the
  *                      five payroll permissions, as the IdP would sign them
@@ -29,6 +30,9 @@
  *                                   # so her stored setup no longer matches;
  *                                   # { noHistory: true } makes no legacy run at
  *                                   # all (the owner must confirm the switch)
+ *   POST /api/__e2e__/rate-history  # replaces the exchange rates with body
+ *                                   # { days } daily syncs of every currency,
+ *                                   # as the nightly sync leaves them
  */
 const express = require('express');
 const mongoose = require('mongoose');
@@ -51,6 +55,9 @@ const PayrollEngineSetting = require('../models/PayrollEngineSetting');
 const TaxJurisdictionConfig = require('../models/TaxJurisdictionConfig');
 const taxJurisdictionService = require('../services/TaxJurisdictionService');
 const payrollEngineRouter = require('../routes/payrollEngine');
+const currenciesRouter = require('../routes/currencies');
+const ExchangeRate = require('../models/ExchangeRate');
+const currencyService = require('../services/CurrencyService');
 const payTemplateWriteDeadline = require('../middleware/payTemplateWriteDeadline');
 const legacy = require('./legacyLifecycle');
 
@@ -65,6 +72,14 @@ const PEOPLE = {
   'synthetic-hr': { sub: 'synthetic-hr-e2e', name: 'Synthetic HR', email: 'hr@example.test', role: 'hr_manager' },
   'synthetic-hr2': { sub: 'synthetic-hr2-e2e', name: 'Synthetic Reviewer', email: 'reviewer@example.test', role: 'hr_manager' },
   'synthetic-owner': { sub: 'synthetic-owner-e2e', name: 'Synthetic Owner', email: 'owner@example.test', role: 'owner' },
+  'synthetic-hr-rw': {
+    sub: 'synthetic-hr-rw-e2e', name: 'Synthetic Rwanda HR', email: 'rwanda-hr@example.test', role: 'hr_manager',
+    authorization: {
+      roleKeys: ['hr_manager'],
+      permissionsByApp: { 'payroll-management': ['payslip:view:own', 'payslip:download:own', 'compensation:view:own'] },
+      payrollByCountry: { countries: ['RW'], permissions: [...FINANCE_PERMISSIONS, 'compensation:manage:all', 'payrollrun:manage', 'payrollrun:execute'] },
+    },
+  },
   'synthetic-finance': {
     sub: 'synthetic-finance-e2e', name: 'Synthetic Finance', email: 'finance@example.test', role: 'staff',
     authorization: { roleKeys: ['employee', 'payroll_finance'], permissionsByApp: { 'payroll-management': FINANCE_PERMISSIONS } },
@@ -75,6 +90,13 @@ const EMPLOYEES = [
   { userId: 'syn-user-01', employeeId: 'SYN-001', name: 'Ada Fixture', joined: '2024-03-01', bank: true },
   { userId: 'syn-user-02', employeeId: 'SYN-002', name: 'Bayo Sample', joined: '2023-01-09', bank: true },
   { userId: 'syn-user-03', employeeId: 'SYN-003', name: 'Chidi Testcase', joined: '2022-06-15', bank: false },
+];
+
+// Made-up people in Rwanda and the UK (e2e-payruns/global-payroll.spec.ts).
+const GLOBAL_EMPLOYEES = [
+  { userId: 'syn-rw-01', employeeId: 'SYN-RW-1', name: 'Keza Fixture', country: 'RW', joined: '2024-03-01', account: { accountName: 'Synthetic Account', accountNumber: '4001-TEST-0001', bankName: 'Example Bank Kigali', swiftCode: 'EXMPRWRW' } },
+  { userId: 'syn-rw-02', employeeId: 'SYN-RW-2', name: 'Manzi Sample', country: 'RW', joined: '2024-05-06', account: { accountName: 'Synthetic Account', accountNumber: '4001-TEST-0002', bankName: 'Example Bank Kigali', swiftCode: 'EXMPRWRW' } },
+  { userId: 'syn-gb-01', employeeId: 'SYN-GB-1', name: 'Robin Testcase', country: 'GB', joined: '2024-06-03', account: { accountName: 'Synthetic Account', accountNumber: '00000001', branchCode: '00-00-00', bankName: 'Example Bank London' } },
 ];
 
 if (process.env.NODE_ENV === 'production') {
@@ -109,15 +131,16 @@ async function clearAll() {
   }
 }
 
-async function reset() {
+async function reset({ staff = EMPLOYEES } = {}) {
   await clearAll();
-  await PayrollProfile.insertMany(EMPLOYEES.map((employee) => ({
+  await PayrollProfile.insertMany(staff.map((employee) => ({
     userId: employee.userId,
     organizationId: ORG_ID,
     basicSalary: 0,
     status: 'active',
+    ...(employee.country ? { taxAssignment: { workCountryCode: employee.country } } : {}),
     employeeInfo: { name: employee.name, email: `${employee.userId}@example.test`, employeeId: employee.employeeId, dateOfJoining: new Date(employee.joined) },
-    bankAccounts: employee.bank ? [{ isPrimary: true, accountName: 'Synthetic Account', accountNumber: `00000000${employee.employeeId.slice(-2)}`, bankName: 'Access Bank', branchCode: '044', isVerified: true }] : [],
+    bankAccounts: employee.account ? [{ isPrimary: true, isVerified: true, ...employee.account }] : employee.bank ? [{ isPrimary: true, accountName: 'Synthetic Account', accountNumber: `00000000${employee.employeeId.slice(-2)}`, bankName: 'Access Bank', branchCode: '044', isVerified: true }] : [],
   })));
 }
 
@@ -144,6 +167,25 @@ async function resetLegacy({ inFlight = false, mismatch = false, noHistory = fal
     );
   }
   if (inFlight) await legacy.legacyRun(ORG_ID, { year: 2026, month: 3, paymentDate: '2026-03-27', stopAt: 'calculated' });
+}
+
+/** One rate per currency per day: each is closed by the next day's, none is deleted. */
+async function seedRateHistory(days) {
+  const DAY = 24 * 60 * 60 * 1000;
+  const today = new Date().setUTCHours(0, 0, 0, 0);
+  const codes = currencyService.getSupportedCurrencyCodes().filter((code) => code !== 'USD');
+  const rows = [];
+  for (let age = days - 1; age >= 0; age -= 1) {
+    const effectiveDate = new Date(today - age * DAY);
+    codes.forEach((code, index) => rows.push({
+      organizationId: ORG_ID, baseCurrency: 'USD', targetCurrency: code, rate: index + 1 + age / 1000, effectiveDate,
+      ...(age > 0 ? { expiresAt: new Date(effectiveDate.getTime() + DAY - 1) } : {}),
+      source: 'api', createdByName: 'System', isActive: true,
+    }));
+  }
+  await ExchangeRate.deleteMany({ organizationId: ORG_ID });
+  await ExchangeRate.insertMany(rows, { ordered: false });
+  return rows.length;
 }
 
 async function main() {
@@ -177,8 +219,15 @@ async function main() {
   app.post('/api/__e2e__/reset', async (_req, res, next) => {
     try { await reset(); res.json({ ok: true }); } catch (error) { next(error); }
   });
+  app.post('/api/__e2e__/reset-global', async (_req, res, next) => {
+    try { await reset({ staff: GLOBAL_EMPLOYEES }); res.json({ ok: true }); } catch (error) { next(error); }
+  });
   app.post('/api/__e2e__/reset-legacy', express.json(), async (req, res, next) => {
     try { await resetLegacy({ inFlight: req.body?.inFlight === true, mismatch: req.body?.mismatch === true, noHistory: req.body?.noHistory === true }); res.json({ ok: true }); } catch (error) { next(error); }
+  });
+
+  app.post('/api/__e2e__/rate-history', express.json(), async (req, res, next) => {
+    try { res.json({ rates: await seedRateHistory(Number(req.body?.days)) }); } catch (error) { next(error); }
   });
 
   // Stub Identity session (stands in for the OIDC session in server.js).
@@ -196,12 +245,12 @@ async function main() {
     currentOrganization: req.session.user.currentOrganization,
   }));
   // Small stand-ins for the other screens the pages touch.
-  const hrOnly = (req, res, next) => (['owner', 'admin', 'hr_manager'].includes(req.session.user.currentOrganization.role) ? next() : res.status(403).json({ error: 'HR Admin access required' }));
+  const hrOnly = (req, res, next) => (['owner', 'admin', 'hr_manager'].includes(req.session.user.currentOrganization.role)
+    && !req.session.user.currentOrganization.authorization?.payrollByCountry ? next() : res.status(403).json({ error: 'HR Admin access required' }));
   app.get('/api/payroll/runs', hrOnly, (_req, res) => res.json([]));
   app.get('/api/payroll/cycles', hrOnly, (_req, res) => res.json([]));
   app.get('/api/payroll/approval-policies', hrOnly, (_req, res) => res.json([]));
   app.get('/api/payroll/accounting-contacts', hrOnly, (_req, res) => res.json([]));
-  app.get('/api/payroll/employer-entities', hrOnly, (_req, res) => res.json({ entities: [] }));
   app.get('/api/compensation/policy', (_req, res) => res.json(null));
   app.get('/api/compensation/approvals', (_req, res) => res.json({ requests: [] }));
   app.get('/api/dashboard/summary', (_req, res) => res.json({}));
@@ -209,11 +258,14 @@ async function main() {
   // The real thing, mounted as server.js mounts it.
   app.use(['/api/payroll/pay-templates', '/api/payroll/pay-setup', '/api/payroll/pay-runs', '/api/payroll/engine'], payTemplateWriteDeadline);
   app.use(express.json());
+  app.use('/api/payroll/employer-entities', require('../routes/employer-entities'));
   app.use('/api/payroll/pay-templates', payTemplatesRouter);
   app.use('/api/payroll/pay-setup', paySetupRouter);
   app.use('/api/payroll/pay-runs', payRunsRouter);
   app.use('/api/payroll/pay-reports', payReportsRouter);
   app.use('/api/payroll/engine', payrollEngineRouter);
+  app.use('/api/currencies', currenciesRouter);
+  app.use('/api/payroll/currencies', currenciesRouter);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not in the pay runs E2E harness' }));
   // eslint-disable-next-line no-unused-vars
   app.use((error, _req, res, _next) => {

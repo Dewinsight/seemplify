@@ -98,6 +98,9 @@ async function hrPreparesJanuary(page: Page): Promise<string> {
   await page.getByRole('button', { name: 'Create January 2026 run' }).click();
   await page.waitForURL(/\/admin\/runs\/[a-f0-9]{24}$/);
   await expect(page.getByTestId('run-status')).toHaveText('Draft');
+  // No figures yet: say who will be paid, not "0 of 0".
+  await expect(page.getByTestId('run-empty')).toHaveText('3 employees are assigned. Select Calculate to see their pay.');
+  await expect(page.getByTestId('run-summary-included')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Calculate', exact: true }).click();
   await expect(page.getByTestId('run-status')).toHaveText('Calculated', { timeout: 20_000 });
@@ -312,6 +315,20 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(hr.getByTestId('bank-file-total')).toHaveText(/1,457,110\.00/);
     await expect(hr.getByTestId('remittance-reconciliation')).toHaveText(/match the run totals exactly/);
     await expectNoAxeViolations(hr, `run outputs (${theme})`, '[data-testid="run-outputs"]');
+
+    // On a free trial the payments show, but the file does not. The refusal itself is tested in the backend.
+    await hr.route('**/outputs', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, bankFile: { ...body.bankFile, previewOnly: true } } });
+    });
+    await hr.reload();
+    await expect(hr.getByText('Bank files can be downloaded on a paid plan.')).toBeVisible({ timeout: 20_000 });
+    await expect(hr.getByTestId('bank-file-rows')).toHaveText('2');
+    await expect(hr.getByRole('button', { name: 'Download bank file' })).toHaveCount(0);
+    await expectNoAxeViolations(hr, `run outputs, preview only (${theme})`, '[data-testid="run-outputs"]');
+    await hr.unroute('**/outputs');
+    await hr.reload();
 
     // The bank file, CSV: the exact bytes.
     const csv = await downloadOf(hr, () => hr.getByRole('button', { name: 'Download bank file' }).click());

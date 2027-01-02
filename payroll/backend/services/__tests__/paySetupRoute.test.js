@@ -23,12 +23,13 @@ const USERS = {
   finance_approver: { sub: 'u-finance', ...org('member', { authorization: { permissionsByApp: { 'payroll-management': FINANCE_PERMISSIONS } } }) },
   // An hr_manager org role whose central permissions do not include payroll management is refused too.
   hr_without_settings: { sub: 'u-hr-limited', ...org('hr_manager', { authorization: { permissionsByApp: { 'payroll-management': FINANCE_PERMISSIONS } } }) },
+  country_without_rights: { sub: 'u-country', ...org('hr_manager', { authorization: { permissionsByApp: { 'payroll-management': [] }, payrollByCountry: { countries: ['RW'], permissions: FINANCE_PERMISSIONS } } }) },
   line_manager: { sub: 'u-lm', ...org('member'), teams: [{ id: 't1', role: 'line_manager' }] },
   team_lead: { sub: 'u-tl', ...org('member'), teams: [{ id: 't1', role: 'team_lead' }] },
   employee: { sub: 'u-emp', ...org('member') },
 };
 const ALLOWED = ['owner', 'hr_manager', 'central_hr'];
-const DENIED = ['admin', 'finance_approver', 'hr_without_settings', 'line_manager', 'team_lead', 'employee'];
+const DENIED = ['admin', 'finance_approver', 'hr_without_settings', 'country_without_rights', 'line_manager', 'team_lead', 'employee'];
 
 const CSV = 'employee_id,template\nSYN-001,Nigeria – Standard staff\n';
 const ENDPOINTS = [
@@ -127,7 +128,7 @@ describe('request handling', () => {
     expect(calls[0].args[1]).toBe(CSV);
     calls.length = 0;
     await call(commit, 'hr_manager');
-    expect(calls[0].args[2]).toEqual({ planHash: 'abc' });
+    expect(calls[0].args[2]).toEqual({ planHash: 'abc', scope: null });
     expect(calls[0].args[3]).toMatchObject({ organizationId: ORG, userId: 'u-hr' });
     expect(calls[0].args[4].deadline).toBeDefined(); // the request's write deadline
   });

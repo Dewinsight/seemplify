@@ -21,6 +21,7 @@ export function newKey(prefix: string) {
 export function draftFromTemplate(template: PayTemplate): Draft {
   return {
     name: template.name,
+    employerEntityId: template.employerEntityId,
     countryCode: template.countryCode,
     currency: template.currency,
     payFrequency: template.payFrequency,
@@ -33,6 +34,7 @@ export function draftFromTemplate(template: PayTemplate): Draft {
 export function draftToPayload(draft: Draft): EditablePayTemplate {
   return {
     name: draft.name,
+    employerEntityId: draft.employerEntityId,
     countryCode: draft.countryCode,
     currency: draft.currency,
     payFrequency: draft.payFrequency,
