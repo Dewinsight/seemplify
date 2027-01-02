@@ -18,10 +18,12 @@ import {
   requestHasIdentityPermission,
   rateLimit
 } from '../middleware/permissions.js'
+import { createInvitationLimiter } from '../middleware/accountRateLimits.js'
 import { authorizationHasPermission, resolveOrganizationAuthorization } from '../services/accessControlService.js'
 import { invalidateClaimsCache } from '../index.js'
 
 const router = express.Router()
+const invitationLimiter = createInvitationLimiter()
 
 async function canManageInvitations(account, organization, member) {
   const authorization = await resolveOrganizationAuthorization({ account, organization, member })
@@ -290,6 +292,7 @@ router.delete('/:invitationId',
  */
 router.post('/accept/:invitationId',
   requireAuth,
+  invitationLimiter,
   async (req, res) => {
     try {
       const invitation = await OrganizationInvite.findById(req.params.invitationId)
@@ -365,6 +368,7 @@ router.post('/accept/:invitationId',
  */
 router.post('/:token/accept',
   requireAuth,
+  invitationLimiter,
   async (req, res) => {
     try {
       const { token } = req.params
@@ -576,6 +580,7 @@ router.get('/:orgId/invitations',
  */
 router.post('/:orgId/invitations',
   requireAuth,
+  invitationLimiter,
   requireOrganizationMember,
   rateLimit({ keyPrefix: 'invite', maxRequests: 50, windowMs: 60 * 60 * 1000 }), // 50 per hour
   async (req, res) => {

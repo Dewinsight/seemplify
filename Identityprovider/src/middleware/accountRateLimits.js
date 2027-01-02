@@ -15,6 +15,8 @@ export const HUB_REQUESTS_PER_MINUTE = 120
 export const MEMBERS_PAGE_REQUESTS_PER_MINUTE = 120
 // One request per member changed, so higher for tools that update many.
 export const MEMBER_UPDATES_PER_MINUTE = 300
+// Sending and accepting invitations.
+export const INVITATION_REQUESTS_PER_MINUTE = 60
 
 const accountKey = (account) => `account:${account._id}`
 
@@ -69,6 +71,19 @@ export function createMemberUpdateLimiter(options = {}) {
   return rateLimit({
     windowMs: WINDOW_MS,
     limit: MEMBER_UPDATES_PER_MINUTE,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: (req) => accountKey(req.user),
+    handler: sendRateLimited,
+    ...options
+  })
+}
+
+// Goes after authentication, which sets req.user.
+export function createInvitationLimiter(options = {}) {
+  return rateLimit({
+    windowMs: WINDOW_MS,
+    limit: INVITATION_REQUESTS_PER_MINUTE,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     keyGenerator: (req) => accountKey(req.user),

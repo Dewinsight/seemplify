@@ -7,6 +7,15 @@ import { PlanPricingError } from '../utils/planPricing.js'
 
 const router = express.Router()
 
+/** One @, no spaces, and a dot inside the domain. */
+function isEmailAddress(value) {
+  if (typeof value !== 'string' || value.length > 254 || /\s/.test(value)) return false
+  const [name, domain, ...rest] = value.split('@')
+  if (!name || !domain || rest.length) return false
+  const dot = domain.lastIndexOf('.')
+  return dot > 0 && dot < domain.length - 1
+}
+
 /**
  * Organization Subscription API Routes
  * These routes allow organizations to manage their subscriptions
@@ -161,8 +170,7 @@ router.post('/:orgId/subscription/request',
       }
 
       // Validate email format
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-      if (!emailRegex.test(contactInfo.email)) {
+      if (!isEmailAddress(contactInfo.email)) {
         return res.status(400).json({ error: 'Invalid email format' })
       }
 

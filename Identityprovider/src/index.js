@@ -119,7 +119,7 @@ import {
 import { claimsCacheEnabled } from './utils/claimsCachePolicy.js'
 import { createWebhookReadinessVerifier } from './middleware/webhookReadinessAuth.js'
 import { retiredAutomations } from './middleware/retiredAutomations.js'
-import { createHubLimiter, createMembersPageLimiter } from './middleware/accountRateLimits.js'
+import { INVITATION_REQUESTS_PER_MINUTE, createHubLimiter, createMembersPageLimiter } from './middleware/accountRateLimits.js'
 import {
   createBrowserNotificationClientRouter,
   createInternalBrowserNotificationRouter
@@ -3817,7 +3817,7 @@ app.get('/plans', async (req, res) => {
     const country = req.query.country !== undefined
       ? normalizeCountryCode(req.query.country)
       : billingCountryOf(organization)
-    const employees = readEmployeeCount(req.query.employees) || staffCount
+    const employees = readEmployeeCount(req.query.staff) || staffCount
     const priceCards = Object.fromEntries(plans.map(plan => [
       plan._id.toString(),
       planPriceCard(plan, { countryCode: country, employees })
@@ -4055,7 +4055,7 @@ app.get('/request-plan/:planId', async (req, res) => {
       countries: listCountries(),
       billingCountry: normalizeCountryCode(req.query.country) || billingCountryOf(account.currentOrganization),
       staffCount: account.currentOrganization.members.filter(member => member.status === 'active').length,
-      employees: readEmployeeCount(req.query.employees),
+      employees: readEmployeeCount(req.query.staff),
       organization: account.currentOrganization,
       hasPendingRequest: !!pendingRequest,
       activePage: 'subscription'
@@ -4086,6 +4086,7 @@ app.get('/sso/recovery', (req, res) => {
 
 const hubLimiter = createHubLimiter(getSessionFromCookies)
 const membersPageLimiter = createMembersPageLimiter(getSessionFromCookies)
+const invitationAcceptLimiter = createMembersPageLimiter(getSessionFromCookies, { limit: INVITATION_REQUESTS_PER_MINUTE })
 
 // Short-lived, self-service token for the hub's embedded attendance controls.
 // It grants no administrative access and is intentionally separate from the user's OIDC token.
@@ -9390,7 +9391,7 @@ app.get('/invitations/accept/confirm', getSessionUser, async (req, res) => {
 })
 
 // Actually accept the invitation (POST endpoint)
-app.post('/invitations/accept/do', getSessionUser, async (req, res) => {
+app.post('/invitations/accept/do', invitationAcceptLimiter, getSessionUser, async (req, res) => {
   const { token } = req.query
   if (!token) {
     return res.status(400).json({ error: 'Invalid invitation link' })

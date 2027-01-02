@@ -372,7 +372,7 @@
         </div>
         <div>
           <label for="priceEmployees">Number of employees</label>
-          <input type="number" id="priceEmployees" name="employees" min="1" step="1" value="<%= employees || '' %>">
+          <input type="number" id="priceEmployees" name="staff" min="1" step="1" value="<%= employees || '' %>">
         </div>
         <button type="submit">Show prices</button>
       </form>
@@ -480,7 +480,7 @@
               <button class="plan-cta plan-cta-secondary" disabled>Admin Assigned Only</button>
               <div class="plan-cta-note">This plan cannot be requested or renewed by organizations directly.</div>
             <% } else if (typeof user !== 'undefined' && user && typeof organization !== 'undefined' && organization) { %>
-              <a href="/request-plan/<%= plan._id %><%= priceCards[plan._id.toString()] ? `?country=${encodeURIComponent(country)}&employees=${employees || ''}` : '' %>" class="plan-cta plan-cta-primary">
+              <a href="/request-plan/<%= plan._id %><%= priceCards[plan._id.toString()] ? `?country=${encodeURIComponent(country)}&staff=${employees || ''}` : '' %>" class="plan-cta plan-cta-primary">
                 Request This Plan
               </a>
             <% } else if (typeof user !== 'undefined' && user) { %>

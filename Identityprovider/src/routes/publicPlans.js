@@ -53,7 +53,7 @@ router.get('/', async (req, res) => {
 })
 
 /**
- * GET /api/plans/:slug/quote?country=NG&employees=40&countries=4&cycle=monthly
+ * GET /api/plans/:slug/quote?country=NG&staff=40&countries=4&cycle=monthly
  * The price for one company, worked out the same way as the request itself
  */
 router.get('/:slug/quote', async (req, res) => {
@@ -66,7 +66,7 @@ router.get('/:slug/quote', async (req, res) => {
     res.json({
       quote: describeQuote(quotePlan(plan, {
         countryCode: req.query.country,
-        employees: req.query.employees,
+        employees: req.query.staff,
         countries: req.query.countries,
         billingCycle: req.query.cycle
       }))

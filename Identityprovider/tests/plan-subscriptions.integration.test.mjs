@@ -101,6 +101,12 @@ test('a request needs a real country and at least today’s staff', options, asy
     const refused = await request(org, 'starter', extra)
     assert.deepEqual([refused.status, refused.body.code], [400, code])
   }
+  for (const email of ['x', 'a@b', 'a@@b.co', 'a b@c.co', 'a@.co', 'a@b.', { $ne: null }]) {
+    const refused = await request(org, 'starter', { employees: 10, billingCountry: 'RW', contactInfo: { ...contactInfo, email } })
+    assert.deepEqual([refused.status, refused.body.error], [400, 'Invalid email format'])
+  }
+  // A lookup sent in place of the plan id finds nothing.
+  assert.notEqual((await request(org, 'starter', { planId: { $ne: null }, employees: 10, billingCountry: 'RW' })).status, 201)
   assert.equal(await m.SubscriptionRequest.countDocuments({ organization: org._id }), 0)
 })
 
@@ -180,7 +186,7 @@ test('extra countries on Group are priced, kept and passed to Payroll', options,
   assert.equal((await call('GET', `/api/organizations/${org._id}/subscription/verify`)).body.limits.maxCountries, 5)
   const made = await m.subscriptionService.createSubscriptionDirectly({ organizationId: org._id, planId: plans.group._id, billingCycle: 'monthly', employees: 400, countries: '4' }, admin.account._id)
   assert.deepEqual([made.priceAtPurchase, made.countries], [215000000, 4])
-  const quote = await call('GET', '/api/plans/group/quote?country=NG&employees=400&countries=5', null, null)
+  const quote = await call('GET', '/api/plans/group/quote?country=NG&staff=400&countries=5', null, null)
   assert.equal(quote.body.quote.amount, 230000000)
 })
 
@@ -233,11 +239,11 @@ test('publishing keeps customers on the plan they have, and is safe to run twice
 })
 
 test('the quote matches the request, and private plans have none', options, async () => {
-  const quote = await call('GET', '/api/plans/starter/quote?country=NG&employees=40', null, null)
+  const quote = await call('GET', '/api/plans/starter/quote?country=NG&staff=40', null, null)
   assert.deepEqual([quote.status, quote.body.quote.amount, quote.body.quote.formattedAmount], [200, 10000000, '₦100,000'])
-  assert.equal((await call('GET', '/api/plans/starter/quote?country=NG&employees=900', null, null)).status, 400)
+  assert.equal((await call('GET', '/api/plans/starter/quote?country=NG&staff=900', null, null)).status, 400)
   await m.Plan.updateOne({ slug: 'group' }, { isPublic: false })
-  assert.equal((await call('GET', '/api/plans/group/quote?country=NG&employees=40', null, null)).status, 404)
+  assert.equal((await call('GET', '/api/plans/group/quote?country=NG&staff=40', null, null)).status, 404)
   await m.Plan.updateOne({ slug: 'group' }, { isPublic: true })
 })
 
@@ -245,9 +251,9 @@ test('the plans page opens for visitors, with and without a country', options, a
   const visitor = await call('GET', '/plans', null, null)
   assert.equal(visitor.status, 200)
   assert.match(visitor.text, /US\$4/)
-  const nigeria = await call('GET', '/plans?country=NG&employees=40', null, null)
+  const nigeria = await call('GET', '/plans?country=NG&staff=40', null, null)
   assert.match(nigeria.text, /₦100,000 a month for you/)
-  const odd = await call('GET', '/plans?country=%3Cscript%3E&employees=abc', null, null)
+  const odd = await call('GET', '/plans?country=%3Cscript%3E&staff=abc', null, null)
   assert.equal(odd.status, 200)
   assert.doesNotMatch(odd.text, /<script>&employees/)
 })

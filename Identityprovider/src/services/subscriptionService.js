@@ -199,7 +199,8 @@ class SubscriptionService {
    * Create a subscription request
    */
   async createSubscriptionRequest(data, requestedBy) {
-    const { organizationId, planId, billingCycle, contactInfo, message, employees, countries, billingCountry } = data
+    const { organizationId, billingCycle, contactInfo, message, employees, countries, billingCountry } = data
+    const planId = String(data.planId)
 
     // Validate organization
     const organization = await Organization.findById(organizationId)

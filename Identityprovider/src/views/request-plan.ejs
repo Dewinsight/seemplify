@@ -497,7 +497,7 @@
         period.textContent = country ? 'Enter your number of employees to see the price.' : 'Choose your country to see the price.'
         return
       }
-      const query = new URLSearchParams({ country, employees, cycle: document.getElementById('billingCycle').value })
+      const query = new URLSearchParams({ country, staff: employees, cycle: document.getElementById('billingCycle').value })
       const countries = document.getElementById('countries')
       if (countries) query.set('countries', countries.value)
       try {
