@@ -1,10 +1,12 @@
 import type { Metadata } from 'next'
+import { headers } from 'next/headers'
 import Link from 'next/link'
 import { absoluteUrl, idpUrl, siteConfig } from '@/app/site-config'
 import MarketingPageShell from '@/components/MarketingPageShell'
 import RequestDemoLink, { DemoEmailNote } from '@/components/RequestDemoLink'
 import PricingCalculator from './PricingCalculator'
-import { formatMoney, plans } from './plans'
+import { getNairaPerDollar } from './exchange-rate'
+import { formatMoney, plans, pricesIn } from './plans'
 import styles from './page.module.css'
 
 const description = 'See what Seemplify costs for your number of employees and countries. Try every app free for 7 days.'
@@ -23,21 +25,31 @@ export const metadata: Metadata = {
   },
 }
 
-const bothPrices = (plan: (typeof plans)[number], part: 'perEmployee' | 'minimum' | 'extraCountry') =>
-  `${formatMoney(plan.prices.NGN[part] ?? 0, 'NGN')} or ${formatMoney(plan.prices.USD[part] ?? 0, 'USD')}`
+type Plan = (typeof plans)[number]
+interface Row {
+  label: string
+  trial: string
+  value: (plan: Plan) => string
+}
 
-const rows: Array<{ label: string; trial: string; value: (plan: (typeof plans)[number]) => string }> = [
-  { label: 'Price per employee, a month', trial: 'Free', value: (plan) => bothPrices(plan, 'perEmployee') },
-  { label: 'Plan price from, a month', trial: 'Free for 7 days', value: (plan) => bothPrices(plan, 'minimum') },
-  { label: 'Employees', trial: 'Up to 25', value: (plan) => (plan.employees === null ? 'No limit' : `Up to ${plan.employees}`) },
-  { label: 'Companies', trial: '2', value: (plan) => String(plan.companies ?? 'No limit') },
-  { label: 'Countries', trial: '2', value: (plan) => (plan.prices.NGN.extraCountry ? `${plan.countries}, then ${bothPrices(plan, 'extraCountry')} each a month` : String(plan.countries)) },
-  { label: 'Apps', trial: 'Every app', value: (plan) => plan.apps },
-  { label: 'One payroll view for group HR', trial: 'Yes', value: (plan) => plan.groupView },
-  { label: 'Limit HR access by country', trial: 'Yes', value: (plan) => (plan.countryAccess ? 'Yes' : 'Not needed') },
-  { label: 'Payroll bank files', trial: 'Preview only', value: () => 'Yes' },
-  { label: 'Support', trial: 'Email', value: (plan) => plan.support },
-]
+function comparisonRows(nairaPerDollar: number | null): Row[] {
+  const inBoth = (plan: Plan, part: 'perEmployee' | 'minimum' | 'extraCountry') => {
+    const naira = formatMoney(plan.naira[part] ?? 0, 'NGN')
+    return nairaPerDollar ? `${naira} or ${formatMoney(pricesIn(plan, 'USD', nairaPerDollar)[part] ?? 0, 'USD')}` : naira
+  }
+  return [
+    { label: 'Price per employee, a month', trial: 'Free', value: (plan) => inBoth(plan, 'perEmployee') },
+    { label: 'Plan price from, a month', trial: 'Free for 7 days', value: (plan) => inBoth(plan, 'minimum') },
+    { label: 'Employees', trial: 'Up to 25', value: (plan) => (plan.employees === null ? 'No limit' : `Up to ${plan.employees}`) },
+    { label: 'Companies', trial: '2', value: (plan) => String(plan.companies ?? 'No limit') },
+    { label: 'Countries', trial: '2', value: (plan) => (plan.naira.extraCountry ? `${plan.countries}, then ${inBoth(plan, 'extraCountry')} each a month` : String(plan.countries)) },
+    { label: 'Apps', trial: 'Every app', value: (plan) => plan.apps },
+    { label: 'One payroll view for group HR', trial: 'Yes', value: (plan) => plan.groupView },
+    { label: 'Limit HR access by country', trial: 'Yes', value: (plan) => (plan.countryAccess ? 'Yes' : 'Not needed') },
+    { label: 'Payroll bank files', trial: 'Preview only', value: () => 'Yes' },
+    { label: 'Support', trial: 'Email', value: (plan) => plan.support },
+  ]
+}
 
 const questions = [
   {
@@ -46,7 +58,7 @@ const questions = [
   },
   {
     question: 'Which currency do I pay in?',
-    answer: 'Companies registered in Nigeria pay in naira. Everyone else pays in US dollars. A group pays in the currency of the company that pays the bill.',
+    answer: 'Companies registered in Nigeria pay in naira. Everyone else pays in US dollars, at our naira price and the day’s exchange rate. Once you start a plan, your price stays the same until you renew. A group pays in the currency of the company that pays the bill.',
   },
   {
     question: 'What happens when my free trial ends?',
@@ -58,7 +70,12 @@ const questions = [
   },
 ]
 
-export default function PricingPage() {
+export default async function PricingPage() {
+  const [requestHeaders, nairaPerDollar] = await Promise.all([headers(), getNairaPerDollar()])
+  // Cloudflare adds the visitor's country.
+  const initialCurrency = requestHeaders.get('cf-ipcountry') === 'NG' ? 'NGN' : 'USD'
+  const rows = comparisonRows(nairaPerDollar)
+
   return (
     <MarketingPageShell>
       <section className={`marketing-container ${styles.intro}`}>
@@ -67,7 +84,7 @@ export default function PricingPage() {
       </section>
 
       <section className="marketing-container" aria-label="Plans and prices">
-        <PricingCalculator />
+        <PricingCalculator initialCurrency={initialCurrency} nairaPerDollar={nairaPerDollar} />
       </section>
 
       <section className={`marketing-container ${styles.section}`}>
