@@ -1015,9 +1015,9 @@ export default function CurrenciesPage() {
               <ArrowRightLeft className="h-5 w-5 text-purple-400" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-white">Active Exchange Rates</h2>
+              <h2 className="text-lg font-semibold text-white">Exchange rates in use</h2>
               <p className="text-sm text-zinc-500">
-                Manual overrides always win over synced provider rates for the same pair.
+                The rate in force for each pair, and any that start later. Older rates are kept for past payrolls. Manual overrides always win over synced provider rates for the same pair.
               </p>
             </div>
           </div>

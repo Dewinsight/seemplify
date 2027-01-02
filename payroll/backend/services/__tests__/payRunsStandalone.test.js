@@ -106,6 +106,7 @@ async function submittedJanuary() {
   }
   const created = await call('POST', '/pay-runs', { body: { year: 2026, month: 1, templateIds: [template.id] } });
   expect(created.status).toBe(201);
+  expect((await call('GET', `/pay-runs/${created.body.id}`)).body).toMatchObject({ status: 'draft', assignedEmployees: EMPLOYEES.length, totals: { employees: 0 } });
   const calculated = await call('POST', `/pay-runs/${created.body.id}/calculate`, { body: { expectedRevision: 0 } });
   expect(calculated.status).toBe(200);
   const submitted = await call('POST', `/pay-runs/${created.body.id}/submit`, { body: { expectedRevision: calculated.body.revision } });

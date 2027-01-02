@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const mongoose = require('mongoose');
 const PayTemplateVersion = require('./PayTemplateVersion');
+const { PAY_FREQUENCIES, MAX_START_DAY } = require('../services/payPeriods');
 const {
   validateTemplate,
   COMPONENT_KINDS,
@@ -323,9 +324,11 @@ const PayTemplateSchema = new Schema({
   name: { type: String, required: true, trim: true },
   countryCode: { type: String, trim: true, uppercase: true },
   currency: { type: String, required: true, trim: true, uppercase: true, match: /^[A-Z]{3}$/ },
-  payFrequency: { type: String, enum: ['monthly'], default: 'monthly' },
+  payFrequency: { type: String, enum: PAY_FREQUENCIES, default: 'monthly' },
   taxYear: {
     startMonth: { type: Number, min: 1, max: 12, default: 1 },
+    // Only stored when it is not the 1st, so existing content hashes stay the same.
+    startDay: { type: Number, min: 1, max: MAX_START_DAY },
   },
   status: { type: String, enum: ['active', 'archived'], default: 'active' },
   version: { type: Number, default: 0, min: 0 },
@@ -334,6 +337,11 @@ const PayTemplateSchema = new Schema({
   components: { type: [ComponentDefSchema], default: [] },
   createdBy: { type: String },
   updatedBy: { type: String },
+  updatedByName: { type: String },
+  // When someone last confirmed the rules for a new tax year. Not versioned content.
+  rulesChangedAt: { type: Date, default: null },
+  rulesCheckedAt: { type: Date, default: null },
+  rulesCheckedBy: { type: String, default: null },
   // SS-16 phase 6: set only on a template the legacy migration made, so a
   // rerun finds it instead of making a second one. Not versioned content.
   migrationSourceKey: { type: String, default: undefined },
@@ -516,6 +524,7 @@ PayTemplateSchema.pre('save', async function writeTemplateVersion() {
     contentHash,
     snapshot,
     createdBy: this.updatedBy || this.createdBy || null,
+    createdByName: this.updatedByName || null,
   }], { session });
   // Standalone: the snapshot is out; still refuse the template update after
   // the deadline. A snapshot without its template write only leaves a gap in

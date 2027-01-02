@@ -2,6 +2,8 @@ const express = require('express');
 const { requireAuth } = require('../middleware/rbac');
 const { describeActor } = require('../services/payRunAccess');
 const reports = require('../services/PayReportsService');
+const { loadScope } = require('../services/payCountryScope');
+const { groupOverview } = require('../services/PayGroupService');
 
 /**
  * Template-aware payroll reports (SS-16 phase 5, spec 9). Mounted at
@@ -34,9 +36,19 @@ function respondError(res, error) {
   });
 }
 
+/** HR of some countries sees only those countries; null sees everything. */
+const scopeOf = (req, options) => loadScope(req.payRunActor.organizationId, req.payRunActor.countries, options);
+
 router.get('/options', async (req, res) => {
   try {
-    res.json(await reports.reportOptions(req.payRunActor.organizationId));
+    res.json(await reports.reportOptions(req.payRunActor.organizationId, await scopeOf(req)));
+  } catch (error) { respondError(res, error); }
+});
+
+/** Every country and company for one month. */
+router.get('/group-overview', async (req, res) => {
+  try {
+    res.json(await groupOverview(req.payRunActor.organizationId, req.query || {}, await scopeOf(req, { employees: true })));
   } catch (error) { respondError(res, error); }
 });
 
@@ -46,7 +58,7 @@ router.get('/:key', async (req, res) => {
     if (format !== 'json' && !req.payRunActor.canExport) {
       return res.status(403).json({ error: 'You do not have permission to download payroll reports.', code: 'PAY_RUN_EXPORT_REQUIRED' });
     }
-    const result = await reports.reportResponse(req.payRunActor.organizationId, req.params.key, req.query || {});
+    const result = await reports.reportResponse(req.payRunActor.organizationId, req.params.key, req.query || {}, await scopeOf(req));
     if (result.json) return res.json(result.json);
     res.set({
       'Content-Type': result.file.contentType,

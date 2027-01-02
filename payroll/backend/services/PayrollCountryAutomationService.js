@@ -179,7 +179,7 @@ async function reconcileProfile(profile, organizationId, options = {}) {
     if (employer) profile.employerEntityId = employer._id;
   }
 
-  const currencyCode = String(employer?.defaultCurrency || country.currencyCode).toUpperCase();
+  const currencyCode = String(employer?.defaultCurrency || country.currencyCode || profile.currency || 'USD').toUpperCase();
   let paymentReady = true;
   try {
     profile.currency = await organizationCurrencyService.assertPaymentCurrency(organizationId, currencyCode);

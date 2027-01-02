@@ -37,6 +37,8 @@ const USERS = {
   finance_permissions_only: { sub: 'u-fin-perm', ...org('staff', central([...STAFF_BASELINE, ...FINANCE_PERMISSIONS], ['employee'])) },
   // An IdP line manager: payrollrun:view but not payslip:view:all.
   central_line_manager: { sub: 'u-clm', ...org('staff', central([...STAFF_BASELINE, 'payrollrun:view', 'report:view:team'], ['employee', 'line_manager'])) },
+  // HR limited to some countries holds these for those countries only; a limit without them opens nothing.
+  country_without_rights: { sub: 'u-country', ...org('hr_manager', { authorization: { roleKeys: [], permissionsByApp: { 'payroll-management': STAFF_BASELINE }, payrollByCountry: { countries: ['RW'], permissions: [] } } }) },
   line_manager: { sub: 'u-lm', ...org('member'), teams: [{ id: 't1', role: 'line_manager' }] },
   employee: { sub: 'u-emp', ...org('member') },
   employee_central: { sub: 'u-emp-c', ...org('staff', central(STAFF_BASELINE, ['employee'])) },

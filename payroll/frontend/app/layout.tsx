@@ -16,7 +16,7 @@ import { applyThemePreference, readThemePreference } from '@/lib/theme-sync';
 import AttendancePresenceReporter from '@/components/AttendancePresenceReporter';
 import './globals.css';
 import "../design-system/suite.css";
-import { isPayrollSettingsPage } from '@/lib/payrollAccess';
+import { isCountryPayrollPage, isPayrollSettingsPage } from '@/lib/payrollAccess';
 import {
   LayoutGrid,
   FileText,
@@ -40,6 +40,7 @@ import {
   Contact,
   FileStack,
   ArrowRightLeft,
+  Globe,
 } from '@/components/SeemplifyIcons';
 
 function cn(...classes: (string | boolean | undefined)[]) {
@@ -67,6 +68,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     roleDisplay,
     isHRAdmin,
     isPayrollFinance,
+    canRunPayroll,
+    payrollCountries,
     canOpenPayrollAdmin,
     canConfigurePayroll,
     organization,
@@ -190,17 +193,19 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   // Someone who opens an administration address their role does not include gets
   // a plain explanation instead of an empty page and a failed request.
   const adminPageRefused = Boolean(user) && !contextLoading && pathname.startsWith('/admin')
-    && !(isPayrollSettingsPage(pathname) ? canConfigurePayroll || canOpenPayrollAdmin : canOpenPayrollAdmin);
+    && !(isPayrollSettingsPage(pathname) ? canConfigurePayroll || (canOpenPayrollAdmin && !payrollCountries)
+      : canOpenPayrollAdmin && (!payrollCountries || isCountryPayrollPage(pathname, canRunPayroll)));
 
   // Payroll finance approvers review and approve runs; nothing else of admin.
-  const financeItems: NavItem[] = isPayrollFinance && !isHRAdmin ? [
+  const financeItems: NavItem[] = isPayrollFinance && !canRunPayroll ? [
     { name: 'Payroll approvals', href: '/admin/payroll-approvals', icon: CheckCircle },
+    { name: 'Payroll by country', href: '/admin/group', icon: Globe },
     { name: 'Payroll reports', href: '/admin/reports', icon: BarChart3 },
   ] : [];
 
   // An organization admin sets payroll up without seeing anyone's pay.
   const settingsItems: NavItem[] = [
-    { name: 'Legal Employers', href: '/admin/settings/employer-entities', icon: Building2 },
+    { name: 'Legal Employers (legacy)', href: '/admin/settings/employer-entities', icon: Building2 },
     { name: 'Approvals and files', href: '/admin/settings/payroll-workflow', icon: CheckCircle },
     { name: 'Tax Rules (legacy)', href: '/admin/settings/tax', icon: Calculator },
     { name: 'Currencies', href: '/admin/currencies', icon: Coins },
@@ -211,6 +216,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       name: 'Payroll',
       icon: Wallet,
       items: [
+        { name: 'Payroll by country', href: '/admin/group', icon: Globe },
         { name: 'Run Payroll', href: '/admin/run', icon: Calculator },
         { name: 'Payroll History', href: '/admin/runs', icon: History },
         { name: 'Payroll approvals', href: '/admin/payroll-approvals', icon: CheckCircle },
@@ -223,6 +229,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       icon: Users,
       items: [
         { name: 'All Employees', href: '/admin/employees', icon: Users },
+        { name: 'Staff pay', href: '/admin/staff-pay', icon: Wallet },
         { name: 'Setup Queue', href: '/admin/employees?setup=pending', icon: CheckCircle },
       ],
     },
@@ -238,12 +245,18 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       name: 'Settings',
       icon: Settings,
       items: [
+        { name: 'Companies', href: '/admin/settings/companies', icon: Building2 },
         { name: 'Pay Templates', href: '/admin/settings/pay-templates', icon: FileStack },
         { name: 'Move to Pay templates', href: '/admin/settings/payroll-engine', icon: ArrowRightLeft },
         ...settingsItems,
       ],
     },
   ];
+
+  // HR of some countries: only the pages that show one country at a time.
+  const roleDropdowns = isHRAdmin ? adminDropdowns : adminDropdowns
+    .map((group) => ({ ...group, items: group.items.filter((item) => isCountryPayrollPage(item.href, canRunPayroll)) }))
+    .filter((group) => group.items.length > 0);
 
   const isItemActive = (item: NavItem) => {
     const itemPath = item.href.split('?')[0];
@@ -253,10 +266,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   // Staff see their own pages directly. HR has more to show, so those move into "My pay".
   const directItems: NavItem[] = [
     { name: 'Home', href: '/dashboard', icon: LayoutGrid },
-    ...(isHRAdmin ? [] : [...ownItems, ...financeItems]),
+    ...(canRunPayroll ? [] : [...ownItems, ...financeItems]),
   ];
-  const menuGroups: NavDropdown[] = isHRAdmin
-    ? [...adminDropdowns, { name: 'My pay', icon: Wallet, items: ownItems }]
+  const menuGroups: NavDropdown[] = canRunPayroll
+    ? [...roleDropdowns, { name: 'My pay', icon: Wallet, items: ownItems }]
     : canConfigurePayroll ? [{ name: 'Settings', icon: Settings, items: settingsItems }] : [];
 
   const isDropdownActive = (dropdown: NavDropdown) => dropdown.items.some(isItemActive);
@@ -490,6 +503,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                       <button
                         className="p-2 rounded-lg hover:bg-zinc-800/50 transition-colors"
                         onClick={() => setMobileOpen(false)}
+                        aria-label="Close menu"
                       >
                         <X className="h-5 w-5 text-zinc-400" />
                       </button>
@@ -537,7 +551,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                       </div>
                     )}
 
-                    <div className="space-y-1">
+                    <div role="navigation" aria-label="Menu" className="space-y-1">
                       <div className="text-xs font-semibold text-zinc-500 px-2 mb-2">Navigation</div>
 
                       {directItems.map((item) => (
@@ -565,6 +579,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                           <div key={dropdown.name}>
                             <button
                               onClick={() => setMobileExpandedDropdown(isExpanded ? null : dropdown.name)}
+                              aria-expanded={isExpanded}
                               className={cn(
                                 'w-full flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
                                 isActive || isExpanded
@@ -625,11 +640,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               <div className="mx-auto px-4 py-8 lg:px-8 max-w-7xl">
                 {adminPageRefused ? (
                   <section className="suite-card mx-auto mt-10 max-w-xl" aria-labelledby="no-access-title">
-                    <h1 id="no-access-title" className="suite-card-title">This page is for people who run payroll</h1>
+                    <h1 id="no-access-title" className="suite-card-title">{payrollCountries ? 'This page covers every country' : 'This page is for people who run payroll'}</h1>
                     <p className="suite-card-copy mt-2">
-                      Your role in {orgName} covers your own pay. If you need to run payroll or see other people&apos;s pay, ask the organization owner for the payroll administrator role.
+                      {payrollCountries
+                        ? `Your payroll access in ${orgName} is for some countries only. If you need this page, ask the organization owner to remove that limit.`
+                        : `Your role in ${orgName} covers your own pay. If you need to run payroll or see other people's pay, ask the organization owner for the payroll administrator role.`}
                     </p>
-                    <Link href="/dashboard" className="suite-button">Go to your pay</Link>
+                    {payrollCountries ? <Link href="/admin/group" className="suite-button">Payroll by country</Link> : <Link href="/dashboard" className="suite-button">Go to your pay</Link>}
                   </section>
                 ) : children}
               </div>

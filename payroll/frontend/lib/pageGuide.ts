@@ -306,6 +306,49 @@ const guides: RouteGuideMatcher[] = [
     },
   },
   {
+    pattern: /^\/admin\/group$/,
+    guide: {
+      id: 'admin-payroll-by-country',
+      title: 'Payroll by Country Guide',
+      audience: 'HR admins and Payroll finance approvers',
+      summary: 'Every company you pay from on one page, with how far along its payroll is for the month and what it costs.',
+      steps: [
+        'Choose the month.',
+        'Look for companies that are not started or are waiting for approval.',
+        'Open a run to check it, approve it or get the bank file for that country.',
+      ],
+      checks: [
+        'The total says which exchange rates it uses, and names any currency it has to leave out.',
+        'HR who work on some countries see only those countries here.',
+      ],
+      related: [
+        { href: '/admin/runs', label: 'Payroll History' },
+        { href: '/admin/settings/companies', label: 'Companies' },
+      ],
+    },
+  },
+  {
+    pattern: /^\/admin\/staff-pay$/,
+    guide: {
+      id: 'admin-staff-pay',
+      title: 'Staff Pay Guide',
+      audience: 'HR admins',
+      summary: 'Everyone you pay, the pay template each person is on, and who still needs one.',
+      steps: [
+        'Show the people with no pay template first.',
+        'Open a person to choose their template and enter their pay.',
+        'For many people at once, import a CSV.',
+      ],
+      checks: [
+        'Everyone who should be paid this month is marked Ready.',
+      ],
+      related: [
+        { href: '/admin/employees/pay-import', label: 'Import Pay Setup' },
+        { href: '/admin/settings/pay-templates', label: 'Pay Templates' },
+      ],
+    },
+  },
+  {
     pattern: /^\/admin\/run$/,
     guide: {
       id: 'admin-run-payroll',
@@ -432,6 +475,50 @@ const guides: RouteGuideMatcher[] = [
     },
   },
   {
+    pattern: /^\/admin\/settings\/companies$/,
+    guide: {
+      id: 'admin-companies',
+      title: 'Companies Guide',
+      audience: 'HR admins',
+      summary: 'Add each company you pay staff from, in any country. Each company has its own currency, tax rules and staff.',
+      steps: [
+        'Choose Add company, then enter its name, country and the currency it pays in.',
+        'Choose Pay template next to the company to set up how its staff are paid and taxed.',
+        'Give employees that template. They are then paid by that company, and its name is on their payslips.',
+      ],
+      checks: [
+        'The company name is written as it should appear on payslips.',
+      ],
+      tips: [
+        'The country is fixed once a company has a pay template. Add another company for another country.',
+        'Turn off a company you no longer pay from. Its past payslips are kept.',
+      ],
+      related: [
+        { href: '/admin/settings/pay-templates', label: 'Pay Templates' },
+      ],
+    },
+  },
+  {
+    pattern: /^\/admin\/settings\/pay-templates\/new$/,
+    guide: {
+      id: 'admin-pay-template-new',
+      title: 'New Pay Template Guide',
+      audience: 'HR admins',
+      summary: 'Answer a few questions and the template opens ready to edit.',
+      steps: [
+        'Choose the company, name the template, and say how often people are paid.',
+        'Set the day the country’s tax year starts.',
+        'Choose what to start from. For a country other than Nigeria, choose Any country and enter the tax bands next.',
+      ],
+      checks: ['The tax year start date is right for the country.'],
+      tips: ['Copying a template also copies its tax rules, so change them if the new company is in another country.'],
+      related: [
+        { href: '/admin/settings/companies', label: 'Companies' },
+        { href: '/admin/settings/pay-templates', label: 'All pay templates' },
+      ],
+    },
+  },
+  {
     pattern: /^\/admin\/settings\/pay-templates$/,
     guide: {
       id: 'admin-pay-templates',
@@ -439,7 +526,7 @@ const guides: RouteGuideMatcher[] = [
       audience: 'HR admins',
       summary: 'Seemplify calculates payroll and prepares bank and remittance files. Payments are made from your bank. A pay template says what employees earn, what is deducted and how tax is worked out.',
       steps: [
-        'Choose New from Nigeria starter. It comes with PAYE, pension, NHF, NSITF and ITF already set up.',
+        'Choose New pay template. The Nigeria starting point comes with PAYE, pension, NHF, NSITF and ITF set up. For any other country, you enter the rates.',
         'Open the template, check every rate with your tax adviser, and change anything your company does differently.',
         'Use Copy to make a variant, for example for contract staff.',
         'Delete removes a template that was never used. If approved payslips used it, it is archived instead so those records stay the same.',
@@ -466,13 +553,13 @@ const guides: RouteGuideMatcher[] = [
       steps: [
         'Pay lines are shown on payslips in the order listed. Use the up and down buttons to move a line.',
         'Write each formula with input keys and other line codes, for example (basic + housing + transport) * 0.08.',
-        'Set up tax in the tax section: taxable pay, yearly bands, method and who is exempt.',
-        'Watch Preview pay on the right. It uses a sample employee earning NGN 1,000,000 a month and includes unsaved edits.',
+        'Set up tax in the tax section: which pay is taxed, the tax bands, and how it is worked out. You can enter limits for a year or for each pay period.',
+        'Watch Preview pay on the right. It uses a sample employee and includes unsaved edits.',
         'Save the template. Each save makes a new version, and payslips keep the version they were paid with.',
       ],
       checks: [
         'Preview shows no errors, and net pay looks right for the sample employee.',
-        'For the sample employee in January: PAYE 142,250.00, net pay 765,250.00, employer cost 1,120,000.00 with the starter rates.',
+        'With the Nigeria starting point, for the sample employee in January: PAYE 142,250.00, net pay 765,250.00, employer cost 1,120,000.00 with the starter rates.',
       ],
       tips: [
         'If a formula has a problem, the line turns red and the message says what to fix.',

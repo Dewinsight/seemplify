@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { AlertTriangle, ArrowLeft, CheckCircle2, Download, FileUp, RefreshCw, Upload } from '@/components/SeemplifyIcons';
 
 import { fieldClass } from '@/components/payTemplates/draft';
+import { useStaffPage } from '@/lib/hooks';
 import { useLeaveGuard } from '@/lib/leaveGuard';
 import { listPayTemplates, PayTemplateSummary } from '@/lib/payTemplates';
 import {
@@ -146,6 +147,7 @@ function RowsTable({ rows, caption }: { rows: ImportRow[]; caption: string }) {
 const WAIT_MESSAGE = 'Wait for the current step to finish, then choose the file again.';
 
 export default function PayImportPage() {
+  const staffPage = useStaffPage();
   const [step, setStep] = useState<Step>({ kind: 'choose' });
   const [templates, setTemplates] = useState<PayTemplateSummary[] | null>(null);
   const [templatesError, setTemplatesError] = useState('');
@@ -309,8 +311,8 @@ export default function PayImportPage() {
   return (
     <div className="min-h-screen bg-zinc-950 px-4 py-8 text-zinc-200 sm:px-6">
       <div className="mx-auto max-w-6xl">
-        <Link href="/admin/employees" className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-zinc-400 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Employees
+        <Link href={staffPage.href} className="mb-2 inline-flex min-h-11 items-center gap-2 text-sm text-zinc-400 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {staffPage.label}
         </Link>
         <p className="text-xs font-medium uppercase tracking-wide text-zinc-400">Pay setup</p>
         <h1 className="mt-1 text-2xl font-semibold text-zinc-100">Import pay setup from CSV</h1>
@@ -340,7 +342,7 @@ export default function PayImportPage() {
               {templatesError ? <p role="alert" className="mt-4 text-sm text-red-300">{templatesError}</p> : null}
               {templates && templates.length === 0 ? (
                 <p className="mt-4 text-sm text-zinc-400">
-                  No active pay templates yet. <Link href="/admin/settings/pay-templates" className="font-medium text-amber-300 underline underline-offset-4">Create one from the Nigeria starter</Link>.
+                  No active pay templates yet. <Link href="/admin/settings/pay-templates" className="font-medium text-amber-300 underline underline-offset-4">Create one</Link>.
                 </p>
               ) : (
                 <div className="mt-4 space-y-4">
@@ -446,7 +448,7 @@ export default function PayImportPage() {
               <RowsTable rows={step.result.rows} caption={`Imported rows from ${step.fileName}`} />
             </div>
             <div className="mt-5 flex flex-wrap gap-2">
-              <Link href="/admin/employees" className={primaryClass}>Back to employees</Link>
+              <Link href={staffPage.href} className={primaryClass}>Back to employees</Link>
               <button type="button" onClick={startOver} className={secondaryClass}>
                 <FileUp className="h-4 w-4" aria-hidden="true" /> Import another file
               </button>

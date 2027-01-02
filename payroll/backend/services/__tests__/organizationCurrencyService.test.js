@@ -7,6 +7,11 @@ jest.mock('../../models/PayrollProfile', () => ({
   distinct: jest.fn().mockResolvedValue([]),
 }));
 
+jest.mock('../../models/PayrollEmployerEntity', () => ({ distinct: jest.fn().mockResolvedValue([]) }));
+jest.mock('../../models/PayTemplate', () => ({ distinct: jest.fn().mockResolvedValue([]) }));
+
+const PayrollEmployerEntity = require('../../models/PayrollEmployerEntity');
+const PayTemplate = require('../../models/PayTemplate');
 const organizationCurrencyService = require('../OrganizationCurrencyService');
 const OrganizationCurrencyPolicy = require('../../models/OrganizationCurrencyPolicy');
 const PayrollProfile = require('../../models/PayrollProfile');
@@ -170,5 +175,61 @@ describe('organization currency policy validation', () => {
     await expect(organizationCurrencyService.updatePolicy('org-1', {
       enabledCurrencies: [{ code: 'USD', isActive: true, paymentEnabled: true }],
     })).rejects.toThrow(/active payroll profiles/i);
+  });
+});
+
+describe('company currency', () => {
+  const policyOf = (values = {}) => ({
+    functionalCurrency: 'USD',
+    reportingCurrency: 'USD',
+    enabledCurrencies: ['USD', 'NGN', 'GBP'].map((code) => ({ code, isActive: true, paymentEnabled: true })),
+    customCurrencies: [],
+    taxCurrencyCatalogVersion: TAX_CURRENCY_CATALOG_VERSION,
+    save: jest.fn().mockResolvedValue(undefined),
+    ...values,
+  });
+  const company = (employers, templates = []) => {
+    PayrollEmployerEntity.distinct.mockResolvedValue(employers);
+    PayTemplate.distinct.mockResolvedValue(templates);
+  };
+
+  beforeEach(() => {
+    OrganizationCurrencyPolicy.findOne.mockReset().mockResolvedValue(policyOf());
+    OrganizationCurrencyPolicy.findOneAndUpdate.mockReset();
+    PayrollProfile.distinct.mockReset().mockResolvedValue([]);
+  });
+  afterAll(() => company([]));
+
+  test('the untouched USD default gives way to the legal employer, then the pay templates', async () => {
+    company(['NGN'], ['GBP']);
+    await expect(organizationCurrencyService.getCompanyCurrency('org-1')).resolves.toBe('NGN');
+    await expect(organizationCurrencyService.getDefaultPaymentCurrency('org-1')).resolves.toBe('NGN');
+    company([], ['NGN']);
+    await expect(organizationCurrencyService.getCompanyCurrency('org-1')).resolves.toBe('NGN');
+    expect(PayTemplate.distinct).toHaveBeenLastCalledWith('currency', { organizationId: { $eq: 'org-1' }, status: 'active' });
+  });
+
+  test('a company paying in several currencies, or none yet, keeps the policy currency', async () => {
+    company(['GBP', 'NGN'], ['NGN']);
+    await expect(organizationCurrencyService.getCompanyCurrency('org-1')).resolves.toBe('USD');
+    company([], []);
+    await expect(organizationCurrencyService.getCompanyCurrency('org-1')).resolves.toBe('USD');
+  });
+
+  test('a currency a person chose always wins, USD included', async () => {
+    company(['NGN']);
+    await expect(organizationCurrencyService.getCompanyCurrency('org-1', policyOf({ functionalCurrency: 'GBP' }))).resolves.toBe('GBP');
+    const policy = policyOf();
+    OrganizationCurrencyPolicy.findOne.mockResolvedValue(policy);
+    await organizationCurrencyService.updatePolicy('org-1', { functionalCurrency: 'USD', reportingCurrency: 'USD' });
+    expect(policy.currencyChosenAt).toBeInstanceOf(Date);
+    await expect(organizationCurrencyService.getDefaultPaymentCurrency('org-1')).resolves.toBe('USD');
+  });
+
+  test('a new company policy starts in the company currency', async () => {
+    company(['NGN']);
+    OrganizationCurrencyPolicy.findOne.mockResolvedValue(null);
+    OrganizationCurrencyPolicy.findOneAndUpdate.mockImplementation(async (_filter, update) => policyOf(update.$setOnInsert));
+    await expect(organizationCurrencyService.getPolicy('org-new')).resolves.toMatchObject({ functionalCurrency: 'NGN', reportingCurrency: 'NGN' });
   });
 });

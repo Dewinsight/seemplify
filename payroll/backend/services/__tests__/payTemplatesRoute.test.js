@@ -310,6 +310,7 @@ describe('Pay Templates API: create, read, list, update, clone', () => {
     expect(starters.body.starters).toEqual([
       expect.objectContaining({ key: 'ng-standard', countryCode: 'NG' }),
       expect.objectContaining({ key: 'ng-contract', countryCode: 'NG' }),
+      expect.objectContaining({ key: 'simple', countryCode: null }),
     ]);
     expect(starters.body.starters[0].disclaimer).toMatch(/responsible for confirming rates/);
   });

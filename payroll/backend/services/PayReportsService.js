@@ -18,6 +18,7 @@ const mongoose = require('mongoose');
 const PayrollRun = require('../models/PayrollRun');
 const Payslip = require('../models/Payslip');
 const PayrollProfile = require('../models/PayrollProfile');
+const payPeriods = require('./payPeriods');
 const { toCsv, toXlsx, downloadName, CONTENT_TYPES } = require('./payOutputFiles');
 const { minorText, toMinor, approvedAccountOf, payeeName } = require('./payRunOutputs');
 
@@ -37,7 +38,6 @@ const shownPayee = (kind, payee) => (payee ? payeeName({ kind, remittancePayee: 
 const LOCKED = Object.freeze(['approved', 'exported', 'processing', 'paid', 'disputed', 'revised']);
 const RUN_STATUSES = Object.freeze(['approved', 'exported', 'processing_payment', 'paid', 'partially_paid']);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MAX_PAYSLIPS = 20000;
 const PAGE_ROWS = 2000;
 
@@ -102,9 +102,9 @@ function periodFilter(range) {
   return { 'payPeriod.year': { $gte: range.from.year, $lte: range.to.year } };
 }
 
-const label = (period) => `${MONTHS[period.month - 1]} ${period.year}`;
-const longLabel = (period) => `${MONTH_LONG[period.month - 1]} ${period.year}`;
-const periodKey = (period) => `${period.year}-${String(period.month).padStart(2, '0')}`;
+const label = (period) => (payPeriods.isWeekBased(period) ? payPeriods.periodLabel(period) : `${MONTHS[period.month - 1]} ${period.year}`);
+const longLabel = (period) => payPeriods.periodLabel(period);
+const { periodKey } = payPeriods;
 
 // ---------------------------------------------------------------------------
 // One shape for both engines' payslips
@@ -159,8 +159,24 @@ function totalsOf(slip) {
 
 const engineOf = (slip) => (slip.templateRef ? 'Pay template' : 'Legacy');
 
-async function lockedPayslips(organizationId, filter, fields = null) {
-  let query = Payslip.find({ organizationId, status: { $in: LOCKED }, ...filter }).sort({ 'payPeriod.year': 1, 'payPeriod.month': 1, 'employeeSnapshot.name': 1 }).limit(MAX_PAYSLIPS + 1);
+// HR of some countries: only those countries (services/payCountryScope.js).
+const payslipsIn = (scope) => (scope ? { $and: [scope.payslips] } : {});
+const runsIn = (scope) => (scope ? { $and: [scope.runs] } : {});
+
+/**
+ * Companies in several countries pay in several currencies, and amounts in
+ * different currencies are never added together: one total per currency.
+ */
+function moneyTotals(name, byCurrency) {
+  const entries = [...byCurrency.entries()].sort(([left], [right]) => left.localeCompare(right));
+  if (entries.length <= 1) return [{ label: name, value: minorText(entries[0]?.[1] || 0), money: true }];
+  return entries.map(([currency, minor]) => ({ label: `${name} (${currency || 'no currency'})`, value: minorText(minor), money: true }));
+}
+const addTo = (map, key, minor) => map.set(key, (map.get(key) || 0) + minor);
+const CURRENCY_COLUMN = Object.freeze({ header: 'Currency', key: 'currency', type: 'text' });
+
+async function lockedPayslips(organizationId, filter, fields, scope) {
+  let query = Payslip.find({ organizationId, status: { $in: LOCKED }, ...filter, ...payslipsIn(scope) }).sort({ 'payPeriod.year': 1, 'payPeriod.month': 1, 'employeeSnapshot.name': 1 }).limit(MAX_PAYSLIPS + 1);
   if (fields) query = query.select(fields);
   const slips = await query.lean();
   if (slips.length > MAX_PAYSLIPS) throw new ReportError(413, 'PAY_REPORT_TOO_LARGE', 'This report covers too many payslips. Choose a shorter period.');
@@ -176,18 +192,18 @@ const REPORTS = {};
 /** Payments: per run, employee, account, net, bank file, paid date and reference. */
 REPORTS.payments = {
   title: 'Payments',
-  async build(organizationId, query) {
+  async build(organizationId, query, scope = null) {
     const range = readRange(query);
     const statuses = readStatuses(query.status);
-    const runs = (await PayrollRun.find({ organizationId, status: { $in: statuses }, ...periodFilter(range) })
+    const runs = (await PayrollRun.find({ organizationId, status: { $in: statuses }, ...periodFilter(range), ...runsIn(scope) })
       .select('runNumber engine status payPeriod paidAt paymentReference paymentBatch bankExports exportedAt').lean())
       .filter((run) => inRange(run.payPeriod, range));
     const runById = new Map(runs.map((run) => [String(run._id), run]));
     const payslips = runs.length === 0 ? [] : await lockedPayslips(organizationId, { payrollRunId: { $in: runs.map((run) => run._id) } },
-      'userId payrollRunId payPeriod netPay currency employeeSnapshot paymentDetails templateRef status');
+      'userId payrollRunId payPeriod netPay currency employeeSnapshot paymentDetails templateRef status', scope);
     const profiles = await PayrollProfile.find({ organizationId, userId: { $in: [...new Set(payslips.map((slip) => slip.userId))] } }).select('userId bankAccounts').lean();
     const accountOf = new Map(profiles.map((profile) => [profile.userId, approvedAccountOf(profile)]));
-    let totalMinor = 0;
+    const totals = new Map();
     const rows = payslips.map((slip) => {
       const run = runById.get(String(slip.payrollRunId));
       const last = (run.bankExports || [])[run.bankExports?.length - 1];
@@ -204,7 +220,7 @@ REPORTS.payments = {
       const account = paidTo ? `****${paidTo.accountLast4}` : number ? `****${number.slice(-4)}` : '';
       const accountSource = paidTo ? `Bank file ${last.exportId}` : paidElsewhere ? 'Paid another way (current account)' : account ? 'Current account' : '';
       const net = toMinor(slip.netPay);
-      totalMinor += net;
+      addTo(totals, slip.currency || '', net);
       return {
         period: label(run.payPeriod),
         run: run.runNumber,
@@ -240,7 +256,7 @@ REPORTS.payments = {
         { header: 'Payment reference', key: 'reference', type: 'text' },
       ],
       rows,
-      summary: [{ label: 'Payslips', value: String(rows.length) }, { label: 'Net pay', value: minorText(totalMinor), money: true }, { label: 'Runs', value: String(runs.length) }],
+      summary: [{ label: 'Payslips', value: String(rows.length) }, ...moneyTotals('Net pay', totals), { label: 'Runs', value: String(runs.length) }],
     };
   },
 };
@@ -248,11 +264,11 @@ REPORTS.payments = {
 /** Component totals by month (PAYE by state, pension by PFA, NHF, NSITF, ITF ...). */
 REPORTS['component-totals'] = {
   title: 'Component totals',
-  async build(organizationId, query) {
+  async build(organizationId, query, scope = null) {
     const range = readRange(query);
     const component = typeof query.component === 'string' && query.component.trim() ? query.component.trim() : null;
     const payee = typeof query.payee === 'string' && query.payee.trim() ? query.payee.trim() : null;
-    const payslips = (await lockedPayslips(organizationId, periodFilter(range), 'userId payPeriod lines templateRef earnings deductions employerContributions taxBreakdown'))
+    const payslips = (await lockedPayslips(organizationId, periodFilter(range), 'userId payPeriod currency lines templateRef earnings deductions employerContributions taxBreakdown', scope))
       .filter((slip) => inRange(slip.payPeriod, range));
     const groups = new Map();
     const components = new Map();
@@ -265,17 +281,17 @@ REPORTS['component-totals'] = {
         if (line.payee) { payees.add(line.payee); if (!byPayee.has(line.payee)) byPayee.set(line.payee, line.kind); }
         if (component && line.code !== component) continue;
         if (payee && line.payee !== payee) continue;
-        const key = `${periodKey(slip.payPeriod)}|${line.code}|${line.payee}`;
-        const group = groups.get(key) || { sort: key, period: label(slip.payPeriod), component: line.name, code: line.code, kind: line.kind, payee: line.payee, employees: new Set(), minor: 0 };
+        const key = `${periodKey(slip.payPeriod)}|${line.code}|${line.payee}|${slip.currency || ''}`;
+        const group = groups.get(key) || { sort: key, period: label(slip.payPeriod), component: line.name, code: line.code, kind: line.kind, payee: line.payee, currency: slip.currency || '', employees: new Set(), minor: 0 };
         group.employees.add(slip.userId);
         group.minor += line.amountMinor;
         groups.set(key, group);
       }
     }
-    let totalMinor = 0;
+    const totals = new Map();
     const rows = [...groups.values()].sort((left, right) => left.sort.localeCompare(right.sort)).map((group) => {
-      totalMinor += group.minor;
-      return { period: group.period, component: group.component, code: group.code, kind: group.kind, payee: shownPayee(group.kind, group.payee), employees: group.employees.size, amount: minorText(group.minor) };
+      addTo(totals, group.currency, group.minor);
+      return { period: group.period, component: group.component, code: group.code, kind: group.kind, payee: shownPayee(group.kind, group.payee), employees: group.employees.size, amount: minorText(group.minor), currency: group.currency };
     });
     return {
       columns: [
@@ -286,9 +302,10 @@ REPORTS['component-totals'] = {
         { header: 'Payee', key: 'payee', type: 'text' },
         { header: 'Employees', key: 'employees', type: 'number' },
         { header: 'Amount', key: 'amount', type: 'money' },
+        CURRENCY_COLUMN,
       ],
       rows,
-      summary: [{ label: 'Total', value: minorText(totalMinor), money: true }],
+      summary: moneyTotals('Total', totals),
       options: {
         components: [...components.entries()].map(([code, name]) => ({ value: code, label: `${name} (${code})` })).sort((l, r) => l.label.localeCompare(r.label)),
         payees: [...payees].sort().map((value) => ({ value, label: shownPayee(byPayee.get(value), value) })),
@@ -300,12 +317,12 @@ REPORTS['component-totals'] = {
 /** One employee month by month, every line. */
 REPORTS['employee-history'] = {
   title: 'Employee pay history',
-  async build(organizationId, query) {
+  async build(organizationId, query, scope = null) {
     const userId = typeof query.employee === 'string' ? query.employee.trim() : '';
     if (!userId || userId.length > 200) throw bad('employee', 'Choose an employee.');
     const year = readYear(query.year);
     const payslips = await lockedPayslips(organizationId, { userId, 'payPeriod.year': year },
-      'userId payslipNumber payPeriod netPay lines templateRef earnings deductions employerContributions taxBreakdown earningsSummary employeeSnapshot');
+      'userId payslipNumber payPeriod netPay currency lines templateRef earnings deductions employerContributions taxBreakdown earningsSummary employeeSnapshot', scope);
     const rows = [];
     const months = [];
     for (const slip of payslips) {
@@ -314,10 +331,10 @@ REPORTS['employee-history'] = {
       for (const line of linesOf(slip)) {
         rows.push({
           period: label(slip.payPeriod), payslip: slip.payslipNumber || '', engine: engineOf(slip), component: line.name, kind: line.kind,
-          base: line.baseMinor === null || line.baseMinor === undefined ? '' : minorText(line.baseMinor), amount: minorText(line.amountMinor),
+          base: line.baseMinor === null || line.baseMinor === undefined ? '' : minorText(line.baseMinor), amount: minorText(line.amountMinor), currency: slip.currency || '',
         });
       }
-      rows.push({ period: label(slip.payPeriod), payslip: slip.payslipNumber || '', engine: engineOf(slip), component: 'Net pay', kind: 'net', base: '', amount: minorText(totals.net) });
+      rows.push({ period: label(slip.payPeriod), payslip: slip.payslipNumber || '', engine: engineOf(slip), component: 'Net pay', kind: 'net', base: '', amount: minorText(totals.net), currency: slip.currency || '' });
     }
     return {
       columns: [
@@ -328,6 +345,7 @@ REPORTS['employee-history'] = {
         { header: 'Kind', key: 'kind', type: 'text' },
         { header: 'Base', key: 'base', type: 'money' },
         { header: 'Amount', key: 'amount', type: 'money' },
+        CURRENCY_COLUMN,
       ],
       rows,
       summary: [{ label: 'Months', value: String(payslips.length) }, { label: 'Employee', value: payslips[0]?.employeeSnapshot?.name || userId }],
@@ -339,13 +357,15 @@ REPORTS['employee-history'] = {
 /** Per employee: gross, reliefs, taxable, tax by month and total, for year-end returns. */
 REPORTS['annual-tax'] = {
   title: 'Annual tax summary',
-  async build(organizationId, query) {
+  async build(organizationId, query, scope = null) {
     const year = readYear(query.taxYear, 'taxYear');
     const payslips = await lockedPayslips(organizationId, { 'payPeriod.year': year },
-      'userId payPeriod netPay lines templateRef earnings deductions employerContributions taxBreakdown earningsSummary employeeSnapshot');
+      'userId payPeriod netPay currency lines templateRef earnings deductions employerContributions taxBreakdown earningsSummary employeeSnapshot', scope);
     const people = new Map();
     for (const slip of payslips) {
-      const person = people.get(slip.userId) || { employee: slip.employeeSnapshot?.name || slip.userId, employeeId: slip.employeeSnapshot?.employeeId || '', taxId: '', gross: 0, taxable: 0, tax: 0, untaxedMonths: 0, months: Array(12).fill(0) };
+      // Someone who moved between countries in the year has a row for each currency.
+      const key = `${slip.userId}|${slip.currency || ''}`;
+      const person = people.get(key) || { employee: slip.employeeSnapshot?.name || slip.userId, employeeId: slip.employeeSnapshot?.employeeId || '', taxId: '', currency: slip.currency || '', gross: 0, taxable: 0, tax: 0, untaxedMonths: 0, months: Array(12).fill(0) };
       const totals = totalsOf(slip);
       let taxable;
       if (slip.templateRef) {
@@ -361,17 +381,17 @@ REPORTS['annual-tax'] = {
       person.taxable += taxable;
       person.tax += totals.tax;
       person.months[slip.payPeriod.month - 1] += totals.tax;
-      people.set(slip.userId, person);
+      people.set(key, person);
     }
     const monthColumns = MONTHS.map((month, index) => ({ header: `Tax ${month}`, key: `m${index + 1}`, type: 'money' }));
-    let taxTotal = 0;
+    const taxTotals = new Map();
     const rows = [...people.values()].sort((left, right) => left.employee.localeCompare(right.employee)).map((person) => {
-      taxTotal += person.tax;
+      addTo(taxTotals, person.currency, person.tax);
       return {
         employee: person.employee, employeeId: person.employeeId, taxId: person.taxId,
         gross: minorText(person.gross), reliefs: person.untaxedMonths > 0 ? '' : minorText(person.gross - person.taxable), taxable: person.untaxedMonths > 0 && person.taxable === 0 ? '' : minorText(person.taxable),
         ...Object.fromEntries(person.months.map((minor, index) => [`m${index + 1}`, minorText(minor)])),
-        total: minorText(person.tax),
+        total: minorText(person.tax), currency: person.currency,
       };
     });
     return {
@@ -384,9 +404,10 @@ REPORTS['annual-tax'] = {
         { header: 'Taxable', key: 'taxable', type: 'money' },
         ...monthColumns,
         { header: 'Total tax', key: 'total', type: 'money' },
+        CURRENCY_COLUMN,
       ],
       rows,
-      summary: [{ label: 'Employees', value: String(rows.length) }, { label: 'Tax', value: minorText(taxTotal), money: true }],
+      summary: [{ label: 'Employees', value: String(new Set([...people.keys()].map((key) => key.slice(0, key.lastIndexOf('|')))).size) }, ...moneyTotals('Tax', taxTotals)],
       note: 'Reliefs are gross pay minus the taxable amount the tax was worked out on (pension, NHF, rent relief and other pre-tax items). Calendar tax year. Reliefs are blank for anyone with a month whose pay template has no tax line.',
     };
   },
@@ -399,18 +420,18 @@ const REASON_LABELS = {
 /** Change by employee and component between two runs, with the reason. */
 REPORTS['run-comparison'] = {
   title: 'Run comparison',
-  async build(organizationId, query) {
+  async build(organizationId, query, scope = null) {
     const runAId = readId(query.runA, 'runA');
     const runBId = readId(query.runB, 'runB');
     if (String(runAId) === String(runBId)) throw bad('runB', 'Choose two different runs.');
     // Review N7: locked runs only; a draft would show everyone as a starter or leaver.
-    const runs = await PayrollRun.find({ organizationId, _id: { $in: [runAId, runBId] }, status: { $in: RUN_STATUSES } }).select('runNumber engine status payPeriod templateResults.userId templateResults.delta').lean();
+    const runs = await PayrollRun.find({ organizationId, _id: { $in: [runAId, runBId] }, status: { $in: RUN_STATUSES }, ...runsIn(scope) }).select('runNumber engine status payPeriod templateResults.userId templateResults.delta').lean();
     const runA = runs.find((run) => String(run._id) === String(runAId));
     const runB = runs.find((run) => String(run._id) === String(runBId));
     if (!runA || !runB) throw new ReportError(404, 'PAY_RUN_NOT_FOUND', 'One of the runs does not exist, is not approved yet, or belongs to another organization.');
-    const fields = 'userId payrollRunId netPay lines templateRef templateInputsHash earnings deductions employerContributions taxBreakdown earningsSummary employeeSnapshot payPeriod';
-    const slipsA = await lockedPayslips(organizationId, { payrollRunId: runA._id }, fields);
-    const slipsB = await lockedPayslips(organizationId, { payrollRunId: runB._id }, fields);
+    const fields = 'userId payrollRunId netPay currency lines templateRef templateInputsHash earnings deductions employerContributions taxBreakdown earningsSummary employeeSnapshot payPeriod';
+    const slipsA = await lockedPayslips(organizationId, { payrollRunId: runA._id }, fields, scope);
+    const slipsB = await lockedPayslips(organizationId, { payrollRunId: runB._id }, fields, scope);
     const byUserA = new Map(slipsA.map((slip) => [slip.userId, slip]));
     const byUserB = new Map(slipsB.map((slip) => [slip.userId, slip]));
     const deltaOf = new Map((runB.templateResults || []).map((row) => [row.userId, row.delta]));
@@ -418,7 +439,7 @@ REPORTS['run-comparison'] = {
     const userIds = [...new Set([...byUserA.keys(), ...byUserB.keys()])];
     const nameOf = (userId) => (byUserB.get(userId) || byUserA.get(userId))?.employeeSnapshot?.name || userId;
     userIds.sort((left, right) => nameOf(left).localeCompare(nameOf(right)));
-    let netChange = 0;
+    const netChanges = new Map();
     for (const userId of userIds) {
       const a = byUserA.get(userId);
       const b = byUserB.get(userId);
@@ -448,7 +469,8 @@ REPORTS['run-comparison'] = {
       }
       const netA = a ? toMinor(a.netPay) : 0;
       const netB = b ? toMinor(b.netPay) : 0;
-      netChange += netB - netA;
+      if (a) addTo(netChanges, a.currency || '', -netA);
+      if (b) addTo(netChanges, b.currency || '', netB);
       if (netA !== netB) rows.push({ employee: nameOf(userId), component: 'Net pay', code: 'net', runA: minorText(netA), runB: minorText(netB), change: minorText(netB - netA), reason: reason || 'Amount changed' });
     }
     return {
@@ -465,7 +487,7 @@ REPORTS['run-comparison'] = {
       summary: [
         { label: 'Run A', value: `${runA.runNumber} · ${longLabel(runA.payPeriod)}` },
         { label: 'Run B', value: `${runB.runNumber} · ${longLabel(runB.payPeriod)}` },
-        { label: 'Net change', value: minorText(netChange), money: true },
+        ...moneyTotals('Net change', netChanges),
       ],
     };
   },
@@ -473,18 +495,18 @@ REPORTS['run-comparison'] = {
 
 const REPORT_KEYS = Object.freeze(Object.keys(REPORTS));
 
-async function runReport(organizationId, key, query = {}) {
+async function runReport(organizationId, key, query = {}, scope = null) {
   const report = REPORTS[key];
   if (!report) throw new ReportError(404, 'PAY_REPORT_NOT_FOUND', 'That report does not exist.');
-  const result = await report.build(organizationId, query);
+  const result = await report.build(organizationId, query, scope);
   return { key, title: report.title, ...result };
 }
 
 /** JSON for the page (rows capped), or the whole table as CSV / XLSX. */
-async function reportResponse(organizationId, key, query = {}) {
+async function reportResponse(organizationId, key, query = {}, scope = null) {
   const format = typeof query.format === 'string' ? query.format.toLowerCase() : 'json';
   if (!['json', 'csv', 'xlsx'].includes(format)) throw bad('format', 'Format is json, csv or xlsx.');
-  const report = await runReport(organizationId, key, query);
+  const report = await runReport(organizationId, key, query, scope);
   if (format === 'json') {
     return { json: { ...report, rows: report.rows.slice(0, PAGE_ROWS), rowCount: report.rows.length, truncated: report.rows.length > PAGE_ROWS } };
   }
@@ -494,11 +516,11 @@ async function reportResponse(organizationId, key, query = {}) {
 }
 
 /** Pickers: locked runs (both engines) and employees with locked payslips. */
-async function reportOptions(organizationId) {
-  const runs = await PayrollRun.find({ organizationId, status: { $in: RUN_STATUSES } })
+async function reportOptions(organizationId, scope = null) {
+  const runs = await PayrollRun.find({ organizationId, status: { $in: RUN_STATUSES }, ...runsIn(scope) })
     .select('runNumber engine status payPeriod').sort({ 'payPeriod.year': -1, 'payPeriod.month': -1, createdAt: -1 }).limit(240).lean();
   const people = await Payslip.aggregate([
-    { $match: { organizationId, status: { $in: LOCKED } } },
+    { $match: { organizationId, status: { $in: LOCKED }, ...payslipsIn(scope) } },
     { $sort: { 'payPeriod.year': -1, 'payPeriod.month': -1 } },
     { $group: { _id: '$userId', name: { $first: '$employeeSnapshot.name' }, employeeId: { $first: '$employeeSnapshot.employeeId' } } },
     { $sort: { name: 1 } },

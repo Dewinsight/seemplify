@@ -1,4 +1,5 @@
 const PDFDocument = require('pdfkit');
+const { isWeekBased, periodLabel: weekLabel } = require('./payPeriods');
 
 const COLORS = {
   brand: '#d97706',
@@ -96,6 +97,7 @@ function humanizeValue(value) {
 }
 
 function getPeriodLabel(payPeriod = {}) {
+  if (isWeekBased(payPeriod) && payPeriod.endDate) return weekLabel(payPeriod);
   const year = Number(payPeriod.year);
   const month = Number(payPeriod.month);
   if (year && month >= 1 && month <= 12) {

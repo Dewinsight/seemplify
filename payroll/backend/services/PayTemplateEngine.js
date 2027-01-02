@@ -29,8 +29,10 @@
 
 const formulaEngine = require('./FormulaEngine');
 const { ExactDecimal } = require('./StatutoryMoneyService');
+const payPeriods = require('./payPeriods');
 
-const PERIODS_PER_YEAR = 12;
+/** Monthly pay. Weekly (52) and two-weekly (26) templates: payPeriods.periodsPerYear. */
+const PERIODS_PER_YEAR = payPeriods.periodsPerYear('monthly');
 const COMPONENT_KINDS = Object.freeze(['earning', 'deduction', 'tax', 'employer_cost', 'info']);
 const INPUT_TYPES = Object.freeze(['money', 'number', 'text', 'select', 'date']);
 const INPUT_SCOPES = Object.freeze(['employee', 'run']);
@@ -38,9 +40,9 @@ const TAX_METHODS = Object.freeze(['annualized', 'cumulative']);
 const ROUNDING_UNITS = Object.freeze([0.01, 1]);
 const ROUNDING_MODES = Object.freeze(['half_up']);
 const REMITTANCE_PAYEE_TYPES = Object.freeze(['fixed', 'employee_input']);
-const PAY_FREQUENCIES = Object.freeze(['monthly']);
+const { PAY_FREQUENCIES, MAX_START_DAY } = payPeriods;
 const CODE_PATTERN = /^[a-z][a-z0-9_]*$/;
-const PERIOD_FIELDS = Object.freeze(['month', 'index', 'year']);
+const PERIOD_FIELDS = Object.freeze(['month', 'index', 'year', 'per_year']);
 const FORMULA_FUNCTIONS = Object.freeze(Object.keys(formulaEngine.functions));
 const RESERVED_NAMES = new Set([
   'gross', 'gross_taxable', 'period', 'ytd', 'true', 'false', 'null',
@@ -191,7 +193,7 @@ function normalizeTemplate(template) {
     name: plain.name,
     currency: plain.currency,
     payFrequency: plain.payFrequency ?? 'monthly',
-    taxYear: { startMonth: plain.taxYear?.startMonth ?? 1 },
+    taxYear: { startMonth: plain.taxYear?.startMonth ?? 1, startDay: plain.taxYear?.startDay ?? 1 },
     inputs,
     components: displayOrder,
   };
@@ -272,6 +274,10 @@ function validateTaxConfig(component, errors, warnings) {
     normalized.push({ upToMinor, rate });
   }
 
+  if (component.active !== false && normalized.every((band) => band.rate.compare(0) === 0)) {
+    warnings.push(issue('TAX_IS_ZERO', `“${component.name || component.code}” takes no tax, because every tax band is 0%. Enter the country’s tax bands`, { ...where, field: 'tax.bands' }));
+  }
+
   return {
     rateScale: maxRateScale,
     bands: normalized.map((band) => ({
@@ -338,11 +344,15 @@ function validateTemplate(template) {
   const normalized = normalizeTemplate(template);
 
   if (!PAY_FREQUENCIES.includes(normalized.payFrequency)) {
-    errors.push(issue('INVALID_TEMPLATE', `Pay frequency "${normalized.payFrequency}" is not supported; v1 supports monthly only`, { field: 'payFrequency' }));
+    errors.push(issue('INVALID_TEMPLATE', `Pay frequency "${normalized.payFrequency}" is not supported. Choose monthly, every two weeks or weekly`, { field: 'payFrequency' }));
   }
   const startMonth = normalized.taxYear.startMonth;
   if (!Number.isInteger(startMonth) || startMonth < 1 || startMonth > 12) {
     errors.push(issue('INVALID_TEMPLATE', 'Tax year start month must be a whole number from 1 to 12', { field: 'taxYear.startMonth' }));
+  }
+  const { startDay } = normalized.taxYear;
+  if (!Number.isInteger(startDay) || startDay < 1 || startDay > MAX_START_DAY) {
+    errors.push(issue('INVALID_TEMPLATE', `Tax year start day must be a whole number from 1 to ${MAX_START_DAY}`, { field: 'taxYear.startDay' }));
   }
   if (!isBlank(normalized.currency) && !/^[A-Z]{3}$/.test(normalized.currency)) {
     errors.push(issue('INVALID_TEMPLATE', `Currency "${normalized.currency}" must be a 3-letter ISO code`, { field: 'currency' }));
@@ -551,22 +561,18 @@ function validateTemplate(template) {
 // Calculation
 // ---------------------------------------------------------------------------
 
-function periodIndex(month, startMonth) {
-  return ((month - startMonth + 12) % 12) + 1;
-}
-
-function taxYearOf(year, month, startMonth) {
-  return month >= startMonth ? year : year - 1;
-}
-
-function resolvePeriod(period, startMonth, errors) {
+function resolvePeriod(period, template, errors) {
   const year = Number(period?.year);
   const month = Number(period?.month);
   if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
     errors.push(issue('INVALID_PERIOD', 'Period needs a whole-number year and a month from 1 to 12'));
     return null;
   }
-  return { year, month, index: periodIndex(month, startMonth), taxYear: taxYearOf(year, month, startMonth) };
+  return {
+    year, month, endDate: payPeriods.toDate(period.endDate),
+    perYear: payPeriods.periodsPerYear(template.payFrequency),
+    ...payPeriods.taxPosition(period, template),
+  };
 }
 
 function resolveInputs(plan, employeeInputs, runInputs, errors, warnings) {
@@ -669,7 +675,7 @@ function resolveOpening(openingYtd, periodInfo, errors, warnings) {
 }
 
 /** First period index (1..P) in this tax year for which the employee is paid. */
-function employmentStartIndex(employment, periodInfo, startMonth, errors) {
+function employmentStartIndex(employment, periodInfo, template, errors) {
   const startDate = employment?.startDate;
   if (isBlank(startDate)) return 1;
   const date = startDate instanceof Date ? startDate : new Date(startDate);
@@ -677,12 +683,10 @@ function employmentStartIndex(employment, periodInfo, startMonth, errors) {
     errors.push(issue('INVALID_EMPLOYMENT', 'Employment start date is not a valid date'));
     return 1;
   }
-  const startYear = date.getUTCFullYear();
-  const startMonthOfEmployment = date.getUTCMonth() + 1;
-  const startTaxYear = taxYearOf(startYear, startMonthOfEmployment, startMonth);
-  if (startTaxYear < periodInfo.taxYear) return 1;
-  const index = periodIndex(startMonthOfEmployment, startMonth);
-  if (startTaxYear > periodInfo.taxYear || index > periodInfo.index) {
+  const { taxYear: startTaxYear, index } = payPeriods.taxPositionOfDate(date, template);
+  const startsAfterPeriod = periodInfo.endDate && date.getTime() > periodInfo.endDate.getTime();
+  if (startTaxYear < periodInfo.taxYear && !startsAfterPeriod) return 1;
+  if (startsAfterPeriod || startTaxYear > periodInfo.taxYear || index > periodInfo.index) {
     errors.push(issue('NOT_YET_EMPLOYED', 'Employment starts after this pay period'));
     return periodInfo.index;
   }
@@ -738,10 +742,10 @@ function remittanceFor(component, inputValues) {
 }
 
 function calculateTax({ component, config, taxableMinor, exempt, periodInfo, startIndex, opening, ytdState, unitMinor }) {
-  const P = BigInt(PERIODS_PER_YEAR);
+  const P = BigInt(periodInfo.perYear);
   const divisor = 100n * (10n ** BigInt(config.rateScale)) * P;
   const method = component.tax.method;
-  const trace = { method, periodsPerYear: PERIODS_PER_YEAR, exempt };
+  const trace = { method, periodsPerYear: periodInfo.perYear, exempt };
 
   if (exempt) {
     return { taxMinor: 0n, signedTaxMinor: 0n, trace: { ...trace, result: '0.00' } };
@@ -766,7 +770,7 @@ function calculateTax({ component, config, taxableMinor, exempt, periodInfo, sta
     displayDivisor = P;
     Object.assign(trace, {
       n,
-      bandScale: `${n}/${PERIODS_PER_YEAR}`,
+      bandScale: `${n}/${periodInfo.perYear}`,
       ytdTaxable: minorToString(ytdState.taxable[component.code]),
       ytdTax: minorToString(ytdState.components[component.code]),
       openingTaxable: opening ? minorToString(opening.taxable) : null,
@@ -819,7 +823,7 @@ function calculateTax({ component, config, taxableMinor, exempt, periodInfo, sta
  * - template: PayTemplate document or plain object.
  * - employeeInputs / runInputs: { [inputKey]: value } for employee- and run-scope inputs.
  * - ytd: { components: { [code]: amount }, taxable: { [taxCode]: amount } } from locked payslips.
- * - period: { year, month }.
+ * - period: { year, month }, plus { paymentDate, endDate } when pay is not monthly or the tax year starts mid-month.
  * - employment: { startDate } (optional).
  * - openingYtd: { taxYear, periods, taxable, tax } prior-employer figures (optional).
  *
@@ -835,14 +839,12 @@ function calculate({ template, employeeInputs, runInputs, ytd, period, employmen
     return result;
   }
   const { plan } = validation;
-  const startMonth = plan.template.taxYear.startMonth;
-
-  const periodInfo = resolvePeriod(period, startMonth, result.errors);
+  const periodInfo = resolvePeriod(period, plan.template, result.errors);
   if (!periodInfo) return result;
   const inputValues = resolveInputs(plan, employeeInputs, runInputs, result.errors, result.warnings);
   const ytdState = resolveYtd(plan, ytd, result.errors);
   const opening = resolveOpening(openingYtd, periodInfo, result.errors, result.warnings);
-  const startIndex = employmentStartIndex(employment, periodInfo, startMonth, result.errors);
+  const startIndex = employmentStartIndex(employment, periodInfo, plan.template, result.errors);
   if (opening && opening.periods !== null && employment?.startDate && opening.periods !== startIndex - 1) {
     result.warnings.push(issue('OPENING_YTD_PERIODS_MISMATCH', `Opening YTD covers ${opening.periods} periods but employment starts in period ${startIndex} of the tax year`));
   }
@@ -852,7 +854,7 @@ function calculate({ template, employeeInputs, runInputs, ytd, period, employmen
   for (const [code, minor] of Object.entries(ytdState.components)) ytdContext[code] = minorToNumber(minor);
   // Null prototype: a name can only resolve to something this engine put here.
   const context = Object.assign(Object.create(null), inputValues, {
-    period: { month: periodInfo.month, index: periodInfo.index, year: periodInfo.year },
+    period: { month: periodInfo.month, index: periodInfo.index, year: periodInfo.year, per_year: periodInfo.perYear },
     ytd: ytdContext,
   });
   // A turned-off component counts as 0 everywhere, even where an input has the

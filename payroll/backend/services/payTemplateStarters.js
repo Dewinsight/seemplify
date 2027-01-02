@@ -203,6 +203,44 @@ const NIGERIA_CONTRACT_TEMPLATE = {
   ],
 };
 
+/**
+ * A starting point for any country: basic pay, an allowance, a bonus and one
+ * tax line with no rates. The organisation enters its own country's tax bands
+ * and contributions; Seemplify does not supply them.
+ */
+const SIMPLE_TEMPLATE = {
+  key: 'simple',
+  name: 'New pay template',
+  countryCode: null,
+  currency: 'NGN',
+  payFrequency: 'monthly',
+  taxYear: { startMonth: 1 },
+  disclaimer: 'You enter your country’s tax bands and contributions. Your organisation is responsible for keeping them correct.',
+  inputs: [
+    money('basic', 'Basic salary', 'employee', true),
+    money('other_allowance', 'Other allowance', 'employee'),
+    money('bonus', 'Bonus', 'run'),
+    money('other_deduction', 'Other deduction', 'run'),
+    sensitiveText('tax_id', 'Tax ID'),
+  ],
+  components: [
+    earning('basic', 'Basic salary', 10),
+    earning('other_allowance', 'Other allowance', 20),
+    earning('bonus', 'Bonus', 30),
+    {
+      code: 'income_tax', name: 'Income tax', kind: 'tax',
+      tax: { taxableFormula: 'gross_taxable', bands: [{ upTo: null, rate: 0 }], method: 'annualized', exemptWhenFormula: '', allowRefund: false },
+      showOnPayslip: true, rounding: ROUND_KOBO,
+      remittance: { payee: 'fixed', value: 'Tax authority', employeeIdInput: 'tax_id' },
+      sortOrder: 40, active: true,
+    },
+    {
+      code: 'other_deduction', name: 'Other deduction', kind: 'deduction',
+      formula: 'other_deduction', showOnPayslip: true, rounding: ROUND_KOBO, sortOrder: 50, active: true,
+    },
+  ],
+};
+
 function deepFreeze(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
     Object.values(value).forEach(deepFreeze);
@@ -212,6 +250,7 @@ function deepFreeze(value) {
 }
 deepFreeze(NIGERIA_STARTER_TEMPLATE);
 deepFreeze(NIGERIA_CONTRACT_TEMPLATE);
+deepFreeze(SIMPLE_TEMPLATE);
 
 /**
  * A fresh, mutable copy of the Nigeria starter, ready to be saved as an
@@ -245,6 +284,13 @@ const STARTER_TEMPLATES = Object.freeze({
     name: NIGERIA_CONTRACT_TEMPLATE.name,
     disclaimer: NIGERIA_CONTRACT_DISCLAIMER,
     build: buildNigeriaContractTemplate,
+  }),
+  [SIMPLE_TEMPLATE.key]: Object.freeze({
+    key: SIMPLE_TEMPLATE.key,
+    countryCode: null,
+    name: SIMPLE_TEMPLATE.name,
+    disclaimer: SIMPLE_TEMPLATE.disclaimer,
+    build: (overrides = {}) => buildFrom(SIMPLE_TEMPLATE, overrides),
   }),
 });
 

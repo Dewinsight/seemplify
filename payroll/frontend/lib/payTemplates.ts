@@ -59,13 +59,27 @@ export type ComponentDef = {
   active?: boolean;
 };
 
+export type PayFrequency = 'monthly' | 'bi-weekly' | 'weekly';
+/** `startDay` is left out when the tax year starts on the 1st. */
+export type TaxYear = { startMonth: number; startDay?: number };
+export type TemplateCompany = { id: string; name: string; countryCode: string };
+
+export const FREQUENCY_LABELS: Record<PayFrequency, string> = { monthly: 'Every month', 'bi-weekly': 'Every two weeks', weekly: 'Every week' };
+export const PERIODS_PER_YEAR: Record<PayFrequency, number> = { monthly: 12, 'bi-weekly': 26, weekly: 52 };
+export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
 export type PayTemplate = {
   id: string;
+  employerEntityId: string | null;
+  company: TemplateCompany | null;
   name: string;
   countryCode: string | null;
   currency: string;
-  payFrequency: 'monthly';
-  taxYear: { startMonth: number };
+  payFrequency: PayFrequency;
+  taxYear: TaxYear;
+  rulesCheckedAt: string | null;
+  /** A new tax year started since the rules were last saved or confirmed. Only a reminder. */
+  rulesCheckDue: boolean;
   status: 'active' | 'archived';
   version: number;
   contentHash: string;
@@ -75,11 +89,32 @@ export type PayTemplate = {
   updatedAt: string | null;
 };
 
-export type PayTemplateSummary = Pick<PayTemplate, 'id' | 'name' | 'countryCode' | 'currency' | 'status' | 'version' | 'employeesAssigned' | 'updatedAt'> & {
+export type PayTemplateSummary = Pick<PayTemplate, 'id' | 'name' | 'employerEntityId' | 'company' | 'countryCode' | 'currency' | 'payFrequency' | 'rulesCheckDue' | 'status' | 'version' | 'employeesAssigned' | 'updatedAt'> & {
   componentCount: number;
 };
 
-export type StarterSummary = { key: string; name: string; countryCode: string; disclaimer: string };
+export type Company = {
+  id: string;
+  name: string;
+  countryCode: string;
+  currency: string;
+  status: 'active' | 'inactive';
+  templates: number;
+  employees: number;
+  canChangeCountry: boolean;
+};
+export type CompanyInput = { name: string; countryCode: string; currency: string };
+export type CompanyOptions = {
+  countries: Array<{ code: string; name: string; currency: string | null }>;
+  currencies: Array<{ code: string; name: string }>;
+};
+export type TemplateVersion = {
+  version: number;
+  createdByName: string | null;
+  createdAt: string | null;
+  changes: string[];
+  current: boolean;
+};
 
 export type FieldError = {
   path: string;
@@ -138,7 +173,7 @@ export type DeletePlan = {
   alreadyArchived?: boolean;
 };
 
-export type EditablePayTemplate = Pick<PayTemplate, 'name' | 'countryCode' | 'currency' | 'payFrequency' | 'taxYear' | 'inputs' | 'components'>;
+export type EditablePayTemplate = Pick<PayTemplate, 'name' | 'employerEntityId' | 'countryCode' | 'currency' | 'payFrequency' | 'taxYear' | 'inputs' | 'components'>;
 
 /** Error body from the API, normalised for the UI. */
 export type PayTemplateApiError = {
@@ -179,9 +214,31 @@ export async function listPayTemplates(includeArchived = false) {
   return (response.data?.templates || []) as PayTemplateSummary[];
 }
 
-export async function listPayTemplateStarters() {
-  const response = await api.get(`${BASE}/starters`);
-  return (response.data?.starters || []) as StarterSummary[];
+export async function listCompanies() {
+  const response = await api.get(`${BASE}/companies`);
+  return (response.data?.companies || []) as Company[];
+}
+
+/** Every country and currency, from the server, so no list is kept here. */
+export async function getCompanyOptions() {
+  const response = await api.get(`${BASE}/company-options`);
+  return response.data as CompanyOptions;
+}
+
+export async function saveCompany(id: string | null, body: Partial<CompanyInput> & { status?: 'active' | 'inactive' }) {
+  const response = id
+    ? await api.put(`${BASE}/companies/${encodeURIComponent(id)}`, body, { timeout: WRITE_TIMEOUT_MS })
+    : await api.post(`${BASE}/companies`, body, { timeout: WRITE_TIMEOUT_MS });
+  return response.data.company as Company;
+}
+
+export async function listTemplateVersions(id: string) {
+  const response = await api.get(`${BASE}/${encodeURIComponent(id)}/versions`);
+  return (response.data?.versions || []) as TemplateVersion[];
+}
+
+export async function markRulesChecked(id: string) {
+  await api.post(`${BASE}/${encodeURIComponent(id)}/rules-checked`, {}, { timeout: WRITE_TIMEOUT_MS });
 }
 
 export async function getPayTemplate(id: string) {
@@ -189,7 +246,9 @@ export async function getPayTemplate(id: string) {
   return response.data.template as PayTemplate;
 }
 
-export async function createPayTemplate(body: { starter?: string; name?: string }) {
+export type NewTemplateSettings = { name?: string; employerEntityId?: string | null; payFrequency?: PayFrequency; taxYear?: TaxYear };
+
+export async function createPayTemplate(body: NewTemplateSettings & { starter?: string; currency?: string }) {
   const response = await api.post(BASE, body, { timeout: WRITE_TIMEOUT_MS });
   return response.data.template as PayTemplate;
 }
@@ -199,8 +258,8 @@ export async function updatePayTemplate(id: string, expectedVersion: number, con
   return response.data as { template: PayTemplate; changed: boolean };
 }
 
-export async function clonePayTemplate(id: string) {
-  const response = await api.post(`${BASE}/${encodeURIComponent(id)}/clone`, {}, { timeout: WRITE_TIMEOUT_MS });
+export async function clonePayTemplate(id: string, settings: NewTemplateSettings = {}) {
+  const response = await api.post(`${BASE}/${encodeURIComponent(id)}/clone`, settings, { timeout: WRITE_TIMEOUT_MS });
   return response.data.template as PayTemplate;
 }
 
@@ -216,7 +275,7 @@ export async function deletePayTemplate(id: string) {
 
 export async function previewPayTemplate(
   id: string,
-  body: { template?: EditablePayTemplate; inputs: Record<string, string>; runInputs?: Record<string, string>; period: { year: number; month: number } },
+  body: { template?: EditablePayTemplate; inputs: Record<string, string>; runInputs?: Record<string, string>; period?: { year: number; month: number } | { paymentDate: string } },
   signal?: AbortSignal,
 ) {
   const response = await api.post(`${BASE}/${encodeURIComponent(id)}/preview`, body, { signal });
@@ -243,6 +302,24 @@ export const KIND_LABELS: Record<ComponentKind, string> = {
   info: 'Info only',
 };
 
+/** RWF, XAF, JPY: money with no cents, so pay is rounded to whole units. */
+export function hasNoMinorUnit(currency: string): boolean {
+  try {
+    return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** "Rwanda" for "RW". */
+export function countryName(code: string | null | undefined): string {
+  if (!code) return '';
+  try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) || code; } catch { return code; }
+}
+
+/** Monthly pay with a tax year from the 1st goes by month; anything else goes by payment date. */
+export const paidByMonth = (template: { payFrequency?: PayFrequency; taxYear?: TaxYear }) => (
+  (template.payFrequency || 'monthly') === 'monthly' && (template.taxYear?.startDay || 1) === 1);
 
 /** Format an exact decimal string for display, without float math on the value. */
 export function formatMoneyString(amount: string | null | undefined, currency?: string | null) {

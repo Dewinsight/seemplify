@@ -6,7 +6,7 @@ import Link from 'next/link';
 import api, { authApi, handleAuthCallback } from '@/lib/api';
 import { AlertCircle, ArrowLeft } from '@/components/SeemplifyIcons';
 import { BusyMark } from '@/components/BusyMark';
-import { canManagePayroll } from '@/lib/payrollAccess';
+import { canManagePayroll, withoutFullPayroll } from '@/lib/payrollAccess';
 
 export default function ConfigureEmployeePayrollPage() {
   const params = useParams<{ id: string }>();
@@ -25,7 +25,7 @@ export default function ConfigureEmployeePayrollPage() {
           || me.user?.organizations?.[0];
         const isHr = canManagePayroll(currentOrg);
         if (!isHr) {
-          router.push('/dashboard');
+          router.push(withoutFullPayroll(currentOrg));
           return;
         }
 

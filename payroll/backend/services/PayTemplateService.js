@@ -21,6 +21,8 @@ const Payslip = require('../models/Payslip');
 const PayrollRun = require('../models/PayrollRun');
 const PayrollEmployerEntity = require('../models/PayrollEmployerEntity');
 const PayTemplateAssignmentGuard = require('../models/PayTemplateAssignmentGuard');
+const payPeriods = require('./payPeriods');
+const planAllowance = require('./planAllowance');
 const { calculate, validateTemplate, _internal } = require('./PayTemplateEngine');
 const { STARTER_TEMPLATES, NIGERIA_STARTER_DISCLAIMER } = require('./payTemplateStarters');
 const { minorToString } = _internal;
@@ -142,6 +144,7 @@ const FIELD_LABELS = Object.freeze({
   countryCode: 'country',
   payFrequency: 'pay frequency',
   'taxYear.startMonth': 'tax year start month',
+  'taxYear.startDay': 'tax year start day',
   code: 'code',
   kind: 'type',
   formula: 'formula',
@@ -227,29 +230,42 @@ function pickEditable(body = {}) {
     }
     content[field] = value;
   }
+  // A tax year that starts on the 1st is stored without a day, so templates
+  // saved before the day existed keep their content hash.
+  if (content.taxYear && typeof content.taxYear === 'object') {
+    const { startMonth, startDay } = content.taxYear;
+    content.taxYear = { startMonth, ...(startDay === undefined || startDay === null || Number(startDay) === 1 ? {} : { startDay }) };
+  }
   if (fieldErrors.length > 0) throw validationError(fieldErrors);
   return content;
 }
 
-const EMPLOYER_MESSAGE = 'Choose a legal employer from this organisation, or leave it empty.';
+const EMPLOYER_MESSAGE = 'Choose one of your companies, or leave it empty.';
 
 /**
  * employerEntityId must name a legal employer of the same organisation
  * (code review S2): any other id is a 400, never stored. Empty means none.
+ * A linked template takes its country from the company; `current` is the
+ * company already stored on the template. Returns the company, or null.
  */
-async function checkEmployerEntity(organizationId, content, deadline = null) {
-  if (!Object.prototype.hasOwnProperty.call(content, 'employerEntityId')) return;
-  const value = content.employerEntityId;
-  if (value === null || value === '') {
+async function checkEmployerEntity(organizationId, content, deadline = null, current = null) {
+  const sent = (field) => Object.prototype.hasOwnProperty.call(content, field);
+  if (!sent('employerEntityId') && !(current && sent('countryCode'))) return null;
+  const value = sent('employerEntityId') ? content.employerEntityId : current;
+  if (value === null || value === undefined || value === '') {
     content.employerEntityId = null;
-    return;
+    return null;
   }
   const invalid = () => validationError([{ path: 'employerEntityId', field: 'employerEntityId', code: 'INVALID', message: EMPLOYER_MESSAGE }]);
   const id = typeof value === 'string' || value instanceof mongoose.Types.ObjectId ? toObjectId(value) : null;
   if (!id) throw invalid();
-  const found = await readBefore(deadline, PayrollEmployerEntity.exists({ _id: id, organizationId }).exec());
+  const found = await readBefore(deadline, PayrollEmployerEntity.findOne({ _id: id, organizationId })
+    .select('legalName countryCode defaultCurrency status').lean().exec());
   if (!found) throw invalid();
+  if (found.status === 'inactive' && String(current || '') !== String(id)) throw invalid();
   content.employerEntityId = id;
+  content.countryCode = found.countryCode;
+  return found;
 }
 
 /** Template-level fields the engine does not check, with messages HR can act on. */
@@ -277,7 +293,26 @@ function plainTemplate(doc) {
   return typeof doc.toObject === 'function' ? doc.toObject({ versionKey: true }) : doc;
 }
 
-function serializeTemplate(doc, { employeesAssigned = 0 } = {}) {
+/**
+ * True when a new tax year has started since anyone last saved the rules or
+ * confirmed them. Only a reminder: it never stops a run.
+ */
+function rulesCheckDue(plain, now = new Date()) {
+  const last = Math.max(...[plain.rulesCheckedAt, plain.rulesChangedAt || plain.updatedAt, plain.createdAt].map((value) => (value ? new Date(value).getTime() : 0)));
+  if (!last) return false;
+  return last < payPeriods.taxYearStart(payPeriods.taxYearOfDate(now, plain.taxYear), plain.taxYear).getTime();
+}
+
+const serializeCompany = (company) => (company ? { id: String(company._id), name: company.legalName, countryCode: company.countryCode } : null);
+
+async function companiesOf(organizationId, templates) {
+  const ids = [...new Set(templates.map((template) => String(template.employerEntityId || '')).filter(Boolean))];
+  if (ids.length === 0) return new Map();
+  const rows = await PayrollEmployerEntity.find({ _id: { $in: ids }, organizationId }).select('legalName countryCode').lean();
+  return new Map(rows.map((row) => [String(row._id), row]));
+}
+
+function serializeTemplate(doc, { employeesAssigned = 0, company = null } = {}) {
   const plain = plainTemplate(doc);
   const components = [...(plain.components || [])]
     .sort((left, right) => (left.sortOrder ?? 0) - (right.sortOrder ?? 0));
@@ -285,6 +320,7 @@ function serializeTemplate(doc, { employeesAssigned = 0 } = {}) {
     id: String(plain._id),
     organizationId: plain.organizationId,
     employerEntityId: plain.employerEntityId ? String(plain.employerEntityId) : null,
+    company: serializeCompany(company),
     name: plain.name,
     countryCode: plain.countryCode || null,
     currency: plain.currency,
@@ -298,18 +334,24 @@ function serializeTemplate(doc, { employeesAssigned = 0 } = {}) {
     employeesAssigned,
     createdBy: plain.createdBy || null,
     updatedBy: plain.updatedBy || null,
+    rulesCheckedAt: plain.rulesCheckedAt || null,
+    rulesCheckDue: plain.status !== 'archived' && rulesCheckDue(plain),
     createdAt: plain.createdAt || null,
     updatedAt: plain.updatedAt || null,
   };
 }
 
-function serializeSummary(doc, employeesAssigned) {
+function serializeSummary(doc, employeesAssigned, company = null) {
   const plain = plainTemplate(doc);
   return {
     id: String(plain._id),
     name: plain.name,
     countryCode: plain.countryCode || null,
     currency: plain.currency,
+    payFrequency: plain.payFrequency || 'monthly',
+    employerEntityId: plain.employerEntityId ? String(plain.employerEntityId) : null,
+    company: serializeCompany(company),
+    rulesCheckDue: plain.status !== 'archived' && rulesCheckDue(plain),
     status: plain.status,
     version: plain.version,
     componentCount: (plain.components || []).length,
@@ -534,12 +576,17 @@ async function list(organizationId, { includeArchived = false } = {}) {
   if (!includeArchived) filter.status = 'active';
   const templates = await PayTemplate.find(filter).sort({ updatedAt: -1 }).lean();
   const counts = await countAssignments(organizationId, templates.map((template) => template._id));
-  return templates.map((template) => serializeSummary(template, counts.get(String(template._id)) || 0));
+  const companies = await companiesOf(organizationId, templates);
+  return templates.map((template) => serializeSummary(template, counts.get(String(template._id)) || 0, companies.get(String(template.employerEntityId)) || null));
 }
 
 async function get(organizationId, id) {
   const template = await loadTemplate(organizationId, id);
-  return serializeTemplate(template, { employeesAssigned: await countAssigned(organizationId, template._id) });
+  const companies = await companiesOf(organizationId, [template]);
+  return serializeTemplate(template, {
+    employeesAssigned: await countAssigned(organizationId, template._id),
+    company: companies.get(String(template.employerEntityId)) || null,
+  });
 }
 
 function listStarters() {
@@ -549,6 +596,15 @@ function listStarters() {
     countryCode: starter.countryCode,
     disclaimer: starter.disclaimer,
   }));
+}
+
+/** RWF, XAF and JPY have no cents: pay in them is rounded to whole units. */
+function hasNoMinorUnit(currency) {
+  try {
+    return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits === 0;
+  } catch {
+    return false;
+  }
 }
 
 function blankTemplate() {
@@ -569,31 +625,43 @@ function blankTemplate() {
  */
 async function create(organizationId, body = {}, actor = {}, { deadline = writeDeadline(), migrationSourceKey = undefined } = {}) {
   let content;
+  const picked = pickEditable(body);
+  const company = await checkEmployerEntity(organizationId, picked, deadline);
+  if (company && !Object.prototype.hasOwnProperty.call(picked, 'currency')) picked.currency = company.defaultCurrency;
   if (body.starter && body.starter !== 'blank') {
     const starter = STARTER_TEMPLATES[body.starter];
     if (!starter) {
       throw validationError([{ path: 'starter', message: `Unknown starter "${body.starter}".`, code: 'UNKNOWN_STARTER', field: 'starter' }]);
     }
     const { organizationId: _ignored, status: _status, ...built } = starter.build();
-    content = { ...built, ...pickEditable(body) };
+    // A country's own starter carries that country's tax rules.
+    if (starter.countryCode && picked.countryCode && String(picked.countryCode).toUpperCase() !== starter.countryCode) {
+      throw validationError([{ path: 'starter', field: 'starter', code: 'STARTER_OTHER_COUNTRY', message: 'This starting point has another country’s tax rules. Start from the general one and enter your own.' }]);
+    }
+    content = { ...built, ...picked };
+    if (hasNoMinorUnit(content.currency) && !picked.components) {
+      content.components = content.components.map((component) => ({ ...component, rounding: { ...component.rounding, unit: 1 } }));
+    }
   } else {
-    content = { ...blankTemplate(), ...pickEditable(body) };
+    content = { ...blankTemplate(), ...picked };
   }
   if (content.components) content.components = normaliseComponentOrder(content.components);
   // A blank template has no components yet, which is valid. Anything else is checked before the write.
   assertValid(content);
-  await checkEmployerEntity(organizationId, content, deadline);
+  await planAllowance.assertTemplateCountry(actor.plan, organizationId, content.countryCode);
   const template = new PayTemplate({
     ...content,
     organizationId,
     status: 'active',
     createdBy: actor.userId || null,
     updatedBy: actor.userId || null,
+    updatedByName: actor.name || undefined,
+    rulesChangedAt: new Date(),
     // Only the legacy migration (SS-16 phase 6) passes this; never read from the body.
     ...(migrationSourceKey ? { migrationSourceKey } : {}),
   });
   await saveTemplate(template, deadline);
-  return serializeTemplate(template);
+  return serializeTemplate(template, { company });
 }
 
 /**
@@ -628,26 +696,38 @@ async function update(organizationId, id, body = {}, actor = {}, { deadline = wr
   if (changes.components) changes.components = normaliseComponentOrder(changes.components);
   const merged = { ...serializeTemplate(template), ...changes };
   assertValid(merged);
-  await checkEmployerEntity(organizationId, changes, deadline);
+  await checkEmployerEntity(organizationId, changes, deadline, template.employerEntityId);
+  if (changes.countryCode && String(changes.countryCode).toUpperCase() !== template.countryCode) {
+    await planAllowance.assertTemplateCountry(actor.plan, organizationId, changes.countryCode, { exceptTemplateId: template._id });
+  }
   // Read before the write, never after it (code review S1): an edit does not
   // change who is assigned, and a read that stalls after the commit would
   // turn a saved change into a 503.
   const employeesAssigned = await readBefore(deadline, countAssigned(organizationId, template._id));
+  const company = (await readBefore(deadline, companiesOf(organizationId, [{ employerEntityId: changes.employerEntityId !== undefined ? changes.employerEntityId : template.employerEntityId }]))).values().next().value || null;
 
   const before = JSON.stringify(PayTemplate.buildSnapshot(template));
   template.set(changes);
   if (JSON.stringify(PayTemplate.buildSnapshot(template)) === before) {
-    return { template: serializeTemplate(template, { employeesAssigned }), changed: false };
+    return { template: serializeTemplate(template, { employeesAssigned, company }), changed: false };
   }
   template.updatedBy = actor.userId || template.updatedBy;
+  template.updatedByName = actor.name || undefined;
+  template.rulesChangedAt = new Date();
   await saveTemplate(template, deadline);
-  return { template: serializeTemplate(template, { employeesAssigned }), changed: true };
+  return { template: serializeTemplate(template, { employeesAssigned, company }), changed: true };
 }
 
 async function clone(organizationId, id, body = {}, actor = {}, { deadline = writeDeadline() } = {}) {
   const source = await loadTemplate(organizationId, id, deadline);
   const plain = serializeTemplate(source);
   const content = pickEditable(plain);
+  // A copy can go straight to another company, pay frequency or tax year.
+  for (const field of ['employerEntityId', 'payFrequency', 'taxYear']) {
+    if (Object.prototype.hasOwnProperty.call(body, field)) content[field] = body[field];
+  }
+  // In another company it pays in that company's currency.
+  if (content.employerEntityId && String(content.employerEntityId) !== String(plain.employerEntityId || '')) delete content.currency;
   content.name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : `${plain.name} (copy)`;
   return create(organizationId, content, actor, { deadline });
 }
@@ -754,23 +834,80 @@ async function remove(organizationId, id, actor = {}, { deadline = writeDeadline
   return { action: 'deleted', id: String(template._id) };
 }
 
+const SETTING_NAMES = Object.freeze({
+  name: 'Name', countryCode: 'Country', currency: 'Currency', payFrequency: 'How often people are paid', taxYear: 'Tax year start', employerEntityId: 'Company',
+});
+
+/** What a saved version changed, one short line each, for the change history. */
+function describeChanges(before, after) {
+  if (!after) return [];
+  if (!before) return ['Created'];
+  const same = (left, right) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+  const changes = Object.keys(SETTING_NAMES).filter((field) => !same(before[field], after[field])).map((field) => `${SETTING_NAMES[field]} changed`);
+  const compare = (from = [], to = [], key, label) => {
+    const old = new Map(from.map((item) => [item[key], item]));
+    const now = new Set(to.map((item) => item[key]));
+    for (const item of to) {
+      const previous = old.get(item[key]);
+      const title = item[label] || item[key];
+      // The position alone is not a change to the line.
+      const content = ({ sortOrder: _order, ...rest }) => rest;
+      if (!previous) changes.push(`${title} added`);
+      else if (!same(previous.tax?.bands, item.tax?.bands)) changes.push(`${title}: tax bands changed`);
+      else if (previous.active !== item.active) changes.push(`${title} turned ${item.active === false ? 'off' : 'on'}`);
+      else if (!same(content(previous), content(item))) changes.push(`${title} changed`);
+    }
+    for (const item of from) if (!now.has(item[key])) changes.push(`${item[label] || item[key]} removed`);
+  };
+  compare(before.components, after.components, 'code', 'name');
+  compare(before.inputs, after.inputs, 'key', 'label');
+  return changes.length > 0 ? [...new Set(changes)] : ['Order of lines changed'];
+}
+
+/** POST /:id/rules-checked: someone confirmed the rules for the new tax year. Makes no new version. */
+async function markRulesChecked(organizationId, id, actor = {}, { deadline = writeDeadline() } = {}) {
+  const template = await loadTemplate(organizationId, id, deadline);
+  if (template.status !== 'archived') {
+    template.rulesCheckedAt = new Date();
+    template.rulesCheckedBy = actor.userId || null;
+    await saveTemplate(template, deadline);
+  }
+  return { rulesCheckedAt: template.rulesCheckedAt, rulesCheckDue: false };
+}
+
 async function listVersions(organizationId, id) {
   const template = await loadTemplate(organizationId, id);
   const versions = await PayTemplateVersion.find({ organizationId, templateId: template._id })
     .sort({ version: -1 })
-    .select('version contentHash createdBy createdAt')
+    .select('version contentHash createdBy createdByName createdAt snapshot')
     .lean();
-  return versions.map((version) => ({
+  const nameless = [...new Set(versions.filter((version) => !version.createdByName && version.createdBy).map((version) => version.createdBy))];
+  const people = nameless.length === 0 ? [] : await PayrollProfile.find({ organizationId, userId: { $in: nameless } }).select('userId employeeInfo.name').lean();
+  const nameOf = new Map(people.map((person) => [person.userId, person.employeeInfo?.name]));
+  return versions.map((version, index) => ({
     version: version.version,
     contentHash: version.contentHash,
     createdBy: version.createdBy || null,
+    createdByName: version.createdByName || nameOf.get(version.createdBy) || null,
     createdAt: version.createdAt || null,
+    changes: describeChanges(versions[index + 1]?.snapshot, version.snapshot),
     current: version.version === template.version,
   }));
 }
 
-function defaultPeriod() {
-  return { year: new Date().getUTCFullYear(), month: 1 };
+/**
+ * The period to preview when the screen sends none: the first one of the
+ * current tax year. Weekly pay and tax years that start mid-month are placed
+ * by payment date. Monthly stays January, as before, for a year starting on a 1st.
+ */
+function previewPeriod(template, period) {
+  const payFrequency = template.payFrequency || 'monthly';
+  const dated = period?.paymentDate ? payPeriods.parseDay(period.paymentDate) : null;
+  if (period && !dated) return { ...period, paymentDate: undefined };
+  const days = payPeriods.FREQUENCIES[payFrequency]?.days;
+  if (!dated && !days && payPeriods.startDayOf(template.taxYear) === 1) return { year: new Date().getUTCFullYear(), month: 1 };
+  const paymentDate = dated || new Date(payPeriods.taxYearStart(payPeriods.taxYearOfDate(new Date(), template.taxYear), template.taxYear).getTime() + ((days || 28) - 1) * payPeriods.DAY_MS);
+  return { year: paymentDate.getUTCFullYear(), month: paymentDate.getUTCMonth() + 1, paymentDate, endDate: paymentDate };
 }
 
 /**
@@ -798,7 +935,7 @@ async function preview(organizationId, id, body = {}) {
     ytd: body.ytd,
     openingYtd: body.openingYtd,
     employment: body.employment,
-    period: body.period || defaultPeriod(),
+    period: previewPeriod(content, body.period),
   });
   return { source, ...serializeCalculation(result) };
 }
@@ -816,7 +953,9 @@ module.exports = {
   },
   remove,
   listVersions,
+  markRulesChecked,
   preview,
+  previewPeriod,
   PayTemplateServiceError,
   unavailableError,
   UNAVAILABLE_MESSAGES,

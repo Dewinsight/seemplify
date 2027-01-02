@@ -29,7 +29,7 @@ export default function ReportsPage() {
     const [year, setYear] = useState(new Date().getFullYear());
     const [month, setMonth] = useState(0);
     // Payroll finance approvers see the run reports only: the summary below is HR's.
-    const { isHRAdmin, isPayrollFinance, isLoading: contextLoading } = useUserContext();
+    const { isHRAdmin, isPayrollFinance, canRunPayroll, isLoading: contextLoading } = useUserContext();
 
     const fetchReportData = useCallback(async () => {
         try {
@@ -86,7 +86,7 @@ export default function ReportsPage() {
                     <h1 className="text-2xl font-bold text-white">Payroll Reports</h1>
                     <p className="text-zinc-400 text-sm mt-1">Seemplify calculates payroll and prepares bank and remittance files. Payments are made from your bank.</p>
                 </div>
-                {isPayrollFinance ? <PayReportsPanel /> : <p role="alert" className="text-sm text-zinc-300">Payroll reports are for HR and payroll finance.</p>}
+                {isPayrollFinance || canRunPayroll ? <PayReportsPanel /> : <p role="alert" className="text-sm text-zinc-300">Payroll reports are for HR and payroll finance.</p>}
             </div>
         );
     }

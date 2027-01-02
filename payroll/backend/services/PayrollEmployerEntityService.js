@@ -235,7 +235,8 @@ class PayrollEmployerEntityService {
    */
   async ensureDefaultDraft(organizationId, countryInput, actor = {}) {
     const country = normalizeTaxCountry(countryInput);
-    if (!country) return null;
+    // No currency: the organisation adds this company itself and chooses one.
+    if (!country?.currencyCode) return null;
 
     const existing = await PayrollEmployerEntity.findOne({
       organizationId,

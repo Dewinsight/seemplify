@@ -33,9 +33,9 @@ export default function PayRunPage() {
   const { run, isLoading, loadError, busy, notice, dirty } = controller;
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [submitNote, setSubmitNote] = useState('');
-  const { isHRAdmin } = useUserContext();
+  const { canRunPayroll } = useUserContext();
   // Finance approvers have no payroll history screen: back to their queue.
-  const back = isHRAdmin ? { href: '/admin/runs', label: 'Payroll history' } : { href: '/admin/payroll-approvals', label: 'Payroll approvals' };
+  const back = canRunPayroll ? { href: '/admin/runs', label: 'Payroll history' } : { href: '/admin/payroll-approvals', label: 'Payroll approvals' };
   useLeaveGuard(dirty, 'You changed run inputs or who is in the run without recalculating. Leave anyway?');
 
   if (loadError?.code === 'PAY_RUN_LEGACY') return <LegacyRunDetail params={params} />;
@@ -72,6 +72,7 @@ export default function PayRunPage() {
             <h1 className="mt-1 text-2xl font-semibold text-zinc-100">{run.period.label}</h1>
             <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-zinc-400">
               <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_TONES[run.status]}`} data-testid="run-status">{STATUS_LABELS[run.status]}</span>
+              {run.company ? <span>{run.company.name}</span> : null}
               <span>{run.templates.map((template) => `${template.name} v${template.version}`).join(', ')}</span>
               <span>· Pay date {new Date(run.period.paymentDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
               {dirty ? <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300">Not recalculated</span> : null}
@@ -125,7 +126,7 @@ export default function PayRunPage() {
         </div>
       ) : null}
 
-      <dl className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+      {run.status === 'draft' ? null : <dl className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {[
           ['Employees', `${totals.included} of ${totals.employees}`, 'run-summary-included'],
           ['Gross', formatPayrollMoney(totals.gross, totals.currency), 'run-summary-gross'],
@@ -139,7 +140,7 @@ export default function PayRunPage() {
             <dd className={`mt-1 font-mono text-base tabular-nums ${label === 'Blocked' && totals.blocked > 0 ? 'text-red-300' : 'text-zinc-100'}`} data-testid={testId}>{value}</dd>
           </div>
         ))}
-      </dl>
+      </dl>}
 
       {OUTPUT_STATUSES.includes(run.status) && (actions.canDownload || actions.canMarkPaid || run.status === 'paid') ? <RunOutputsPanel run={run} /> : null}
 

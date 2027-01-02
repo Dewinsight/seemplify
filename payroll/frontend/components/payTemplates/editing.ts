@@ -73,7 +73,8 @@ function withInput(inputs: DraftInput[], input: DraftInput, components: DraftCom
   return orderInputsByLines(next, components);
 }
 
-export type NewAmount = { name: string; kind: 'earning' | 'deduction'; scope: 'employee' | 'run'; taxable: boolean };
+type RoundingUnit = 0.01 | 1;
+export type NewAmount = { name: string; kind: 'earning' | 'deduction'; scope: 'employee' | 'run'; taxable: boolean; unit?: RoundingUnit };
 
 /** Adds the input and its pay line together, so the amount counts straight away. */
 export function addAmount(rows: Rows, amount: NewAmount): Rows & { code: string } {
@@ -82,12 +83,61 @@ export function addAmount(rows: Rows, amount: NewAmount): Rows & { code: string 
   const line: DraftComponent = {
     _key: newKey('cmp'), code, name, kind: amount.kind, formula: code,
     ...(amount.kind === 'earning' ? { taxable: amount.taxable } : {}),
-    showOnPayslip: true, rounding: { unit: 0.01, mode: 'half_up' }, active: true,
+    showOnPayslip: true, rounding: { unit: amount.unit ?? 0.01, mode: 'half_up' }, active: true,
   };
   const components = [...rows.components];
   components.splice(insertAt(components, amount.kind), 0, line);
   const input: DraftInput = { _key: newKey('in'), key: code, label: name, type: 'money', scope: amount.scope, required: false, sensitive: false };
   return { code, components, inputs: withInput(rows.inputs, input, components) };
+}
+
+/** What tax is charged on, when it is simply pay less some lines. */
+export type SimpleTaxable = { base: 'gross' | 'gross_taxable'; less: string[] };
+
+/** Reads `gross - pension_ee - nhf`; null for anything HR wrote by hand that is more than that. */
+export function parseTaxable(formula: string): SimpleTaxable | null {
+  const parts = formula.split('-').map((part) => part.trim());
+  if (parts[0] !== 'gross' && parts[0] !== 'gross_taxable') return null;
+  const less = parts.slice(1);
+  return less.every((part) => /^[A-Za-z_]\w*$/.test(part)) ? { base: parts[0], less } : null;
+}
+
+export const taxableFormula = ({ base, less }: SimpleTaxable) => [base, ...less].join(' - ');
+
+export type NewContribution = {
+  name: string;
+  /** Who pays it: taken from pay, or paid by the company on top. */
+  paidBy: 'employee' | 'employer';
+  percent: number;
+  /** `gross`, `gross_taxable` or the code of one earning. */
+  of: string;
+  /** Only this much pay counts, per pay period. */
+  ceiling: number | null;
+  beforeTax: boolean;
+  payee: string;
+  unit?: RoundingUnit;
+};
+
+const plainNumber = (value: number) => value.toFixed(8).replace(/\.?0+$/, '');
+
+/** "6% of total pay, up to 100,000", as a line, taken off before tax when asked. */
+export function addContribution(rows: Rows, item: NewContribution): Rows & { code: string } {
+  const name = item.name.trim();
+  const code = uniqueCode(name, rows);
+  const kind = item.paidBy === 'employee' ? 'deduction' : 'employer_cost';
+  const counted = item.ceiling === null ? item.of : `min(${item.of}, ${plainNumber(item.ceiling)})`;
+  const line: DraftComponent = {
+    _key: newKey('cmp'), code, name, kind, formula: `${counted} * ${plainNumber(item.percent / 100)}`,
+    showOnPayslip: item.paidBy === 'employee', rounding: { unit: item.unit ?? 0.01, mode: 'half_up' }, active: true,
+    ...(item.payee.trim() ? { remittance: { payee: 'fixed' as const, value: item.payee.trim() } } : {}),
+  };
+  const components = rows.components.map((component) => (item.paidBy === 'employee' && item.beforeTax && component.kind === 'tax' && component.tax
+    ? { ...component, tax: { ...component.tax, taxableFormula: `${component.tax.taxableFormula} - ${code}` } }
+    : component));
+  // Before the tax line, so the payslip reads in the order it is worked out.
+  const firstTax = components.findIndex((component) => component.kind === 'tax');
+  components.splice(item.paidBy === 'employee' && firstTax >= 0 ? firstTax : components.length, 0, line);
+  return { code, components, inputs: rows.inputs };
 }
 
 /**

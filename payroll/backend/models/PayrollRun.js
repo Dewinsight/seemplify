@@ -93,6 +93,8 @@ const TemplateRefSchema = new Schema({
   contentHash: String,
   name: String,
   currency: String,
+  // Decides the bank file layout; missing on runs made before other countries.
+  countryCode: String,
 }, { _id: false });
 
 // One calculated line. Amounts are exact integer minor units (kobo).
@@ -509,9 +511,7 @@ PayrollRunSchema.virtual('isPayable').get(function() {
 
 // Period display
 PayrollRunSchema.virtual('periodDisplay').get(function() {
-  const months = ['January', 'February', 'March', 'April', 'May', 'June',
-                  'July', 'August', 'September', 'October', 'November', 'December'];
-  return `${months[this.payPeriod.month - 1]} ${this.payPeriod.year}`;
+  return require('../services/payPeriods').periodLabel(this.payPeriod || {});
 });
 
 // Progress percentage

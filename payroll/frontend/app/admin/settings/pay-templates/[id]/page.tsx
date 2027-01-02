@@ -3,15 +3,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import useSWR from 'swr';
 import { AlertTriangle, ArrowLeft, Copy, RefreshCw, Save } from '@/components/SeemplifyIcons';
 
 import ComponentsTable from '@/components/payTemplates/ComponentsTable';
+import HistoryPanel from '@/components/payTemplates/HistoryPanel';
 import InputsTable from '@/components/payTemplates/InputsTable';
 import PreviewPanel from '@/components/payTemplates/PreviewPanel';
+import TaxYearFields from '@/components/payTemplates/TaxYearFields';
 import { clientProblems, Draft, draftFromTemplate, draftToPayload, fieldClass, groupErrors, hasInvalidBandText } from '@/components/payTemplates/draft';
 import { orderInputsByLines, payUnusedAmount, plainMessage, unusedAmounts } from '@/components/payTemplates/editing';
 import { useLeaveGuard } from '@/lib/leaveGuard';
-import { clonePayTemplate, FieldError, getPayTemplate, PayTemplate, toApiError, updatePayTemplate } from '@/lib/payTemplates';
+import {
+  clonePayTemplate, countryName, FieldError, FREQUENCY_LABELS, getPayTemplate, listCompanies, markRulesChecked, PayFrequency, PayTemplate, toApiError, updatePayTemplate,
+} from '@/lib/payTemplates';
 import { BusyMark } from '@/components/BusyMark';
 
 const TEMPLATE_GONE_MESSAGE = 'This pay template was deleted while you were editing it, so your changes were not saved.';
@@ -22,7 +27,8 @@ const COPY_ARRIVAL_KEY = 'payTemplates.copyArrival';
 // How HR got to this editor, when it is worth announcing: "Reload template" or "Make an editable copy".
 type Arrival = 'reloaded' | 'copied' | null;
 
-const STARTER_DISCLAIMER = 'Starter template based on the Nigeria Tax Act 2025 and common statutory rates. Your organisation is responsible for confirming rates with its tax adviser.';
+const NIGERIA_NOTE = 'The Nigeria starting point is based on the Nigeria Tax Act 2025 and common statutory rates.';
+const RESPONSIBILITY_NOTE = 'Your organisation is responsible for the tax rules and rates in this template. If you are unsure, ask your tax adviser.';
 
 type SaveState =
   | { kind: 'idle' }
@@ -45,6 +51,9 @@ function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate
     return { kind: 'idle' };
   });
   const [copying, setCopying] = useState(false);
+  const [rulesDue, setRulesDue] = useState(template.rulesCheckDue);
+  const [confirmingRules, setConfirmingRules] = useState(false);
+  const { data: companies } = useSWR('pay-templates:companies', listCompanies);
   const [problemsShownAt, setProblemsShownAt] = useState(0);
   const summaryRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -75,6 +84,7 @@ function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate
     if (error.input) return `Input “${draft.inputs.find((item) => item.key === error.input)?.label || error.input}”`;
     if (error.path === 'name') return 'Template name';
     if (error.path === 'currency') return 'Currency';
+    if (error.path === 'employerEntityId') return 'Company';
     return 'Template';
   };
 
@@ -90,6 +100,31 @@ function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate
   useEffect(() => {
     if (problemsShownAt > 0) summaryRef.current?.focus();
   }, [problemsShownAt]);
+
+  const confirmRules = async () => {
+    if (confirmingRules) return;
+    setConfirmingRules(true);
+    try {
+      await markRulesChecked(template.id);
+      setRulesDue(false);
+      setSaveState({ kind: 'saved', message: 'Thanks. We’ll remind you again next tax year.' });
+    } catch (confirmError) {
+      setSaveState({ kind: 'failed', message: toApiError(confirmError, 'That could not be saved. Try again.').message });
+    } finally {
+      setConfirmingRules(false);
+    }
+  };
+
+  // The company decides the country, and the currency it pays in.
+  const chooseCompany = (companyId: string) => {
+    const company = companies?.find((item) => item.id === companyId);
+    setDraft({
+      ...draft,
+      employerEntityId: company?.id || null,
+      ...(company ? { countryCode: company.countryCode, currency: company.currency } : {}),
+    });
+  };
+  const companyChoices = (companies || []).filter((company) => company.status === 'active' || company.id === draft.employerEntityId);
 
   const makeCopy = async () => {
     if (copying) return;
@@ -116,6 +151,7 @@ function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate
     try {
       const result = await updatePayTemplate(template.id, version, payload);
       setVersion(result.template.version);
+      if (result.changed) setRulesDue(false);
       setBaseline(JSON.stringify(payload));
       setFieldErrors([]);
       setSaveState({ kind: 'saved', message: result.changed ? `Saved as version ${result.template.version}.` : 'No changes to save.' });
@@ -156,17 +192,18 @@ function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate
           />
           {nameError ? <p id="template-name-error" className="mt-1 text-sm text-red-300">{nameError.message}</p> : null}
           <p className="mt-1 text-sm text-zinc-400">
-            <span className="font-mono tabular-nums">v{version}</span> · {draft.countryCode || 'No country'} · paid monthly in {draft.currency} · {template.employeesAssigned} {template.employeesAssigned === 1 ? 'employee' : 'employees'}
+            <span className="font-mono tabular-nums">v{version}</span> · {countryName(draft.countryCode) || 'No country'} · paid {FREQUENCY_LABELS[draft.payFrequency].toLowerCase()} in {draft.currency} · {template.employeesAssigned} {template.employeesAssigned === 1 ? 'employee' : 'employees'}
             {dirty ? <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300">Unsaved changes</span> : null}
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <label className="text-xs text-zinc-400">
+          {/* A company's template is paid in the company's currency. */}
+          {draft.employerEntityId ? null : <label className="text-xs text-zinc-400">
             Currency
-            <input value={draft.currency} onChange={(event) => setDraft({ ...draft, currency: event.target.value.toUpperCase().slice(0, 3) })} disabled={archived} className={`${fieldClass} mt-1 w-20 font-mono uppercase`} aria-invalid={Boolean(currencyError)} aria-describedby={currencyError ? 'currency-hint currency-error' : 'currency-hint'} />
+            <input value={draft.currency} onChange={(event) => setDraft({ ...draft, currency: event.target.value.toUpperCase().slice(0, 3) })} disabled={archived} className={`${fieldClass} mt-1 max-w-20 font-mono uppercase`} aria-invalid={Boolean(currencyError)} aria-describedby={currencyError ? 'currency-hint currency-error' : 'currency-hint'} />
             <span id="currency-hint" className="sr-only">Three-letter currency code, for example NGN</span>
             {currencyError ? <span id="currency-error" className="sr-only">{currencyError.message}</span> : null}
-          </label>
+          </label>}
           <button
             type="button"
             onClick={() => void save()}
@@ -180,8 +217,12 @@ function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate
         </div>
       </div>
 
-      {draft.countryCode === 'NG' ? (
-        <p className="mb-5 rounded-lg border border-zinc-800 bg-zinc-900/60 px-4 py-3 text-sm text-zinc-300">{STARTER_DISCLAIMER}</p>
+      <p className="mb-5 rounded-lg border border-zinc-800 bg-zinc-900/60 px-4 py-3 text-sm text-zinc-300">{draft.countryCode === 'NG' ? `${NIGERIA_NOTE} ` : ''}{RESPONSIBILITY_NOTE}</p>
+      {rulesDue && !archived ? (
+        <div className="mb-5 flex flex-col gap-3 rounded-lg border border-amber-500/50 pt-tone-warning bg-amber-950/30 px-4 py-3 text-sm text-amber-100 sm:flex-row sm:items-center sm:justify-between">
+          <p>A new tax year has started. Check that these tax bands and rates are still right. You can still run payroll.</p>
+          <button type="button" onClick={() => void confirmRules()} aria-disabled={confirmingRules} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-amber-400/60 px-3 font-medium hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 aria-disabled:opacity-60">I’ve checked them</button>
+        </div>
       ) : null}
       {archived ? (
         <div className="mb-5 flex flex-col gap-3 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm text-zinc-300 sm:flex-row sm:items-center sm:justify-between">
@@ -222,9 +263,28 @@ function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <fieldset className="min-w-0 space-y-6">
           <legend className="sr-only">Template details</legend>
+          <section aria-label="Company and pay period" className="grid gap-4 rounded-xl border border-zinc-800 bg-zinc-900/40 p-5 md:grid-cols-3">
+            <label className="text-sm text-zinc-300">
+              Company
+              <select value={draft.employerEntityId || ''} onChange={(event) => chooseCompany(event.target.value)} disabled={archived || !companies} className={`${fieldClass} mt-1 min-h-11`}>
+                <option value="">Not linked to a company</option>
+                {companyChoices.map((company) => <option key={company.id} value={company.id}>{company.name} ({countryName(company.countryCode)})</option>)}
+              </select>
+              <Link href="/admin/settings/companies" className="mt-1 inline-block text-xs text-amber-300 underline underline-offset-4">Manage companies</Link>
+            </label>
+            <label className="text-sm text-zinc-300">
+              How often people are paid
+              <select value={draft.payFrequency} onChange={(event) => setDraft({ ...draft, payFrequency: event.target.value as PayFrequency })} disabled={archived} className={`${fieldClass} mt-1 min-h-11`}>
+                {(Object.keys(FREQUENCY_LABELS) as PayFrequency[]).map((key) => <option key={key} value={key}>{FREQUENCY_LABELS[key]}</option>)}
+              </select>
+            </label>
+            <TaxYearFields value={draft.taxYear} onChange={(taxYear) => setDraft({ ...draft, taxYear })} disabled={archived} />
+          </section>
           <ComponentsTable
             components={draft.components}
             inputs={draft.inputs}
+            currency={draft.currency}
+            payFrequency={draft.payFrequency}
             errorsByComponent={grouped.byComponent}
             onChange={(components) => setDraft((current) => ({ ...current, components, inputs: orderInputsByLines(current.inputs, components) }))}
             onRowsChange={(rows) => setDraft((current) => ({ ...current, ...rows }))}
@@ -254,6 +314,7 @@ function TemplateEditor({ template, arrival, onReload }: { template: PayTemplate
             onChange={(inputs) => setDraft((current) => ({ ...current, inputs }))}
             readOnly={archived}
           />
+          <HistoryPanel templateId={template.id} version={version} />
         </fieldset>
         <PreviewPanel templateId={template.id} payload={payload} />
       </div>

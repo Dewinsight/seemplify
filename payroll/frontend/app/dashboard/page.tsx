@@ -10,7 +10,7 @@ import { formatPayrollMoney } from '@/lib/payrollMoney';
 import { exitPayrollToHub } from '@/lib/productExit';
 import { resolveIdpUrl } from '@/lib/runtimeConfig';
 import { BusyMark } from '@/components/BusyMark';
-import { canManagePayroll } from '@/lib/payrollAccess';
+import { canManagePayroll, canRunPayroll } from '@/lib/payrollAccess';
 
 export default function Dashboard() {
   const router = useRouter();
@@ -56,8 +56,11 @@ export default function Dashboard() {
   }, [router]);
 
   const isHRAdmin = canManagePayroll(currentOrg);
+  // HR of some countries: their pages, without the figures that cover everyone.
+  const isCountryHR = !isHRAdmin && canRunPayroll(currentOrg);
   const roleLabel = ({ owner: 'Owner', admin: 'Admin', hr_manager: 'HR manager' } as Record<string, string>)[currentOrg?.role] || 'Employee';
   const currency = dashboardStats?.currency || 'USD';
+  const companyCurrency = dashboardStats?.companyCurrency || currency;
   const profileOk = Boolean(dashboardStats?.hasProfile);
   const profileStatus = dashboardStats?.profileStatus || 'pending_setup';
   const latestRun = adminOverview?.latestRun;
@@ -68,6 +71,12 @@ export default function Dashboard() {
   if (loading) {
     return <div className="flex min-h-[60vh] items-center justify-center"><BusyMark className="h-8 w-8 text-[var(--suite-accent)]" /></div>;
   }
+
+  const countryActions = [
+    { title: 'Payroll by country', copy: 'See your companies, and how far along each payroll is this month.', href: '/admin/group', icon: 'calendar' as const },
+    { title: 'Run payroll', copy: 'Start this month’s run, check everyone’s pay and send it for approval.', href: '/admin/run', icon: 'run' as const },
+    { title: 'Staff pay', copy: 'Choose each person’s pay template and enter their pay.', href: '/admin/staff-pay', icon: 'people' as const },
+  ];
 
   const adminActions = [
     { title: 'Employees', copy: 'Configure salary, tax, allowances, deductions, contracts, and payment details.', href: '/admin/employees', icon: 'people' as const, meta: `${adminOverview?.activeEmployees || 0} active` },
@@ -103,7 +112,7 @@ export default function Dashboard() {
           </div>
           <div className="mt-4 flex items-center justify-between border-t pt-3" style={{ borderColor: 'var(--suite-line)' }}>
             <div><p className="suite-label">Your role</p><p className="text-sm font-semibold">{roleLabel}</p></div>
-            <span className="suite-status">{currency}</span>
+            <span className="suite-status">{companyCurrency}</span>
           </div>
         </div>
       </header>
@@ -175,9 +184,23 @@ export default function Dashboard() {
         </>
       )}
 
+      {isCountryHR ? (
+        <section className="suite-section">
+          <div className="suite-section-heading"><div><h2 className="suite-section-title">Your payroll</h2><p className="suite-section-copy">For the countries you work on.</p></div></div>
+          <div className="grid gap-4 md:grid-cols-3">
+            {countryActions.map(({ title, copy, href, icon }) => (
+              <Link key={title} href={href} className="suite-card">
+                <div className="suite-card-top"><ActionIcon name={icon} /><ArrowRight className="h-4 w-4" style={{ color: 'var(--suite-subtle)' }} /></div>
+                <h3 className="suite-card-title mt-4">{title}</h3><p className="suite-card-copy">{copy}</p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       {/* Everyone is paid, so everyone sees this, HR included. */}
       <section className="suite-section">
-        {isHRAdmin && <div className="suite-section-heading"><div><h2 className="suite-section-title">My pay</h2><p className="suite-section-copy">Your own earnings this year. Only you see this section.</p></div></div>}
+        {(isHRAdmin || isCountryHR) && <div className="suite-section-heading"><div><h2 className="suite-section-title">My pay</h2><p className="suite-section-copy">Your own earnings this year. Only you see this section.</p></div></div>}
         <div className="suite-metrics">
           <div className="suite-metric"><p className="suite-label">Gross earnings</p><p className="suite-metric-value">{formatMoney(dashboardStats?.ytd?.grossEarnings)}</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>Year to date</p></div>
           <div className="suite-metric"><p className="suite-label">Tax</p><p className="suite-metric-value">{formatMoney(dashboardStats?.ytd?.totalTax)}</p><p className="mt-1 text-xs" style={{ color: 'var(--suite-muted)' }}>Year to date</p></div>

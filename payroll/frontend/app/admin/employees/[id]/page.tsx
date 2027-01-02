@@ -34,7 +34,7 @@ import {
   PiggyBank,
 } from '@/components/SeemplifyIcons';
 import { BusyMark } from '@/components/BusyMark';
-import { canManagePayroll } from '@/lib/payrollAccess';
+import { canManagePayroll, canRunPayroll } from '@/lib/payrollAccess';
 
 function toDateInputValue(value: any): string {
     if (!value) return '';
@@ -806,7 +806,7 @@ export default function EmployeeEditPage() {
                     || me.user?.organizations?.[0];
 
                 if (!canManagePayroll(currentOrg)) {
-                    router.push('/dashboard');
+                    router.push(canRunPayroll(currentOrg) ? '/admin/staff-pay' : '/dashboard');
                     return;
                 }
 

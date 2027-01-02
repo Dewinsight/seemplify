@@ -1,11 +1,13 @@
 'use client';
 
 import { Fragment, useState } from 'react';
+import Link from 'next/link';
 import { AlertTriangle, ChevronDown, ChevronRight, UserMinus } from '@/components/SeemplifyIcons';
 
 import { fieldClass } from '@/components/payTemplates/draft';
 import { formatPayrollNumber } from '@/lib/payrollMoney';
 import { PayRun, PayRunRow } from '@/lib/payRuns';
+import { useUserContext } from '@/lib/hooks';
 import type { PayRunController } from './usePayRun';
 
 /**
@@ -36,15 +38,23 @@ const cell = 'whitespace-nowrap px-3 py-2.5 text-right font-mono tabular-nums';
 
 export default function RunGrid({ run, controller }: { run: PayRun; controller: PayRunController }) {
   const [open, setOpen] = useState<string | null>(null);
+  const { payrollCountries } = useUserContext();
   const editable = run.actions.canEdit;
   const defsFor = (row: PayRunRow) => run.runInputDefs.find((item) => item.templateId === row.templateId)?.inputs || [];
   const hasInputs = run.runInputDefs.some((item) => item.inputs.length > 0);
   const totalColumns = run.columns.length + 8 + (editable ? 1 : 0);
 
   if (run.rows.length === 0) {
+    const assigned = run.status === 'draft' ? run.assignedEmployees : 0;
     return (
-      <p className="rounded-xl border border-dashed border-zinc-700 px-4 py-8 text-center text-sm text-zinc-400">
-        {run.status === 'draft' ? 'Calculate the run to see everyone assigned to its templates.' : 'Nobody is assigned to these pay templates.'}
+      <p className="rounded-xl border border-dashed border-zinc-700 px-4 py-8 text-center text-sm text-zinc-400" data-testid="run-empty">
+        {assigned === 0 ? (
+          <>
+            No active employees are assigned to these pay templates.{' '}
+            {!editable ? null : payrollCountries ? <><Link href="/admin/staff-pay?show=unassigned" className="font-medium text-amber-300 underline underline-offset-2">Open Staff pay</Link>, give each person a template, then come back and calculate.</> : <><Link href="/admin/employees" className="font-medium text-amber-300 underline underline-offset-2">Open All Employees</Link>, tick their names and choose the template, then come back and calculate.</>}
+          </>
+        ) : assigned === undefined ? 'Calculate the run to see everyone assigned to its templates.'
+          : `${assigned} ${assigned === 1 ? 'employee is' : 'employees are'} assigned. Select Calculate to see their pay.`}
       </p>
     );
   }

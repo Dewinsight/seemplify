@@ -149,7 +149,7 @@ export async function unassignPaySetupEmployee(userId: string, expectedRevision:
 
 export async function previewPaySetupEmployee(
   userId: string,
-  body: { templateId: string; payInputs: Record<string, string>; openingYtd: OpeningYtdDraft | null; period: { year: number; month: number } },
+  body: { templateId: string; payInputs: Record<string, string>; openingYtd: OpeningYtdDraft | null; period?: { year: number; month: number; paymentDate?: string } },
   signal?: AbortSignal,
 ) {
   const response = await api.post(`${BASE}/employees/${encodeURIComponent(userId)}/preview`, body, { signal });

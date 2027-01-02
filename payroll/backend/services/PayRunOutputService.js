@@ -40,6 +40,10 @@ const {
 } = payRunService._internal;
 const { inTransaction, writeDeadline } = paySetupService._internal;
 
+const { periodKey } = require('./payPeriods');
+/** The country of a run's templates; older runs did not record it and are Nigerian. */
+const countryOf = (run) => run.payTemplateRefs?.[0]?.countryCode || outputs.HOME_COUNTRY;
+
 const MAX_REFERENCE = 100;
 const SLIP_STATUSES = Object.freeze(['approved', 'exported', 'processing', 'paid']);
 
@@ -47,24 +51,26 @@ const SLIP_STATUSES = Object.freeze(['approved', 'exported', 'processing', 'paid
 // Settings (narration prefix, default bank layout)
 // ---------------------------------------------------------------------------
 
-function serializeSettings(doc) {
+function serializeSettings(doc, countryCode = outputs.HOME_COUNTRY) {
+  const international = outputs.bankCountryOf(countryCode) !== outputs.HOME_COUNTRY;
   return {
     bankNarrationPrefix: doc?.bankNarrationPrefix || outputs.DEFAULT_NARRATION_PREFIX,
     // A stored default that is not (or no longer) verified falls back to the standard layout (review B1).
-    defaultBankFormat: outputs.BANK_FORMATS[doc?.defaultBankFormat]?.verified ? doc.defaultBankFormat : outputs.DEFAULT_BANK_FORMAT,
+    // Outside Nigeria there is one layout, whatever the saved (Nigerian) default is.
+    defaultBankFormat: international ? outputs.INTERNATIONAL_BANK_FORMAT : outputs.BANK_FORMATS[doc?.defaultBankFormat]?.verified ? doc.defaultBankFormat : outputs.DEFAULT_BANK_FORMAT,
     revision: doc?.revision || 0,
     narrationExample: outputs.narrationFor({ year: 2026, month: 1 }, doc?.bankNarrationPrefix),
     narrationPrefixMax: outputs.NARRATION_PREFIX_MAX,
-    formats: Object.values(outputs.BANK_FORMATS).map((format) => ({
+    formats: outputs.bankFormatsFor(countryCode).map((format) => ({
       key: format.key, label: format.label, verified: format.verified, columns: format.columns.map((column) => column.header), note: format.note || null,
     })),
     updatedAt: doc?.updatedAt || null,
   };
 }
 
-async function getSettings(organizationId, session = null) {
+async function getSettings(organizationId, session = null, countryCode = outputs.HOME_COUNTRY) {
   const doc = await PayrollOutputSettings.findOne({ organizationId }).session(session).lean();
-  return serializeSettings(doc);
+  return serializeSettings(doc, countryCode);
 }
 
 /** PUT /output-settings { bankNarrationPrefix?, defaultBankFormat?, expectedRevision }: owner or admin. */
@@ -79,7 +85,7 @@ async function saveSettings(organizationId, body = {}, actor = {}, { deadline = 
     } else set.bankNarrationPrefix = body.bankNarrationPrefix.trim();
   }
   if (body.defaultBankFormat !== undefined) {
-    const chosen = outputs.BANK_FORMATS[body.defaultBankFormat];
+    const chosen = outputs.bankFormatsFor(outputs.HOME_COUNTRY).find((format) => format.key === body.defaultBankFormat);
     if (!chosen) errors.push({ path: 'defaultBankFormat', field: 'defaultBankFormat', code: 'INVALID', message: 'Choose a bank file layout.' });
     // Review B1: a layout not yet checked against the bank's template cannot be the default.
     else if (!chosen.verified) errors.push({ path: 'defaultBankFormat', field: 'defaultBankFormat', code: 'FORMAT_UNVERIFIED', message: `${chosen.label} is pending verification against the bank’s own template, so it cannot be the default yet.` });
@@ -140,9 +146,10 @@ async function profilesOf(organizationId, userIds, session = null) {
 async function bankPlan(run, session = null) {
   // One after the other: a transaction session takes one operation at a time (review N2).
   const payslips = await runPayslips(run, session);
-  const settings = await getSettings(run.organizationId, session);
+  const countryCode = countryOf(run);
+  const settings = await getSettings(run.organizationId, session, countryCode);
   const profileOf = await profilesOf(run.organizationId, payslips.map((slip) => slip.userId), session);
-  const plan = outputs.bankFileRows({ payslips, profileOf, payPeriod: run.payPeriod, narrationPrefix: settings.bankNarrationPrefix });
+  const plan = outputs.bankFileRows({ payslips, profileOf, payPeriod: run.payPeriod, narrationPrefix: settings.bankNarrationPrefix, countryCode });
   const rowOf = new Map((run.templateResults || []).map((row) => [row.userId, row]));
   const blocked = new Set(plan.problems.map((problem) => problem.userId));
   // Paid by file or another way: either way the approvers approved paying
@@ -242,7 +249,7 @@ async function getOutputs(organizationId, runId, actor = {}) {
 }
 
 function fileStem(run) {
-  return `${run.runNumber}-${run.payPeriod.year}-${String(run.payPeriod.month).padStart(2, '0')}`;
+  return `${run.runNumber}-${periodKey(run.payPeriod)}`;
 }
 
 function readFileType(value) {
@@ -309,9 +316,9 @@ async function payslipsZip(organizationId, runId, { organization = {} } = {}) {
 // Bank file export (a write)
 // ---------------------------------------------------------------------------
 
-function readFormat(value, fallback) {
+function readFormat(value, fallback, countryCode) {
   const format = typeof value === 'string' && value.trim() ? value.trim() : fallback;
-  if (!outputs.BANK_FORMATS[format]) {
+  if (!outputs.bankFormatsFor(countryCode).some((item) => item.key === format)) {
     throw invalid([{ path: 'format', field: 'format', code: 'INVALID', message: 'Choose a bank file layout.' }]);
   }
   return format;
@@ -356,7 +363,7 @@ async function exportBankFile(organizationId, runId, body = {}, actor = {}, { de
     if (run.status === 'paid') throw new PayRunError(409, 'PAY_RUN_PAID', 'This run is paid, so it is read-only. Download the files you need from the export log.', where);
     if (!PAYABLE_STATUSES.includes(run.status)) throw wrongStatus(run);
     const plan = await bankPlan(run, session);
-    const format = readFormat(body.format, plan.settings.defaultBankFormat);
+    const format = readFormat(body.format, plan.settings.defaultBankFormat, countryOf(run));
     if (!outputs.BANK_FORMATS[format].verified) {
       throw new PayRunError(409, 'PAY_RUN_FORMAT_UNVERIFIED', `The ${outputs.BANK_FORMATS[format].label} layout has not been checked against the bank’s own template yet, so it cannot be used. Use the Standard layout.`, { ...where, format });
     }

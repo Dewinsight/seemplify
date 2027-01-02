@@ -4,6 +4,7 @@ const axios = require('axios');
 const PayrollRun = require('../models/PayrollRun');
 const Payslip = require('../models/Payslip');
 const PayrollProfile = require('../models/PayrollProfile');
+const PayTemplate = require('../models/PayTemplate');
 const PayrollEngineSetting = require('../models/PayrollEngineSetting');
 const CompensationRequest = require('../models/CompensationRequest');
 const PayrollEngineService = require('../services/PayrollEngineService');
@@ -42,6 +43,19 @@ function reportingMetadata(reporting) {
     unconvertedCurrencies: reporting.unconvertedCurrencies,
     conversionWarnings: reporting.conversionWarnings,
   };
+}
+
+/** The currency one person is paid in: payslips, then pay template, then salary profile, then company. */
+async function ownPayCurrency(organizationId, profile, payslips, companyCurrency) {
+  let code = payslips.find((slip) => slip.currency)?.currency;
+  if (!code && profile?.payTemplate?.templateId) {
+    const template = await PayTemplate.findOne({ _id: profile.payTemplate.templateId, organizationId }).select('currency').lean();
+    code = template?.currency;
+  }
+  if (!code && profile && hasPayConfiguration(profile)) code = profile.currency;
+  if (!code) return companyCurrency;
+  // A currency switched off since must not take the whole page down.
+  return organizationCurrencyService.assertReportingCurrency(organizationId, code).catch(() => companyCurrency);
 }
 
 function aggregatePreparedSubset(prepared, rows) {
@@ -172,6 +186,13 @@ function getIdpAccessToken(req) {
 function isIdpUpstreamAuthFailure(error) {
   const status = Number(error?.response?.status || 0);
   return status === 401 || status === 403;
+}
+
+// An expired pass says nothing about who works here, so an empty list would be wrong.
+function sendIfSignInExpired(error, res) {
+  if (Number(error?.response?.status || 0) !== 401) return false;
+  res.status(401).json({ error: 'Your sign-in has expired. Sign in again to continue.', code: 'SIGN_IN_EXPIRED' });
+  return true;
 }
 
 function getIdpProxyErrorMessage(error, fallbackMessage) {
@@ -717,9 +738,14 @@ router.get('/dashboard-stats', requireAuth, async (req, res) => {
       status: { $in: visibleStatuses }
     }).sort({ 'payPeriod.month': -1 });
 
+    const companyCurrency = await organizationCurrencyService.getCompanyCurrency(organizationId);
+    const paymentCurrency = await ownPayCurrency(organizationId, profile, payslips, companyCurrency);
+    const paidIn = new Set(payslips.map((slip) => slip.currency).filter(Boolean));
+    // Own pay is shown in the currency it is paid in. Only a mix needs converting.
     const reporting = await payrollReportingService.preparePayslips(
       organizationId,
-      payslips
+      payslips,
+      paidIn.size > 1 ? {} : { reportingCurrency: paymentCurrency }
     );
 
     // Get next payday from latest payroll run
@@ -749,7 +775,8 @@ router.get('/dashboard-stats', requireAuth, async (req, res) => {
       totalPayslips: payslips.length,
       nextPayday: nextPayday?.toISOString().split('T')[0] || null,
       ...reportingMetadata(reporting),
-      paymentCurrency: profile?.currency || 'USD',
+      paymentCurrency,
+      companyCurrency,
       profileStatus: profile?.status || 'pending_setup',
       hasProfile: !!profile && isSetUpForPay(profile)
     });
@@ -925,12 +952,13 @@ router.get('/idp/members', requireHRAdmin, async (req, res) => {
     });
   } catch (err) {
     console.error('IDP Members Proxy Error:', err?.response?.data || err.message || err);
+    if (sendIfSignInExpired(err, res)) return;
     if (isIdpUpstreamAuthFailure(err)) {
       const { organizationId } = getUserInfo(req);
       return res.json(buildIdpListFallback(
         organizationId,
         'members',
-        'Identity Provider session expired while loading members'
+        'Identity Provider refused the members list'
       ));
     }
     res.status(err?.response?.status || 500).json({ error: 'Failed to fetch IDP members' });
@@ -964,12 +992,13 @@ router.get('/idp/teams', requireHRAdmin, async (req, res) => {
     });
   } catch (err) {
     console.error('IDP Teams Proxy Error:', err?.response?.data || err.message || err);
+    if (sendIfSignInExpired(err, res)) return;
     if (isIdpUpstreamAuthFailure(err)) {
       const { organizationId } = getUserInfo(req);
       return res.json(buildIdpListFallback(
         organizationId,
         'teams',
-        'Identity Provider session expired while loading teams'
+        'Identity Provider refused the teams list'
       ));
     }
     res.status(err?.response?.status || 500).json({ error: 'Failed to fetch IDP teams' });

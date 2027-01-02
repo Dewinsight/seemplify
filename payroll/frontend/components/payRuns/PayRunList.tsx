@@ -46,7 +46,7 @@ export default function PayRunList({ status, emptyText, title, titleId }: { stat
                       {run.awaitingYou ? <span className="rounded-full bg-amber-500 px-2 py-0.5 text-xs font-semibold text-zinc-950">Waiting for you</span> : null}
                     </span>
                     <span className="mt-0.5 block truncate text-xs text-zinc-400">
-                      {run.templates.map((template) => template.name).join(', ')}
+                      {run.company ? `${run.company.name} · ` : ''}{run.templates.map((template) => template.name).join(', ')}
                       {current ? ` · ${current.name} (${current.roleLabels.join(' or ')})` : ''}
                     </span>
                   </span>

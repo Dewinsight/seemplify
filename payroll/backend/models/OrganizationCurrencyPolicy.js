@@ -60,6 +60,8 @@ const OrganizationCurrencyPolicySchema = new Schema({
   customCurrencies: { type: [CustomCurrencySchema], default: [] },
   taxCurrencyCatalogVersion: { type: Number, min: 0, default: 0 },
   requireConfiguredPaymentCurrency: { type: Boolean, default: true },
+  // Set when a person saves the currencies. Without it, USD is only the default.
+  currencyChosenAt: { type: Date },
   lastModifiedBy: {
     userId: { type: String, default: '' },
     name: { type: String, default: '' },

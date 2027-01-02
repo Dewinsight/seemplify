@@ -1,6 +1,7 @@
 import useSWR, { SWRConfiguration } from 'swr';
 import api from './api';
-import { canConfigurePayroll as configuresPayroll, canManagePayroll as managesPayroll } from './payrollAccess';
+import { countryName } from './payTemplates';
+import { canConfigurePayroll as configuresPayroll, canManagePayroll as managesPayroll, canRunPayroll as runsPayroll, payrollCountryGrant } from './payrollAccess';
 
 // Default SWR config to prevent too frequent revalidation
 const defaultConfig: SWRConfiguration = {
@@ -45,13 +46,17 @@ export function useUserContext() {
   // what they may do on each run.
   const listedOrg = user?.organizations?.find((o: any) => o.id === currentOrgId);
   const authorization = currentOrg?.authorization || listedOrg?.authorization;
-  const payrollPermissions: string[] = authorization?.permissionsByApp?.['payroll-management'] || [];
+  // HR of some countries holds the payroll rights for those countries only.
+  const countryGrant = payrollCountryGrant({ authorization });
+  const payrollPermissions: string[] = [...(authorization?.permissionsByApp?.['payroll-management'] || []), ...(countryGrant?.permissions || [])];
   const isPayrollFinance = Array.isArray(authorization?.roleKeys)
     && authorization.roleKeys.includes('payroll_finance')
     && payrollPermissions.includes('payrollrun:approve');
   // Runs payroll and sees everyone's pay, as the API's requireHRAdmin decides it.
   const claim = { role: orgRole, authorization };
   const canManagePayroll = managesPayroll(claim);
+  const canRunPayroll = runsPayroll(claim);
+  const payrollCountries = countryGrant ? countryGrant.countries : null;
   const canConfigurePayroll = configuresPayroll(claim);
   const isHRAdmin = canManagePayroll;
 
@@ -80,6 +85,8 @@ export function useUserContext() {
   if (isHRAdmin) {
     role = 'hr_admin';
     roleDisplay = orgRole === 'owner' ? 'Owner' : orgRole === 'hr_manager' ? 'HR Manager' : 'Payroll administrator';
+  } else if (canRunPayroll) {
+    roleDisplay = payrollCountries?.length === 1 ? `Payroll, ${countryName(payrollCountries[0])}` : `Payroll, ${payrollCountries?.length} countries`;
   } else if (isManager) {
     role = 'line_manager';
     roleDisplay = 'Line Manager';
@@ -115,6 +122,8 @@ export function useUserContext() {
     isTeamLead,
     isPayrollFinance,
     canManagePayroll,
+    canRunPayroll,
+    payrollCountries,
     canConfigurePayroll,
     canOpenPayrollAdmin,
 
@@ -153,6 +162,12 @@ export function useUserContext() {
     isError: error,
     mutate,
   };
+}
+
+/** Where "back to staff" goes: the full employee list covers every country, so HR of some countries uses Staff pay. */
+export function useStaffPage() {
+  const { payrollCountries } = useUserContext();
+  return payrollCountries ? { href: '/admin/staff-pay', label: 'Staff pay' } : { href: '/admin/employees', label: 'Employees' };
 }
 
 /**

@@ -36,7 +36,7 @@ import analyticsService, {
   HeadcountAnalytics
 } from '@/services/analyticsService';
 import { BusyMark } from '@/components/BusyMark';
-import { canManagePayroll } from '@/lib/payrollAccess';
+import { canManagePayroll, withoutFullPayroll } from '@/lib/payrollAccess';
 
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const fullMonthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -105,8 +105,7 @@ export default function AnalyticsPage() {
       const hasAccess = canManagePayroll(currentOrg);
 
       if (!hasAccess) {
-        alert('Access denied. Payroll analytics are for people who run payroll.');
-        router.push('/dashboard');
+        router.push(withoutFullPayroll(currentOrg));
         return;
       }
 

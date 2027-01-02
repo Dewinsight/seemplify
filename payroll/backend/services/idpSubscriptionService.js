@@ -86,7 +86,8 @@ async function verifySubscriptionAccess(orgId, accessToken, featureKey = FEATURE
         expiresAt: data.expiresAt,
         isInGracePeriod: data.isInGracePeriod,
         features: data.features,
-        limits: data.limits
+        limits: data.limits,
+        bankFiles: data.bankFiles
       }
     }
   } catch (error) {

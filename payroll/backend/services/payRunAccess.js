@@ -16,7 +16,7 @@
  * Every approver must also hold `payrollrun:approve`.
  */
 
-const { getUserRole, canManagePayroll, canConfigurePayroll, hasPermission, getCurrentOrganization } = require('../middleware/rbac');
+const { getUserRole, canManagePayroll, canConfigurePayroll, hasPermission, getCurrentOrganization, countryGrant, managesPayroll } = require('../middleware/rbac');
 
 const FINANCE_ROLE_KEY = 'payroll_finance';
 const LEVEL_ROLES = Object.freeze(['hr_manager', 'payroll_finance', 'admin', 'owner']);
@@ -58,15 +58,19 @@ function describeActor(req) {
   const user = req.session?.user || null;
   const userRole = getUserRole(user);
   const orgRole = organizationRole(user);
-  const hrAdmin = isHRAdmin(user);
-  const canApprove = hasPermission(userRole, 'payrollrun:approve', user);
-  const canViewAll = hrAdmin || (hasPermission(userRole, 'payrollrun:view', user) && hasPermission(userRole, 'payslip:view:all', user));
+  // Payroll for some countries: the same rights, held for those countries only.
+  // Every route then filters by `countries`.
+  const grant = countryGrant(user);
+  const can = (permission) => (grant ? grant.permissions.has(permission) : hasPermission(userRole, permission, user));
+  const hrAdmin = grant ? managesPayroll(grant.permissions) : isHRAdmin(user);
+  const canApprove = can('payrollrun:approve');
+  const canViewAll = hrAdmin || (can('payrollrun:view') && can('payslip:view:all'));
   const finance = roleKeys(user).has(FINANCE_ROLE_KEY) && canApprove;
   // Phase 5: downloads (bank file, schedules, register, payslips, reports)
   // need report:export; marking paid needs payrollrun:execute (or the run's
   // final approval level, decided per run in PayRunOutputService).
-  const canExport = hrAdmin || hasPermission(userRole, 'report:export', user);
-  const canExecute = hrAdmin && hasPermission(userRole, 'payrollrun:execute', user);
+  const canExport = hrAdmin || can('report:export');
+  const canExecute = hrAdmin && can('payrollrun:execute');
   const roles = new Set();
   if (hrAdmin) {
     roles.add('hr_manager');
@@ -78,10 +82,12 @@ function describeActor(req) {
     userId: user?.sub || user?.id || null,
     name: user?.name || user?.email || '',
     orgRole,
+    countries: grant ? grant.countries : null,
     isHRAdmin: hrAdmin,
     isOrganizationAdmin: hrAdmin && ADMIN_ROLES.has(orgRole),
     // Approval rules and file layouts: an owner or admin, with or without access to pay.
-    canConfigure: ADMIN_ROLES.has(orgRole) && canConfigurePayroll(user),
+    // They cover every country, so someone limited to some cannot change them.
+    canConfigure: !grant && ADMIN_ROLES.has(orgRole) && canConfigurePayroll(user),
     isFinance: finance,
     canApprove,
     canView: canViewAll,
