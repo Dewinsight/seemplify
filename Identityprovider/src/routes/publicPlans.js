@@ -1,5 +1,6 @@
 import express from 'express'
 import { subscriptionService } from '../services/subscriptionService.js'
+import { PlanPricingError, describeQuote, quotePlan } from '../utils/planPricing.js'
 
 const router = express.Router()
 
@@ -28,6 +29,8 @@ router.get('/', async (req, res) => {
         yearly: plan.pricing.yearly,
         yearlyDiscount: plan.pricing.yearlyDiscount,
         currency: plan.pricing.currency,
+        model: plan.pricing.model,
+        prices: plan.pricing.prices,
         formattedMonthly: plan.formattedMonthlyPrice,
         formattedYearly: plan.formattedYearlyPrice
       },
@@ -46,6 +49,34 @@ router.get('/', async (req, res) => {
   } catch (error) {
     console.error('Error fetching public plans:', error)
     res.status(500).json({ error: 'Failed to fetch plans' })
+  }
+})
+
+/**
+ * GET /api/plans/:slug/quote?country=NG&employees=40&countries=4&cycle=monthly
+ * The price for one company, worked out the same way as the request itself
+ */
+router.get('/:slug/quote', async (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  try {
+    const plan = await subscriptionService.getPlanBySlug(req.params.slug)
+    if (!plan || !plan.isActive || !plan.isPublic) {
+      return res.status(404).json({ error: 'Plan not found' })
+    }
+    res.json({
+      quote: describeQuote(quotePlan(plan, {
+        countryCode: req.query.country,
+        employees: req.query.employees,
+        countries: req.query.countries,
+        billingCycle: req.query.cycle
+      }))
+    })
+  } catch (error) {
+    if (error instanceof PlanPricingError) {
+      return res.status(400).json({ error: error.message, code: error.code })
+    }
+    console.error('Error pricing plan:', error)
+    res.status(500).json({ error: 'Failed to price this plan' })
   }
 })
 
@@ -72,6 +103,8 @@ router.get('/:slug', async (req, res) => {
           yearly: plan.pricing.yearly,
           yearlyDiscount: plan.pricing.yearlyDiscount,
           currency: plan.pricing.currency,
+          model: plan.pricing.model,
+          prices: plan.pricing.prices,
           formattedMonthly: plan.formattedMonthlyPrice,
           formattedYearly: plan.formattedYearlyPrice
         },

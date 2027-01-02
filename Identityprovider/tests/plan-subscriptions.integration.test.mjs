@@ -1,0 +1,273 @@
+// Plans priced per employee, end to end against a real MongoDB. Set
+// IDP_TEST_MONGODB_URI to a throwaway database to run it; skipped otherwise.
+import test, { after, before } from 'node:test'
+import assert from 'node:assert/strict'
+import bcrypt from 'bcryptjs'
+import mongoose from 'mongoose'
+import { publishPlans } from '../scripts/publish-plans.mjs'
+import { STANDARD_PLANS } from '../src/config/standardPlans.js'
+
+const uri = process.env.IDP_TEST_MONGODB_URI
+const options = { skip: uri ? false : 'IDP_TEST_MONGODB_URI is not set' }
+const PORT = '4997'
+const base = `http://127.0.0.1:${PORT}`
+let m, plans, owner, admin
+let number = 0
+
+before(async () => {
+  if (!uri) return
+  const { MAIL_API_TOKEN: _unused, ...environment } = process.env
+  process.env = {
+    ...environment, MONGO_URI: `${uri}/plan-subscriptions-${process.pid}`, ISSUER_URL: base, PORT,
+    OIDC_COOKIE_SECRET: 'x'.repeat(32), SESSION_SECRET: 'y'.repeat(32), INTERNAL_SERVICE_SECRET: 'local-test-secret', IDP_WEBHOOK_OUTBOX_ENABLED: 'true'
+  }
+  await import('../src/index.js')
+  const [{ Account }, { Organization }, { OrganizationInvite }, { default: Plan }, { default: Subscription }, { default: SubscriptionRequest }, { subscriptionService }, adapter] = await Promise.all([
+    import('../src/models/Account.js'), import('../src/models/Organization.js'), import('../src/models/OrganizationInvite.js'), import('../src/models/Plan.js'),
+    import('../src/models/Subscription.js'), import('../src/models/SubscriptionRequest.js'), import('../src/services/subscriptionService.js'), import('../src/adapter/mongoAdapter.js')
+  ])
+  m = { Account, Organization, OrganizationInvite, Plan, Subscription, SubscriptionRequest, subscriptionService, Adapter: adapter.MongoAdapter }
+  for (let tries = 0; tries < 50 && !await fetch(base, { redirect: 'manual' }).catch(() => null); tries += 1) await new Promise(resolve => setTimeout(resolve, 200))
+  await mongoose.connection.asPromise()
+  const features = { payrollManagement: true }
+  plans = Object.fromEntries((await Plan.create([
+    ...STANDARD_PLANS,
+    { name: 'Old flat', slug: 'old-flat', pricing: { monthly: 200000000, yearly: 2000000000, currency: 'NGN' }, limits: { maxMembers: 1 }, features }
+  ])).map(plan => [plan.slug, plan]))
+  owner = await person('owner')
+  admin = await person('admin', { isSystemAdmin: true, passwordHash: await bcrypt.hash('test-only', 4) })
+})
+after(async () => {
+  if (!uri) return
+  await mongoose.connection.dropDatabase()
+  await mongoose.disconnect()
+  setTimeout(() => process.exit(), 1000)
+})
+
+async function person(name, extra = {}) {
+  const account = await m.Account.create({ sub: `sub-${name}`, email: `${name}@example.test`, emailVerified: true, profile: { name }, ...extra })
+  await new m.Adapter('Session').upsert(`session-${name}`, { accountId: account.sub, uid: `uid-${name}` }, 3600)
+  return { account, cookie: `_session=session-${name}` }
+}
+async function organization({ staff = 1, ...extra } = {}) {
+  number += 1
+  const others = Array.from({ length: staff - 1 }, () => ({ account: new mongoose.Types.ObjectId(), role: 'staff', status: 'active' }))
+  return m.Organization.create({
+    name: `Synthetic ${number}`, slug: `synthetic-${number}`, owner: owner.account._id,
+    members: [{ account: owner.account._id, role: 'owner', status: 'active' }, ...others, { account: new mongoose.Types.ObjectId(), role: 'staff', status: 'inactive' }], ...extra
+  })
+}
+async function call(method, path, body, who = owner) {
+  const response = await fetch(base + path, { method, headers: { 'content-type': 'application/json', cookie: who?.cookie || '' }, body: body && JSON.stringify(body) })
+  // Keep the web session, as a browser does.
+  for (const cookie of who ? response.headers.getSetCookie() : []) {
+    const pair = cookie.split(';')[0]
+    who.cookie = [...who.cookie.split('; ').filter(item => item.split('=')[0] !== pair.split('=')[0]), pair].join('; ')
+  }
+  const text = await response.text()
+  let json = null
+  try { json = JSON.parse(text) } catch { /* a page */ }
+  return { status: response.status, body: json, text }
+}
+const contactInfo = { name: 'Olu Owner', email: 'owner@example.test', phone: '+234 800 000 0000' }
+const request = (org, slug, extra) => call('POST', `/api/organizations/${org._id}/subscription/request`, { planId: plans[slug]._id, billingCycle: 'monthly', contactInfo, ...extra })
+
+test('a request carries the price the server worked out, and approval keeps it', options, async () => {
+  const org = await organization({ staff: 3 })
+  const sent = await request(org, 'starter', { employees: 40, billingCountry: 'NG', priceAtRequest: 1, currency: 'USD' })
+  assert.equal(sent.status, 201, sent.text)
+  const saved = await m.SubscriptionRequest.findById(sent.body.request.id)
+  assert.deepEqual([saved.priceAtRequest, saved.currency, saved.employees, saved.billingCountry], [10000000, 'NGN', 40, 'NG'])
+  assert.equal((await m.Organization.findById(org._id)).billingCountry, 'NG')
+
+  // A later price change does not reach what was already agreed.
+  await m.Plan.updateOne({ slug: 'starter', 'pricing.prices.currency': 'NGN' }, { $set: { 'pricing.prices.$.perEmployee': 999999 } })
+  await m.subscriptionService.approveRequest(saved._id, admin.account._id)
+  await m.Plan.updateOne({ slug: 'starter', 'pricing.prices.currency': 'NGN' }, { $set: { 'pricing.prices.$.perEmployee': 250000 } })
+  const stored = await m.Subscription.findOne({ organization: org._id })
+  assert.deepEqual([stored.priceAtPurchase, stored.currency, stored.employees, stored.billingCountry], [10000000, 'NGN', 40, 'NG'])
+
+  const verify = await call('GET', `/api/organizations/${org._id}/subscription/verify`)
+  assert.deepEqual([verify.body.limits.maxCompanies, verify.body.limits.maxCountries, verify.body.bankFiles], [1, 1, 'full'])
+})
+
+test('a request needs a real country and at least today’s staff', options, async () => {
+  const org = await organization({ staff: 3 })
+  const cases = [
+    [{ employees: 10 }, 'BILLING_COUNTRY_REQUIRED'], [{ employees: 10, billingCountry: 'ZZ' }, 'BILLING_COUNTRY_REQUIRED'],
+    [{ employees: 2, billingCountry: 'RW' }, 'TOO_FEW_EMPLOYEES'], [{ billingCountry: 'RW' }, 'EMPLOYEES_REQUIRED'], [{ employees: 51, billingCountry: 'RW' }, 'TOO_MANY_EMPLOYEES']
+  ]
+  for (const [extra, code] of cases) {
+    const refused = await request(org, 'starter', extra)
+    assert.deepEqual([refused.status, refused.body.code], [400, code])
+  }
+  assert.equal(await m.SubscriptionRequest.countDocuments({ organization: org._id }), 0)
+})
+
+test('a head office country is used when the company has not said where it is billed', options, async () => {
+  const org = await organization({ staff: 2, branches: [{ name: 'Accra', isHeadOffice: true, countryCode: 'GH' }] })
+  assert.equal((await request(org, 'growth', { employees: 100 })).status, 201)
+  const saved = await m.SubscriptionRequest.findOne({ organization: org._id })
+  assert.deepEqual([saved.currency, saved.priceAtRequest, saved.billingCountry], ['USD', 70000, 'GH'])
+})
+
+test('a flat plan is requested and priced exactly as before', options, async () => {
+  const org = await organization()
+  assert.equal((await request(org, 'old-flat', { employees: 500, billingCountry: 'GB' })).status, 201)
+  const saved = await m.SubscriptionRequest.findOne({ organization: org._id })
+  assert.deepEqual([saved.priceAtRequest, saved.currency, saved.employees, saved.billingCountry], [200000000, 'NGN', null, null])
+})
+
+test('moving from a flat plan to a dearer one is an upgrade, and back is a downgrade', options, async () => {
+  const org = await organization({ staff: 2, billingCountry: 'NG' })
+  await m.subscriptionService.createSubscriptionDirectly({ organizationId: org._id, planId: plans['old-flat']._id, billingCycle: 'yearly' }, admin.account._id)
+  await request(org, 'group', { employees: 1000 })
+  assert.equal((await m.SubscriptionRequest.findOne({ organization: org._id })).requestType, 'upgrade')
+  await m.SubscriptionRequest.deleteMany({ organization: org._id })
+  await request(org, 'starter', { employees: 40 })
+  assert.equal((await m.SubscriptionRequest.findOne({ organization: org._id })).requestType, 'downgrade')
+})
+
+test('assigning a plan by hand counts the staff, and a refusal leaves the current plan alone', options, async () => {
+  const org = await organization({ staff: 4, billingCountry: 'KE' })
+  const body = { organizationId: org._id, planId: plans['growth']._id, billingCycle: 'monthly' }
+  await call('POST', '/api/admin/subscriptions', body)
+  assert.equal(await m.Subscription.countDocuments({ organization: org._id }), 0, 'only system administrators assign plans')
+  const made = await m.subscriptionService.createSubscriptionDirectly(body, admin.account._id)
+  assert.deepEqual([made.employees, made.currency, made.priceAtPurchase], [4, 'USD', 35000])
+  await assert.rejects(m.subscriptionService.createSubscriptionDirectly({ ...body, planId: plans['starter']._id, employees: 80 }, admin.account._id), { code: 'TOO_MANY_EMPLOYEES' })
+  assert.equal((await m.Subscription.findById(made._id)).status, 'active')
+})
+
+test('saving one part of a plan keeps its other prices and limits', options, async () => {
+  const plan = await m.Plan.create({ name: 'Edit me', slug: 'edit-me', pricing: { monthly: 5, yearly: 50, yearlyDiscount: 10, currency: 'USD' }, limits: { maxStorage: 7, maxCompanies: 2 } })
+  const saved = await m.subscriptionService.updatePlan(plan._id, { pricing: { monthly: 6 }, limits: { maxCompanies: 3 } }, admin.account._id)
+  assert.deepEqual([saved.pricing.monthly, saved.pricing.yearly, saved.pricing.yearlyDiscount, saved.pricing.currency], [6, 50, 10, 'USD'])
+  assert.deepEqual([saved.limits.maxStorage, saved.limits.maxCompanies], [7, 3])
+})
+
+test('a full plan refuses another person; older flat plans invite as before', options, async () => {
+  const org = await organization({ staff: 3, billingCountry: 'NG' })
+  const assign = slug => m.subscriptionService.createSubscriptionDirectly({ organizationId: org._id, planId: plans[slug]._id, billingCycle: 'monthly', customLimits: slug === 'old-flat' ? undefined : { maxMembers: 4 } }, admin.account._id)
+  await assign('starter')
+  await m.subscriptionService.assertRoomForInvitation(org)
+  await assert.rejects(m.subscriptionService.assertRoomForInvitation(org, 1), { code: 'PLAN_STAFF_LIMIT', statusCode: 409 })
+
+  // Two people were invited while there was one place. The second cannot join.
+  const people = await Promise.all(['late-a', 'late-b'].map(name => person(name)))
+  const invites = await Promise.all(people.map(({ account }) => m.OrganizationInvite.create({
+    organization: org._id, department: new mongoose.Types.ObjectId(), email: account.email, role: 'staff', tokenHash: `hash-${account.sub}`, invitedBy: owner.account._id, expiresAt: new Date(Date.now() + 86400000)
+  })))
+  const first = await call('POST', `/api/invitations/accept/${invites[0]._id}`, {}, people[0])
+  assert.equal(first.status, 200, first.text)
+  const second = await call('POST', `/api/invitations/accept/${invites[1]._id}`, {}, people[1])
+  assert.equal(second.status, 400)
+  assert.match(second.body.error, /covers 4 staff/)
+  assert.equal((await m.OrganizationInvite.findById(invites[1]._id)).status, 'pending')
+
+  await assign('old-flat')
+  await m.subscriptionService.assertRoomForInvitation(await m.Organization.findById(org._id), 50)
+})
+
+test('extra countries on Group are priced, kept and passed to Payroll', options, async () => {
+  const org = await organization({ staff: 2, billingCountry: 'NG' })
+  const sent = await request(org, 'group', { employees: 400, countries: 5 })
+  assert.equal(sent.status, 201, sent.text)
+  const saved = await m.SubscriptionRequest.findById(sent.body.request.id)
+  assert.deepEqual([saved.priceAtRequest, saved.countries], [230000000, 5])
+  await m.subscriptionService.approveRequest(saved._id, admin.account._id)
+  assert.equal((await m.Subscription.findOne({ organization: org._id })).countries, 5)
+  assert.equal((await call('GET', `/api/organizations/${org._id}/subscription/verify`)).body.limits.maxCountries, 5)
+  const made = await m.subscriptionService.createSubscriptionDirectly({ organizationId: org._id, planId: plans.group._id, billingCycle: 'monthly', employees: 400, countries: '4' }, admin.account._id)
+  assert.deepEqual([made.priceAtPurchase, made.countries], [215000000, 4])
+  const quote = await call('GET', '/api/plans/group/quote?country=NG&employees=400&countries=5', null, null)
+  assert.equal(quote.body.quote.amount, 230000000)
+})
+
+test('a new company starts the 30-day trial; one on the 7-day trial keeps it', options, async () => {
+  const old = await m.Plan.create({ name: 'Free Trial', slug: 'free-trial', isTrial: true, trialDays: 7, isPublic: false, limits: {} })
+  const org = await organization()
+  const trial = await m.subscriptionService.assignDefaultTrialToOrganization(org._id)
+  assert.equal(Math.round((trial.endDate - trial.startDate) / 86400000), 30)
+  assert.deepEqual([trial.plan.slug, trial.plan.limits.maxMembers, trial.plan.bankFiles], ['free-trial-30', 25, 'preview'])
+  const kept = await m.Plan.findById(old._id)
+  assert.deepEqual([kept.trialDays, kept.limits.maxMembers, kept.bankFiles], [7, null, 'full'])
+})
+
+test('the plan page and request page list every app and the support given', options, async () => {
+  const page = await call('GET', '/plans?country=NG', null, null)
+  for (const text of ['Time &amp; Attendance', 'Workspace', 'Experience Management', 'Named contact and setup help', 'then ₦150,000 each']) assert.ok(page.text.includes(text) || page.text.includes(text.replace('&amp;', '&#38;')), text)
+  const org = await organization({ billingCountry: 'NG' })
+  await m.Account.updateOne({ _id: owner.account._id }, { currentOrganization: org._id })
+  const group = await call('GET', `/request-plan/${plans.group._id}`)
+  assert.match(group.text, /Countries you pay staff in/)
+  const starter = await call('GET', `/request-plan/${plans.starter._id}`)
+  assert.equal(starter.status, 200)
+  assert.doesNotMatch(starter.text, /Countries you pay staff in/)
+  assert.equal((await call('GET', '/subscription')).status, 200)
+})
+
+test('publishing keeps customers on the plan they have, and is safe to run twice', options, async () => {
+  const Shop = mongoose.connection.model('ShopPlan', m.Plan.schema, 'shop_plans')
+  await Shop.init()
+  const [starter] = await Shop.create([
+    { name: 'Starter', slug: 'starter', pricing: { monthly: 200000000, yearly: 2000000000 } },
+    { name: 'Partners', slug: 'partners' }, { name: 'Private deal', slug: 'private-deal', isPublic: false }
+  ])
+  const log = () => {}
+  await publishPlans(Shop, { log })
+  assert.equal(await Shop.countDocuments({ name: 'Starter', 'pricing.model': 'flat', isPublic: true }), 1, 'a dry run saves nothing')
+  assert.equal(await Shop.countDocuments(), 3)
+
+  await publishPlans(Shop, { apply: true, log })
+  assert.deepEqual((await Shop.findPublicPlans()).map(plan => plan.name), ['Starter', 'Growth', 'Group'])
+  const old = await Shop.findById(starter._id)
+  assert.deepEqual([old.name, old.slug, old.isActive, old.isPublic, old.isRequestable, old.pricing.monthly], ['Starter (earlier)', 'starter-earlier', true, false, false, 200000000])
+  assert.equal((await Shop.findOne({ slug: 'private-deal' })).name, 'Private deal')
+
+  await Shop.updateOne({ slug: 'growth' }, { 'limits.maxCompanies': 4, isPublic: false })
+  await publishPlans(Shop, { apply: true, log })
+  assert.equal(await Shop.countDocuments(), 6)
+  const growth = await Shop.findOne({ slug: 'growth' })
+  assert.deepEqual([growth.limits.maxCompanies, growth.isPublic], [4, false])
+})
+
+test('the quote matches the request, and private plans have none', options, async () => {
+  const quote = await call('GET', '/api/plans/starter/quote?country=NG&employees=40', null, null)
+  assert.deepEqual([quote.status, quote.body.quote.amount, quote.body.quote.formattedAmount], [200, 10000000, '₦100,000'])
+  assert.equal((await call('GET', '/api/plans/starter/quote?country=NG&employees=900', null, null)).status, 400)
+  await m.Plan.updateOne({ slug: 'group' }, { isPublic: false })
+  assert.equal((await call('GET', '/api/plans/group/quote?country=NG&employees=40', null, null)).status, 404)
+  await m.Plan.updateOne({ slug: 'group' }, { isPublic: true })
+})
+
+test('the plans page opens for visitors, with and without a country', options, async () => {
+  const visitor = await call('GET', '/plans', null, null)
+  assert.equal(visitor.status, 200)
+  assert.match(visitor.text, /US\$4/)
+  const nigeria = await call('GET', '/plans?country=NG&employees=40', null, null)
+  assert.match(nigeria.text, /₦100,000 a month for you/)
+  const odd = await call('GET', '/plans?country=%3Cscript%3E&employees=abc', null, null)
+  assert.equal(odd.status, 200)
+  assert.doesNotMatch(odd.text, /<script>&employees/)
+})
+
+test('administrators open the plan pages and save a price per employee', options, async () => {
+  const login = await fetch(`${base}/admin/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'email=admin%40example.test&password=test-only' })
+  admin.cookie = login.headers.getSetCookie().map(cookie => cookie.split(';')[0]).join('; ')
+  const page = await call('GET', '/admin/plans', null, admin)
+  assert.equal(page.status, 200)
+  assert.match(page.text, /A price per employee/)
+  const assign = await call('GET', '/admin/subscriptions', null, admin)
+  assert.equal(assign.status, 200)
+  assert.match(assign.text, /Country the company is registered in/)
+
+  const plan = { name: 'From admin', slug: 'from-admin', limits: { maxCompanies: '2' }, pricing: { model: 'per_employee', prices: [{ currency: 'KES', perEmployee: 30000, minimum: 0, countries: [] }] } }
+  const saved = await call('POST', '/api/admin/plans', plan, admin)
+  assert.equal(saved.status, 201, saved.text)
+  assert.deepEqual([saved.body.plan.pricing.prices[0].currency, saved.body.plan.limits.maxCompanies], ['KES', 2])
+  const refused = await call('PUT', `/api/admin/plans/${saved.body.plan._id}`, { pricing: { model: 'per_employee', prices: [] } }, admin)
+  assert.deepEqual([refused.status, refused.body.error], [400, 'Add at least one price per employee.'])
+  const edited = await call('PUT', `/api/admin/plans/${saved.body.plan._id}`, { bankFiles: 'preview' }, admin)
+  assert.deepEqual([edited.body.plan.bankFiles, edited.body.plan.pricing.prices.length], ['preview', 1])
+})

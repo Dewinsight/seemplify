@@ -141,7 +141,7 @@ export default function AiInterviewPage() {
               </p>
               <div className={styles.heroActions}>
                 <Link href={idpUrl('/signup')} className="marketing-button marketing-button--primary" data-track-cta="ai-interview-start-trial">
-                  Start your 7-day trial <ArrowRight aria-hidden="true" size={17} />
+                  Start your 30-day trial <ArrowRight aria-hidden="true" size={17} />
                 </Link>
                 <RequestDemoLink className="marketing-button marketing-button--secondary" trackingLabel="ai-interview-book-demo">
                   Request a demo

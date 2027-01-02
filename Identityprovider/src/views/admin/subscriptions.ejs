@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
   <meta charset="UTF-8">
@@ -118,14 +118,14 @@
     <div class="admin-modal" onclick="event.stopPropagation()">
       <div class="admin-modal-header">
         <div class="admin-modal-title">Assign Subscription</div>
-        <button class="admin-modal-close" onclick="closeSubscriptionModal()">
+        <button class="admin-modal-close" aria-label="Close" onclick="closeSubscriptionModal()">
           <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="20" height="20"><path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/></svg>
         </button>
       </div>
       <form id="subscriptionForm" onsubmit="submitSubscription(event)">
         <div class="admin-modal-body">
           <div class="admin-form-group">
-            <label class="admin-form-label">Organization *</label>
+            <label class="admin-form-label" for="organizationId">Organization *</label>
             <select id="organizationId" class="admin-form-select" required>
               <option value="">Select organization...</option>
               <% organizations.forEach(org => { %>
@@ -135,17 +135,17 @@
           </div>
 
           <div class="admin-form-group">
-            <label class="admin-form-label">Plan *</label>
+            <label class="admin-form-label" for="planId">Plan *</label>
             <select id="planId" class="admin-form-select" required>
               <option value="">Select plan...</option>
               <% plans.forEach(plan => { %>
-                <option value="<%= plan._id %>"><%= plan.name %> - <%= plan.formattedMonthlyPrice %>/mo</option>
+                <option value="<%= plan._id %>"><%= plan.name %> - <%= plan.formattedMonthlyPrice %><%= plan.pricing?.model === 'per_employee' ? ' a month' : '/mo' %></option>
               <% }) %>
             </select>
           </div>
 
           <div class="admin-form-group">
-            <label class="admin-form-label">Billing Cycle *</label>
+            <label class="admin-form-label" for="billingCycle">Billing Cycle *</label>
             <select id="billingCycle" class="admin-form-select" required>
               <option value="monthly">Monthly</option>
               <option value="yearly">Yearly</option>
@@ -154,19 +154,41 @@
 
           <div class="admin-form-row">
             <div class="admin-form-group">
-              <label class="admin-form-label">Start Date</label>
+              <label class="admin-form-label" for="employees">Number of employees</label>
+              <input type="number" id="employees" class="admin-form-input" min="1" step="1">
+              <small style="color: var(--muted);">For plans priced per employee. Empty uses the active staff count.</small>
+            </div>
+            <div class="admin-form-group">
+              <label class="admin-form-label" for="paidCountries">Countries paid for</label>
+              <input type="number" id="paidCountries" class="admin-form-input" min="1" max="249" step="1">
+              <small style="color: var(--muted);">For plans that sell extra countries. Empty uses what the plan includes.</small>
+            </div>
+            <div class="admin-form-group">
+              <label class="admin-form-label" for="billingCountry">Country the company is registered in</label>
+              <select id="billingCountry" class="admin-form-select">
+                <option value="">What the company told us</option>
+                <% countries.forEach(country => { %>
+                  <option value="<%= country.code %>"><%= country.name %></option>
+                <% }) %>
+              </select>
+            </div>
+          </div>
+
+          <div class="admin-form-row">
+            <div class="admin-form-group">
+              <label class="admin-form-label" for="startDate">Start Date</label>
               <input type="date" id="startDate" class="admin-form-input">
               <small style="color: var(--muted);">Leave empty for today</small>
             </div>
             <div class="admin-form-group">
-              <label class="admin-form-label">End Date</label>
+              <label class="admin-form-label" for="endDate">End Date</label>
               <input type="date" id="endDate" class="admin-form-input">
               <small style="color: var(--muted);">Leave empty for auto-calculation</small>
             </div>
           </div>
 
           <div class="admin-form-group">
-            <label class="admin-form-label">Notes (optional)</label>
+            <label class="admin-form-label" for="notes">Notes (optional)</label>
             <textarea id="notes" class="admin-form-textarea" rows="2" placeholder="Internal notes"></textarea>
           </div>
 
@@ -193,6 +215,17 @@
               <div class="admin-form-group">
                 <label class="admin-form-label">Custom Max System Courses</label>
                 <input type="number" id="customMaxSystemCourses" class="admin-form-input" min="0" placeholder="Leave empty to inherit">
+              </div>
+            </div>
+
+            <div class="admin-form-row">
+              <div class="admin-form-group">
+                <label class="admin-form-label" for="customMaxCompanies">Companies in Payroll</label>
+                <input type="number" id="customMaxCompanies" class="admin-form-input" min="0" placeholder="Leave empty to inherit">
+              </div>
+              <div class="admin-form-group">
+                <label class="admin-form-label" for="customMaxCountries">Countries in Payroll</label>
+                <input type="number" id="customMaxCountries" class="admin-form-input" min="0" placeholder="Leave empty to inherit">
               </div>
             </div>
 
@@ -248,7 +281,7 @@
     <div class="admin-modal" onclick="event.stopPropagation()">
       <div class="admin-modal-header">
         <div class="admin-modal-title">Extend Subscription</div>
-        <button class="admin-modal-close" onclick="closeExtendModal()">
+        <button class="admin-modal-close" aria-label="Close" onclick="closeExtendModal()">
           <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="20" height="20"><path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/></svg>
         </button>
       </div>
@@ -279,7 +312,7 @@
     <div class="admin-modal" onclick="event.stopPropagation()">
       <div class="admin-modal-header">
         <div class="admin-modal-title">Customize Subscription</div>
-        <button class="admin-modal-close" onclick="closeCustomizationModal()">
+        <button class="admin-modal-close" aria-label="Close" onclick="closeCustomizationModal()">
           <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="20" height="20"><path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/></svg>
         </button>
       </div>
@@ -306,6 +339,17 @@
             <div class="admin-form-group">
               <label class="admin-form-label">Max System Courses Override</label>
               <input type="number" id="overrideMaxSystemCourses" class="admin-form-input" min="0" placeholder="Leave empty to inherit">
+            </div>
+          </div>
+
+          <div class="admin-form-row">
+            <div class="admin-form-group">
+              <label class="admin-form-label" for="overrideMaxCompanies">Companies in Payroll Override</label>
+              <input type="number" id="overrideMaxCompanies" class="admin-form-input" min="0" placeholder="Leave empty to inherit">
+            </div>
+            <div class="admin-form-group">
+              <label class="admin-form-label" for="overrideMaxCountries">Countries in Payroll Override</label>
+              <input type="number" id="overrideMaxCountries" class="admin-form-input" min="0" placeholder="Leave empty to inherit">
             </div>
           </div>
 
@@ -449,6 +493,11 @@
       if (maxStorage !== undefined) customLimits.maxStorage = maxStorage;
       if (maxSystemCourses !== undefined) customLimits.maxSystemCourses = maxSystemCourses;
 
+      const maxCompanies = parseOptionalNonNegativeInt('customMaxCompanies');
+      const maxCountries = parseOptionalNonNegativeInt('customMaxCountries');
+      if (maxCompanies !== undefined) customLimits.maxCompanies = maxCompanies;
+      if (maxCountries !== undefined) customLimits.maxCountries = maxCountries;
+
       const customFeatures = {};
       Object.entries(createFeatureCheckboxMap).forEach(([key, inputId]) => {
         const element = document.getElementById(inputId);
@@ -464,6 +513,8 @@
     function resetCustomizationForm() {
       document.getElementById('customizationForm').reset();
       document.getElementById('overrideMaxMembers').value = '';
+      document.getElementById('overrideMaxCompanies').value = '';
+      document.getElementById('overrideMaxCountries').value = '';
       document.getElementById('overrideMaxTeams').value = '';
       document.getElementById('overrideMaxStorage').value = '';
       document.getElementById('overrideMaxSystemCourses').value = '';
@@ -492,6 +543,9 @@
           organizationId: document.getElementById('organizationId').value,
           planId: document.getElementById('planId').value,
           billingCycle: document.getElementById('billingCycle').value,
+          employees: document.getElementById('employees').value || undefined,
+          countries: document.getElementById('paidCountries').value || undefined,
+          billingCountry: document.getElementById('billingCountry').value || undefined,
           startDate: document.getElementById('startDate').value || undefined,
           endDate: document.getElementById('endDate').value || undefined,
           notes: document.getElementById('notes').value,
@@ -549,6 +603,8 @@
         const customFeatures = subscription.customFeatures || {};
 
         document.getElementById('overrideMaxMembers').value = customLimits.maxMembers ?? '';
+        document.getElementById('overrideMaxCompanies').value = customLimits.maxCompanies ?? '';
+        document.getElementById('overrideMaxCountries').value = customLimits.maxCountries ?? '';
         document.getElementById('overrideMaxTeams').value = customLimits.maxTeams ?? '';
         document.getElementById('overrideMaxStorage').value = customLimits.maxStorage ?? '';
         document.getElementById('overrideMaxSystemCourses').value = customLimits.maxSystemCourses ?? '';
@@ -587,6 +643,8 @@
       try {
         customLimits = {
           maxMembers: parseOptionalNonNegativeInt('overrideMaxMembers', { nullWhenEmpty: true }),
+          maxCompanies: parseOptionalNonNegativeInt('overrideMaxCompanies', { nullWhenEmpty: true }),
+          maxCountries: parseOptionalNonNegativeInt('overrideMaxCountries', { nullWhenEmpty: true }),
           maxTeams: parseOptionalNonNegativeInt('overrideMaxTeams', { nullWhenEmpty: true }),
           maxStorage: parseOptionalNonNegativeInt('overrideMaxStorage', { nullWhenEmpty: true }),
           maxSystemCourses: parseOptionalNonNegativeInt('overrideMaxSystemCourses', { nullWhenEmpty: true })

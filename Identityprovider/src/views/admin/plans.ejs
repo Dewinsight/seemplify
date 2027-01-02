@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
   <meta charset="UTF-8">
@@ -95,6 +95,9 @@
                       <% const limits = plan.limits.toObject ? plan.limits.toObject() : plan.limits; %>
                       <div>Members: <%= limits.maxMembers === null ? 'Unlimited' : limits.maxMembers %></div>
                       <div>Teams: <%= limits.maxTeams === null ? 'Unlimited' : limits.maxTeams %></div>
+                      <div>Companies: <%= limits.maxCompanies ?? 'Unlimited' %></div>
+                      <div>Countries: <%= limits.maxCountries ?? 'Unlimited' %></div>
+                      <% if (plan.bankFiles === 'preview') { %><div>Bank files: preview only</div><% } %>
                       <div>Seemplify Learning System Courses: <%= limits.maxSystemCourses === null || limits.maxSystemCourses === undefined ? 'Unlimited' : limits.maxSystemCourses %></div>
                     </div>
                   </td>
@@ -146,7 +149,7 @@
     <div class="admin-modal" onclick="event.stopPropagation()">
       <div class="admin-modal-header">
         <div class="admin-modal-title" id="planModalTitle">Create New Plan</div>
-        <button class="admin-modal-close" onclick="closePlanModal()">
+        <button class="admin-modal-close" aria-label="Close" onclick="closePlanModal()">
           <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" width="20" height="20"><path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/></svg>
         </button>
       </div>
@@ -155,47 +158,92 @@
           <input type="hidden" id="planId" name="planId">
 
           <div class="admin-form-group">
-            <label class="admin-form-label">Plan Name *</label>
+            <label class="admin-form-label" for="planName">Plan Name *</label>
             <input type="text" id="planName" name="name" class="admin-form-input" required placeholder="e.g., Professional">
           </div>
 
           <div class="admin-form-group">
-            <label class="admin-form-label">Slug (URL-friendly identifier) *</label>
+            <label class="admin-form-label" for="planSlug">Slug (URL-friendly identifier) *</label>
             <input type="text" id="planSlug" name="slug" class="admin-form-input" required placeholder="e.g., professional" pattern="[a-z0-9-]+" style="text-transform: lowercase;">
             <small style="color: var(--muted);">Only lowercase letters, numbers, and hyphens</small>
           </div>
 
           <div class="admin-form-group">
-            <label class="admin-form-label">Description</label>
+            <label class="admin-form-label" for="planDescription">Description</label>
             <textarea id="planDescription" name="description" class="admin-form-textarea" rows="2" placeholder="Brief description of the plan"></textarea>
           </div>
 
           <div class="admin-form-row">
             <div class="admin-form-group">
-              <label class="admin-form-label">Monthly Price (kobo) *</label>
+              <label class="admin-form-label" for="pricingModel">How this plan is priced</label>
+              <select id="pricingModel" class="admin-form-select" onchange="showPricingModel()">
+                <option value="flat">One price for the company</option>
+                <option value="per_employee">A price per employee</option>
+              </select>
+            </div>
+            <div class="admin-form-group">
+              <label class="admin-form-label" for="yearlyDiscount">Yearly discount (%)</label>
+              <input type="number" id="yearlyDiscount" class="admin-form-input" min="0" max="100" value="0">
+            </div>
+          </div>
+
+          <div id="flatPricing" class="admin-form-row">
+            <div class="admin-form-group">
+              <label class="admin-form-label" for="pricingMonthly">Monthly Price (kobo) *</label>
               <input type="number" id="pricingMonthly" name="pricingMonthly" class="admin-form-input" required placeholder="500000">
               <small style="color: var(--muted);">Enter amount in kobo (100 kobo = 1 NGN)</small>
             </div>
             <div class="admin-form-group">
-              <label class="admin-form-label">Yearly Price (kobo) *</label>
+              <label class="admin-form-label" for="pricingYearly">Yearly Price (kobo) *</label>
               <input type="number" id="pricingYearly" name="pricingYearly" class="admin-form-input" required placeholder="5000000">
             </div>
           </div>
 
+          <fieldset id="employeePricing" class="admin-form-group" style="border: 0; padding: 0; margin-inline: 0; min-width: 0;" hidden>
+            <legend class="admin-form-label">Prices</legend>
+            <small style="color: var(--muted); display: block; margin-bottom: 8px;">Add one for each currency. Leave the countries empty on the one used everywhere else.</small>
+            <div id="priceRows"></div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="addPriceRow()">Add a currency</button>
+          </fieldset>
+
           <div class="admin-form-row">
             <div class="admin-form-group">
-              <label class="admin-form-label">Max Members</label>
+              <label class="admin-form-label" for="maxMembers">Max Members</label>
               <input type="number" id="maxMembers" name="maxMembers" class="admin-form-input" placeholder="Leave empty for unlimited">
             </div>
             <div class="admin-form-group">
-              <label class="admin-form-label">Max Teams</label>
+              <label class="admin-form-label" for="maxTeams">Max Teams</label>
               <input type="number" id="maxTeams" name="maxTeams" class="admin-form-input" placeholder="Leave empty for unlimited">
             </div>
           </div>
 
           <div class="admin-form-row">
             <div class="admin-form-group">
-              <label class="admin-form-label">Max Seemplify Learning System Courses</label>
+              <label class="admin-form-label" for="maxCompanies">Max companies in Payroll</label>
+              <input type="number" id="maxCompanies" name="maxCompanies" class="admin-form-input" min="0" placeholder="Leave empty for unlimited">
+            </div>
+            <div class="admin-form-group">
+              <label class="admin-form-label" for="maxCountries">Max countries in Payroll</label>
+              <input type="number" id="maxCountries" name="maxCountries" class="admin-form-input" min="0" placeholder="Leave empty for unlimited">
+            </div>
+          </div>
+
+          <div class="admin-form-group">
+            <label class="admin-form-checkbox">
+              <input type="checkbox" id="bankFilesPreview">
+              <span>Payroll bank files are preview only</span>
+            </label>
+            <small style="color: var(--muted);">People see who will be paid and how much, but cannot download the file.</small>
+          </div>
+
+          <div class="admin-form-group">
+            <label class="admin-form-label" for="planSupport">Support customers get</label>
+            <input type="text" id="planSupport" class="admin-form-input" maxlength="80" placeholder="e.g. Email">
+          </div>
+
+          <div class="admin-form-row">
+            <div class="admin-form-group">
+              <label class="admin-form-label" for="maxSystemCourses">Max Seemplify Learning System Courses</label>
               <input type="number" id="maxSystemCourses" name="maxSystemCourses" class="admin-form-input" placeholder="Leave empty for unlimited">
               <small style="color: var(--muted);">How many approved Seemplify Learning system courses this plan can access (null = unlimited)</small>
             </div>
@@ -250,17 +298,17 @@
 
           <div class="admin-form-row">
             <div class="admin-form-group">
-              <label class="admin-form-label">Display Order</label>
+              <label class="admin-form-label" for="displayOrder">Display Order</label>
               <input type="number" id="displayOrder" name="displayOrder" class="admin-form-input" value="0">
             </div>
             <div class="admin-form-group">
-              <label class="admin-form-label">Brand Color</label>
+              <label class="admin-form-label" for="planColor">Brand Color</label>
               <input type="color" id="planColor" name="color" class="admin-form-input" value="#6366f1" style="height: 42px;">
             </div>
           </div>
 
           <div class="admin-form-group">
-            <label class="admin-form-label">Badge Text (optional)</label>
+            <label class="admin-form-label" for="badgeText">Badge Text (optional)</label>
             <input type="text" id="badgeText" name="badgeText" class="admin-form-input" placeholder="e.g., Most Popular">
           </div>
 
@@ -293,7 +341,83 @@
 
   <script>
     // Store plans data for editing
-    const plansData = <%- JSON.stringify(plans) %>;
+    const plansData = <%- JSON.stringify(plans).replace(/</g, '\\u003c') %>;
+    const countryNames = <%- JSON.stringify(Object.fromEntries(countries.map(country => [country.code, country.name]))).replace(/</g, '\\u003c') %>;
+    const currencyCodes = <%- JSON.stringify(currencies) %>;
+    let priceRowNumber = 0;
+
+    function showPricingModel() {
+      const perEmployee = document.getElementById('pricingModel').value === 'per_employee';
+      document.getElementById('flatPricing').hidden = perEmployee;
+      document.getElementById('flatPricing').style.display = perEmployee ? 'none' : '';
+      document.getElementById('pricingMonthly').required = !perEmployee;
+      document.getElementById('pricingYearly').required = !perEmployee;
+      document.getElementById('employeePricing').hidden = !perEmployee;
+      if (perEmployee && !document.querySelector('.price-row')) addPriceRow();
+    }
+
+    function addPriceRow(price = {}) {
+      const id = `price${++priceRowNumber}`;
+      const row = document.createElement('div');
+      row.className = 'price-row';
+      row.style.cssText = 'border-top: 1px solid var(--border); padding: 12px 0;';
+      row.innerHTML = `
+        <div class="admin-form-row">
+          <div class="admin-form-group">
+            <label class="admin-form-label" for="${id}currency">Currency</label>
+            <select id="${id}currency" class="admin-form-select" data-price="currency" required>
+              <option value="">Choose a currency</option>
+              ${currencyCodes.map(code => `<option value="${code}">${code}</option>`).join('')}
+            </select>
+          </div>
+          <div class="admin-form-group">
+            <label class="admin-form-label" for="${id}each">Each employee, a month</label>
+            <input type="number" id="${id}each" class="admin-form-input" data-price="perEmployee" min="0" step="0.01" required>
+          </div>
+          <div class="admin-form-group">
+            <label class="admin-form-label" for="${id}minimum">Least a company pays, a month</label>
+            <input type="number" id="${id}minimum" class="admin-form-input" data-price="minimum" min="0" step="0.01" required>
+          </div>
+          <div class="admin-form-group">
+            <label class="admin-form-label" for="${id}extra">Each extra country, a month</label>
+            <input type="number" id="${id}extra" class="admin-form-input" data-price="extraCountry" min="0" step="0.01" placeholder="Leave empty if not sold">
+          </div>
+        </div>
+        <div class="admin-form-group">
+          <label class="admin-form-label" for="${id}countries">Countries billed in this currency</label>
+          <select id="${id}countries" class="admin-form-select" data-price="countries" multiple size="5">
+            ${Object.entries(countryNames).map(([code, name]) => `<option value="${code}"></option>`).join('')}
+          </select>
+          <small style="color: var(--muted);">Hold Ctrl (Cmd on a Mac) to choose more than one or to clear one.</small>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm">Remove this currency</button>`;
+      row.querySelectorAll('[data-price="countries"] option').forEach(option => {
+        option.textContent = countryNames[option.value];
+        option.selected = (price.countries || []).includes(option.value);
+      });
+      row.querySelector('[data-price="currency"]').value = price.currency || '';
+      row.querySelector('[data-price="perEmployee"]').value = price.perEmployee === undefined ? '' : price.perEmployee / 100;
+      row.querySelector('[data-price="minimum"]').value = price.minimum === undefined ? '' : price.minimum / 100;
+      row.querySelector('[data-price="extraCountry"]').value = price.extraCountry == null ? '' : price.extraCountry / 100;
+      row.querySelector('button').addEventListener('click', () => row.remove());
+      document.getElementById('priceRows').append(row);
+    }
+
+    // Prices are stored in hundredths of the currency.
+    function readPriceRows() {
+      return Array.from(document.querySelectorAll('.price-row')).map(row => ({
+        currency: row.querySelector('[data-price="currency"]').value,
+        perEmployee: Math.round(Number(row.querySelector('[data-price="perEmployee"]').value) * 100),
+        minimum: Math.round(Number(row.querySelector('[data-price="minimum"]').value) * 100),
+        extraCountry: row.querySelector('[data-price="extraCountry"]').value === '' ? null : Math.round(Number(row.querySelector('[data-price="extraCountry"]').value) * 100),
+        countries: Array.from(row.querySelector('[data-price="countries"]').selectedOptions).map(option => option.value)
+      }));
+    }
+
+    function optionalNumber(id) {
+      const value = document.getElementById(id).value;
+      return value === '' ? null : parseInt(value, 10);
+    }
 
     // Auto-generate slug from plan name
     document.addEventListener('DOMContentLoaded', function() {
@@ -344,6 +468,7 @@
 
       form.reset();
       document.getElementById('planId').value = '';
+      document.getElementById('priceRows').replaceChildren();
 
       if (planId) {
         const plan = plansData.find(p => p._id === planId);
@@ -357,6 +482,13 @@
           document.getElementById('planDescription').value = plan.description || '';
           document.getElementById('pricingMonthly').value = plan.pricing?.monthly || 0;
           document.getElementById('pricingYearly').value = plan.pricing?.yearly || 0;
+          document.getElementById('pricingModel').value = plan.pricing?.model || 'flat';
+          document.getElementById('yearlyDiscount').value = plan.pricing?.yearlyDiscount || 0;
+          (plan.pricing?.prices || []).forEach(addPriceRow);
+          document.getElementById('bankFilesPreview').checked = plan.bankFiles === 'preview';
+          document.getElementById('planSupport').value = plan.support || '';
+          document.getElementById('maxCompanies').value = plan.limits?.maxCompanies ?? '';
+          document.getElementById('maxCountries').value = plan.limits?.maxCountries ?? '';
           document.getElementById('maxMembers').value = plan.limits?.maxMembers ?? '';
           document.getElementById('maxTeams').value = plan.limits?.maxTeams ?? '';
           document.getElementById('maxSystemCourses').value = plan.limits?.maxSystemCourses ?? '';
@@ -394,6 +526,7 @@
         }
       }
 
+      showPricingModel();
       modal.classList.add('active');
     }
 
@@ -418,9 +551,15 @@
         pricing: {
           monthly: parseInt(document.getElementById('pricingMonthly').value) || 0,
           yearly: parseInt(document.getElementById('pricingYearly').value) || 0,
-          currency: 'NGN'
+          yearlyDiscount: Number(document.getElementById('yearlyDiscount').value) || 0,
+          model: document.getElementById('pricingModel').value,
+          prices: document.getElementById('pricingModel').value === 'per_employee' ? readPriceRows() : []
         },
+        bankFiles: document.getElementById('bankFilesPreview').checked ? 'preview' : 'full',
+        support: document.getElementById('planSupport').value,
         limits: {
+          maxCompanies: optionalNumber('maxCompanies'),
+          maxCountries: optionalNumber('maxCountries'),
           maxMembers: document.getElementById('maxMembers').value ? parseInt(document.getElementById('maxMembers').value) : null,
           maxTeams: document.getElementById('maxTeams').value ? parseInt(document.getElementById('maxTeams').value) : null,
           maxSystemCourses: document.getElementById('maxSystemCourses').value ? parseInt(document.getElementById('maxSystemCourses').value) : null

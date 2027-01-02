@@ -177,6 +177,9 @@
                     - <%= request.formattedPrice %>
                   <% } %>
                 </span>
+                <% if (request.employees) { %>
+                  <br><span class="request-muted">For <%= request.employees %> <%= request.employees === 1 ? 'employee' : 'employees' %><% if (request.countries) { %> and up to <%= request.countries %> countries<% } %>, billed in <%= request.billingCountry %></span>
+                <% } %>
               </div>
             </div>
 

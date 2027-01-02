@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { PLAN_LIMIT_KEYS, createEmptyPlanLimits } from '../config/planLimits.js'
 
 const SubscriptionSchema = new mongoose.Schema({
   // References
@@ -27,6 +28,22 @@ const SubscriptionSchema = new mongoose.Schema({
     type: String,
     default: 'NGN',
     uppercase: true
+  },
+  // What a per-employee price was worked out from
+  employees: {
+    type: Number,
+    default: null
+  },
+  // Payroll countries paid for, when the plan sells extra ones
+  countries: {
+    type: Number,
+    default: null
+  },
+  billingCountry: {
+    type: String,
+    uppercase: true,
+    trim: true,
+    default: null
   },
 
   // Status
@@ -85,12 +102,7 @@ const SubscriptionSchema = new mongoose.Schema({
   },
 
   // Limits Override (admin can customize per-org)
-  customLimits: {
-    maxMembers: { type: Number },
-    maxTeams: { type: Number },
-    maxStorage: { type: Number },
-    maxSystemCourses: { type: Number }
-  },
+  customLimits: Object.fromEntries(PLAN_LIMIT_KEYS.map(key => [key, { type: Number }])),
 
   // Features Override (admin can grant additional features)
   customFeatures: {
@@ -231,25 +243,22 @@ SubscriptionSchema.methods.getEffectiveLimits = async function() {
   await this.populate('plan')
 
   if (!this.plan) {
-    return {
-      maxMembers: 0,
-      maxTeams: 0,
-      maxStorage: 0,
-      maxSystemCourses: null
-    }
+    return createEmptyPlanLimits()
   }
 
   const planLimits = this.plan.limits.toObject()
   const customLimits = this.customLimits?.toObject() || {}
-  const limitKeys = ['maxMembers', 'maxTeams', 'maxStorage', 'maxSystemCourses']
 
-  return limitKeys.reduce((acc, key) => {
+  return PLAN_LIMIT_KEYS.reduce((acc, key) => {
     const planValue = Object.prototype.hasOwnProperty.call(planLimits, key)
       ? planLimits[key]
       : null
     acc[key] = customLimits[key] !== undefined && customLimits[key] !== null
       ? customLimits[key]
-      : planValue
+      // Extra countries that were paid for are added to what the plan includes.
+      : key === 'maxCountries' && planValue !== null && this.countries > planValue
+        ? this.countries
+        : planValue
     return acc
   }, {})
 }

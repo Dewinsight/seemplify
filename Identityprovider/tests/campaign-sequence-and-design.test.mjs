@@ -144,7 +144,7 @@ test('the system library covers the platform and every template has visual, tria
     template.design.blocks
       .filter((block) => block.type === 'hero' || block.type === 'image')
       .forEach((block) => assert.ok(String(block.imageAlt || '').length >= 30, `${template.slug} has weak image alt text`))
-    assert.ok(template.design.blocks.some((block) => block.type === 'cta' && /seven-day|7-day/i.test(`${block.title} ${block.body} ${block.ctaLabel}`)))
+    assert.ok(template.design.blocks.some((block) => block.type === 'cta' && /30-day/i.test(`${block.title} ${block.body} ${block.ctaLabel}`)))
     assert.ok(template.design.blocks.some((block) => block.type === 'footer' && /unsubscribe/i.test(block.body || '')))
   })
 

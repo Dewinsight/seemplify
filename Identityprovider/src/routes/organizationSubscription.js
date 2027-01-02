@@ -3,6 +3,7 @@ import { requireAuth, requireOrganizationMember, requireIdentityPermission } fro
 import { requireAuthOrAPIToken } from '../middleware/apiAuth.js'
 import { Organization } from '../models/Organization.js'
 import { subscriptionService } from '../services/subscriptionService.js'
+import { PlanPricingError } from '../utils/planPricing.js'
 
 const router = express.Router()
 
@@ -144,7 +145,7 @@ router.post('/:orgId/subscription/request',
   requireIdentityPermission('subscriptions.request'),
   async (req, res) => {
     try {
-      const { planId, billingCycle, contactInfo, message } = req.body
+      const { planId, billingCycle, contactInfo, message, employees, countries, billingCountry } = req.body
 
       // Validate required fields
       if (!planId) {
@@ -177,7 +178,10 @@ router.post('/:orgId/subscription/request',
           planId,
           billingCycle,
           contactInfo,
-          message
+          message,
+          employees,
+          countries,
+          billingCountry
         },
         req.user
       )
@@ -192,6 +196,9 @@ router.post('/:orgId/subscription/request',
         }
       })
     } catch (error) {
+      if (error instanceof PlanPricingError) {
+        return res.status(400).json({ error: error.message, code: error.code })
+      }
       console.error('Error creating subscription request:', error)
 
       if (error.message === 'Organization not found') {
@@ -435,6 +442,7 @@ router.get('/:orgId/subscription/verify',
         billingCycle: subscription.billingCycle,
         features,
         limits,
+        bankFiles: subscription.plan?.bankFiles || 'full',
         expiresAt: subscription.endDate?.toISOString() || null,
         gracePeriodEnd: subscription.gracePeriodEnd?.toISOString() || null,
         isInGracePeriod: subscription.isInGracePeriod || false,

@@ -109,6 +109,22 @@ const SubscriptionRequestSchema = new mongoose.Schema({
     default: 'NGN',
     uppercase: true
   },
+  // What a per-employee price was worked out from
+  employees: {
+    type: Number,
+    default: null
+  },
+  // Payroll countries paid for, when the plan sells extra ones
+  countries: {
+    type: Number,
+    default: null
+  },
+  billingCountry: {
+    type: String,
+    uppercase: true,
+    trim: true,
+    default: null
+  },
 
   // Expiry (requests expire after a certain time if not processed)
   expiresAt: {

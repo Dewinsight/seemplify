@@ -37,8 +37,8 @@ function createMarketingTemplate({
   featureTitle,
   featureBody = 'Start with the workflows your team needs today, then keep the same identity, context, and controls as you grow.',
   featureItems,
-  ctaTitle = 'Try it with your team for seven days',
-  ctaBody = 'Start a free seven-day trial. No long rollout and no commitment required.',
+  ctaTitle = 'Try it with your team for 30 days',
+  ctaBody = 'Start a free 30-day trial. No long rollout and no commitment required.',
   secondaryLabel = 'Book a demo',
   secondaryUrl = DEMO_URL,
   quote = '',
@@ -53,7 +53,7 @@ function createMarketingTemplate({
       body,
       imageUrl,
       imageAlt,
-      ctaLabel: 'Start free 7-day trial',
+      ctaLabel: 'Start free 30-day trial',
       ctaUrl: TRIAL_URL,
       secondaryLabel,
       secondaryUrl
@@ -99,7 +99,7 @@ function createMarketingTemplate({
       type: 'cta',
       title: ctaTitle,
       body: ctaBody,
-      ctaLabel: 'Start free 7-day trial',
+      ctaLabel: 'Start free 30-day trial',
       ctaUrl: TRIAL_URL
     },
     {
@@ -477,7 +477,7 @@ export const SYSTEM_CAMPAIGN_TEMPLATES = [
     featureItems: [
       'Choose the workflows you want to validate',
       'See the handoffs between products, not isolated demos',
-      'Leave with a clear seven-day trial path'
+      'Leave with a clear 30-day trial path'
     ],
     ctaTitle: 'Choose a walkthrough—or explore it yourself',
     secondaryLabel: 'Book your walkthrough'
@@ -503,7 +503,7 @@ export const SYSTEM_CAMPAIGN_TEMPLATES = [
     featureItems: [
       'Clear feature summaries in plain language',
       'Real product imagery and practical examples',
-      'A direct path to try the update for seven days'
+      'A direct path to try the update for 30 days'
     ]
   })
 ]

@@ -33,6 +33,8 @@ function getEmployeeIdKey(value = '') {
 }
 
 const OrganizationSchema = new mongoose.Schema({
+  // Country the company is registered in (ISO code). Decides the currency it is billed in.
+  billingCountry: { type: String, trim: true, uppercase: true, maxLength: 2, default: null },
   name: {
     type: String,
     required: true,
@@ -93,6 +95,8 @@ const OrganizationSchema = new mongoose.Schema({
       roleKeys: { type: [String], default: [] },
       grants: { type: [PermissionGrantSchema], default: [] },
       denies: { type: [PermissionGrantSchema], default: [] },
+      // Countries (ISO codes) this person's payroll access is limited to. Empty: every country.
+      payrollCountries: { type: [String], default: [] },
       updatedAt: { type: Date, default: null },
       updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'AiinAccount', default: null }
     },

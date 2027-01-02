@@ -4,6 +4,8 @@ import { subscriptionService } from '../services/subscriptionService.js'
 import { Organization } from '../models/Organization.js'
 import { Account } from '../models/Account.js'
 import { invalidateClaimsCache } from '../index.js'
+import { readPlanLimits } from '../config/planLimits.js'
+import { PlanPricingError } from '../utils/planPricing.js'
 
 const router = express.Router()
 const SUBSCRIPTION_FEATURE_KEYS = [
@@ -17,32 +19,9 @@ const SUBSCRIPTION_FEATURE_KEYS = [
   'lms'
 ]
 
-const parseOptionalLimitOverride = (value, fieldName) => {
-  if (value === undefined) return undefined
-  if (value === null || value === '') return null
-
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    throw new Error(`${fieldName} must be a non-negative number or null`)
-  }
-  return Math.floor(parsed)
-}
-
-const sanitizeCustomLimits = (customLimitsInput = {}) => {
-  if (!customLimitsInput || typeof customLimitsInput !== 'object') return undefined
-
-  const sanitized = {}
-  const maxMembers = parseOptionalLimitOverride(customLimitsInput.maxMembers, 'customLimits.maxMembers')
-  const maxTeams = parseOptionalLimitOverride(customLimitsInput.maxTeams, 'customLimits.maxTeams')
-  const maxStorage = parseOptionalLimitOverride(customLimitsInput.maxStorage, 'customLimits.maxStorage')
-  const maxSystemCourses = parseOptionalLimitOverride(customLimitsInput.maxSystemCourses, 'customLimits.maxSystemCourses')
-
-  if (maxMembers !== undefined) sanitized.maxMembers = maxMembers
-  if (maxTeams !== undefined) sanitized.maxTeams = maxTeams
-  if (maxStorage !== undefined) sanitized.maxStorage = maxStorage
-  if (maxSystemCourses !== undefined) sanitized.maxSystemCourses = maxSystemCourses
-
-  return Object.keys(sanitized).length > 0 ? sanitized : undefined
+const sanitizeCustomLimits = (customLimitsInput) => {
+  const limits = readPlanLimits(customLimitsInput, 'customLimits.')
+  return Object.keys(limits).length > 0 ? limits : undefined
 }
 
 const sanitizeCustomFeatures = (customFeaturesInput = {}) => {
@@ -176,7 +155,10 @@ router.post('/', auditLog('create_subscription_direct'), async (req, res) => {
       endDate,
       customLimits,
       customFeatures,
-      notes
+      notes,
+      employees,
+      countries,
+      billingCountry
     } = req.body
 
     // Validate required fields
@@ -202,7 +184,10 @@ router.post('/', auditLog('create_subscription_direct'), async (req, res) => {
         endDate,
         customLimits: sanitizedCustomLimits,
         customFeatures: sanitizedCustomFeatures,
-        notes
+        notes,
+        employees,
+        countries,
+        billingCountry
       },
       req.user._id
     )
@@ -215,6 +200,9 @@ router.post('/', auditLog('create_subscription_direct'), async (req, res) => {
     })
   } catch (error) {
     console.error('Error creating subscription:', error)
+    if (error instanceof PlanPricingError) {
+      return res.status(400).json({ error: error.message, code: error.code })
+    }
     if (error.message === 'Organization not found' || error.message === 'Plan not found') {
       return res.status(404).json({ error: error.message })
     }

@@ -31,7 +31,7 @@ import {
   getOrganizationScopedDirectLaunchUrl,
   resolveAutomationHubSurface
 } from './config/hubApps.js'
-import { getPlanFeatureKeyForApp } from './config/planFeatures.js'
+import { PLAN_FEATURES, getPlanFeatureKeyForApp } from './config/planFeatures.js'
 import { getN8nCandidateContext } from './utils/n8nCandidateAccess.js'
 import bcrypt from 'bcryptjs'
 import { readFileSync } from 'fs'
@@ -104,7 +104,9 @@ import {
 } from './services/campaignAttributionService.js'
 import { registerCampaignConversion, resolveVisitorTouches } from './services/marketingConversionService.js'
 import { samlIdPService as samlService } from './services/samlService.js'
-import { subscriptionService } from './services/subscriptionService.js'
+import { billingCountryOf, subscriptionService } from './services/subscriptionService.js'
+import { listCountries } from './services/geographyService.js'
+import { normalizeCountryCode, planPriceCard, readEmployeeCount, sellsExtraCountries } from './utils/planPricing.js'
 import cloudinary, { isCloudinaryConfigured } from './services/cloudinaryService.js'
 import { hydrateMediaConfigurationEnvironment, seedMediaConfigurationFromEnvironment } from './services/mediaPlatformConfigurationService.js'
 import {
@@ -3799,6 +3801,7 @@ app.get('/plans', async (req, res) => {
     // If user is logged in, get their organization subscription info
     let currentSubscription = null
     let organization = null
+    let staffCount = null
 
     if (sessionAccount) {
       const account = await Account.findOne({ sub: sessionAccount.sub })
@@ -3806,13 +3809,28 @@ app.get('/plans', async (req, res) => {
 
       if (account?.currentOrganization) {
         organization = account.currentOrganization
+        staffCount = organization.members.filter(member => member.status === 'active').length
         currentSubscription = await subscriptionService.getSubscriptionForOrg(organization._id)
       }
     }
 
+    const country = req.query.country !== undefined
+      ? normalizeCountryCode(req.query.country)
+      : billingCountryOf(organization)
+    const employees = readEmployeeCount(req.query.employees) || staffCount
+    const priceCards = Object.fromEntries(plans.map(plan => [
+      plan._id.toString(),
+      planPriceCard(plan, { countryCode: country, employees })
+    ]))
+
     res.render('plans', {
       user: sessionAccount,
       plans,
+      priceCards,
+      planFeatures: PLAN_FEATURES,
+      countries: listCountries(),
+      country,
+      employees,
       currentSubscription,
       organization,
       errorMessage: planPageErrorMessages[req.query?.error] || null,
@@ -3977,6 +3995,7 @@ app.get('/subscription', async (req, res) => {
       organizations: userOrganizations,
       subscription,
       features,
+      planFeatures: PLAN_FEATURES,
       limits,
       requests,
       isAdmin,
@@ -4030,6 +4049,13 @@ app.get('/request-plan/:planId', async (req, res) => {
     res.render('request-plan', {
       user: sessionAccount,
       plan,
+      perEmployee: plan.pricing.model === 'per_employee',
+      sellsCountries: sellsExtraCountries(plan),
+      planFeatures: PLAN_FEATURES,
+      countries: listCountries(),
+      billingCountry: normalizeCountryCode(req.query.country) || billingCountryOf(account.currentOrganization),
+      staffCount: account.currentOrganization.members.filter(member => member.status === 'active').length,
+      employees: readEmployeeCount(req.query.employees),
       organization: account.currentOrganization,
       hasPendingRequest: !!pendingRequest,
       activePage: 'subscription'
@@ -9391,6 +9417,8 @@ app.post('/invitations/accept/do', getSessionUser, async (req, res) => {
     if (!matchedInvite) {
       return res.status(404).json({ error: 'Invitation not found or expired' })
     }
+
+    await subscriptionService.assertRoomForInvitation(await Organization.findById(matchedInvite.organization._id))
 
     // Accept the invitation
     await matchedInvite.accept(req.user._id, req.user.email)

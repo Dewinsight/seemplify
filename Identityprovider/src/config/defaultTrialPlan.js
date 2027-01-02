@@ -1,9 +1,11 @@
 import { getHubApps } from './hubApps.js'
+import { PLAN_FEATURE_KEYS } from './planFeatures.js'
 
 export const DEFAULT_TRIAL_PLAN_NAME = 'Free Trial'
-export const DEFAULT_TRIAL_PLAN_SLUG = 'free-trial'
-export const LEGACY_DEFAULT_TRIAL_PLAN_SLUG = 'trial'
-export const DEFAULT_TRIAL_PLAN_DAYS = 7
+export const DEFAULT_TRIAL_PLAN_DAYS = 30
+// The earlier 7-day trial is the plan 'free-trial'. This is a plan of its own,
+// so organizations already on that one keep what they have.
+export const DEFAULT_TRIAL_PLAN_SLUG = 'free-trial-30'
 
 const DEFAULT_TRIAL_CORE_APP_NAMES = [
   'Simple Evaluation',
@@ -19,9 +21,9 @@ export const DEFAULT_TRIAL_APP_NAMES = Array.from(
 
 export function buildDefaultTrialPlanData() {
   return {
-    name: DEFAULT_TRIAL_PLAN_NAME,
+    name: `${DEFAULT_TRIAL_PLAN_NAME} (30 days)`,
     slug: DEFAULT_TRIAL_PLAN_SLUG,
-    description: 'One-week free trial with access to all Seemplify apps and launchable integrations.',
+    description: '30 days free with every Seemplify app, for up to 25 staff, 2 companies and 2 countries.',
     pricing: {
       monthly: 0,
       yearly: 0,
@@ -29,23 +31,18 @@ export function buildDefaultTrialPlanData() {
       currency: 'NGN'
     },
     limits: {
-      maxMembers: null,
+      maxMembers: 25,
       maxTeams: null,
       maxStorage: null,
-      maxSystemCourses: null
+      maxSystemCourses: null,
+      maxCompanies: 2,
+      maxCountries: 2
     },
+    bankFiles: 'preview',
+    support: 'Email',
     hideHubCards: [],
     showComingSoonCards: [],
-    features: {
-      recruiter: true,
-      leaveManagement: true,
-      payrollManagement: true,
-      performanceManagement: true,
-      timeAttendance: true,
-      outlineDocs: true,
-      aiChat: true,
-      lms: true
-    },
+    features: Object.fromEntries(PLAN_FEATURE_KEYS.map(key => [key, true])),
     isActive: true,
     isPublic: false,
     isRequestable: false,

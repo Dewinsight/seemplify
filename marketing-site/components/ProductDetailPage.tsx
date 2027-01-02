@@ -105,7 +105,7 @@ export default function ProductDetailPage({ product }: { product: ProductPageDat
                   className="marketing-button marketing-button--primary"
                   data-track-cta={`product-${product.slug}-start-trial`}
                 >
-                  Start your 7-day trial <ArrowRight aria-hidden="true" size={17} />
+                  Start your 30-day trial <ArrowRight aria-hidden="true" size={17} />
                 </Link>
                 <RequestDemoLink
                   className="marketing-button marketing-button--secondary"

@@ -25,6 +25,7 @@ import {
 } from '../config/accessControlCatalog.js'
 import { normalizeAppAccess } from '../utils/appAccess.js'
 import { sendWebhook } from './webhookService.js'
+import { listCountries } from './geographyService.js'
 
 const ROLE_KEY_PATTERN = /^[a-z][a-z0-9_-]{1,63}$/
 const PROTECTED_ASSIGNMENT_ROLE_KEYS = new Set(['organization_owner', 'organization_admin'])
@@ -247,7 +248,10 @@ const scopedAppIds = (appIds) => (Array.isArray(appIds) ? { appIds } : {})
 // OIDC subject; otherwise products fall back to organization-wide handling.
 async function memberChangeScope(member, previous) {
   const appIds = sameStrings(previous.roleKeys, member.accessControl?.roleKeys)
-    ? changedPermissionAppIds(previous, member.accessControl)
+    ? uniqueStrings([
+      ...changedPermissionAppIds(previous, member.accessControl),
+      ...(sameStrings(previous.payrollCountries, member.accessControl?.payrollCountries) ? [] : [PAYROLL_APP_ID])
+    ]).sort()
     : null
   let subject = null
   try {
@@ -892,6 +896,7 @@ export async function resolveOrganizationAuthorization({ account, organization, 
   }
 
   applyAppAreas({ member: canonicalMember, grants, denies, assigned })
+  const payrollByCountry = limitPayrollToCountries(grants, canonicalMember)
 
   const permissionsByApp = permissionMapToObject(grants)
   const permissionScopesByApp = Object.fromEntries(Object.entries(permissionsByApp).map(([appId, permissions]) => [
@@ -909,8 +914,45 @@ export async function resolveOrganizationAuthorization({ account, organization, 
     roleKeys: matchedRoles.map((role) => role.key),
     roleNames: matchedRoles.map((role) => role.name),
     permissionsByApp,
-    permissionScopesByApp
+    permissionScopesByApp,
+    ...(payrollByCountry ? { payrollByCountry } : {})
   }
+}
+
+const PAYROLL_APP_ID = 'payroll-management'
+
+// Payroll countries from a request: known ISO codes, sorted, no repeats.
+function readPayrollCountries(value, member) {
+  const codes = uniqueStrings(value).map((code) => code.toUpperCase()).sort()
+  const known = new Set(listCountries().map((country) => country.code))
+  const unknown = codes.find((code) => !known.has(code))
+  if (!Array.isArray(value) || unknown) {
+    const error = new Error(unknown ? `Unknown country '${unknown}'.` : 'Choose the payroll countries from the list.')
+    error.code = 'UNKNOWN_COUNTRY'
+    throw error
+  }
+  if (codes.length && member.role === 'owner') {
+    const error = new Error('The organization owner sees payroll for every country.')
+    error.code = 'OWNER_PAYROLL_COUNTRIES'
+    throw error
+  }
+  return codes
+}
+
+/**
+ * Limits payroll access to some countries. The organization-wide payroll
+ * permissions leave the matrix and travel beside it with their countries, so
+ * anything that does not know about countries (an older Payroll, another
+ * product) refuses instead of showing every country's pay.
+ */
+function limitPayrollToCountries(grants, member) {
+  const countries = member.role === 'owner' ? [] : uniqueStrings(member.accessControl?.payrollCountries).sort()
+  if (!countries.length) return null
+  const held = grants.get(PAYROLL_APP_ID) || new Set()
+  const permissions = Array.from(held)
+    .filter((id) => getPermissionDefinition(PAYROLL_APP_ID, id)?.scope === 'organization').sort()
+  permissions.forEach((id) => held.delete(id))
+  return { countries, permissions }
 }
 
 export function authorizationHasPermission(authorization, appId, permissionId) {
@@ -1232,8 +1274,13 @@ export async function saveMemberAccessControl({ organization, accountId, input, 
   const previousMemberAccess = {
     roleKeys: [...(member.accessControl?.roleKeys || [])],
     grants: clonePermissionRows(member.accessControl?.grants),
-    denies: clonePermissionRows(member.accessControl?.denies)
+    denies: clonePermissionRows(member.accessControl?.denies),
+    payrollCountries: [...(member.accessControl?.payrollCountries || [])]
   }
+  // A caller that does not send countries (another product's screen) keeps them.
+  const nextCountries = input.payrollCountries === undefined
+    ? previousMemberAccess.payrollCountries
+    : readPayrollCountries(input.payrollCountries, member)
   const nextGrants = sanitizePermissionRows(input.grants, { delegableOnly: true })
   const nextDenies = sanitizePermissionRows(input.denies)
   const roleCatalog = buildRoleCatalog(policy, organization)
@@ -1245,10 +1292,25 @@ export async function saveMemberAccessControl({ organization, accountId, input, 
     denied: nextDenies,
     previouslyDenied: previousMemberAccess.denies
   })
+  // Lifting the limit, or adding a country to it, hands out payroll access.
+  const wasLimited = previousMemberAccess.payrollCountries.length > 0
+  const widened = wasLimited && (!nextCountries.length ||
+    nextCountries.some((code) => !previousMemberAccess.payrollCountries.includes(code)))
+  if (widened) {
+    const memberAccount = await Account.findById(toId(member.account)).select('sub teams').lean()
+    const current = await resolveOrganizationAuthorization({
+      account: memberAccount || { _id: member.account, teams: [] }, organization, member, policy
+    })
+    await assertMayGrantPayroll({
+      organization, actor, policy,
+      granted: [{ appId: PAYROLL_APP_ID, permissions: current?.payrollByCountry?.permissions || [] }]
+    })
+  }
   member.accessControl = {
     roleKeys: requestedRoleKeys,
     grants: nextGrants,
     denies: nextDenies,
+    payrollCountries: nextCountries,
     updatedAt: new Date(),
     updatedBy: actor._id
   }
@@ -1263,7 +1325,11 @@ export async function saveMemberAccessControl({ organization, accountId, input, 
     targetType: 'member', targetKey: toId(member.account),
     summary: `Updated role and permission assignments for an organization member.`,
     revision: organization.accessControl.revision,
-    metadata: { roleKeys: requestedRoleKeys, ...auditMetadata }
+    metadata: {
+      roleKeys: requestedRoleKeys,
+      ...(nextCountries.length || wasLimited ? { payrollCountries: nextCountries } : {}),
+      ...auditMetadata
+    }
   })
   await notifyOrganizationAccessControlChanged(organization, actor, {
     action: 'member_access.updated',
@@ -1325,7 +1391,8 @@ export async function getOrganizationAccessControlView({ organization, account =
       accessControl: {
         roleKeys: uniqueStrings(member.accessControl?.roleKeys),
         grants: clonePermissionRows(member.accessControl?.grants),
-        denies: clonePermissionRows(member.accessControl?.denies)
+        denies: clonePermissionRows(member.accessControl?.denies),
+        payrollCountries: uniqueStrings(member.accessControl?.payrollCountries)
       },
       effective: await resolveOrganizationAuthorization({
         account: memberAccount || { _id: member.account, teams: [] },
@@ -1341,6 +1408,7 @@ export async function getOrganizationAccessControlView({ organization, account =
     organizationRevision: organization.accessControl?.revision || 1,
     organization: { id: toId(organization), name: organization.name },
     catalog: PRODUCT_PERMISSION_CATALOG,
+    countries: canViewMemberAccess ? listCountries() : [],
     globalRoles: (policy.roles || []).filter((role) => role.isActive !== false).map((role) => cloneRole(role.toObject ? role.toObject() : role)),
     roleOverrides: (organization.accessControl?.roleOverrides || []).map((override) => ({
       roleKey: override.roleKey,

@@ -9,23 +9,22 @@ import {
   DEFAULT_TRIAL_APP_NAMES,
   DEFAULT_TRIAL_PLAN_DAYS,
   DEFAULT_TRIAL_PLAN_NAME,
-  DEFAULT_TRIAL_PLAN_SLUG,
-  LEGACY_DEFAULT_TRIAL_PLAN_SLUG
+  DEFAULT_TRIAL_PLAN_SLUG
 } from '../config/defaultTrialPlan.js'
 import { createEmptyPlanFeatures } from '../config/planFeatures.js'
+import { createEmptyPlanLimits } from '../config/planLimits.js'
+import { PlanPricingError, normalizeCountryCode, quotePlan, readEmployeeCount } from '../utils/planPricing.js'
+import { listCountries } from './geographyService.js'
 
 const EMPTY_EFFECTIVE_FEATURES = Object.freeze(createEmptyPlanFeatures())
 
-const EMPTY_EFFECTIVE_LIMITS = Object.freeze({
-  maxMembers: 0,
-  maxTeams: 0,
-  maxStorage: 0,
-  maxSystemCourses: null
-})
-
 const cloneEmptyEffectiveFeatures = () => ({ ...EMPTY_EFFECTIVE_FEATURES })
 
-const cloneEmptyEffectiveLimits = () => ({ ...EMPTY_EFFECTIVE_LIMITS })
+/** Where an organization is billed: what it told us, else its head office. */
+export const billingCountryOf = (organization) => normalizeCountryCode(organization?.billingCountry) ||
+  normalizeCountryCode((organization?.branches || []).find(branch => branch.isHeadOffice)?.countryCode)
+
+const activeMemberCount = (organization) => organization.members.filter(member => member.status === 'active').length
 
 const hasActiveSubscriptionAccess = (subscription) => {
   if (!subscription || subscription.status !== 'active' || !subscription.endDate) {
@@ -102,7 +101,11 @@ class SubscriptionService {
       throw new Error('Plan not found')
     }
 
-    Object.assign(plan, planData, { updatedBy })
+    const { pricing, limits, ...rest } = planData
+    // Only the prices and limits that were sent change; the others stay.
+    if (pricing) plan.set('pricing', { ...plan.pricing.toObject(), ...pricing })
+    if (limits) plan.set('limits', { ...plan.limits.toObject(), ...limits })
+    Object.assign(plan, rest, { updatedBy })
     return plan.save()
   }
 
@@ -124,22 +127,17 @@ class SubscriptionService {
    */
   async ensureDefaultTrialPlan() {
     const planData = buildDefaultTrialPlanData()
-    let plan = await Plan.findOne({ slug: DEFAULT_TRIAL_PLAN_SLUG })
+    const plan = await Plan.findOne({ slug: planData.slug })
 
-    if (!plan) {
-      plan = await Plan.findOne({ slug: LEGACY_DEFAULT_TRIAL_PLAN_SLUG, isTrial: true })
-    }
-
-    if (!plan) {
-      plan = new Plan(planData)
-      return plan.save()
-    }
+    if (!plan) return new Plan(planData).save()
 
     plan.name = planData.name
     plan.slug = planData.slug
     plan.description = planData.description
     plan.pricing = planData.pricing
     plan.limits = planData.limits
+    plan.bankFiles = planData.bankFiles
+    plan.support = planData.support
     plan.hideHubCards = planData.hideHubCards
     plan.showComingSoonCards = planData.showComingSoonCards
     plan.features = planData.features
@@ -156,6 +154,43 @@ class SubscriptionService {
     return plan.save()
   }
 
+  /**
+   * What this organization pays on a plan. A per-employee plan needs the
+   * country the company is registered in and at least today's number of staff.
+   */
+  priceForOrganization(plan, organization, { billingCycle, employees, countries, billingCountry }) {
+    if (plan.pricing.model !== 'per_employee') {
+      return { ...quotePlan(plan, { billingCycle }), billingCountry: null }
+    }
+    const country = billingCountry ? normalizeCountryCode(billingCountry) : billingCountryOf(organization)
+    if (!country || !listCountries().some(item => item.code === country)) {
+      throw new PlanPricingError('Choose the country your company is registered in.', 'BILLING_COUNTRY_REQUIRED')
+    }
+    const count = readEmployeeCount(employees)
+    const staff = activeMemberCount(organization)
+    if (count && count < staff) {
+      throw new PlanPricingError(`You have ${staff} active staff in Seemplify. Enter ${staff} or more.`, 'TOO_FEW_EMPLOYEES')
+    }
+    return { ...quotePlan(plan, { countryCode: country, employees: count, countries, billingCycle }), billingCountry: country }
+  }
+
+  /** Compared by monthly price in the same currency, else by the order plans are shown in. */
+  isUpgrade(plan, current, terms) {
+    const monthly = (amount, cycle) => (cycle === 'yearly' ? amount / 12 : amount)
+    if (terms.model === 'flat' && current.plan.pricing.model !== 'per_employee') {
+      return plan.pricing.monthly > current.plan.pricing.monthly
+    }
+    if (terms.currency === current.currency) {
+      return monthly(terms.amount, terms.billingCycle) > monthly(current.priceAtPurchase, current.billingCycle)
+    }
+    return (plan.displayOrder || 0) > (current.plan.displayOrder || 0)
+  }
+
+  async rememberBillingCountry(organization, { billingCountry }) {
+    if (!billingCountry || organization.billingCountry === billingCountry) return
+    await Organization.updateOne({ _id: organization._id }, { $set: { billingCountry } })
+  }
+
   // ========================================
   // SUBSCRIPTION REQUEST OPERATIONS
   // ========================================
@@ -164,7 +199,7 @@ class SubscriptionService {
    * Create a subscription request
    */
   async createSubscriptionRequest(data, requestedBy) {
-    const { organizationId, planId, billingCycle, contactInfo, message } = data
+    const { organizationId, planId, billingCycle, contactInfo, message, employees, countries, billingCountry } = data
 
     // Validate organization
     const organization = await Organization.findById(organizationId)
@@ -197,6 +232,8 @@ class SubscriptionService {
       throw new Error('You already have a pending subscription request')
     }
 
+    const terms = this.priceForOrganization(plan, organization, { billingCycle, employees, countries, billingCountry })
+
     // Determine request type
     let requestType = 'new'
     let currentSubscription = null
@@ -208,15 +245,12 @@ class SubscriptionService {
       // Compare plans to determine if upgrade/downgrade/renewal
       if (activeSubscription.plan._id.toString() === planId) {
         requestType = 'renewal'
-      } else if (plan.pricing.monthly > activeSubscription.plan.pricing.monthly) {
+      } else if (this.isUpgrade(plan, activeSubscription, terms)) {
         requestType = 'upgrade'
       } else {
         requestType = 'downgrade'
       }
     }
-
-    // Get price for billing cycle
-    const priceAtRequest = plan.getPriceForCycle(billingCycle)
 
     // Create request
     const request = new SubscriptionRequest({
@@ -228,11 +262,15 @@ class SubscriptionService {
       currentSubscription,
       contactInfo,
       message,
-      priceAtRequest,
-      currency: plan.pricing.currency
+      priceAtRequest: terms.amount,
+      currency: terms.currency,
+      employees: terms.employees,
+      countries: terms.countries,
+      billingCountry: terms.billingCountry
     })
 
     await request.save()
+    await this.rememberBillingCountry(organization, terms)
 
     // Send notification to admins
     await this.notifyAdminsOfNewRequest(request)
@@ -323,6 +361,9 @@ class SubscriptionService {
       billingCycle: request.billingCycle,
       priceAtPurchase: request.priceAtRequest,
       currency: request.currency,
+      employees: request.employees,
+      countries: request.countries,
+      billingCountry: request.billingCountry,
       status: 'active',
       startDate,
       endDate,
@@ -472,7 +513,10 @@ class SubscriptionService {
       endDate,
       customLimits,
       customFeatures,
-      notes
+      notes,
+      employees,
+      countries,
+      billingCountry
     } = data
 
     const organization = await Organization.findById(organizationId)
@@ -484,6 +528,14 @@ class SubscriptionService {
     if (!plan) {
       throw new Error('Plan not found')
     }
+
+    // Priced before the current subscription is ended, so a refusal changes nothing.
+    const terms = this.priceForOrganization(plan, organization, {
+      billingCycle,
+      employees: employees || activeMemberCount(organization),
+      countries,
+      billingCountry
+    })
 
     // Check for existing active subscription
     const existingSubscription = await Subscription.findActiveForOrg(organizationId)
@@ -505,14 +557,16 @@ class SubscriptionService {
     }
 
     const gracePeriodEnd = new Date(end.getTime() + this.gracePeriodDays * 24 * 60 * 60 * 1000)
-    const priceAtPurchase = plan.getPriceForCycle(billingCycle)
 
     const subscription = new Subscription({
       organization: organizationId,
       plan: planId,
       billingCycle,
-      priceAtPurchase,
-      currency: plan.pricing.currency,
+      priceAtPurchase: terms.amount,
+      currency: terms.currency,
+      employees: terms.employees,
+      countries: terms.countries,
+      billingCountry: terms.billingCountry,
       status: 'active',
       startDate: start,
       endDate: end,
@@ -526,6 +580,7 @@ class SubscriptionService {
     })
 
     await subscription.save()
+    await this.rememberBillingCountry(organization, terms)
 
     // Update organization
     await organization.updateSubscriptionCache(subscription)
@@ -747,6 +802,24 @@ class SubscriptionService {
   }
 
   /**
+   * Refuse one more person when the plan is full. Invitations were never
+   * limited on the older flat plans, so those keep working as before.
+   * `waiting` is the number of invitations already sent and not answered.
+   */
+  async assertRoomForInvitation(organization, waiting = 0) {
+    const subscription = await this.getSubscriptionForOrg(organization._id)
+    if (!hasActiveSubscriptionAccess(subscription)) return
+    const plan = subscription.plan
+    if (!plan || (plan.pricing.model !== 'per_employee' && !plan.isTrial)) return
+    const { maxMembers } = await subscription.getEffectiveLimits()
+    if (maxMembers === null || activeMemberCount(organization) + waiting < maxMembers) return
+    const error = new Error(`Your plan covers ${maxMembers} staff, and every place is taken${waiting ? ' or waiting on an invitation' : ''}. Choose a larger plan to add more.`)
+    error.code = 'PLAN_STAFF_LIMIT'
+    error.statusCode = 409
+    throw error
+  }
+
+  /**
    * Get organization's effective features
    */
   async getEffectiveFeatures(organizationId) {
@@ -764,7 +837,7 @@ class SubscriptionService {
   async getEffectiveLimits(organizationId) {
     const subscription = await this.getSubscriptionForOrg(organizationId)
     if (!hasActiveSubscriptionAccess(subscription)) {
-      return cloneEmptyEffectiveLimits()
+      return createEmptyPlanLimits()
     }
 
     return subscription.getEffectiveLimits()
