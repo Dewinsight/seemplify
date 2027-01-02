@@ -31,7 +31,7 @@ import {
   getOrganizationScopedDirectLaunchUrl,
   resolveAutomationHubSurface
 } from './config/hubApps.js'
-import { getPlanFeatureKeyForApp } from './config/planFeatures.js'
+import { PLAN_FEATURES, getPlanFeatureKeyForApp } from './config/planFeatures.js'
 import { getN8nCandidateContext } from './utils/n8nCandidateAccess.js'
 import bcrypt from 'bcryptjs'
 import { readFileSync } from 'fs'
@@ -93,7 +93,7 @@ import {
   startWebhookOutboxWorker
 } from './services/webhookService.js'
 import { startSubscriptionLifecycleJobs } from './jobs/subscriptionLifecycle.js'
-import { getProfileCompletion, getProfileCompletionForAccount } from './utils/profileCompletion.js'
+import { getProfileCompletion, getProfileCompletionForAccount, profileComesFirst } from './utils/profileCompletion.js'
 
 // SAML 2.0 Support
 import samlRoutes, { setClaimsFunction, setSessionFunction } from './routes/samlRoutes.js'
@@ -104,7 +104,12 @@ import {
 } from './services/campaignAttributionService.js'
 import { registerCampaignConversion, resolveVisitorTouches } from './services/marketingConversionService.js'
 import { samlIdPService as samlService } from './services/samlService.js'
-import { subscriptionService } from './services/subscriptionService.js'
+import { billingCountryOf, subscriptionService } from './services/subscriptionService.js'
+import { listCountries } from './services/geographyService.js'
+import { ORGANIZATION_NAME_MAX_LENGTH, createSignupOrganization } from './services/organizationCreationService.js'
+import { planChoiceParams, readPlanChoice } from './utils/planChoice.js'
+import { startPlanPriceUpdates } from './services/planExchangeRates.js'
+import { PlanPricingError, describeQuote, normalizeCountryCode, planPriceCard, quotePlan, readEmployeeCount, sellsExtraCountries } from './utils/planPricing.js'
 import cloudinary, { isCloudinaryConfigured } from './services/cloudinaryService.js'
 import { hydrateMediaConfigurationEnvironment, seedMediaConfigurationFromEnvironment } from './services/mediaPlatformConfigurationService.js'
 import {
@@ -117,7 +122,7 @@ import {
 import { claimsCacheEnabled } from './utils/claimsCachePolicy.js'
 import { createWebhookReadinessVerifier } from './middleware/webhookReadinessAuth.js'
 import { retiredAutomations } from './middleware/retiredAutomations.js'
-import { createHubLimiter, createMembersPageLimiter } from './middleware/accountRateLimits.js'
+import { INVITATION_REQUESTS_PER_MINUTE, createHubLimiter, createMembersPageLimiter, createPublicPageLimiter } from './middleware/accountRateLimits.js'
 import {
   createBrowserNotificationClientRouter,
   createInternalBrowserNotificationRouter
@@ -442,7 +447,8 @@ async function getCurrentOrganizationSubscriptionAccessState(user, options = {})
     expiresAt: subscription?.endDate || organization.subscriptionExpiresAt || null,
     gracePeriodEnd: subscription?.gracePeriodEnd || null,
     daysUntilExpiry,
-    showExpiryReminder: Boolean(hasActiveAccess && daysUntilExpiry !== null && daysUntilExpiry <= 7),
+    // A trial is only 7 days long, so its reminder waits until 3 are left.
+    showExpiryReminder: Boolean(hasActiveAccess && daysUntilExpiry !== null && daysUntilExpiry <= (subscription.plan?.isTrial ? 3 : 7)),
     features,
     pendingRequest: pendingRequest
       ? {
@@ -1213,6 +1219,7 @@ const app = express()
 
 // Trust Hostinger Traefik for secure cookies behind the reverse proxy
 app.set('trust proxy', 1)
+const publicPageLimiter = createPublicPageLimiter()
 console.log('🔒 Trust proxy enabled for Azure')
 
 // Force HTTPS detection behind Hostinger Traefik.
@@ -2339,7 +2346,7 @@ app.post('/interaction/:uid/signup', async (req, res) => {
 // ============================================
 
 // Email verification page
-app.get('/verify-email/:accountId', async (req, res) => {
+app.get('/verify-email/:accountId', publicPageLimiter, async (req, res) => {
   const { accountId } = req.params
   const email = req.query.email || ''
   const error = req.query.error
@@ -2349,7 +2356,9 @@ app.get('/verify-email/:accountId', async (req, res) => {
   const safeInteractionVerificationPath = escapeAttribute(interactionVerificationPath)
   const safeAccountId = escapeAttribute(accountId)
   const serializedAccountId = serializeForInlineScript(accountId)
-  const serializedIssuerUrl = serializeForInlineScript(ISSUER_URL)
+  const returnTo = normalizeInternalReturnTo(req.query.return_to)
+  const serializedReturnTo = serializeForInlineScript(returnTo)
+  const serializedNextUrl = serializeForInlineScript(buildInternalLoginRedirect(returnTo))
   const serializedInteractionResume = interactionUid ? 'true' : 'false'
 
   const errorMessages = {
@@ -2528,7 +2537,8 @@ app.get('/verify-email/:accountId', async (req, res) => {
         const btnText = document.getElementById('btnText');
         const resendLink = document.getElementById('resendLink');
         const verificationAccountId = ${serializedAccountId};
-        const identityProviderUrl = ${serializedIssuerUrl};
+        const signInUrl = ${serializedNextUrl};
+        const returnTo = ${serializedReturnTo};
         const interactionResume = ${serializedInteractionResume};
 
         // Auto-submit when 6 digits entered
@@ -2558,7 +2568,8 @@ app.get('/verify-email/:accountId', async (req, res) => {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 accountId: verificationAccountId,
-                code: formData.get('code')
+                code: formData.get('code'),
+                return_to: returnTo
               })
             });
 
@@ -2569,12 +2580,15 @@ app.get('/verify-email/:accountId', async (req, res) => {
             }
 
             // Success - show message and redirect
-            successDiv.textContent = 'Email verified successfully! Redirecting to login...';
+            successDiv.textContent = result.trialWelcome ? 'Email confirmed. Your free trial has started.' : 'Email confirmed.';
+            if (result.trialWelcome) {
+              try { sessionStorage.setItem('trialWelcome', JSON.stringify(result.trialWelcome)); } catch (_) { /* only a welcome message */ }
+            }
             successDiv.classList.add('show');
             
             setTimeout(() => {
-              window.location.href = identityProviderUrl;
-            }, 2000);
+              window.location.href = result.next || signInUrl;
+            }, 1200);
             
           } catch (error) {
             alert(error.message);
@@ -2702,7 +2716,7 @@ app.post('/interaction/:uid/verify-email', async (req, res) => {
 })
 
 // Standalone email verification retains its existing JSON contract.
-app.post('/verify-email', async (req, res) => {
+app.post('/verify-email', publicPageLimiter, async (req, res) => {
   try {
     const verification = await verifyPendingEmailAccount(req.body?.accountId, req.body?.code)
     if (verification.alreadyVerified) {
@@ -2714,7 +2728,28 @@ app.post('/verify-email', async (req, res) => {
         remainingAttempts: verification.remainingAttempts
       })
     }
-    return res.json({ message: 'Email verified successfully' })
+
+    const { account } = verification
+    let created = null
+    try {
+      created = await createSignupOrganization(account._id)
+      if (created) invalidateClaimsCache(account.sub)
+    } catch (error) {
+      // The account is fine. The home page asks them to create it again.
+      console.error('Could not create the organization named at sign-up:', error)
+    }
+
+    const returnTo = normalizeInternalReturnTo(req.body?.return_to)
+    const sameBrowser = req.session.signupSub === account.sub
+    if (sameBrowser) {
+      delete req.session.signupSub
+      await startHubSession(req, res, account)
+    }
+    return res.json({
+      message: 'Email verified successfully',
+      next: sameBrowser ? returnTo || '/' : buildInternalLoginRedirect(returnTo),
+      trialWelcome: created?.trialWelcome || null
+    })
   } catch (error) {
     console.error('Email verification error:', error)
     return res.status(500).json({ error: 'Verification failed' })
@@ -3785,13 +3820,22 @@ async function logAppLaunchActivity({ req, account = null, app = null, appId = n
   }
 }
 
+/** The country Cloudflare saw the visitor in, when we know it. Only a first guess: people can change it. */
+function visitorCountry(req) {
+  const code = normalizeCountryCode(req.get('cf-ipcountry'))
+  return listCountries().some(country => country.code === code) ? code : ''
+}
+
 // Public Plans Page - View available subscription plans
-app.get('/plans', async (req, res) => {
+app.get('/plans', publicPageLimiter, async (req, res) => {
   res.set('Cache-Control', 'private, no-store')
   try {
     const sessionAccount = await getSessionFromCookies(req)
-    const plans = await subscriptionService.getPublicPlans()
+    const onSale = await subscriptionService.getPublicPlans()
+    const plans = onSale.filter(plan => plan.product !== 'ai_hiring')
+    const hiringPlans = onSale.filter(plan => plan.product === 'ai_hiring')
     const planPageErrorMessages = {
+      plan_required: 'Choose a plan first. You can add AI hiring on the same form.',
       plan_not_found: 'The requested plan could not be found.',
       plan_not_requestable: 'That plan is admin-assigned only and cannot be requested or renewed from here.'
     }
@@ -3799,6 +3843,7 @@ app.get('/plans', async (req, res) => {
     // If user is logged in, get their organization subscription info
     let currentSubscription = null
     let organization = null
+    let staffCount = null
 
     if (sessionAccount) {
       const account = await Account.findOne({ sub: sessionAccount.sub })
@@ -3806,14 +3851,32 @@ app.get('/plans', async (req, res) => {
 
       if (account?.currentOrganization) {
         organization = account.currentOrganization
+        staffCount = organization.members.filter(member => member.status === 'active').length
         currentSubscription = await subscriptionService.getSubscriptionForOrg(organization._id)
       }
     }
 
+    const country = req.query.country !== undefined
+      ? normalizeCountryCode(req.query.country)
+      // Before a company tells us, its visitor's country decides the currency shown. Dollars when that is not known.
+      : billingCountryOf(organization) || organization?.planChoice?.billingCountry || visitorCountry(req)
+    const employees = readEmployeeCount(req.query.staff) || Math.max(organization?.planChoice?.employees || 0, staffCount || 0) || null
+    const priceCards = Object.fromEntries(onSale.map(plan => [
+      plan._id.toString(),
+      planPriceCard(plan, { countryCode: country, employees })
+    ]))
+
     res.render('plans', {
       user: sessionAccount,
       plans,
+      hiringPlans,
+      priceCards,
+      planFeatures: PLAN_FEATURES,
+      countries: listCountries(),
+      country,
+      employees,
       currentSubscription,
+      chosenPlan: !currentSubscription || currentSubscription.plan.isTrial ? organization?.planChoice?.planSlug || null : null,
       organization,
       errorMessage: planPageErrorMessages[req.query?.error] || null,
       activePage: 'plans'
@@ -3825,7 +3888,7 @@ app.get('/plans', async (req, res) => {
 })
 
 // Subscription Required Page - Redirect destination when app denies access due to subscription
-app.get('/subscription-required', async (req, res) => {
+app.get('/subscription-required', publicPageLimiter, async (req, res) => {
   res.set('Cache-Control', 'private, no-store')
   try {
     const sessionAccount = await getSessionFromCookies(req)
@@ -3911,13 +3974,13 @@ app.get('/subscription-required', async (req, res) => {
 })
 
 // Subscription Status Page - View current subscription and requests
-app.get('/subscription', async (req, res) => {
+app.get('/subscription', publicPageLimiter, async (req, res) => {
   res.set('Cache-Control', 'private, no-store')
   try {
     const sessionAccount = await getSessionFromCookies(req)
 
     if (!sessionAccount) {
-      return res.redirect('/login?redirect=/subscription')
+      return res.redirect(buildInternalLoginRedirect('/subscription'))
     }
 
     const account = await Account.findOne({ sub: sessionAccount.sub })
@@ -3977,6 +4040,7 @@ app.get('/subscription', async (req, res) => {
       organizations: userOrganizations,
       subscription,
       features,
+      planFeatures: PLAN_FEATURES,
       limits,
       requests,
       isAdmin,
@@ -3990,12 +4054,12 @@ app.get('/subscription', async (req, res) => {
 })
 
 // Request Plan Page - Form to request a subscription
-app.get('/request-plan/:planId', async (req, res) => {
+app.get('/request-plan/:planId', publicPageLimiter, async (req, res) => {
   try {
     const sessionAccount = await getSessionFromCookies(req)
 
     if (!sessionAccount) {
-      return res.redirect('/login?redirect=/request-plan/' + req.params.planId)
+      return res.redirect(buildInternalLoginRedirect(req.originalUrl))
     }
 
     const account = await Account.findOne({ sub: sessionAccount.sub })
@@ -4006,7 +4070,7 @@ app.get('/request-plan/:planId', async (req, res) => {
     }
 
     if (!account.currentOrganization) {
-      return res.redirect('/organizations?error=select_org_first')
+      return res.redirect(`/organizations?${new URLSearchParams({ return_to: req.originalUrl })}`)
     }
 
     // Get the plan
@@ -4020,6 +4084,24 @@ app.get('/request-plan/:planId', async (req, res) => {
       return res.redirect('/plans?error=plan_not_requestable')
     }
 
+    const currentSubscription = await subscriptionService.getSubscriptionForOrg(account.currentOrganization._id)
+    let addOnQuote = null
+    if (plan.product === 'ai_hiring') {
+      try {
+        subscriptionService.assertTakesAiHiring(currentSubscription)
+        addOnQuote = describeQuote(quotePlan(plan, { currency: currentSubscription.currency, billingCycle: currentSubscription.billingCycle }))
+      } catch (error) {
+        if (!(error instanceof PlanPricingError)) throw error
+        return res.redirect(`/plans?error=${error.code === 'PLAN_REQUIRED' ? 'plan_required' : 'plan_not_found'}`)
+      }
+    }
+    const hiringPlans = addOnQuote
+      ? []
+      : (await subscriptionService.getPublicPlans()).filter(item => item.product === 'ai_hiring' && item.isRequestable !== false)
+    const ownHiring = currentSubscription?.aiHiring?.plan
+    // One taken off sale can still be kept.
+    if (!addOnQuote && ownHiring && !hiringPlans.some(item => item._id.equals(ownHiring._id))) hiringPlans.push(ownHiring)
+
     // Check if there's already a pending request
     const SubscriptionRequest = (await import('./models/SubscriptionRequest.js')).default
     const pendingRequest = await SubscriptionRequest.findOne({
@@ -4030,6 +4112,19 @@ app.get('/request-plan/:planId', async (req, res) => {
     res.render('request-plan', {
       user: sessionAccount,
       plan,
+      addOnQuote,
+      addOnTo: addOnQuote ? currentSubscription.plan.name : null,
+      addOnReplaces: addOnQuote ? currentSubscription.aiHiring?.plan?.name || null : null,
+      hiringPlans,
+      ownHiringId: ownHiring?._id?.toString() || '',
+      perEmployee: plan.pricing.model === 'per_employee',
+      sellsCountries: sellsExtraCountries(plan),
+      planFeatures: PLAN_FEATURES,
+      countries: listCountries(),
+      billingCountry: normalizeCountryCode(req.query.country) || billingCountryOf(account.currentOrganization) || account.currentOrganization.planChoice?.billingCountry,
+      staffCount: account.currentOrganization.members.filter(member => member.status === 'active').length,
+      employees: readEmployeeCount(req.query.staff) || account.currentOrganization.planChoice?.employees,
+      countryCount: Math.max(account.currentOrganization.planChoice?.countries || 0, plan.limits?.maxCountries || 1),
       organization: account.currentOrganization,
       hasPendingRequest: !!pendingRequest,
       activePage: 'subscription'
@@ -4060,6 +4155,7 @@ app.get('/sso/recovery', (req, res) => {
 
 const hubLimiter = createHubLimiter(getSessionFromCookies)
 const membersPageLimiter = createMembersPageLimiter(getSessionFromCookies)
+const invitationAcceptLimiter = createMembersPageLimiter(getSessionFromCookies, { limit: INVITATION_REQUESTS_PER_MINUTE })
 
 // Short-lived, self-service token for the hub's embedded attendance controls.
 // It grants no administrative access and is intentionally separate from the user's OIDC token.
@@ -4302,9 +4398,9 @@ app.get('/', hubLimiter, async (req, res) => {
       receivedEvaluationCount,
       latestReceivedEvaluations: latestReceivedEvaluationsWithMetrics,
       notificationSummary,
-      profileCompletion,
+      profileCompletion: profileComesFirst(account, profileCompletion) ? profileCompletion : null,
       currentProfileSection: '',
-      profileCompletionEnforced: !profileCompletion.complete,
+      profileCompletionEnforced: profileComesFirst(account, profileCompletion),
       activePage: 'home'
     })
   } catch (err) {
@@ -4314,7 +4410,7 @@ app.get('/', hubLimiter, async (req, res) => {
 })
 
 // Hub Login Page - Dedicated login for the hub
-app.get('/login', async (req, res) => {
+app.get('/login', publicPageLimiter, async (req, res) => {
   const errorMessages = {
     account_not_found: 'Account not found. Please sign up first.',
     invalid_password: 'Invalid password. Please try again.',
@@ -4359,8 +4455,29 @@ app.get('/login', async (req, res) => {
   res.send(renderHubLoginPage(req, errorMsg, returnTo, pendingInviteInfo))
 })
 
+// Sign someone in to the hub. Lasts 7 days if they asked to be remembered, else 1 day.
+async function startHubSession(req, res, account, { remember = false } = {}) {
+  // Set express-session for downstream org/team pages
+  req.session.accountId = account.sub
+
+  const sessionId = crypto.randomBytes(32).toString('hex')
+  const expiresIn = remember ? 7 * 24 * 60 * 60 : 24 * 60 * 60
+  await new MongoAdapter('Session').upsert(sessionId, {
+    accountId: account.sub,
+    loginTs: Math.floor(Date.now() / 1000),
+    uid: sessionId
+  }, expiresIn)
+
+  res.cookie('_session', sessionId, {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: isProduction ? 'none' : 'lax',
+    maxAge: expiresIn * 1000
+  })
+}
+
 // Hub Login Handler
-app.post('/login', async (req, res) => {
+app.post('/login', publicPageLimiter, async (req, res) => {
   try {
     const { email, password, remember } = req.body
     const returnTo = normalizeInternalReturnTo(req.body.return_to)
@@ -4379,29 +4496,7 @@ app.post('/login', async (req, res) => {
 
     console.log('Hub login successful for:', email)
 
-    // Set express-session for downstream org/team pages
-    req.session.accountId = account.sub
-
-    // Create a session for the hub
-    const adapter = new MongoAdapter('Session')
-    const sessionId = crypto.randomBytes(32).toString('hex')
-    const sessionData = {
-      accountId: account.sub,
-      loginTs: Math.floor(Date.now() / 1000),
-      uid: sessionId
-    }
-
-    // Save session (expires in 7 days if remember, 1 day otherwise)
-    const expiresIn = remember === 'true' ? 7 * 24 * 60 * 60 : 24 * 60 * 60
-    await adapter.upsert(sessionId, sessionData, expiresIn)
-
-    // Set session cookie
-    res.cookie('_session', sessionId, {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? 'none' : 'lax',
-      maxAge: expiresIn * 1000
-    })
+    await startHubSession(req, res, account, { remember: remember === 'true' })
 
     const currentOrgId = account.currentOrganization?._id?.toString?.()
       || account.currentOrganization?.toString?.()
@@ -4409,7 +4504,7 @@ app.post('/login', async (req, res) => {
     const profileCompletion = await getProfileCompletionForAccount(account, {
       organizationId: currentOrgId
     })
-    const profileSetupRoute = profileCompletion?.complete
+    const profileSetupRoute = !profileComesFirst(account, profileCompletion)
       ? '/'
       : `${profileCompletion?.nextIncompleteStep?.route || '/profile/personal'}?wizard=1`
 
@@ -4427,39 +4522,42 @@ app.post('/login', async (req, res) => {
 })
 
 // Hub Signup Page
-app.get('/signup', async (req, res) => {
+app.get('/signup', publicPageLimiter, async (req, res) => {
   const errorMessages = {
     account_exists: 'An account with this email already exists.',
     signup_failed: 'Signup failed. Please try again.',
-    passwords_mismatch: 'Passwords do not match.'
+    passwords_mismatch: 'Passwords do not match.',
+    company_too_long: `Use ${ORGANIZATION_NAME_MAX_LENGTH} characters or fewer for your company name.`
   }
   const errorMsg = req.query.error ? errorMessages[req.query.error] || 'An error occurred' : ''
 
-  res.send(renderHubSignupPage(req, errorMsg, req.query))
+  res.send(renderHubSignupPage(req, errorMsg, req.query, normalizeInternalReturnTo(req.query.return_to)))
 })
 
 // Hub Signup Handler
-app.post('/signup', async (req, res) => {
+app.post('/signup', publicPageLimiter, async (req, res) => {
   try {
     const email = String(req.body?.email || '').trim().toLowerCase()
     const password = String(req.body?.password || '')
     const confirmPassword = String(req.body?.confirmPassword || '')
     const name = String(req.body?.name || '').trim()
+    const returnTo = normalizeInternalReturnTo(req.body?.return_to)
     const attributionQuery = collectSignupAttribution(req.body)
+    const companyName = String(req.body?.companyName || '').trim()
+    const planChoice = readPlanChoice(req.body)
+    // Sent back to the form with everything they had chosen before it.
+    const tryAgain = (error) => res.redirect(buildPathWithQuery('/signup', attributionQuery, {
+      ...planChoiceParams(planChoice),
+      error,
+      return_to: returnTo
+    }))
 
-    if (password !== confirmPassword) {
-      return res.redirect(buildPathWithQuery('/signup', attributionQuery, {
-        error: 'passwords_mismatch'
-      }))
-    }
+    if (password !== confirmPassword) return tryAgain('passwords_mismatch')
+    if (companyName.length > ORGANIZATION_NAME_MAX_LENGTH) return tryAgain('company_too_long')
 
     // Check if account exists
     const existing = await Account.findOne({ email })
-    if (existing) {
-      return res.redirect(buildPathWithQuery('/signup', attributionQuery, {
-        error: 'account_exists'
-      }))
-    }
+    if (existing) return tryAgain('account_exists')
 
     const attributionState = await buildSignupAttributionState(req, email)
 
@@ -4472,6 +4570,7 @@ app.post('/signup', async (req, res) => {
       email,
       passwordHash,
       emailVerified: false, // Requires OTP verification
+      signupOrganization: companyName ? { name: companyName, planChoice } : undefined,
       profile: {
         name: name || email.split('@')[0],
         preferred_username: email.split('@')[0]
@@ -4487,6 +4586,8 @@ app.post('/signup', async (req, res) => {
         }
       }
     })
+    // Lets this browser, and no other, go straight in once the email is confirmed.
+    req.session.signupSub = sub
 
     console.log('Hub signup successful (unverified):', email)
 
@@ -4542,12 +4643,13 @@ app.post('/signup', async (req, res) => {
     }
 
     // Redirect to verification page
-    res.redirect(`/verify-email/${sub}?email=${encodeURIComponent(email)}`)
+    res.redirect(`/verify-email/${sub}?${new URLSearchParams({ email, ...(returnTo && { return_to: returnTo }) })}`)
 
   } catch (err) {
     console.error('Hub signup error:', err)
     res.redirect(buildPathWithQuery('/signup', req.body, {
-      error: 'signup_failed'
+      error: 'signup_failed',
+      return_to: normalizeInternalReturnTo(req.body?.return_to)
     }))
   }
 })
@@ -5070,10 +5172,11 @@ const getSessionUser = async (req, res, next) => {
 
     req.profileCompletion = profileCompletion
     res.locals.user = account
-    res.locals.profileCompletion = profileCompletion
+    const comesFirst = profileComesFirst(account, profileCompletion)
+    res.locals.profileCompletion = comesFirst || isProfileRoute ? profileCompletion : null
     res.locals.currentProfileSection = ''
     res.locals.activeProfileSection = res.locals.activeProfileSection || ''
-    res.locals.profileCompletionEnforced = !profileCompletion.complete && !isProfileRoute
+    res.locals.profileCompletionEnforced = comesFirst && !isProfileRoute
   }
 
   // Check if user has a session (set during login)
@@ -6782,7 +6885,7 @@ app.get('/profile', getSessionUser, async (req, res) => {
   }
 })
 
-app.get('/organizations', getSessionUser, async (req, res) => {
+app.get('/organizations', publicPageLimiter, getSessionUser, async (req, res) => {
   try {
     const organizations = await Organization.find({
       'members.account': req.user._id,
@@ -6815,7 +6918,8 @@ app.get('/organizations', getSessionUser, async (req, res) => {
       user: req.user,
       pendingInvitationsCount,
       error: req.query.error,
-      success: req.query.success
+      success: req.query.success,
+      returnTo: normalizeInternalReturnTo(req.query.return_to)
     })
   } catch (error) {
     console.error('Organizations page error:', error)
@@ -9364,7 +9468,7 @@ app.get('/invitations/accept/confirm', getSessionUser, async (req, res) => {
 })
 
 // Actually accept the invitation (POST endpoint)
-app.post('/invitations/accept/do', getSessionUser, async (req, res) => {
+app.post('/invitations/accept/do', invitationAcceptLimiter, getSessionUser, async (req, res) => {
   const { token } = req.query
   if (!token) {
     return res.status(400).json({ error: 'Invalid invitation link' })
@@ -9391,6 +9495,8 @@ app.post('/invitations/accept/do', getSessionUser, async (req, res) => {
     if (!matchedInvite) {
       return res.status(404).json({ error: 'Invitation not found or expired' })
     }
+
+    await subscriptionService.assertRoomForInvitation(await Organization.findById(matchedInvite.organization._id))
 
     // Accept the invitation
     await matchedInvite.accept(req.user._id, req.user.email)
@@ -10016,7 +10122,7 @@ function renderHubLoginPage(req, errorMsg, returnTo = '', pendingInviteInfo = nu
             <div class="divider"><span>or</span></div>
 
             <div class="signup-link">
-              Don't have an account? <a class="link" href="/signup">Create free account</a>
+              Don't have an account? <a class="link" href="${escapeAttribute(buildPathWithQuery('/signup', {}, { return_to: normalizeInternalReturnTo(returnTo) }))}">Create free account</a>
             </div>
 
             <div class="signup-link" style="margin-top: 12px;">
@@ -10151,7 +10257,7 @@ function renderHubLoginPage(req, errorMsg, returnTo = '', pendingInviteInfo = nu
 }
 
 // Hub Signup Page Renderer
-function renderHubSignupPage(req, errorMsg, attributionValues = {}) {
+function renderHubSignupPage(req, errorMsg, attributionValues = {}, returnTo = '') {
   const brand = getIdpBrand(req)
   const hiddenAttributionInputs = buildHiddenAttributionInputs(attributionValues)
   const marketingFeatures = brand.marketing ? brand.marketing.features : [
@@ -10207,6 +10313,8 @@ function renderHubSignupPage(req, errorMsg, attributionValues = {}) {
 
             <form id="signupForm" action="/signup" method="POST">
               ${hiddenAttributionInputs}
+              ${renderInternalReturnToInput(returnTo)}
+              ${Object.entries(planChoiceParams(readPlanChoice(attributionValues))).map(([field, value]) => `<input type="hidden" name="${field}" value="${escapeAttribute(value)}" />`).join('\n              ')}
 
               <div class="form-group">
                 <label for="name">Full name <span class="label-hint">(optional)</span></label>
@@ -10217,6 +10325,12 @@ function renderHubSignupPage(req, errorMsg, attributionValues = {}) {
                 <label for="email">Work email</label>
                 <input type="email" id="email" name="email" placeholder="you@company.com" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" required autofocus />
               </div>
+
+              ${returnTo.startsWith('/invitations/') ? '' : `<div class="form-group">
+                <label for="companyName">Company name</label>
+                <input type="text" id="companyName" name="companyName" maxlength="${ORGANIZATION_NAME_MAX_LENGTH}" autocomplete="organization" aria-describedby="companyNameHelp" />
+                <div class="password-hint" id="companyNameHelp">Starts your free trial. Leave this empty if your company invited you.</div>
+              </div>`}
 
               <div class="form-group">
                 <label for="password">Password</label>
@@ -10249,7 +10363,7 @@ function renderHubSignupPage(req, errorMsg, attributionValues = {}) {
             <div class="divider"><span>or</span></div>
 
             <div class="signup-link">
-              Already have an account? <a class="link" href="/login">Sign in</a>
+              Already have an account? <a class="link" href="${escapeAttribute(buildInternalLoginRedirect(returnTo))}">Sign in</a>
             </div>
           </div>
         </div>
@@ -10579,6 +10693,8 @@ app.listen(PORT, async () => {
   } catch (error) {
     console.error('⚠️ Failed to initialize cleanup jobs:', error)
   }
+
+  startPlanPriceUpdates()
 
   // Initialize subscription lifecycle jobs (runs every 6 hours)
   try {

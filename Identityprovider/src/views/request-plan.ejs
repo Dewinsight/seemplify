@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
   <meta charset="UTF-8">
@@ -326,7 +326,7 @@
 
     <div class="request-header">
       <h1>Request Subscription</h1>
-      <p>Complete the form below to request the <%= plan.name %> plan for your organization.</p>
+      <p><%= addOnQuote ? `Ask us to add ${plan.name} to your ${addOnTo} plan.` : `Complete the form below to request the ${plan.name} plan for your organization.` %></p>
     </div>
 
     <% if (typeof error !== 'undefined' && error) { %>
@@ -346,6 +346,9 @@
     <div class="request-layout">
       <div class="request-form-card">
         <form id="requestForm" method="POST" action="/request-plan/<%= plan._id %>">
+          <% if (addOnQuote) { %>
+            <input type="hidden" id="billingCycle" value="<%= addOnQuote.billingCycle %>">
+          <% } else { %>
           <div class="form-section">
             <h3 class="form-section-title">Billing Cycle</h3>
             <div class="billing-toggle">
@@ -355,11 +358,52 @@
               </button>
               <button type="button" class="billing-option" data-cycle="yearly" onclick="selectBillingCycle('yearly')">
                 Yearly
-                <span class="discount">Save <%= plan.pricing.yearlyDiscount || 0 %>%</span>
+                <span class="discount"><% if (plan.pricing.yearlyDiscount) { %>Save <%= plan.pricing.yearlyDiscount %>%<% } %></span>
               </button>
             </div>
             <input type="hidden" name="billingCycle" id="billingCycle" value="monthly">
           </div>
+          <% } %>
+
+          <% if (perEmployee) { %>
+          <div class="form-section">
+            <h3 class="form-section-title">Your company</h3>
+            <div class="form-group">
+              <label for="billingCountry">Country your company is registered in <span class="required">*</span></label>
+              <select id="billingCountry" name="billingCountry" required onchange="updateQuote()" aria-describedby="billingCountryHelp">
+                <option value="">Choose a country</option>
+                <% countries.forEach(item => { %>
+                  <option value="<%= item.code %>" <%= item.code === billingCountry ? 'selected' : '' %>><%= item.name %></option>
+                <% }) %>
+              </select>
+              <p class="form-hint" id="billingCountryHelp">This decides the currency you pay in. For a group, use the company that pays the bill.</p>
+            </div>
+            <div class="form-group">
+              <label for="employees">Number of employees <span class="required">*</span></label>
+              <input type="number" id="employees" name="employees" required step="1" min="<%= Math.max(staffCount, 1) %>" value="<%= Math.max(employees || 0, staffCount, 1) %>" oninput="updateQuote()" aria-describedby="employeesHelp">
+              <p class="form-hint" id="employeesHelp">Everyone you will manage in Seemplify, in every company and country. You have <%= staffCount %> active now.</p>
+            </div>
+            <% if (sellsCountries) { %>
+            <div class="form-group">
+              <label for="countries">Countries you pay staff in <span class="required">*</span></label>
+              <input type="number" id="countries" name="countries" required step="1" min="1" max="249" value="<%= countryCount %>" oninput="updateQuote()" aria-describedby="countriesHelp">
+              <p class="form-hint" id="countriesHelp"><%= plan.limits.maxCountries %> are included. Each extra country is charged every month.</p>
+            </div>
+            <% } %>
+            <% if (hiringPlans.length) { %>
+            <div class="form-group">
+              <label for="aiHiring">AI hiring</label>
+              <select id="aiHiring" onchange="updateQuote()" aria-describedby="aiHiringHelp">
+                <option value="">None</option>
+                <% hiringPlans.forEach(item => { %>
+                  <option value="<%= item._id %>" data-slug="<%= item.slug %>" <%= item._id.toString() === ownHiringId ? 'selected' : '' %>><%= item.name %>: <%= (item.aiCredits || 0).toLocaleString('en-NG') %> AI credits a month</option>
+                <% }) %>
+              </select>
+              <p class="form-hint" id="aiHiringHelp">Recruiter is in your plan. AI credits let it read CVs, write questions and interview candidates.</p>
+            </div>
+            <% } %>
+          </div>
+          <% } %>
 
           <div class="form-section">
             <h3 class="form-section-title">Contact Information</h3>
@@ -406,53 +450,20 @@
         </div>
 
         <div class="plan-summary-price">
-          <div class="plan-summary-price-amount" id="displayPrice"><%= plan.formattedMonthlyPrice %></div>
-          <div class="plan-summary-price-period" id="displayPeriod">/month</div>
+          <div class="plan-summary-price-amount" id="displayPrice"<% if (perEmployee) { %> aria-live="polite"<% } %>><%= addOnQuote ? addOnQuote.formattedAmount : perEmployee ? '' : plan.formattedMonthlyPrice %></div>
+          <div class="plan-summary-price-period" id="displayPeriod"><%= addOnQuote ? `a ${addOnQuote.period}, billed with your ${addOnTo} plan` : perEmployee ? '' : '/month' %></div>
         </div>
 
+        <% if (addOnQuote) { %>
+          <p class="plan-summary-org"><%= (plan.aiCredits || 0).toLocaleString('en-NG') %> AI credits a month.<% if (addOnReplaces) { %> This replaces <%= addOnReplaces %>.<% } %> Your plan and its end date stay the same.</p>
+        <% } else { %>
         <ul class="plan-summary-features">
-          <% if (plan.features.recruiter) { %>
+          <% planFeatures.filter(feature => plan.features[feature.key]).forEach(feature => { %>
             <li>
-              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
-              Recruiter
+              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph" aria-hidden="true"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
+              <%= feature.label %>
             </li>
-          <% } %>
-          <% if (plan.features.leaveManagement) { %>
-            <li>
-              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
-              Leave Management
-            </li>
-          <% } %>
-          <% if (plan.features.payrollManagement) { %>
-            <li>
-              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
-              Payroll Management
-            </li>
-          <% } %>
-          <% if (plan.features.performanceManagement) { %>
-            <li>
-              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
-              Performance Management
-            </li>
-          <% } %>
-          <% if (plan.features.outlineDocs) { %>
-            <li>
-              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
-              Outline Docs
-            </li>
-          <% } %>
-          <% if (plan.features.aiChat) { %>
-            <li>
-              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
-              AI Chat Assistant
-            </li>
-          <% } %>
-          <% if (plan.features.lms) { %>
-            <li>
-              <svg viewBox="0 0 24 24" fill="currentColor" class="suite-glyph"><path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/></svg>
-              Learning Management
-            </li>
-          <% } %>
+          <% }) %>
         </ul>
 
         <div class="plan-summary-limits">
@@ -464,7 +475,26 @@
             <span>Teams</span>
             <span><%= plan.limits.maxTeams === null ? 'Unlimited' : plan.limits.maxTeams %></span>
           </div>
+              <% if (perEmployee || (plan.limits.maxCompanies !== null && plan.limits.maxCompanies !== undefined)) { %>
+                <div class="plan-summary-limit">
+                  <span>Companies in Payroll</span>
+                  <span><%= plan.limits.maxCompanies ?? 'Unlimited' %></span>
+                </div>
+              <% } %>
+              <% if (plan.limits.maxCountries !== null && plan.limits.maxCountries !== undefined) { %>
+                <div class="plan-summary-limit">
+                  <span>Countries in Payroll</span>
+                  <span><%= plan.limits.maxCountries %><%= sellsCountries ? ' included' : '' %></span>
+                </div>
+              <% } %>
+              <% if (plan.support) { %>
+                <div class="plan-summary-limit">
+                  <span>Support</span>
+                  <span><%= plan.support %></span>
+                </div>
+              <% } %>
         </div>
+        <% } %>
       </div>
     </div>
   </div>
@@ -472,6 +502,39 @@
   <script>
     const monthlyPrice = '<%= plan.formattedMonthlyPrice %>'
     const yearlyPrice = '<%= plan.formattedYearlyPrice %>'
+    const perEmployee = <%= perEmployee %>
+    let quoteNumber = 0
+
+    // The server works out the price, so this is the amount the request will carry.
+    async function updateQuote() {
+      const price = document.getElementById('displayPrice')
+      const period = document.getElementById('displayPeriod')
+      const country = document.getElementById('billingCountry').value
+      const employees = document.getElementById('employees').value
+      const current = ++quoteNumber
+      if (!country || !employees) {
+        price.textContent = ''
+        period.textContent = country ? 'Enter your number of employees to see the price.' : 'Choose your country to see the price.'
+        return
+      }
+      const query = new URLSearchParams({ country, staff: employees, cycle: document.getElementById('billingCycle').value })
+      const countries = document.getElementById('countries')
+      if (countries) query.set('countries', countries.value)
+      const hiring = document.getElementById('aiHiring')?.selectedOptions[0]?.dataset.slug
+      if (hiring) query.set('ai', hiring)
+      try {
+        const response = await fetch('/api/plans/<%= encodeURIComponent(plan.slug) %>/quote?' + query)
+        const result = await response.json()
+        if (current !== quoteNumber) return
+        price.textContent = response.ok ? result.quote.formattedAmount : ''
+        period.textContent = response.ok ? `a ${result.quote.period}. ${result.quote.explanation}` : result.error
+      } catch (error) {
+        if (current !== quoteNumber) return
+        price.textContent = ''
+        period.textContent = 'The price could not be loaded. Check your connection and change a field to try again.'
+      }
+    }
+    if (perEmployee) updateQuote()
 
     function selectBillingCycle(cycle) {
       // Update buttons
@@ -482,6 +545,11 @@
 
       // Update hidden input
       document.getElementById('billingCycle').value = cycle
+
+      if (perEmployee) {
+        updateQuote()
+        return
+      }
 
       // Update displayed price
       if (cycle === 'yearly') {
@@ -510,6 +578,14 @@
           phone: document.getElementById('contactPhone').value
         },
         message: document.getElementById('message').value
+      }
+      if (perEmployee) {
+        formData.billingCountry = document.getElementById('billingCountry').value
+        formData.employees = Number(document.getElementById('employees').value)
+        const countries = document.getElementById('countries')
+        if (countries) formData.countries = Number(countries.value)
+        const hiring = document.getElementById('aiHiring')
+        if (hiring) formData.aiHiringPlanId = hiring.value
       }
 
       try {

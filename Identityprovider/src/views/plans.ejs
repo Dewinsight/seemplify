@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
   <meta charset="UTF-8">
@@ -72,6 +72,13 @@
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.5px;
+    }
+
+    .plan-badge--chosen {
+      background: var(--text);
+      color: var(--panel);
+      text-transform: none;
+      letter-spacing: 0;
     }
 
     .plan-name {
@@ -166,8 +173,14 @@
       padding: 4px 0;
     }
 
+    .hiring { margin-top: 64px; }
+    .hiring .plans-header { margin-bottom: 32px; }
+    .hiring .plans-header h2 { margin: 0 0 12px; color: var(--text); font-size: 24px; font-weight: 700; }
+    .hiring .plans-header p { font-size: 16px; }
+
     .plan-limit span:last-child {
       font-weight: 600;
+      text-align: right;
     }
 
     .plan-cta {
@@ -256,6 +269,50 @@
       line-height: 1.6;
     }
 
+    .price-form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 12px;
+      margin: 0 auto 32px;
+    }
+
+    .price-form label {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .price-form select,
+    .price-form input,
+    .price-form button {
+      box-sizing: border-box;
+      min-height: 40px;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--panel);
+      color: var(--text);
+      font: inherit;
+      font-size: 14px;
+    }
+
+    .price-form select { width: 260px; max-width: 100%; }
+    .price-form input { width: 180px; }
+    .price-form button { cursor: pointer; font-weight: 500; }
+
+    .plan-price-line {
+      margin-top: 6px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+
+    .plan-price-line strong { color: var(--text); font-weight: 600; }
+
     .plan-cta-note {
       margin-top: 10px;
       font-size: 12px;
@@ -314,12 +371,31 @@
       </div>
     <% } %>
 
+    <% if (plans && plans.some(plan => priceCards[plan._id.toString()])) { %>
+      <form class="price-form" method="get" action="/plans">
+        <div>
+          <label for="priceCountry">Where your company is registered</label>
+          <select id="priceCountry" name="country">
+            <option value="">Choose a country</option>
+            <% countries.forEach(item => { %>
+              <option value="<%= item.code %>" <%= item.code === country ? 'selected' : '' %>><%= item.name %></option>
+            <% }) %>
+          </select>
+        </div>
+        <div>
+          <label for="priceEmployees">Number of employees</label>
+          <input type="number" id="priceEmployees" name="staff" min="1" step="1" value="<%= employees || '' %>">
+        </div>
+        <button type="submit">Show prices</button>
+      </form>
+    <% } %>
+
     <div class="plans-grid">
       <% if (plans && plans.length > 0) { %>
         <% plans.forEach(plan => { %>
           <div class="plan-card <%= plan.isFeatured ? 'featured' : '' %>">
-            <% if (plan.badgeText) { %>
-              <div class="plan-badge"><%= plan.badgeText %></div>
+            <% if (plan.slug === chosenPlan || plan.badgeText) { %>
+              <div class="plan-badge<%= plan.slug === chosenPlan ? ' plan-badge--chosen' : '' %>"><%= plan.slug === chosenPlan ? 'You chose this plan' : plan.badgeText %></div>
             <% } %>
 
             <% if (currentSubscription && currentSubscription.plan._id.toString() === plan._id.toString()) { %>
@@ -333,9 +409,24 @@
             <p class="plan-description"><%= plan.description || 'A great plan for your organization.' %></p>
 
             <div class="plan-price">
-              <span class="plan-price-amount"><%= plan.formattedMonthlyPrice %></span>
-              <span class="plan-price-period">/month</span>
-              <div class="plan-price-yearly"><%= plan.formattedYearlyPrice %>/year (save <%= plan.pricing.yearlyDiscount || 0 %>%)</div>
+              <% const priceCard = priceCards[plan._id.toString()]; %>
+              <% if (!priceCard) { %>
+                <span class="plan-price-amount"><%= plan.formattedMonthlyPrice %></span>
+                <span class="plan-price-period">/month</span>
+                <div class="plan-price-yearly"><%= plan.formattedYearlyPrice %>/year<% if (plan.pricing.yearlyDiscount) { %> (save <%= plan.pricing.yearlyDiscount %>%)<% } %></div>
+              <% } else if (priceCard.unavailable) { %>
+                <div class="plan-price-line"><%= priceCard.unavailable %></div>
+              <% } else { %>
+                <span class="plan-price-amount"><%= priceCard.base %></span>
+                <span class="plan-price-period">a month</span>
+                <% if (priceCard.perEmployee) { %><div class="plan-price-line">Plus <strong><%= priceCard.perEmployee %></strong> for each employee a month</div><% } %>
+                <% if (priceCard.yearlyDiscount) { %><div class="plan-price-line">Save <%= priceCard.yearlyDiscount %>% when you pay yearly</div><% } %>
+                <% if (priceCard.notice) { %>
+                  <div class="plan-price-line"><%= priceCard.notice %></div>
+                <% } else if (priceCard.total) { %>
+                  <div class="plan-price-line"><strong><%= priceCard.total.formattedAmount %> a month for you.</strong> <%= priceCard.total.explanation %></div>
+                <% } %>
+              <% } %>
             </div>
 
             <div class="plan-limits">
@@ -348,85 +439,51 @@
                 <span>Teams</span>
                 <span><%= plan.limits.maxTeams === null ? 'Unlimited' : plan.limits.maxTeams %></span>
               </div>
+              <% if (priceCard || (plan.limits.maxCompanies !== null && plan.limits.maxCompanies !== undefined)) { %>
+                <div class="plan-limit">
+                  <span>Companies in Payroll</span>
+                  <span><%= plan.limits.maxCompanies ?? 'Unlimited' %></span>
+                </div>
+              <% } %>
+              <% if (priceCard || (plan.limits.maxCountries !== null && plan.limits.maxCountries !== undefined)) { %>
+                <div class="plan-limit">
+                  <span>Countries in Payroll</span>
+                  <span><%= plan.limits.maxCountries ?? 'Unlimited' %><% if (priceCard?.extraCountry) { %>, then <%= priceCard.extraCountry %> each<% } %></span>
+                </div>
+              <% } %>
               <% if (plan.limits.maxStorage) { %>
                 <div class="plan-limit">
                   <span>Storage</span>
                   <span><%= plan.limits.maxStorage %> GB</span>
                 </div>
               <% } %>
+              <% if (plan.bankFiles === 'preview') { %>
+                <div class="plan-limit">
+                  <span>Bank files</span>
+                  <span>Preview only</span>
+                </div>
+              <% } %>
+              <% if (plan.support) { %>
+                <div class="plan-limit">
+                  <span>Support</span>
+                  <span><%= plan.support %></span>
+                </div>
+              <% } %>
             </div>
 
             <ul class="plan-features">
-              <li class="<%= plan.features.recruiter ? 'included' : 'not-included' %>">
-                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor">
-                  <% if (plan.features.recruiter) { %>
-                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
-                  <% } else { %>
-                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
-                  <% } %>
-                </svg>
-                Recruiter
-              </li>
-              <li class="<%= plan.features.leaveManagement ? 'included' : 'not-included' %>">
-                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor">
-                  <% if (plan.features.leaveManagement) { %>
-                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
-                  <% } else { %>
-                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
-                  <% } %>
-                </svg>
-                Leave Management
-              </li>
-              <li class="<%= plan.features.payrollManagement ? 'included' : 'not-included' %>">
-                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor">
-                  <% if (plan.features.payrollManagement) { %>
-                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
-                  <% } else { %>
-                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
-                  <% } %>
-                </svg>
-                Payroll Management
-              </li>
-              <li class="<%= plan.features.performanceManagement ? 'included' : 'not-included' %>">
-                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor">
-                  <% if (plan.features.performanceManagement) { %>
-                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
-                  <% } else { %>
-                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
-                  <% } %>
-                </svg>
-                Performance Management
-              </li>
-              <li class="<%= plan.features.outlineDocs ? 'included' : 'not-included' %>">
-                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor">
-                  <% if (plan.features.outlineDocs) { %>
-                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
-                  <% } else { %>
-                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
-                  <% } %>
-                </svg>
-                Outline Docs
-              </li>
-              <li class="<%= plan.features.aiChat ? 'included' : 'not-included' %>">
-                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor">
-                  <% if (plan.features.aiChat) { %>
-                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
-                  <% } else { %>
-                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
-                  <% } %>
-                </svg>
-                AI Chat Assistant
-              </li>
-              <li class="<%= plan.features.lms ? 'included' : 'not-included' %>">
-                <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor">
-                  <% if (plan.features.lms) { %>
-                    <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
-                  <% } else { %>
-                    <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
-                  <% } %>
-                </svg>
-                Learning Management System
-              </li>
+              <% planFeatures.forEach(feature => { const included = plan.features[feature.key] %>
+                <li class="<%= included ? 'included' : 'not-included' %>">
+                  <svg viewBox="0 0 24 24" class="suite-glyph" fill="currentColor" role="img" aria-label="<%= included ? 'Included:' : 'Not included:' %>">
+                    <% if (included) { %>
+                      <path fill-rule="evenodd" d="M9.56 15.99L5.48 11.92A1.25 1.25 0 0 0 3.72 11.92A1.25 1.25 0 0 0 3.72 13.68L8.72 18.68A1.25 1.25 0 0 0 10.48 18.68A1.25 1.25 0 0 0 10.52 18.64L20.52 7.64A1.25 1.25 0 0 0 20.85 6.74A1.25 1.25 0 0 0 20.44 5.88A1.25 1.25 0 0 0 18.68 5.96L9.56 15.99Z"/>
+                    <% } else { %>
+                      <path fill-rule="evenodd" d="M12 10.37L6.41 4.79A1.15 1.15 0 0 0 4.79 4.79A1.15 1.15 0 0 0 4.79 6.41L10.37 12L4.79 17.59A1.15 1.15 0 0 0 4.79 19.21A1.15 1.15 0 0 0 5.6 19.55A1.15 1.15 0 0 0 6.41 19.21L12 13.63L17.59 19.21A1.15 1.15 0 0 0 19.21 19.21A1.15 1.15 0 0 0 19.21 17.59L13.63 12L19.21 6.41A1.15 1.15 0 0 0 19.55 5.6A1.15 1.15 0 0 0 19.21 4.79A1.15 1.15 0 0 0 17.59 4.79L12 10.37Z"/>
+                    <% } %>
+                  </svg>
+                  <%= feature.label %>
+                </li>
+              <% }) %>
             </ul>
 
             <% if (currentSubscription && currentSubscription.plan._id.toString() === plan._id.toString()) { %>
@@ -434,17 +491,10 @@
             <% } else if (plan.isRequestable === false) { %>
               <button class="plan-cta plan-cta-secondary" disabled>Admin Assigned Only</button>
               <div class="plan-cta-note">This plan cannot be requested or renewed by organizations directly.</div>
-            <% } else if (typeof user !== 'undefined' && user && typeof organization !== 'undefined' && organization) { %>
-              <a href="/request-plan/<%= plan._id %>" class="plan-cta plan-cta-primary">
-                Request This Plan
-              </a>
-            <% } else if (typeof user !== 'undefined' && user) { %>
-              <a href="/organizations" class="plan-cta plan-cta-secondary">
-                Select an Organization First
-              </a>
             <% } else { %>
-              <a href="/login?redirect=/plans" class="plan-cta plan-cta-primary">
-                Login to Subscribe
+              <%# Anyone who still has to sign in or create an organization is brought back to this plan. %>
+              <a href="/request-plan/<%= plan._id %><%= priceCards[plan._id.toString()] ? `?country=${encodeURIComponent(country)}&staff=${employees || ''}` : '' %>" class="plan-cta plan-cta-primary">
+                Request this plan
               </a>
             <% } %>
           </div>
@@ -455,6 +505,38 @@
         </div>
       <% } %>
     </div>
+
+    <% if (hiringPlans.length) { const ownHiring = currentSubscription?.aiHiring?.plan?._id?.toString(); const canAdd = currentSubscription?.status === 'active' && !currentSubscription.plan.isTrial; %>
+      <section class="hiring" aria-labelledby="hiring-heading">
+        <div class="plans-header">
+          <h2 id="hiring-heading">Add AI hiring</h2>
+          <p>Recruiter is in every plan. Add AI hiring to have AI read CVs, write questions and interview candidates.</p>
+        </div>
+        <div class="plans-grid">
+          <% hiringPlans.forEach(plan => { const priceCard = priceCards[plan._id.toString()]; const isOwn = ownHiring === plan._id.toString(); %>
+            <div class="plan-card">
+              <h3 class="plan-name"><%= plan.name %></h3>
+              <div class="plan-price">
+                <% if (priceCard?.unavailable) { %>
+                  <div class="plan-price-line"><%= priceCard.unavailable %></div>
+                <% } else { %>
+                  <span class="plan-price-amount"><%= priceCard ? priceCard.base : plan.formattedMonthlyPrice %></span>
+                  <span class="plan-price-period">a month</span>
+                  <div class="plan-price-line"><strong><%= (plan.aiCredits || 0).toLocaleString('en-NG') %></strong> AI credits a month</div>
+                <% } %>
+              </div>
+              <% if (isOwn) { %>
+                <button class="plan-cta plan-cta-secondary" disabled>You have this</button>
+              <% } else if (canAdd && plan.isRequestable !== false) { %>
+                <a href="/request-plan/<%= plan._id %>" class="plan-cta plan-cta-primary">Add to <%= currentSubscription.plan.name %></a>
+              <% } else { %>
+                <div class="plan-cta-note">Choose a plan above and add this on the same form.</div>
+              <% } %>
+            </div>
+          <% }) %>
+        </div>
+      </section>
+    <% } %>
   </div>
 </body>
 

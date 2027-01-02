@@ -3,8 +3,18 @@ import { requireAuth, requireOrganizationMember, requireIdentityPermission } fro
 import { requireAuthOrAPIToken } from '../middleware/apiAuth.js'
 import { Organization } from '../models/Organization.js'
 import { subscriptionService } from '../services/subscriptionService.js'
+import { PlanPricingError } from '../utils/planPricing.js'
 
 const router = express.Router()
+
+/** One @, no spaces, and a dot inside the domain. */
+function isEmailAddress(value) {
+  if (typeof value !== 'string' || value.length > 254 || /\s/.test(value)) return false
+  const [name, domain, ...rest] = value.split('@')
+  if (!name || !domain || rest.length) return false
+  const dot = domain.lastIndexOf('.')
+  return dot > 0 && dot < domain.length - 1
+}
 
 /**
  * Organization Subscription API Routes
@@ -144,7 +154,7 @@ router.post('/:orgId/subscription/request',
   requireIdentityPermission('subscriptions.request'),
   async (req, res) => {
     try {
-      const { planId, billingCycle, contactInfo, message } = req.body
+      const { planId, billingCycle, contactInfo, message, employees, countries, billingCountry, aiHiringPlanId } = req.body
 
       // Validate required fields
       if (!planId) {
@@ -160,8 +170,7 @@ router.post('/:orgId/subscription/request',
       }
 
       // Validate email format
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-      if (!emailRegex.test(contactInfo.email)) {
+      if (!isEmailAddress(contactInfo.email)) {
         return res.status(400).json({ error: 'Invalid email format' })
       }
 
@@ -177,7 +186,11 @@ router.post('/:orgId/subscription/request',
           planId,
           billingCycle,
           contactInfo,
-          message
+          message,
+          employees,
+          countries,
+          billingCountry,
+          aiHiringPlanId
         },
         req.user
       )
@@ -192,6 +205,9 @@ router.post('/:orgId/subscription/request',
         }
       })
     } catch (error) {
+      if (error instanceof PlanPricingError) {
+        return res.status(400).json({ error: error.message, code: error.code })
+      }
       console.error('Error creating subscription request:', error)
 
       if (error.message === 'Organization not found') {
@@ -411,9 +427,10 @@ router.get('/:orgId/subscription/verify',
         })
       }
 
-      const [features, limits] = await Promise.all([
+      const [features, limits, aiHiring] = await Promise.all([
         subscriptionService.getEffectiveFeatures(orgId),
-        subscriptionService.getEffectiveLimits(orgId)
+        subscriptionService.getEffectiveLimits(orgId),
+        subscriptionService.getAiHiring(orgId)
       ])
 
       // Determine which apps the org can access
@@ -435,6 +452,8 @@ router.get('/:orgId/subscription/verify',
         billingCycle: subscription.billingCycle,
         features,
         limits,
+        bankFiles: subscription.plan?.bankFiles || 'full',
+        aiHiring,
         expiresAt: subscription.endDate?.toISOString() || null,
         gracePeriodEnd: subscription.gracePeriodEnd?.toISOString() || null,
         isInGracePeriod: subscription.isInGracePeriod || false,

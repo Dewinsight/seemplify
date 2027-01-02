@@ -1,31 +1,33 @@
+import mongoose from 'mongoose'
 import Plan from '../models/Plan.js'
 import Subscription from '../models/Subscription.js'
 import SubscriptionRequest from '../models/SubscriptionRequest.js'
 import { Organization } from '../models/Organization.js'
 import { Account } from '../models/Account.js'
 import { emailService } from './emailService.js'
+import { planRequestEmail, planRequestRecipients } from './planRequestEmail.js'
 import {
   buildDefaultTrialPlanData,
   DEFAULT_TRIAL_APP_NAMES,
   DEFAULT_TRIAL_PLAN_DAYS,
   DEFAULT_TRIAL_PLAN_NAME,
-  DEFAULT_TRIAL_PLAN_SLUG,
-  LEGACY_DEFAULT_TRIAL_PLAN_SLUG
+  DEFAULT_TRIAL_PLAN_SLUG
 } from '../config/defaultTrialPlan.js'
 import { createEmptyPlanFeatures } from '../config/planFeatures.js'
+import { createEmptyPlanLimits } from '../config/planLimits.js'
+import { PlanPricingError, hasPriceRows, normalizeCountryCode, quotePlan, readEmployeeCount } from '../utils/planPricing.js'
+import { withCurrentPrices } from './planExchangeRates.js'
+import { listCountries } from './geographyService.js'
 
 const EMPTY_EFFECTIVE_FEATURES = Object.freeze(createEmptyPlanFeatures())
 
-const EMPTY_EFFECTIVE_LIMITS = Object.freeze({
-  maxMembers: 0,
-  maxTeams: 0,
-  maxStorage: 0,
-  maxSystemCourses: null
-})
-
 const cloneEmptyEffectiveFeatures = () => ({ ...EMPTY_EFFECTIVE_FEATURES })
 
-const cloneEmptyEffectiveLimits = () => ({ ...EMPTY_EFFECTIVE_LIMITS })
+/** Where an organization is billed: what it told us, else its head office. */
+export const billingCountryOf = (organization) => normalizeCountryCode(organization?.billingCountry) ||
+  normalizeCountryCode((organization?.branches || []).find(branch => branch.isHeadOffice)?.countryCode)
+
+const activeMemberCount = (organization) => organization.members.filter(member => member.status === 'active').length
 
 const hasActiveSubscriptionAccess = (subscription) => {
   if (!subscription || subscription.status !== 'active' || !subscription.endDate) {
@@ -88,6 +90,7 @@ class SubscriptionService {
   async createPlan(planData, createdBy) {
     const plan = new Plan({
       ...planData,
+      pricing: await withCurrentPrices(planData.pricing),
       createdBy
     })
     return plan.save()
@@ -102,7 +105,11 @@ class SubscriptionService {
       throw new Error('Plan not found')
     }
 
-    Object.assign(plan, planData, { updatedBy })
+    const { pricing, limits, ...rest } = planData
+    // Only the prices and limits that were sent change; the others stay.
+    if (pricing) plan.set('pricing', await withCurrentPrices({ ...plan.pricing.toObject(), ...pricing }))
+    if (limits) plan.set('limits', { ...plan.limits.toObject(), ...limits })
+    Object.assign(plan, rest, { updatedBy })
     return plan.save()
   }
 
@@ -124,22 +131,18 @@ class SubscriptionService {
    */
   async ensureDefaultTrialPlan() {
     const planData = buildDefaultTrialPlanData()
-    let plan = await Plan.findOne({ slug: DEFAULT_TRIAL_PLAN_SLUG })
+    const plan = await Plan.findOne({ slug: planData.slug })
 
-    if (!plan) {
-      plan = await Plan.findOne({ slug: LEGACY_DEFAULT_TRIAL_PLAN_SLUG, isTrial: true })
-    }
-
-    if (!plan) {
-      plan = new Plan(planData)
-      return plan.save()
-    }
+    if (!plan) return new Plan(planData).save()
 
     plan.name = planData.name
     plan.slug = planData.slug
     plan.description = planData.description
     plan.pricing = planData.pricing
     plan.limits = planData.limits
+    plan.bankFiles = planData.bankFiles
+    plan.aiCredits = planData.aiCredits
+    plan.support = planData.support
     plan.hideHubCards = planData.hideHubCards
     plan.showComingSoonCards = planData.showComingSoonCards
     plan.features = planData.features
@@ -156,6 +159,79 @@ class SubscriptionService {
     return plan.save()
   }
 
+  /**
+   * What this organization pays on a plan. A per-employee plan needs the
+   * country the company is registered in and at least today's number of staff.
+   */
+  priceForOrganization(plan, organization, { billingCycle, employees, countries, billingCountry }) {
+    if (!hasPriceRows(plan)) {
+      return { ...quotePlan(plan, { billingCycle }), billingCountry: null }
+    }
+    const country = billingCountry ? normalizeCountryCode(billingCountry) : billingCountryOf(organization)
+    if (!country || !listCountries().some(item => item.code === country)) {
+      throw new PlanPricingError('Choose the country your company is registered in.', 'BILLING_COUNTRY_REQUIRED')
+    }
+    const count = readEmployeeCount(employees)
+    const staff = activeMemberCount(organization)
+    if (count && count < staff) {
+      throw new PlanPricingError(`You have ${staff} active staff in Seemplify. Enter ${staff} or more.`, 'TOO_FEW_EMPLOYEES')
+    }
+    return { ...quotePlan(plan, { countryCode: country, employees: count, countries, billingCycle }), billingCountry: country }
+  }
+
+  /**
+   * The AI hiring that goes with a plan. `wanted` is a plan id, '' for none, or
+   * undefined to keep what the organization has now.
+   */
+  async aiHiringFor(wanted, current, { currency, billingCycle }) {
+    const kept = current?.aiHiring?.plan?._id?.toString()
+    const id = wanted === undefined ? kept : wanted ? String(wanted) : null
+    if (!id) return null
+    const plan = mongoose.isValidObjectId(id) ? await Plan.findById(id) : null
+    // One taken off sale stays with the organizations that already have it.
+    const onSale = plan?.isActive && plan.isPublic && plan.isRequestable !== false
+    if (plan?.product !== 'ai_hiring' || (!onSale && id !== kept)) {
+      throw new PlanPricingError('That AI hiring plan is not available. Choose another one.', 'AI_HIRING_NOT_AVAILABLE')
+    }
+    return {
+      plan,
+      price: quotePlan(plan, { currency, billingCycle }).amount,
+      startedAt: id === kept ? current.aiHiring.startedAt : null
+    }
+  }
+
+  /** AI hiring is added to a paid plan that is running; it has no apps of its own to sell. */
+  assertTakesAiHiring(subscription) {
+    if (!hasActiveSubscriptionAccess(subscription) || !subscription.plan || subscription.plan.isTrial) {
+      throw new PlanPricingError('Choose a plan first. You can add AI hiring on the same form.', 'PLAN_REQUIRED')
+    }
+  }
+
+  /** Puts AI hiring on a running plan, in place of any it had. The end date stays. */
+  async addAiHiring(subscription, { plan, price }) {
+    subscription.priceAtPurchase += price - (subscription.aiHiring?.price || 0)
+    subscription.aiHiring = { plan: plan._id, price, startedAt: new Date() }
+    await subscription.save()
+    return subscription
+  }
+
+  /** Compared by monthly price in the same currency, else by the order plans are shown in. */
+  isUpgrade(plan, current, terms) {
+    const monthly = (amount, cycle) => (cycle === 'yearly' ? amount / 12 : amount)
+    if (terms.model === 'flat' && current.plan.pricing.model !== 'per_employee') {
+      return plan.pricing.monthly > current.plan.pricing.monthly
+    }
+    if (terms.currency === current.currency) {
+      return monthly(terms.amount, terms.billingCycle) > monthly(current.priceAtPurchase, current.billingCycle)
+    }
+    return (plan.displayOrder || 0) > (current.plan.displayOrder || 0)
+  }
+
+  async rememberBillingCountry(organization, { billingCountry }) {
+    if (!billingCountry || organization.billingCountry === billingCountry) return
+    await Organization.updateOne({ _id: organization._id }, { $set: { billingCountry } })
+  }
+
   // ========================================
   // SUBSCRIPTION REQUEST OPERATIONS
   // ========================================
@@ -164,7 +240,8 @@ class SubscriptionService {
    * Create a subscription request
    */
   async createSubscriptionRequest(data, requestedBy) {
-    const { organizationId, planId, billingCycle, contactInfo, message } = data
+    const { organizationId, billingCycle, contactInfo, message, employees, countries, billingCountry, aiHiringPlanId } = data
+    const planId = String(data.planId)
 
     // Validate organization
     const organization = await Organization.findById(organizationId)
@@ -197,42 +274,57 @@ class SubscriptionService {
       throw new Error('You already have a pending subscription request')
     }
 
-    // Determine request type
-    let requestType = 'new'
-    let currentSubscription = null
-
     const activeSubscription = await Subscription.findActiveForOrg(organizationId)
-    if (activeSubscription) {
-      currentSubscription = activeSubscription._id
+    let terms
+    let aiHiring
+    let requestType = 'new'
 
-      // Compare plans to determine if upgrade/downgrade/renewal
-      if (activeSubscription.plan._id.toString() === planId) {
-        requestType = 'renewal'
-      } else if (plan.pricing.monthly > activeSubscription.plan.pricing.monthly) {
-        requestType = 'upgrade'
-      } else {
-        requestType = 'downgrade'
+    if (plan.product === 'ai_hiring') {
+      this.assertTakesAiHiring(activeSubscription)
+      if (activeSubscription.aiHiring?.plan?._id.toString() === planId) {
+        throw new PlanPricingError('You already have this AI hiring plan.', 'AI_HIRING_ALREADY_ADDED')
+      }
+      // Billed with the plan it is added to, so it takes that plan's currency and cycle.
+      terms = quotePlan(plan, { currency: activeSubscription.currency, billingCycle: activeSubscription.billingCycle })
+      terms.billingCountry = activeSubscription.billingCountry
+      aiHiring = { plan, price: terms.amount }
+      requestType = 'add_on'
+    } else {
+      terms = this.priceForOrganization(plan, organization, { billingCycle, employees, countries, billingCountry })
+      aiHiring = await this.aiHiringFor(aiHiringPlanId, activeSubscription, terms)
+      if (aiHiring) terms.amount += aiHiring.price
+      if (activeSubscription) {
+        // Compare plans to determine if upgrade/downgrade/renewal
+        if (activeSubscription.plan._id.toString() === planId) {
+          requestType = 'renewal'
+        } else if (this.isUpgrade(plan, activeSubscription, terms)) {
+          requestType = 'upgrade'
+        } else {
+          requestType = 'downgrade'
+        }
       }
     }
-
-    // Get price for billing cycle
-    const priceAtRequest = plan.getPriceForCycle(billingCycle)
 
     // Create request
     const request = new SubscriptionRequest({
       organization: organizationId,
       plan: planId,
       requestedBy: requestedBy._id,
-      billingCycle,
+      billingCycle: terms.billingCycle,
       requestType,
-      currentSubscription,
+      currentSubscription: activeSubscription?._id || null,
       contactInfo,
       message,
-      priceAtRequest,
-      currency: plan.pricing.currency
+      priceAtRequest: terms.amount,
+      currency: terms.currency,
+      employees: terms.employees,
+      countries: terms.countries,
+      billingCountry: terms.billingCountry,
+      aiHiring: aiHiring ? { plan: aiHiring.plan._id, price: aiHiring.price } : undefined
     })
 
     await request.save()
+    await this.rememberBillingCountry(organization, terms)
 
     // Send notification to admins
     await this.notifyAdminsOfNewRequest(request)
@@ -271,7 +363,7 @@ class SubscriptionService {
    */
   async getRequestById(requestId) {
     return SubscriptionRequest.findById(requestId)
-      .populate(['organization', 'plan', 'requestedBy', 'processedBy', 'currentSubscription'])
+      .populate(['organization', 'plan', 'aiHiring.plan', 'requestedBy', 'processedBy', 'currentSubscription'])
   }
 
   /**
@@ -291,6 +383,18 @@ class SubscriptionService {
 
     if (request.isExpired) {
       throw new Error('Request has expired')
+    }
+
+    if (request.requestType === 'add_on') {
+      const current = await Subscription.findActiveForOrg(request.organization._id)
+      this.assertTakesAiHiring(current)
+      if (current._id.toString() !== request.currentSubscription?._id.toString()) {
+        throw new PlanPricingError('The plan has changed since this was asked for. Reject it and ask the customer to send it again.', 'PLAN_CHANGED')
+      }
+      const subscription = await this.addAiHiring(current, { plan: request.plan, price: request.priceAtRequest })
+      await request.approve(adminId, notes, subscription._id)
+      await this.notifyUserOfApproval(request, subscription)
+      return { request, subscription }
     }
 
     // Calculate subscription dates
@@ -316,6 +420,9 @@ class SubscriptionService {
       }
     }
 
+    const previousHiring = request.currentSubscription?.aiHiring
+    const keepsHiring = request.aiHiring?.plan && previousHiring?.plan?.toString() === request.aiHiring.plan._id.toString()
+
     // Create new subscription
     const subscription = new Subscription({
       organization: request.organization._id,
@@ -323,6 +430,13 @@ class SubscriptionService {
       billingCycle: request.billingCycle,
       priceAtPurchase: request.priceAtRequest,
       currency: request.currency,
+      employees: request.employees,
+      countries: request.countries,
+      billingCountry: request.billingCountry,
+      aiHiring: request.aiHiring?.plan
+        // The credit month carries on when the same AI hiring is renewed.
+        ? { plan: request.aiHiring.plan._id, price: request.aiHiring.price, startedAt: keepsHiring ? previousHiring.startedAt : startDate }
+        : undefined,
       status: 'active',
       startDate,
       endDate,
@@ -472,7 +586,11 @@ class SubscriptionService {
       endDate,
       customLimits,
       customFeatures,
-      notes
+      notes,
+      employees,
+      countries,
+      billingCountry,
+      aiHiringPlanId
     } = data
 
     const organization = await Organization.findById(organizationId)
@@ -485,8 +603,24 @@ class SubscriptionService {
       throw new Error('Plan not found')
     }
 
-    // Check for existing active subscription
     const existingSubscription = await Subscription.findActiveForOrg(organizationId)
+    if (plan.product === 'ai_hiring') {
+      this.assertTakesAiHiring(existingSubscription)
+      const { currency, billingCycle: cycle } = existingSubscription
+      return this.addAiHiring(existingSubscription, { plan, price: quotePlan(plan, { currency, billingCycle: cycle }).amount })
+    }
+
+    // Priced before the current subscription is ended, so a refusal changes nothing.
+    const terms = this.priceForOrganization(plan, organization, {
+      billingCycle,
+      employees: employees || activeMemberCount(organization),
+      countries,
+      billingCountry
+    })
+
+    const aiHiring = await this.aiHiringFor(aiHiringPlanId, existingSubscription, terms)
+    if (aiHiring) terms.amount += aiHiring.price
+
     if (existingSubscription) {
       // Expire it
       existingSubscription.status = 'expired'
@@ -505,14 +639,17 @@ class SubscriptionService {
     }
 
     const gracePeriodEnd = new Date(end.getTime() + this.gracePeriodDays * 24 * 60 * 60 * 1000)
-    const priceAtPurchase = plan.getPriceForCycle(billingCycle)
 
     const subscription = new Subscription({
       organization: organizationId,
       plan: planId,
       billingCycle,
-      priceAtPurchase,
-      currency: plan.pricing.currency,
+      priceAtPurchase: terms.amount,
+      currency: terms.currency,
+      employees: terms.employees,
+      countries: terms.countries,
+      billingCountry: terms.billingCountry,
+      aiHiring: aiHiring ? { plan: aiHiring.plan._id, price: aiHiring.price, startedAt: aiHiring.startedAt || start } : undefined,
       status: 'active',
       startDate: start,
       endDate: end,
@@ -526,6 +663,7 @@ class SubscriptionService {
     })
 
     await subscription.save()
+    await this.rememberBillingCountry(organization, terms)
 
     // Update organization
     await organization.updateSubscriptionCache(subscription)
@@ -584,11 +722,10 @@ class SubscriptionService {
       planSlug: subscription?.plan?.slug || DEFAULT_TRIAL_PLAN_SLUG,
       trialDays,
       expiresAt: subscription?.endDate || null,
-      accessSummary: 'You can explore every app currently available in the Seemplify workspace during your trial.',
+      accessSummary: 'Every app is open to you during the trial:',
       accessibleApps: [...DEFAULT_TRIAL_APP_NAMES],
-      headline: `Congratulations, ${organizationName} is ready.`,
-      subheadline: `We've assigned your organization the default ${DEFAULT_TRIAL_PLAN_NAME} for ${trialDays} day${trialDays === 1 ? '' : 's'}.`,
-      closingMessage: 'Happy exploring.'
+      headline: `${organizationName} is ready`,
+      subheadline: `Your free trial lasts ${trialDays} day${trialDays === 1 ? '' : 's'}.`
     }
   }
 
@@ -747,6 +884,24 @@ class SubscriptionService {
   }
 
   /**
+   * Refuse one more person when the plan is full. Invitations were never
+   * limited on the older flat plans, so those keep working as before.
+   * `waiting` is the number of invitations already sent and not answered.
+   */
+  async assertRoomForInvitation(organization, waiting = 0) {
+    const subscription = await this.getSubscriptionForOrg(organization._id)
+    if (!hasActiveSubscriptionAccess(subscription)) return
+    const plan = subscription.plan
+    if (!plan || (plan.pricing.model !== 'per_employee' && !plan.isTrial)) return
+    const { maxMembers } = await subscription.getEffectiveLimits()
+    if (maxMembers === null || activeMemberCount(organization) + waiting < maxMembers) return
+    const error = new Error(`Your plan covers ${maxMembers} staff, and every place is taken${waiting ? ' or waiting on an invitation' : ''}. Choose a larger plan to add more.`)
+    error.code = 'PLAN_STAFF_LIMIT'
+    error.statusCode = 409
+    throw error
+  }
+
+  /**
    * Get organization's effective features
    */
   async getEffectiveFeatures(organizationId) {
@@ -758,13 +913,20 @@ class SubscriptionService {
     return subscription.getEffectiveFeatures()
   }
 
+  /** AI credits a month for Recruiter: null when the plan does not say, 0 without an active plan. */
+  async getAiHiring(organizationId) {
+    const subscription = await this.getSubscriptionForOrg(organizationId)
+    const aiHiring = subscription ? await subscription.getAiHiring() : null
+    return aiHiring && !hasActiveSubscriptionAccess(subscription) ? { ...aiHiring, monthlyCredits: 0 } : aiHiring
+  }
+
   /**
    * Get organization's effective limits
    */
   async getEffectiveLimits(organizationId) {
     const subscription = await this.getSubscriptionForOrg(organizationId)
     if (!hasActiveSubscriptionAccess(subscription)) {
-      return cloneEmptyEffectiveLimits()
+      return createEmptyPlanLimits()
     }
 
     return subscription.getEffectiveLimits()
@@ -873,19 +1035,18 @@ class SubscriptionService {
   // ========================================
 
   /**
-   * Notify admins of new subscription request
+   * Tell the sales inbox and every administrator about a new request. One
+   * address that fails does not stop the others.
    */
   async notifyAdminsOfNewRequest(request) {
     try {
-      await request.populate(['organization', 'plan', 'requestedBy'])
-
-      const admins = await Account.findSystemAdmins()
-
-      for (const admin of admins) {
-        await this.sendNewRequestNotificationEmail(admin.email, request)
-      }
-
-      await request.markAdminNotified()
+      await request.populate(['organization', 'plan', 'aiHiring.plan', 'requestedBy'])
+      const message = planRequestEmail(request, process.env.ISSUER_URL || 'http://localhost:4000')
+      const recipients = planRequestRecipients(await Account.findSystemAdmins())
+      const results = await Promise.allSettled(recipients.map(to => emailService.sendEmail({ to, ...message })))
+      const failed = results.filter(result => result.status === 'rejected')
+      if (failed.length) console.error(`Plan request ${request._id}: ${failed.length} of ${results.length} emails were not sent:`, failed[0].reason?.message)
+      if (failed.length < results.length) await request.markAdminNotified()
     } catch (error) {
       console.error('Failed to notify admins of new request:', error)
     }
@@ -1000,92 +1161,6 @@ class SubscriptionService {
   // ========================================
   // EMAIL TEMPLATES
   // ========================================
-
-  async sendNewRequestNotificationEmail(toEmail, request) {
-    const identityProviderUrl = process.env.ISSUER_URL || 'http://localhost:4000'
-
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      </head>
-      <body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5;">
-        <div style="max-width: 600px; margin: 40px auto; background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
-          <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 40px 24px; text-align: center;">
-            <h1 style="margin: 0; color: white; font-size: 24px; font-weight: 700;">New Subscription Request</h1>
-          </div>
-
-          <div style="padding: 40px 24px; color: #333;">
-            <p style="font-size: 16px; line-height: 1.6; color: #666; margin: 0 0 24px;">
-              A new subscription request has been submitted and requires your review.
-            </p>
-
-            <div style="background: #f9fafb; border-radius: 8px; padding: 20px; margin: 24px 0;">
-              <h3 style="margin: 0 0 16px; color: #333;">Request Details</h3>
-              <table style="width: 100%; border-collapse: collapse;">
-                <tr>
-                  <td style="padding: 8px 0; color: #666;">Organization:</td>
-                  <td style="padding: 8px 0; font-weight: 600;">${request.organization.name}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 8px 0; color: #666;">Plan:</td>
-                  <td style="padding: 8px 0; font-weight: 600;">${request.plan.name}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 8px 0; color: #666;">Billing Cycle:</td>
-                  <td style="padding: 8px 0; font-weight: 600;">${request.billingCycle}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 8px 0; color: #666;">Type:</td>
-                  <td style="padding: 8px 0; font-weight: 600;">${request.requestTypeDisplay}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 8px 0; color: #666;">Contact:</td>
-                  <td style="padding: 8px 0; font-weight: 600;">${request.contactInfo.name}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 8px 0; color: #666;">Email:</td>
-                  <td style="padding: 8px 0; font-weight: 600;">${request.contactInfo.email}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 8px 0; color: #666;">Phone:</td>
-                  <td style="padding: 8px 0; font-weight: 600;">${request.contactInfo.phone}</td>
-                </tr>
-              </table>
-            </div>
-
-            ${request.message ? `<div style="background: #fef3c7; border-radius: 8px; padding: 16px; margin: 24px 0;">
-              <p style="margin: 0; font-size: 14px; color: #92400e;">
-                <strong>Message from requester:</strong><br>
-                ${request.message}
-              </p>
-            </div>` : ''}
-
-            <div style="text-align: center; margin: 32px 0;">
-              <a href="${identityProviderUrl}/admin/requests/${request._id}" style="display: inline-block; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 14px 32px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px;">
-                Review Request
-              </a>
-            </div>
-          </div>
-
-          <div style="background: #f9fafb; padding: 24px; text-align: center; border-top: 1px solid #e5e7eb;">
-            <p style="margin: 0; font-size: 12px; color: #999;">
-              AIIN Identity Admin Notification
-            </p>
-          </div>
-        </div>
-      </body>
-      </html>
-    `
-
-    return emailService.sendEmail({
-      to: toEmail,
-      subject: `New Subscription Request from ${request.organization.name}`,
-      html: htmlContent
-    })
-  }
 
   async sendApprovalNotificationEmail(toEmail, name, request, subscription) {
     const displayName = name || toEmail.split('@')[0]

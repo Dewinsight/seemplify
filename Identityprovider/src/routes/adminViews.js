@@ -17,6 +17,7 @@ import { buildExperienceAdminLaunchUrl } from '../services/experienceAdminSsoSer
 import { buildLearningAdminLaunchUrl } from '../services/learningAdminSsoService.js'
 import { getWorkforceOperationsAnalytics } from '../services/adminAnalyticsService.js'
 import { emailService } from '../services/emailService.js'
+import { listCountries } from '../services/geographyService.js'
 import { getSharedAIGatewayAdminDashboard } from '../services/sharedAIGatewayAdminService.js'
 import {
   deleteNylasConfiguration,
@@ -394,6 +395,8 @@ router.get('/plans', async (req, res) => {
       plans,
       hubApps,
       planFeatures: PLAN_FEATURES,
+      countries: listCountries(),
+      currencies: Intl.supportedValuesOf('currency'),
       comingSoonCards,
       simpleLmsExternalWorkspaceUrl: SIMPLE_LMS_EXTERNAL_WORKSPACE_URL,
       user: req.user
@@ -477,6 +480,7 @@ router.get('/subscriptions', async (req, res) => {
 
     res.render('admin/subscriptions', {
       subscriptions,
+      countries: listCountries(),
       organizations,
       plans,
       currentFilter: status || 'all',

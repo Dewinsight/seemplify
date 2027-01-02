@@ -131,10 +131,12 @@ test('department deletion blocks dependent children and assigned members', async
 
 test('organization creation, deletion API, and People & Structure UI use the default hierarchy contract', () => {
   const routeSource = fs.readFileSync(new URL('../src/routes/organizations.js', import.meta.url), 'utf8')
+  const creationSource = fs.readFileSync(new URL('../src/services/organizationCreationService.js', import.meta.url), 'utf8')
   const indexSource = fs.readFileSync(new URL('../src/index.js', import.meta.url), 'utf8')
   const viewSource = fs.readFileSync(new URL('../src/views/members.ejs', import.meta.url), 'utf8')
 
-  assert.match(routeSource, /await seedDefaultOrganizationTeams\(organization\)/)
+  assert.match(routeSource, /await createOrganizationWithTrial\(/)
+  assert.match(creationSource, /await seedDefaultOrganizationTeams\(organization\)/)
   assert.match(routeSource, /router\.delete\('\/:orgId\/departments\/:departmentId'/)
   assert.match(routeSource, /Team\.countDocuments\(\{/)
   assert.match(routeSource, /Move or delete \$\{teamCount\} team/)

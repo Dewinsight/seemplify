@@ -1,5 +1,7 @@
 import mongoose from 'mongoose'
 import { PLAN_FEATURES } from '../config/planFeatures.js'
+import { PLAN_LIMIT_KEYS } from '../config/planLimits.js'
+import { describePrice } from '../utils/planPricing.js'
 
 const PlanSchema = new mongoose.Schema({
   // Basic Info
@@ -21,21 +23,45 @@ const PlanSchema = new mongoose.Schema({
     trim: true
   },
 
+  // 'apps' gives a company its apps. 'ai_hiring' is added to one of those.
+  product: { type: String, enum: ['apps', 'ai_hiring'], default: 'apps' },
+
+  // AI credits a month in Recruiter. null = this plan does not say, so Recruiter
+  // keeps what the company had before AI hiring was sold on its own.
+  aiCredits: { type: Number, default: null, min: 0 },
+
   // Pricing (in smallest currency unit - kobo for NGN, cents for USD)
   pricing: {
     monthly: { type: Number, default: 0 },
     yearly: { type: Number, default: 0 },
     yearlyDiscount: { type: Number, default: 0 }, // Percentage discount for yearly
-    currency: { type: String, default: 'NGN', uppercase: true }
+    currency: { type: String, default: 'NGN', uppercase: true },
+    // 'flat' uses monthly/yearly above. The others use prices below.
+    model: { type: String, enum: ['flat', 'fixed', 'per_employee'], default: 'flat' },
+    // One row per currency; see utils/planPricing.js.
+    prices: {
+      type: [{
+        _id: false,
+        currency: { type: String, required: true, uppercase: true, trim: true },
+        base: { type: Number, required: true, min: 0 }, // the plan price, a month
+        perEmployee: { type: Number, default: 0, min: 0 }, // added for each employee, a month
+        extraCountry: { type: Number, default: null, min: 0 }, // a month, each country above limits.maxCountries; null = not sold
+        // Set: the amounts are worked out from this currency's row (services/planExchangeRates.js)
+        followsCurrency: { type: String, default: null, uppercase: true, trim: true },
+        countries: { type: [String], default: [] } // billing countries; empty = everywhere else
+      }],
+      default: []
+    }
   },
 
   // Limits
-  limits: {
-    maxMembers: { type: Number, default: null }, // null = unlimited
-    maxTeams: { type: Number, default: null },   // null = unlimited
-    maxStorage: { type: Number, default: null }, // In GB, null = unlimited
-    maxSystemCourses: { type: Number, default: null } // null = unlimited
-  },
+  limits: Object.fromEntries(PLAN_LIMIT_KEYS.map(key => [key, { type: Number, default: null }])), // null = unlimited
+
+  // Payroll bank files: 'preview' shows the payment list but does not give the file.
+  bankFiles: { type: String, enum: ['full', 'preview'], default: 'full' },
+
+  // How customers on this plan are helped, in words, e.g. "Priority"
+  support: { type: String, trim: true, maxLength: 80, default: '' },
 
   // Hub card visibility: appIds to hide from the hub for this plan (card not shown at all)
   hideHubCards: [{ type: String, trim: true }],
@@ -107,22 +133,12 @@ PlanSchema.pre('save', function(next) {
 
 // Virtual: Get formatted monthly price
 PlanSchema.virtual('formattedMonthlyPrice').get(function() {
-  if (this.pricing.monthly === 0) return 'Free'
-  const amount = this.pricing.monthly / 100
-  return new Intl.NumberFormat('en-NG', {
-    style: 'currency',
-    currency: this.pricing.currency
-  }).format(amount)
+  return describePrice(this, 'monthly')
 })
 
 // Virtual: Get formatted yearly price
 PlanSchema.virtual('formattedYearlyPrice').get(function() {
-  if (this.pricing.yearly === 0) return 'Free'
-  const amount = this.pricing.yearly / 100
-  return new Intl.NumberFormat('en-NG', {
-    style: 'currency',
-    currency: this.pricing.currency
-  }).format(amount)
+  return describePrice(this, 'yearly')
 })
 
 // Virtual: Get feature list as array
@@ -137,11 +153,6 @@ PlanSchema.virtual('featureList').get(function() {
 // Method: Check if plan has specific feature
 PlanSchema.methods.hasFeature = function(featureKey) {
   return this.features[featureKey] === true
-}
-
-// Method: Get price for billing cycle
-PlanSchema.methods.getPriceForCycle = function(cycle) {
-  return cycle === 'yearly' ? this.pricing.yearly : this.pricing.monthly
 }
 
 // Static: Find active public plans

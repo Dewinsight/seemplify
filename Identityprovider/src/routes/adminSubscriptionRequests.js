@@ -1,6 +1,7 @@
 import express from 'express'
 import { requireAdminAuth, auditLog, adminRateLimit } from '../middleware/adminAuth.js'
 import { subscriptionService } from '../services/subscriptionService.js'
+import { PlanPricingError } from '../utils/planPricing.js'
 
 const router = express.Router()
 
@@ -115,7 +116,7 @@ router.post('/:requestId/approve', auditLog('approve_subscription_request'), asy
     if (error.message === 'Request not found') {
       return res.status(404).json({ error: 'Request not found' })
     }
-    if (error.message === 'Request is not pending' || error.message === 'Request has expired') {
+    if (error instanceof PlanPricingError || error.message === 'Request is not pending' || error.message === 'Request has expired') {
       return res.status(400).json({ error: error.message })
     }
     res.status(500).json({ error: 'Failed to approve subscription request' })

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { PLAN_LIMIT_KEYS, createEmptyPlanLimits } from '../config/planLimits.js'
 
 const SubscriptionSchema = new mongoose.Schema({
   // References
@@ -27,6 +28,28 @@ const SubscriptionSchema = new mongoose.Schema({
     type: String,
     default: 'NGN',
     uppercase: true
+  },
+  // AI hiring added to the plan. It ends with the plan, and its price is part of priceAtPurchase.
+  aiHiring: {
+    plan: { type: mongoose.Schema.Types.ObjectId, ref: 'AiinPlan' },
+    price: { type: Number },
+    startedAt: { type: Date }
+  },
+  // What a per-employee price was worked out from
+  employees: {
+    type: Number,
+    default: null
+  },
+  // Payroll countries paid for, when the plan sells extra ones
+  countries: {
+    type: Number,
+    default: null
+  },
+  billingCountry: {
+    type: String,
+    uppercase: true,
+    trim: true,
+    default: null
   },
 
   // Status
@@ -85,12 +108,7 @@ const SubscriptionSchema = new mongoose.Schema({
   },
 
   // Limits Override (admin can customize per-org)
-  customLimits: {
-    maxMembers: { type: Number },
-    maxTeams: { type: Number },
-    maxStorage: { type: Number },
-    maxSystemCourses: { type: Number }
-  },
+  customLimits: Object.fromEntries(PLAN_LIMIT_KEYS.map(key => [key, { type: Number }])),
 
   // Features Override (admin can grant additional features)
   customFeatures: {
@@ -221,9 +239,26 @@ SubscriptionSchema.methods.getEffectiveFeatures = async function() {
   return Object.keys(planFeatures).reduce((acc, key) => {
     acc[key] = customFeatures[key] !== undefined && customFeatures[key] !== null
       ? customFeatures[key]
-      : planFeatures[key]
+      // AI hiring works inside Recruiter, so it opens Recruiter on a plan without it.
+      : planFeatures[key] || (key === 'recruiter' && Boolean(this.aiHiring?.plan))
     return acc
   }, {})
+}
+
+/**
+ * The AI credits Recruiter gives each month, counted from startedAt. Null when
+ * neither plan says, which is every plan from before AI hiring was sold.
+ */
+SubscriptionSchema.methods.getAiHiring = async function() {
+  await this.populate(['plan', 'aiHiring.plan'])
+  const plan = this.aiHiring?.plan || this.plan
+  if (!plan || plan.aiCredits === null || plan.aiCredits === undefined) return null
+  return {
+    plan: plan.product === 'ai_hiring' ? plan.slug : null,
+    planName: plan.product === 'ai_hiring' ? plan.name : null,
+    monthlyCredits: plan.aiCredits,
+    startedAt: (this.aiHiring?.plan && this.aiHiring.startedAt) || this.startDate
+  }
 }
 
 // Method: Get effective limits
@@ -231,25 +266,22 @@ SubscriptionSchema.methods.getEffectiveLimits = async function() {
   await this.populate('plan')
 
   if (!this.plan) {
-    return {
-      maxMembers: 0,
-      maxTeams: 0,
-      maxStorage: 0,
-      maxSystemCourses: null
-    }
+    return createEmptyPlanLimits()
   }
 
   const planLimits = this.plan.limits.toObject()
   const customLimits = this.customLimits?.toObject() || {}
-  const limitKeys = ['maxMembers', 'maxTeams', 'maxStorage', 'maxSystemCourses']
 
-  return limitKeys.reduce((acc, key) => {
+  return PLAN_LIMIT_KEYS.reduce((acc, key) => {
     const planValue = Object.prototype.hasOwnProperty.call(planLimits, key)
       ? planLimits[key]
       : null
     acc[key] = customLimits[key] !== undefined && customLimits[key] !== null
       ? customLimits[key]
-      : planValue
+      // Extra countries that were paid for are added to what the plan includes.
+      : key === 'maxCountries' && planValue !== null && this.countries > planValue
+        ? this.countries
+        : planValue
     return acc
   }, {})
 }
@@ -359,7 +391,7 @@ SubscriptionSchema.statics.findActiveForOrg = function(organizationId) {
       { endDate: { $gte: new Date() } },
       { gracePeriodEnd: { $gte: new Date() } }
     ]
-  }).populate('plan')
+  }).populate(['plan', 'aiHiring.plan'])
 }
 
 // Static: Find all subscriptions for organization

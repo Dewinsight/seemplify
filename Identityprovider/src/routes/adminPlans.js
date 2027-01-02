@@ -2,35 +2,20 @@ import express from 'express'
 import { requireAdminAuth, auditLog, adminRateLimit } from '../middleware/adminAuth.js'
 import { subscriptionService } from '../services/subscriptionService.js'
 import { PLAN_FEATURE_KEYS } from '../config/planFeatures.js'
+import { readPlanLimits } from '../config/planLimits.js'
+import { PlanPricingError, readPlanPricing } from '../utils/planPricing.js'
+import { listCountries } from '../services/geographyService.js'
 
 const router = express.Router()
 
-const parseLimitValue = (value, label) => {
-  if (value === undefined) return undefined
-  if (value === null || value === '') return null
+const readPricing = (pricing) => readPlanPricing(pricing, { countries: listCountries().map(country => country.code) })
 
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    throw new Error(`${label} must be a non-negative number or null`)
-  }
-  return Math.floor(parsed)
-}
-
-const sanitizeLimits = (limitsInput = {}) => {
-  if (!limitsInput || typeof limitsInput !== 'object') return {}
-
-  const sanitized = {}
-  const maxMembers = parseLimitValue(limitsInput.maxMembers, 'maxMembers')
-  const maxTeams = parseLimitValue(limitsInput.maxTeams, 'maxTeams')
-  const maxStorage = parseLimitValue(limitsInput.maxStorage, 'maxStorage')
-  const maxSystemCourses = parseLimitValue(limitsInput.maxSystemCourses, 'maxSystemCourses')
-
-  if (maxMembers !== undefined) sanitized.maxMembers = maxMembers
-  if (maxTeams !== undefined) sanitized.maxTeams = maxTeams
-  if (maxStorage !== undefined) sanitized.maxStorage = maxStorage
-  if (maxSystemCourses !== undefined) sanitized.maxSystemCourses = maxSystemCourses
-
-  return sanitized
+const readProduct = (product) => (product === 'ai_hiring' ? 'ai_hiring' : 'apps')
+const readAiCredits = (value) => {
+  if (value === undefined || value === null || value === '') return null
+  const credits = Number(value)
+  if (!Number.isSafeInteger(credits) || credits < 0) throw new PlanPricingError('AI credits must be a whole number, 0 or more.')
+  return credits
 }
 
 const sanitizeFeatures = (featuresInput = {}) => {
@@ -96,6 +81,10 @@ router.post('/', auditLog('create_plan'), async (req, res) => {
       description,
       pricing,
       limits,
+      bankFiles,
+      product,
+      aiCredits,
+      support,
       features,
       hideHubCards,
       showComingSoonCards,
@@ -121,15 +110,19 @@ router.post('/', auditLog('create_plan'), async (req, res) => {
       return res.status(400).json({ error: 'Plan slug must contain only lowercase letters, numbers, and hyphens' })
     }
 
-    const sanitizedLimits = sanitizeLimits(limits || {})
+    const sanitizedLimits = readPlanLimits(limits || {})
     const sanitizedFeatures = sanitizeFeatures(features || {})
 
     const planData = {
       name,
       slug,
       description,
-      pricing: pricing || {},
+      pricing: readPricing(pricing || {}),
       limits: sanitizedLimits,
+      bankFiles: bankFiles === 'preview' ? 'preview' : 'full',
+      product: readProduct(product),
+      aiCredits: readAiCredits(aiCredits),
+      support: String(support || ''),
       features: sanitizedFeatures,
       hideHubCards: Array.isArray(hideHubCards) ? hideHubCards : [],
       showComingSoonCards: Array.isArray(showComingSoonCards) ? showComingSoonCards : [],
@@ -152,7 +145,7 @@ router.post('/', auditLog('create_plan'), async (req, res) => {
     })
   } catch (error) {
     console.error('Error creating plan:', error)
-    if (error.message?.includes('must be a non-negative number')) {
+    if (error instanceof PlanPricingError || error.message?.includes('must be a non-negative number')) {
       return res.status(400).json({ error: error.message })
     }
     if (error.code === 11000) {
@@ -174,6 +167,10 @@ router.put('/:planId', auditLog('update_plan'), async (req, res) => {
       description,
       pricing,
       limits,
+      bankFiles,
+      product,
+      aiCredits,
+      support,
       features,
       hideHubCards,
       showComingSoonCards,
@@ -199,8 +196,12 @@ router.put('/:planId', auditLog('update_plan'), async (req, res) => {
       planData.slug = slug
     }
     if (description !== undefined) planData.description = description
-    if (pricing !== undefined) planData.pricing = pricing
-    if (limits !== undefined) planData.limits = sanitizeLimits(limits)
+    if (pricing !== undefined) planData.pricing = readPricing(pricing)
+    if (limits !== undefined) planData.limits = readPlanLimits(limits)
+    if (support !== undefined) planData.support = String(support || '')
+    if (bankFiles !== undefined) planData.bankFiles = bankFiles === 'preview' ? 'preview' : 'full'
+    if (product !== undefined) planData.product = readProduct(product)
+    if (aiCredits !== undefined) planData.aiCredits = readAiCredits(aiCredits)
     if (features !== undefined) planData.features = sanitizeFeatures(features)
     if (hideHubCards !== undefined) planData.hideHubCards = Array.isArray(hideHubCards) ? hideHubCards : []
     if (showComingSoonCards !== undefined) planData.showComingSoonCards = Array.isArray(showComingSoonCards) ? showComingSoonCards : []
@@ -225,7 +226,7 @@ router.put('/:planId', auditLog('update_plan'), async (req, res) => {
     if (error.message === 'Plan not found') {
       return res.status(404).json({ error: 'Plan not found' })
     }
-    if (error.message?.includes('must be a non-negative number')) {
+    if (error instanceof PlanPricingError || error.message?.includes('must be a non-negative number')) {
       return res.status(400).json({ error: error.message })
     }
     if (error.code === 11000) {

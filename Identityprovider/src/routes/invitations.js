@@ -4,6 +4,7 @@ import { OrganizationInvite } from '../models/OrganizationInvite.js'
 import { Account } from '../models/Account.js'
 import { Team } from '../models/Team.js'
 import { emailService } from '../services/emailService.js'
+import { subscriptionService } from '../services/subscriptionService.js'
 import { notifyOrgMemberAdded } from '../services/webhookService.js'
 import { getOrganizationManagedHubApps } from '../config/hubApps.js'
 import {
@@ -17,10 +18,12 @@ import {
   requestHasIdentityPermission,
   rateLimit
 } from '../middleware/permissions.js'
+import { createInvitationLimiter } from '../middleware/accountRateLimits.js'
 import { authorizationHasPermission, resolveOrganizationAuthorization } from '../services/accessControlService.js'
 import { invalidateClaimsCache } from '../index.js'
 
 const router = express.Router()
+const invitationLimiter = createInvitationLimiter()
 
 async function canManageInvitations(account, organization, member) {
   const authorization = await resolveOrganizationAuthorization({ account, organization, member })
@@ -289,6 +292,7 @@ router.delete('/:invitationId',
  */
 router.post('/accept/:invitationId',
   requireAuth,
+  invitationLimiter,
   async (req, res) => {
     try {
       const invitation = await OrganizationInvite.findById(req.params.invitationId)
@@ -310,6 +314,8 @@ router.post('/accept/:invitationId',
       if (invitation.expiresAt < new Date()) {
         return res.status(400).json({ error: 'Invitation has expired' })
       }
+
+      await subscriptionService.assertRoomForInvitation(await Organization.findById(invitation.organization._id))
 
       // Accept the invitation (handles email verification internally)
       await invitation.accept(req.user._id, req.user.email)
@@ -362,6 +368,7 @@ router.post('/accept/:invitationId',
  */
 router.post('/:token/accept',
   requireAuth,
+  invitationLimiter,
   async (req, res) => {
     try {
       const { token } = req.params
@@ -390,6 +397,8 @@ router.post('/:token/accept',
       if (!matchedInvite) {
         return res.status(400).json({ error: 'Invalid or expired invitation token' })
       }
+
+      await subscriptionService.assertRoomForInvitation(await Organization.findById(matchedInvite.organization._id))
 
       // Accept the invitation (handles email verification internally)
       await matchedInvite.accept(req.user._id, req.user.email)
@@ -571,6 +580,7 @@ router.get('/:orgId/invitations',
  */
 router.post('/:orgId/invitations',
   requireAuth,
+  invitationLimiter,
   requireOrganizationMember,
   rateLimit({ keyPrefix: 'invite', maxRequests: 50, windowMs: 60 * 60 * 1000 }), // 50 per hour
   async (req, res) => {
@@ -682,6 +692,13 @@ router.post('/:orgId/invitations',
         return res.status(400).json({ error: 'An invitation is already pending for this email' })
       }
 
+      const waiting = await OrganizationInvite.countDocuments({
+        organization: req.params.orgId,
+        status: 'pending',
+        expiresAt: { $gt: new Date() }
+      })
+      await subscriptionService.assertRoomForInvitation(req.organization, waiting)
+
       // Generate secure token
       const { plainToken, tokenHash } = await OrganizationInvite.generateToken()
 
@@ -749,6 +766,9 @@ router.post('/:orgId/invitations',
         message: 'Invitation sent successfully'
       })
     } catch (error) {
+      if (error.code === 'PLAN_STAFF_LIMIT') {
+        return res.status(409).json({ error: error.message, code: error.code })
+      }
       console.error('Create invitation error:', error)
       console.error('Error stack:', error.stack)
       res.status(500).json({ 

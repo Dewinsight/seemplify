@@ -196,3 +196,16 @@ export function buildPayrollProfileSyncData(account = {}) {
     profileCompletion: completion
   }
 }
+
+/**
+ * Staff fill in their personal details before they start. Owners, and people
+ * with no organization yet, can do it later from their profile.
+ */
+export function profileComesFirst(account, completion) {
+  if (!completion || completion.complete) return false
+  const idOf = (value) => String(value?._id || value || '')
+  const current = idOf(account?.currentOrganization)
+  if (!current) return false
+  const membership = (account.organizations || []).find(item => item.isActive !== false && idOf(item.organization) === current)
+  return membership?.role !== 'owner'
+}

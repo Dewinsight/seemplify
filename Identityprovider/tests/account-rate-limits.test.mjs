@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import express from 'express'
-import { createHubLimiter, createMembersPageLimiter, createMemberUpdateLimiter } from '../src/middleware/accountRateLimits.js'
+import { createHubLimiter, createMembersPageLimiter, createMemberUpdateLimiter, createPublicPageLimiter } from '../src/middleware/accountRateLimits.js'
 
 // Every request here comes from one address, like an office.
 async function withServer(run, options = { limit: 2 }) {
@@ -92,4 +92,16 @@ test('the routes use the limits', async () => {
     "app.get('/api/hub/attendance-token', hubLimiter,",
     "app.get('/organizations/:orgId/members', membersPageLimiter, getSessionUser,"]) assert.ok(index.includes(route), route)
   assert.match(members, /router\.put\('\/:orgId\/members\/:memberId',\s+requireAuth,\s+memberUpdateLimiter,/)
+})
+
+test('the public plan pages stop after their limit, signed in or not', async () => {
+  const app = express()
+  app.get('/api/plans', createPublicPageLimiter({ limit: 2 }), (_req, res) => res.json({ plans: [] }))
+  const server = app.listen(0, '127.0.0.1')
+  await new Promise(resolve => server.once('listening', resolve))
+  try {
+    const statuses = []
+    for (let i = 0; i < 3; i += 1) statuses.push((await fetch(`http://127.0.0.1:${server.address().port}/api/plans`)).status)
+    assert.deepEqual(statuses, [200, 200, 429])
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) }
 })
