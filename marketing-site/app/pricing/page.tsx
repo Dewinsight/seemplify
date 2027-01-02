@@ -33,17 +33,18 @@ interface Row {
 }
 
 function comparisonRows(nairaPerDollar: number | null): Row[] {
-  const inBoth = (plan: Plan, part: 'perEmployee' | 'minimum' | 'extraCountry') => {
+  const inBoth = (plan: Plan, part: 'base' | 'perEmployee' | 'extraCountry') => {
     const naira = formatMoney(plan.naira[part] ?? 0, 'NGN')
     return nairaPerDollar ? `${naira} or ${formatMoney(pricesIn(plan, 'USD', nairaPerDollar)[part] ?? 0, 'USD')}` : naira
   }
   return [
-    { label: 'Price per employee, a month', trial: 'Free', value: (plan) => inBoth(plan, 'perEmployee') },
-    { label: 'Plan price from, a month', trial: 'Free for 7 days', value: (plan) => inBoth(plan, 'minimum') },
+    { label: 'Plan price, a month', trial: 'Free for 7 days', value: (plan) => inBoth(plan, 'base') },
+    { label: 'Plus each employee, a month', trial: 'Free', value: (plan) => inBoth(plan, 'perEmployee') },
     { label: 'Employees', trial: 'Up to 25', value: (plan) => (plan.employees === null ? 'No limit' : `Up to ${plan.employees}`) },
     { label: 'Companies', trial: '2', value: (plan) => String(plan.companies ?? 'No limit') },
     { label: 'Countries', trial: '2', value: (plan) => (plan.naira.extraCountry ? `${plan.countries}, then ${inBoth(plan, 'extraCountry')} each a month` : String(plan.countries)) },
     { label: 'Apps', trial: 'Every app', value: (plan) => plan.apps },
+    { label: 'AI hiring in Recruiter', trial: 'Not included', value: () => 'Add it' },
     { label: 'One payroll view for group HR', trial: 'Yes', value: (plan) => plan.groupView },
     { label: 'Limit HR access by country', trial: 'Yes', value: (plan) => (plan.countryAccess ? 'Yes' : 'Not needed') },
     { label: 'Payroll bank files', trial: 'Preview only', value: () => 'Yes' },
@@ -54,7 +55,7 @@ function comparisonRows(nairaPerDollar: number | null): Row[] {
 const questions = [
   {
     question: 'How is my price worked out?',
-    answer: 'We multiply your number of employees by the price for each one. If that comes to less than the plan price, you pay the plan price. On Group, each country after the third adds a fixed amount.',
+    answer: 'You pay the plan price, plus a price for each employee. On Starter, 40 employees cost ₦30,000 plus 40 at ₦1,500, which is ₦90,000 a month. On Group, each country after the third adds a fixed amount.',
   },
   {
     question: 'What happens when my free trial ends?',
@@ -68,7 +69,7 @@ const questions = [
 
 export default async function PricingPage() {
   const [requestHeaders, nairaPerDollar] = await Promise.all([headers(), getNairaPerDollar()])
-  // Cloudflare adds the visitor's country.
+  // Cloudflare adds the visitor's country. Dollars when it is not known.
   const initialCurrency = requestHeaders.get('cf-ipcountry') === 'NG' ? 'NGN' : 'USD'
   const rows = comparisonRows(nairaPerDollar)
 
@@ -76,7 +77,7 @@ export default async function PricingPage() {
     <MarketingPageShell>
       <section className={`marketing-container ${styles.intro}`}>
         <h1>Pay for the people you have.</h1>
-        <p>Enter your numbers to see what each plan costs. Every plan starts with 7 days free, with every app.</p>
+        <p>Enter your numbers to see what each plan costs. Every plan starts with 7 days free, with every app. AI hiring is added when you choose a plan.</p>
       </section>
 
       <section className="marketing-container" aria-label="Plans and prices">

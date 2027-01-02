@@ -203,16 +203,68 @@
   line-height: 1.5;
 }
 
-.rate {
-  margin-top: 16px;
+.hiring {
+  padding-block-start: clamp(56px, 7vw, 88px);
+}
+
+.hiring h2 {
+  font-size: clamp(26px, 3vw, 36px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.hiring > p {
+  max-width: 62ch;
+  margin-block: 12px 24px;
   color: var(--marketing-muted);
-  font-size: 13px;
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+.hiringName {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.credits {
+  display: grid;
+  gap: 32px;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  margin-top: 32px;
+}
+
+.credits table {
+  width: 100%;
+  align-self: start;
+  border-collapse: collapse;
+  font-size: 14px;
   line-height: 1.5;
 }
 
-.rate a {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.credits caption {
+  padding-bottom: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.credits :is(th, td) {
+  border-top: 1px solid var(--marketing-line);
+  padding-block: 10px;
+  font-weight: 400;
+  text-align: left;
+}
+
+.credits thead th {
+  color: var(--marketing-muted);
+  font-size: 13px;
+}
+
+.credits :is(th, td):last-child {
+  padding-left: 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .section {
@@ -284,6 +336,7 @@
 @media (max-width: 900px) {
   .calculator,
   .plans,
+  .credits,
   .questions dl {
     grid-template-columns: minmax(0, 1fr);
   }

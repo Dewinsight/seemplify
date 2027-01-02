@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { idpUrl } from '@/app/site-config'
 import RequestDemoLink from '@/components/RequestDemoLink'
-import { MAX_COUNTRIES, MAX_EMPLOYEES, estimate, formatMoney, plans, pricesIn, type CurrencyCode } from './plans'
+import { MAX_COUNTRIES, MAX_EMPLOYEES, aiHiringPlans, creditPacks, creditUses, estimate, formatMoney, inCurrency, plans, pricesIn, type CurrencyCode } from './plans'
 import styles from './page.module.css'
 
 const readCount = (value: string, max: number) => {
@@ -116,8 +116,8 @@ export default function PricingCalculator({ initialCurrency, nairaPerDollar }: P
             <p className={styles.planDescription}>{plan.description}</p>
 
             <div className={styles.price}>
-              <p><strong>{formatMoney(price.perEmployee, currency)}</strong> per employee a month</p>
-              <p>Plan price from <b>{formatMoney(price.minimum, currency)}</b> a month</p>
+              <p><strong>{formatMoney(price.base, currency)}</strong> a month</p>
+              <p>plus <b>{formatMoney(price.perEmployee, currency)}</b> for each employee</p>
             </div>
 
             <div className={styles.total}>
@@ -160,14 +160,40 @@ export default function PricingCalculator({ initialCurrency, nairaPerDollar }: P
         ))}
       </ul>
 
-      {currency === 'USD' && nairaPerDollar ? (
-        <p className={styles.rate}>
-          Dollar prices follow our naira prices each day. Today $1 is {formatMoney(nairaPerDollar, 'NGN')}.{' '}
-          <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer">
-            Rates by Exchange Rate API<span className="sr-only"> (opens in a new tab)</span>
-          </a>
-        </p>
-      ) : null}
+      <section className={styles.hiring} aria-labelledby="ai-hiring-heading">
+        <h2 id="ai-hiring-heading">Add AI hiring to any plan</h2>
+        <p>Every plan has Recruiter for your jobs and candidates. Add AI credits when you want AI to read CVs, write questions and interview people.</p>
+        <ul className={styles.plans}>
+          {aiHiringPlans.map((plan) => (
+            <li key={plan.name} className={styles.plan}>
+              <h3 className={styles.hiringName}>{plan.name}</h3>
+              <div className={styles.price}>
+                <p><strong>{formatMoney(inCurrency(plan.naira, currency, nairaPerDollar), currency)}</strong> a month</p>
+                <p><b>{plan.credits.toLocaleString('en-NG')}</b> AI credits each month</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <div className={styles.credits}>
+          <table>
+            <caption>What credits are used for</caption>
+            <thead><tr><th scope="col">AI does this</th><th scope="col">Credits</th></tr></thead>
+            <tbody>{creditUses.map((item) => <tr key={item.use}><th scope="row">{item.use}</th><td>{item.credits}</td></tr>)}</tbody>
+          </table>
+          <table>
+            <caption>Need more? Buy credits that last 12 months</caption>
+            <thead><tr><th scope="col">Credits</th><th scope="col">Price</th></tr></thead>
+            <tbody>
+              {creditPacks.map((pack) => (
+                <tr key={pack.credits}>
+                  <th scope="row">{pack.credits.toLocaleString('en-NG')}</th>
+                  <td>{formatMoney(inCurrency(pack.naira, currency, nairaPerDollar), currency)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </>
   )
 }
