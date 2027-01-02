@@ -1,5 +1,6 @@
 const express = require('express');
 const { requirePayrollHR } = require('../middleware/rbac');
+const { payrollSettingsLimiter } = require('../middleware/rateLimiter');
 const payTemplateService = require('../services/PayTemplateService');
 const payCompanyService = require('../services/PayCompanyService');
 const payScope = require('../services/payCountryScope');
@@ -12,6 +13,7 @@ const planAllowance = require('../services/planAllowance');
  */
 const router = express.Router();
 
+router.use(payrollSettingsLimiter);
 router.use(requirePayrollHR);
 
 function actor(req) {

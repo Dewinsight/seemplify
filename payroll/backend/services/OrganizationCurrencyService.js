@@ -101,8 +101,8 @@ class OrganizationCurrencyService {
   async findCompanyCurrency(organizationId) {
     const PayrollEmployerEntity = require('../models/PayrollEmployerEntity');
     const PayTemplate = require('../models/PayTemplate');
-    let codes = await PayrollEmployerEntity.distinct('defaultCurrency', { organizationId, status: 'active' });
-    if (codes.length === 0) codes = await PayTemplate.distinct('currency', { organizationId, status: 'active' });
+    let codes = await PayrollEmployerEntity.distinct('defaultCurrency', { organizationId: { $eq: organizationId }, status: 'active' });
+    if (codes.length === 0) codes = await PayTemplate.distinct('currency', { organizationId: { $eq: organizationId }, status: 'active' });
     const [code] = codes;
     return codes.length === 1 && this.getIsoCurrency(code)?.decimals === 2 ? normalizeCode(code) : null;
   }

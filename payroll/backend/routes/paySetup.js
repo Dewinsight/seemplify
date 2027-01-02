@@ -1,5 +1,6 @@
 const express = require('express');
 const { requirePayrollHR } = require('../middleware/rbac');
+const { payrollSettingsLimiter } = require('../middleware/rateLimiter');
 const paySetupService = require('../services/PaySetupService');
 const { LIMITS } = require('../services/paySetupCsv');
 const payScope = require('../services/payCountryScope');
@@ -21,6 +22,7 @@ const payScope = require('../services/payCountryScope');
  */
 const router = express.Router();
 
+router.use(payrollSettingsLimiter);
 router.use(requirePayrollHR);
 
 const csvBody = express.text({ type: ['text/csv', 'text/plain', 'application/csv'], limit: LIMITS.maxBytes });

@@ -172,7 +172,7 @@ async function inTransaction(deadline, kind, work) {
 
 /** 404 before anything is written when the template is not this organization's. */
 async function assertTemplateInOrganization(organizationId, templateId, deadline) {
-  const found = await readBefore(deadline, PayTemplate.exists({ _id: templateId, organizationId }).exec());
+  const found = await readBefore(deadline, PayTemplate.exists({ _id: { $eq: templateId }, organizationId: { $eq: organizationId } }).exec());
   if (!found) {
     throw new PaySetupError(404, 'PAY_TEMPLATE_NOT_FOUND', TEMPLATE_NOT_FOUND, {
       fieldErrors: [{ path: 'templateId', field: 'templateId', code: 'NOT_FOUND', message: TEMPLATE_NOT_FOUND }],
@@ -528,7 +528,7 @@ async function saveEmployee(organizationId, userId, body = {}, actor = {}, { dea
   const now = new Date();
   return inTransaction(deadline, 'paySetup', async (session, beforeWrite) => {
     await touchGuards(organizationId, [templateId], session, 'assign');
-    const template = await PayTemplate.findOne({ _id: templateId, organizationId }).session(session).lean();
+    const template = await PayTemplate.findOne({ _id: { $eq: templateId }, organizationId: { $eq: organizationId } }).session(session).lean();
     if (!template) throw new PaySetupError(404, 'PAY_TEMPLATE_NOT_FOUND', TEMPLATE_NOT_FOUND, { fieldErrors: [{ path: 'templateId', field: 'templateId', code: 'NOT_FOUND', message: TEMPLATE_NOT_FOUND }] });
     const profile = await loadProfile(organizationId, userId, session);
     if (!profile) throw new PaySetupError(404, 'EMPLOYEE_NOT_FOUND', 'Employee payroll profile not found.');
@@ -651,7 +651,7 @@ async function bulkAssign(organizationId, body = {}, actor = {}, { deadline = wr
   const now = new Date();
   return inTransaction(deadline, 'assign', async (session, beforeWrite) => {
     await touchGuards(organizationId, [templateId], session, 'bulk-assign');
-    const template = await PayTemplate.findOne({ _id: templateId, organizationId }).session(session).lean();
+    const template = await PayTemplate.findOne({ _id: { $eq: templateId }, organizationId: { $eq: organizationId } }).session(session).lean();
     if (!template) throw new PaySetupError(404, 'PAY_TEMPLATE_NOT_FOUND', TEMPLATE_NOT_FOUND);
     if (template.status !== 'active') {
       throw new PaySetupError(409, 'PAY_TEMPLATE_ARCHIVED', `“${template.name}” is archived and can’t be given to employees.`);
@@ -1110,7 +1110,7 @@ async function previewEmployee(organizationId, userId, body = {}) {
   const profile = await loadProfile(organizationId, userId);
   if (!profile) throw new PaySetupError(404, 'EMPLOYEE_NOT_FOUND', 'Employee payroll profile not found.');
   const templateId = toObjectId(body.templateId) || profile.payTemplate?.templateId || null;
-  const template = templateId ? await PayTemplate.findOne({ _id: templateId, organizationId }).lean() : null;
+  const template = templateId ? await PayTemplate.findOne({ _id: { $eq: templateId }, organizationId: { $eq: organizationId } }).lean() : null;
   if (!template) throw new PaySetupError(400, 'PAY_TEMPLATE_REQUIRED', 'Choose a pay template to preview.');
   const byMonth = (template.payFrequency || 'monthly') === 'monthly' && payPeriods.startDayOf(template.taxYear) === 1;
   let period;

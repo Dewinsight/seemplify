@@ -206,7 +206,7 @@ describe('company currency', () => {
     await expect(organizationCurrencyService.getDefaultPaymentCurrency('org-1')).resolves.toBe('NGN');
     company([], ['NGN']);
     await expect(organizationCurrencyService.getCompanyCurrency('org-1')).resolves.toBe('NGN');
-    expect(PayTemplate.distinct).toHaveBeenLastCalledWith('currency', { organizationId: 'org-1', status: 'active' });
+    expect(PayTemplate.distinct).toHaveBeenLastCalledWith('currency', { organizationId: { $eq: 'org-1' }, status: 'active' });
   });
 
   test('a company paying in several currencies, or none yet, keeps the policy currency', async () => {
