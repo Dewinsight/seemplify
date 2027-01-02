@@ -35,6 +35,15 @@ export default function PricingCalculator({ initialCurrency, nairaPerDollar }: P
     return best?.result?.fits && best.result.total <= item.result.total ? best : item
   }, null)
 
+  /** Identity remembers these, so the plan page is filled in after they join. */
+  const signupUrl = (planName: string) => {
+    const choice = new URLSearchParams({ plan: planName.toLowerCase() })
+    if (employees) choice.set('staff', String(employees))
+    if (countries) choice.set('countries', String(countries))
+    if (registered === 'NGN') choice.set('country', 'NG')
+    return idpUrl(`/signup?${choice}`)
+  }
+
   return (
     <>
       <form className={styles.calculator} aria-label="Work out your price" onSubmit={(event) => event.preventDefault()}>
@@ -140,7 +149,7 @@ export default function PricingCalculator({ initialCurrency, nairaPerDollar }: P
               <RequestDemoLink trackingLabel="pricing-group-demo">Talk to us about Group</RequestDemoLink>
             ) : (
               <Link
-                href={idpUrl('/signup')}
+                href={signupUrl(plan.name)}
                 className="marketing-button marketing-button--primary"
                 data-track-cta={`pricing-${plan.name.toLowerCase()}-trial`}
               >
