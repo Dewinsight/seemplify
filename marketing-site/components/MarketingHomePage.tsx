@@ -164,7 +164,7 @@ export default function MarketingHomePage({ initialHostname }: { initialHostname
               </p>
               <div className="marketing-people-hero__actions">
                 <Link href={signupUrl} className="marketing-button marketing-button--primary" data-track-cta="hero-start-free-trial">
-                  Start your 30-day trial <ArrowRight aria-hidden="true" size={17} />
+                  Start your 7-day trial <ArrowRight aria-hidden="true" size={17} />
                 </Link>
                 <RequestDemoLink className="marketing-button marketing-button--secondary" trackingLabel="hero-book-demo">
                   Request a demo
@@ -339,10 +339,10 @@ export default function MarketingHomePage({ initialHostname }: { initialHostname
 
         <section id="cta" className="marketing-final-cta">
           <div className="marketing-container marketing-final-cta__inner">
-            <div><h2>See if Seemplify fits your team.</h2><p>Try it free for 30 days, or ask us to show you around.</p><DemoEmailNote /></div>
+            <div><h2>See if Seemplify fits your team.</h2><p>Try it free for 7 days, or ask us to show you around.</p><DemoEmailNote /></div>
             <div>
               <Link href={signupUrl} className="marketing-button marketing-button--primary" data-track-cta="footer-start-free-trial">
-                Start your 30-day trial <ArrowRight aria-hidden="true" size={17} />
+                Start your 7-day trial <ArrowRight aria-hidden="true" size={17} />
               </Link>
               <RequestDemoLink className="marketing-button marketing-button--secondary" trackingLabel="footer-book-demo">Request a demo</RequestDemoLink>
             </div>

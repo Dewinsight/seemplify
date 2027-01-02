@@ -2,10 +2,10 @@ import { getHubApps } from './hubApps.js'
 import { PLAN_FEATURE_KEYS } from './planFeatures.js'
 
 export const DEFAULT_TRIAL_PLAN_NAME = 'Free Trial'
-export const DEFAULT_TRIAL_PLAN_DAYS = 30
-// The earlier 7-day trial is the plan 'free-trial'. This is a plan of its own,
-// so organizations already on that one keep what they have.
-export const DEFAULT_TRIAL_PLAN_SLUG = 'free-trial-30'
+export const DEFAULT_TRIAL_PLAN_DAYS = 7
+// The earlier trial, without limits, is the plan 'free-trial'. This is a plan of
+// its own, so organizations already on that one keep what they have.
+export const DEFAULT_TRIAL_PLAN_SLUG = 'free-trial-7'
 
 const DEFAULT_TRIAL_CORE_APP_NAMES = [
   'Simple Evaluation',
@@ -21,9 +21,9 @@ export const DEFAULT_TRIAL_APP_NAMES = Array.from(
 
 export function buildDefaultTrialPlanData() {
   return {
-    name: `${DEFAULT_TRIAL_PLAN_NAME} (30 days)`,
+    name: `${DEFAULT_TRIAL_PLAN_NAME} (7 days)`,
     slug: DEFAULT_TRIAL_PLAN_SLUG,
-    description: '30 days free with every Seemplify app, for up to 25 staff, 2 companies and 2 countries.',
+    description: '7 days free with every Seemplify app, for up to 25 staff, 2 companies and 2 countries.',
     pricing: {
       monthly: 0,
       yearly: 0,

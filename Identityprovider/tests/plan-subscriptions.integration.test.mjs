@@ -190,12 +190,12 @@ test('extra countries on Group are priced, kept and passed to Payroll', options,
   assert.equal(quote.body.quote.amount, 230000000)
 })
 
-test('a new company starts the 30-day trial; one on the 7-day trial keeps it', options, async () => {
+test('a new company starts the trial with limits; one on the earlier trial keeps it', options, async () => {
   const old = await m.Plan.create({ name: 'Free Trial', slug: 'free-trial', isTrial: true, trialDays: 7, isPublic: false, limits: {} })
   const org = await organization()
   const trial = await m.subscriptionService.assignDefaultTrialToOrganization(org._id)
-  assert.equal(Math.round((trial.endDate - trial.startDate) / 86400000), 30)
-  assert.deepEqual([trial.plan.slug, trial.plan.limits.maxMembers, trial.plan.bankFiles], ['free-trial-30', 25, 'preview'])
+  assert.equal(Math.round((trial.endDate - trial.startDate) / 86400000), 7)
+  assert.deepEqual([trial.plan.slug, trial.plan.limits.maxMembers, trial.plan.bankFiles], ['free-trial-7', 25, 'preview'])
   const kept = await m.Plan.findById(old._id)
   assert.deepEqual([kept.trialDays, kept.limits.maxMembers, kept.bankFiles], [7, null, 'full'])
 })

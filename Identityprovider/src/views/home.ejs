@@ -3023,7 +3023,7 @@
       const appChips = Array.isArray(payload.accessibleApps)
         ? payload.accessibleApps.map((appName) => `<span class="celebration-app-chip">${escapeHtml(appName)}</span>`).join('')
         : '';
-      const trialDays = Number(payload.trialDays || 30);
+      const trialDays = Number(payload.trialDays || 7);
       const expiresLabel = formatTrialDate(payload.expiresAt);
       const confettiColors = ['#b980ff', '#a855f7', '#7c3aed', '#6366f1', '#ec4899', '#4c1d95'];
       const confettiMarkup = Array.from({ length: 18 }, (_, index) => {

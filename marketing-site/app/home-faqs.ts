@@ -18,6 +18,6 @@ export const homeFaqs = [
   },
   {
     question: 'How does the free trial work?',
-    answer: 'Create an account with your work email, enter the code we send you, then add your company. Your 30 days start when you add your company, and you can use every app. If you would rather have someone show you around, request a demo.',
+    answer: 'Create an account with your work email, enter the code we send you, then add your company. Your 7 days start when you add your company, and you can use every app. If you would rather have someone show you around, request a demo.',
   },
 ]

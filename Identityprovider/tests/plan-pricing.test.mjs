@@ -135,12 +135,12 @@ test('the extra countries paid for become the limit, unless an administrator set
   assert.equal(await limitOf({ countries: 5, customLimits: { maxCountries: 8 } }), 8)
 })
 
-test('a new company gets 30 days with every app, within the trial limits', () => {
+test('a new company gets 7 days with every app, within the trial limits', () => {
   const trial = new Plan(buildDefaultTrialPlanData())
-  assert.deepEqual([trial.trialDays, trial.bankFiles, trial.support, trial.formattedMonthlyPrice], [30, 'preview', 'Email', 'Free'])
+  assert.deepEqual([trial.trialDays, trial.bankFiles, trial.support, trial.formattedMonthlyPrice], [7, 'preview', 'Email', 'Free'])
   assert.deepEqual([trial.limits.maxMembers, trial.limits.maxCompanies, trial.limits.maxCountries], [25, 2, 2])
   assert.equal(trial.featureList.length, PLAN_FEATURES.length)
-  // The 7-day trial keeps its own plan, so nobody already on it is changed.
+  // The earlier trial keeps its own plan, so nobody already on it is changed.
   assert.notEqual(trial.slug, 'free-trial')
   assert.notEqual(trial.name, 'Free Trial')
 })
