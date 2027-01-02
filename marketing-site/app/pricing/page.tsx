@@ -7,7 +7,7 @@ import PricingCalculator from './PricingCalculator'
 import { formatMoney, plans } from './plans'
 import styles from './page.module.css'
 
-const description = 'See what Seemplify costs for your number of employees and countries. Try every app free for 30 days.'
+const description = 'See what Seemplify costs for your number of employees and countries. Try every app free for 7 days.'
 
 export const metadata: Metadata = {
   title: 'Pricing',
@@ -28,7 +28,7 @@ const bothPrices = (plan: (typeof plans)[number], part: 'perEmployee' | 'minimum
 
 const rows: Array<{ label: string; trial: string; value: (plan: (typeof plans)[number]) => string }> = [
   { label: 'Price per employee, a month', trial: 'Free', value: (plan) => bothPrices(plan, 'perEmployee') },
-  { label: 'Plan price from, a month', trial: 'Free for 30 days', value: (plan) => bothPrices(plan, 'minimum') },
+  { label: 'Plan price from, a month', trial: 'Free for 7 days', value: (plan) => bothPrices(plan, 'minimum') },
   { label: 'Employees', trial: 'Up to 25', value: (plan) => (plan.employees === null ? 'No limit' : `Up to ${plan.employees}`) },
   { label: 'Companies', trial: '2', value: (plan) => String(plan.companies ?? 'No limit') },
   { label: 'Countries', trial: '2', value: (plan) => (plan.prices.NGN.extraCountry ? `${plan.countries}, then ${bothPrices(plan, 'extraCountry')} each a month` : String(plan.countries)) },
@@ -63,7 +63,7 @@ export default function PricingPage() {
     <MarketingPageShell>
       <section className={`marketing-container ${styles.intro}`}>
         <h1>Pay for the people you have.</h1>
-        <p>Enter your numbers to see what each plan costs. Every plan starts with 30 days free, with every app.</p>
+        <p>Enter your numbers to see what each plan costs. Every plan starts with 7 days free, with every app.</p>
       </section>
 
       <section className="marketing-container" aria-label="Plans and prices">
@@ -108,7 +108,7 @@ export default function PricingPage() {
 
       <section className="marketing-final-cta">
         <div className="marketing-container marketing-final-cta__inner">
-          <div><h2>Try it before you pay.</h2><p>Use every app free for 30 days, or ask us to show you around.</p><DemoEmailNote /></div>
+          <div><h2>Try it before you pay.</h2><p>Use every app free for 7 days, or ask us to show you around.</p><DemoEmailNote /></div>
           <div>
             <Link href={idpUrl('/signup')} className="marketing-button marketing-button--primary" data-track-cta="pricing-start-free-trial">
               Start free trial
