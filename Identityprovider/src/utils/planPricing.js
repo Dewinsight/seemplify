@@ -170,8 +170,11 @@ function readPrices(input, knownCountries) {
       if (taken.has(country)) throw new PlanPricingError(`${country} has two prices. Keep one.`)
       taken.add(country)
     }
+    const followsCurrency = row?.followsCurrency ? currencyCode(row.followsCurrency) : null
     return {
       currency: currencyCode(row?.currency),
+      followsCurrency,
+      // A row that follows another is filled in when the plan is saved.
       perEmployee: wholeAmount(row?.perEmployee, 'The price per employee'),
       minimum: wholeAmount(row?.minimum, 'The monthly minimum'),
       extraCountry: isSet(row?.extraCountry) && row.extraCountry !== '' ? wholeAmount(row.extraCountry, 'The price for an extra country') : null,
@@ -180,6 +183,12 @@ function readPrices(input, knownCountries) {
   })
   if (prices.length && prices.filter(price => !price.countries.length).length !== 1) {
     throw new PlanPricingError('Leave the countries empty on exactly one price. It is used everywhere else.')
+  }
+  for (const price of prices.filter(item => item.followsCurrency)) {
+    const sources = prices.filter(item => item.currency === price.followsCurrency && !item.followsCurrency)
+    if (price.currency === price.followsCurrency || sources.length !== 1) {
+      throw new PlanPricingError(`The ${price.currency} price can only follow a currency that has its own amounts on this plan.`)
+    }
   }
   return prices
 }
@@ -212,7 +221,7 @@ export function describeQuote(quote) {
     explanation: quote.model !== 'per_employee'
       ? ''
       : quote.minimumApplies
-        ? `The monthly minimum of ${formatMoney(quote.minimum, quote.currency)} applies to ${quote.employees} ${quote.employees === 1 ? 'employee' : 'employees'}.${extra}${discount}`
+        ? `The plan price of ${formatMoney(quote.minimum, quote.currency)} covers ${quote.employees} ${quote.employees === 1 ? 'employee' : 'employees'}.${extra}${discount}`
         : `${quote.employees} ${quote.employees === 1 ? 'employee' : 'employees'} at ${formatMoney(quote.perEmployee, quote.currency)} each a month.${extra}${discount}`
   }
 }

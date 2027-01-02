@@ -12,6 +12,8 @@
  */
 import { pathToFileURL } from 'node:url'
 import { STANDARD_PLANS } from '../src/config/standardPlans.js'
+import { formatMoney } from '../src/utils/planPricing.js'
+import { applyExchangeRates } from '../src/services/planExchangeRates.js'
 
 /** True only for a database on this computer. Anything unclear is not. */
 export function isLocalDatabase(uri) {
@@ -21,7 +23,9 @@ export function isLocalDatabase(uri) {
 
 const isStandard = plan => plan.pricing?.model === 'per_employee' && STANDARD_PLANS.some(standard => standard.slug === plan.slug)
 
-export async function publishPlans(Plan, { apply = false, log = console.log } = {}) {
+export async function publishPlans(Plan, { apply = false, rates, log = console.log } = {}) {
+  // Worked out first, so a missing exchange rate stops this before anything is saved.
+  const standards = STANDARD_PLANS.map(plan => ({ ...plan, pricing: { ...plan.pricing, prices: applyExchangeRates(plan.pricing.prices, rates) } }))
   const existing = await Plan.find()
   const published = new Set(existing.filter(isStandard).map(plan => plan.slug))
   const taken = new Set(existing.flatMap(plan => [plan.name, plan.slug]))
@@ -45,12 +49,12 @@ export async function publishPlans(Plan, { apply = false, log = console.log } = 
     if (apply) await plan.save()
   }
 
-  for (const standard of STANDARD_PLANS) {
+  for (const standard of standards) {
     if (published.has(standard.slug)) {
       log(`"${standard.name}" is already there. Not changed.`)
       continue
     }
-    log(`Put "${standard.name}" on sale.`)
+    log(`Put "${standard.name}" on sale: ${standard.pricing.prices.map(price => `${formatMoney(price.perEmployee, price.currency)} per employee, from ${formatMoney(price.minimum, price.currency)}`).join(' or ')}.`)
     if (apply) await new Plan({ ...standard, isActive: true, isPublic: true, isRequestable: true, isTrial: false }).save()
   }
   log(apply ? 'Done.' : 'Nothing was saved. Add --apply to save.')
@@ -68,7 +72,9 @@ async function main() {
   const { default: Plan } = await import('../src/models/Plan.js')
   await mongoose.connect(uri)
   try {
-    await publishPlans(Plan, { apply })
+    const { refreshPlanPrices, fetchExchangeRates } = await import('../src/services/planExchangeRates.js')
+    const rates = apply ? (await refreshPlanPrices()).table : await fetchExchangeRates()
+    await publishPlans(Plan, { apply, rates })
   } finally {
     await mongoose.disconnect()
   }

@@ -39,6 +39,8 @@ const PlanSchema = new mongoose.Schema({
         perEmployee: { type: Number, required: true, min: 0 }, // a month
         minimum: { type: Number, default: 0, min: 0 }, // a month
         extraCountry: { type: Number, default: null, min: 0 }, // a month, each country above limits.maxCountries; null = not sold
+        // Set: the amounts are worked out from this currency's row (services/planExchangeRates.js)
+        followsCurrency: { type: String, default: null, uppercase: true, trim: true },
         countries: { type: [String], default: [] } // billing countries; empty = everywhere else
       }],
       default: []

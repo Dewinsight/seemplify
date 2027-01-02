@@ -166,6 +166,18 @@
       padding: 4px 0;
     }
 
+    .price-rate {
+      margin: 0 0 24px;
+      color: var(--muted);
+      font-size: 13px;
+      text-align: center;
+    }
+
+    .price-rate a {
+      color: inherit;
+      text-decoration: underline;
+    }
+
     .plan-limit span:last-child {
       font-weight: 600;
       text-align: right;
@@ -378,6 +390,10 @@
       </form>
     <% } %>
 
+    <% if (dollarRate) { %>
+      <p class="price-rate">Dollar prices follow the naira price each day. Today $1 is ₦<%= dollarRate.toLocaleString('en-NG', { maximumFractionDigits: 2 }) %>. <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer">Rates by Exchange Rate API</a></p>
+    <% } %>
+
     <div class="plans-grid">
       <% if (plans && plans.length > 0) { %>
         <% plans.forEach(plan => { %>
@@ -407,7 +423,7 @@
               <% } else { %>
                 <span class="plan-price-amount"><%= priceCard.perEmployee %></span>
                 <span class="plan-price-period">per employee a month</span>
-                <% if (priceCard.minimum) { %><div class="plan-price-line">From <%= priceCard.minimum %> a month</div><% } %>
+                <% if (priceCard.minimum) { %><div class="plan-price-line">Plan price from <%= priceCard.minimum %> a month</div><% } %>
                 <% if (priceCard.yearlyDiscount) { %><div class="plan-price-line">Save <%= priceCard.yearlyDiscount %>% when you pay yearly</div><% } %>
                 <% if (priceCard.notice) { %>
                   <div class="plan-price-line"><%= priceCard.notice %></div>

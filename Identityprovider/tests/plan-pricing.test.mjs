@@ -8,22 +8,28 @@ import { PLAN_FEATURES } from '../src/config/planFeatures.js'
 import Plan from '../src/models/Plan.js'
 import Subscription from '../src/models/Subscription.js'
 import { describePrice, describeQuote, planPriceCard, quotePlan, readEmployeeCount, readPlanPricing, sellsExtraCountries } from '../src/utils/planPricing.js'
+import { applyExchangeRates, convertAmount, exchangeRate, fetchExchangeRates } from '../src/services/planExchangeRates.js'
 import { listCountries } from '../src/services/geographyService.js'
 
 const countries = listCountries().map(country => country.code)
-const standard = slug => new Plan(STANDARD_PLANS.find(plan => plan.slug === slug))
+// $1 buys ₦1,250, so ₦2,500 is $2.
+const table = { rates: { USD: 1, NGN: 1250, KES: 125 } }
+const standard = slug => {
+  const plan = STANDARD_PLANS.find(item => item.slug === slug)
+  return new Plan({ ...plan, pricing: { ...plan.pricing, prices: applyExchangeRates(plan.pricing.prices, table) } })
+}
 const starter = standard('starter')
 
 test('a company pays per employee, in the currency of its billing country', () => {
   assert.deepEqual(pick(quotePlan(starter, { countryCode: 'NG', employees: 40 })), { currency: 'NGN', amount: 10000000, minimumApplies: false })
   assert.deepEqual(pick(quotePlan(starter, { countryCode: 'ng', employees: '40' })), { currency: 'NGN', amount: 10000000, minimumApplies: false })
-  assert.deepEqual(pick(quotePlan(starter, { countryCode: 'RW', employees: 40 })), { currency: 'USD', amount: 16000, minimumApplies: false })
-  assert.deepEqual(pick(quotePlan(starter, { employees: 40 })), { currency: 'USD', amount: 16000, minimumApplies: false })
+  assert.deepEqual(pick(quotePlan(starter, { countryCode: 'RW', employees: 40 })), { currency: 'USD', amount: 8000, minimumApplies: false })
+  assert.deepEqual(pick(quotePlan(starter, { employees: 40 })), { currency: 'USD', amount: 8000, minimumApplies: false })
 })
 
 test('a small company pays the monthly minimum', () => {
   assert.deepEqual(pick(quotePlan(starter, { countryCode: 'NG', employees: 3 })), { currency: 'NGN', amount: 7500000, minimumApplies: true })
-  assert.match(describeQuote(quotePlan(starter, { countryCode: 'KE', employees: 1 })).explanation, /minimum of .*120 applies to 1 employee\./)
+  assert.match(describeQuote(quotePlan(starter, { countryCode: 'KE', employees: 1 })).explanation, /plan price of .*60 covers 1 employee\./)
 })
 
 test('a year is twelve months less the yearly discount', () => {
@@ -57,7 +63,7 @@ test('a plan card shows a total only when there is one', () => {
   assert.equal(planPriceCard(starter, { countryCode: 'NG' }).total, undefined)
   assert.equal(planPriceCard(starter, { countryCode: 'NG', employees: 40 }).total.formattedAmount, '₦100,000')
   assert.match(planPriceCard(starter, { countryCode: 'NG', employees: 60 }).notice, /up to 50 employees/)
-  assert.match(describePrice(starter), /^₦2,500 or .*4 per employee$/)
+  assert.match(describePrice(starter), /^₦2,500 or .*2 per employee$/)
 })
 
 test('admin prices are checked, and only what was sent is returned', () => {
@@ -65,7 +71,7 @@ test('admin prices are checked, and only what was sent is returned', () => {
   const naira = { currency: 'ngn', perEmployee: 250000, minimum: 0, countries: ['ng'] }
   const dollars = { currency: 'USD', perEmployee: 400, minimum: 12000, countries: [] }
   assert.deepEqual(read({ monthly: 5 }), { monthly: 5 })
-  assert.deepEqual(read({ model: 'per_employee', prices: [naira, dollars] }).prices[0], { currency: 'NGN', perEmployee: 250000, minimum: 0, extraCountry: null, countries: ['NG'] })
+  assert.deepEqual(read({ model: 'per_employee', prices: [naira, dollars] }).prices[0], { currency: 'NGN', followsCurrency: null, perEmployee: 250000, minimum: 0, extraCountry: null, countries: ['NG'] })
   assert.throws(() => read({ model: 'per_employee', prices: [] }), /at least one price/)
   assert.throws(() => read({ model: 'per_employee', prices: [naira] }), /exactly one price/)
   assert.throws(() => read({ prices: [dollars, { ...dollars, currency: 'EUR' }] }), /exactly one price/)
@@ -73,6 +79,10 @@ test('admin prices are checked, and only what was sent is returned', () => {
   assert.throws(() => read({ prices: [{ ...dollars, currency: 'XX1' }] }), /not a currency/)
   assert.throws(() => read({ prices: [{ ...naira, countries: ['ZZ'] }, dollars] }), /not a country/)
   for (const perEmployee of [-1, 1.5, 'x']) assert.throws(() => read({ prices: [{ ...dollars, perEmployee }] }), /whole number/)
+  const following = { currency: 'USD', followsCurrency: 'ngn', countries: [] }
+  assert.equal(read({ prices: [naira, following] }).prices[1].followsCurrency, 'NGN')
+  assert.throws(() => read({ prices: [naira, { ...following, followsCurrency: 'EUR' }] }), /can only follow a currency/)
+  assert.throws(() => read({ prices: [naira, { ...following, followsCurrency: 'USD' }] }), /can only follow a currency/)
   assert.throws(() => read({ yearlyDiscount: 101 }), /0 to 100/)
   assert.throws(() => read({ model: 'free' }))
 })
@@ -101,6 +111,35 @@ test('the plans on sale are the agreed ones', () => {
   assert.deepEqual(standard('starter').featureList.sort(), starterApps)
   assert.deepEqual(standard('growth').featureList.sort(), [...starterApps, 'Experience Management', 'Performance Management', 'Recruiter'].sort())
   assert.equal(standard('group').featureList.length, PLAN_FEATURES.length)
+})
+
+test('dollar prices are the naira prices at the exchange rate', () => {
+  const dollars = slug => {
+    const { perEmployee, minimum, extraCountry } = standard(slug).pricing.prices.find(price => price.currency === 'USD')
+    return [perEmployee, minimum, extraCountry]
+  }
+  assert.deepEqual(dollars('starter'), [200, 6000, null])
+  assert.deepEqual(dollars('growth'), [320, 16000, null])
+  assert.deepEqual(dollars('group'), [400, 80000, 12000])
+  assert.equal(exchangeRate(table, 'USD', 'NGN'), 1250)
+  assert.equal(exchangeRate(table, 'NGN', 'KES'), 0.1)
+  // Cents below $10, whole dollars from there.
+  assert.equal(convertAmount(250000, 1 / 1388.621653), 180)
+  assert.equal(convertAmount(7500000, 1 / 1388.621653), 5400)
+  assert.throws(() => applyExchangeRates(STANDARD_PLANS[0].pricing.prices, null), { code: 'NO_EXCHANGE_RATE' })
+  // Prices entered by hand are left alone.
+  const own = [{ currency: 'USD', perEmployee: 999, minimum: 1, countries: [] }]
+  assert.deepEqual(applyExchangeRates(own, null), own)
+})
+
+test('only a complete answer from the rate service is used', async () => {
+  const answer = (body, ok = true) => fetchExchangeRates({ fetchImpl: async () => ({ ok, json: async () => body }) })
+  const good = { result: 'success', base_code: 'USD', time_last_update_unix: 1798848151, rates: { USD: 1, NGN: 1388.62, BAD: -1, '$where': 1 } }
+  const read = await answer(good)
+  assert.deepEqual(read.rates, { USD: 1, NGN: 1388.62 })
+  assert.equal(read.publishedAt.toISOString(), '2027-01-02T00:02:31.000Z')
+  await assert.rejects(answer(good, false))
+  for (const bad of [null, { ...good, result: 'error' }, { ...good, base_code: 'EUR' }, { ...good, rates: { USD: 1 } }, { ...good, rates: { USD: 1, NGN: 0 } }]) await assert.rejects(answer(bad))
 })
 
 test('Group includes 3 countries and charges for each one after that', () => {

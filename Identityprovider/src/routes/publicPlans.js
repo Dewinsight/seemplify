@@ -1,5 +1,6 @@
 import express from 'express'
 import { subscriptionService } from '../services/subscriptionService.js'
+import { exchangeRate, getExchangeRateTable } from '../services/planExchangeRates.js'
 import { PlanPricingError, describeQuote, quotePlan } from '../utils/planPricing.js'
 
 const router = express.Router()
@@ -49,6 +50,23 @@ router.get('/', async (req, res) => {
   } catch (error) {
     console.error('Error fetching public plans:', error)
     res.status(500).json({ error: 'Failed to fetch plans' })
+  }
+})
+
+/**
+ * GET /api/plans/exchange-rate
+ * The naira rate that dollar prices follow, for the website's pricing page
+ */
+router.get('/exchange-rate', async (_req, res) => {
+  try {
+    const table = await getExchangeRateTable()
+    const rate = exchangeRate(table, 'USD', 'NGN')
+    if (!rate) return res.status(503).json({ error: 'There is no exchange rate yet' })
+    res.set('Cache-Control', 'public, max-age=300')
+    res.json({ from: 'USD', to: 'NGN', rate, publishedAt: table.publishedAt })
+  } catch (error) {
+    console.error('Error reading the exchange rate:', error)
+    res.status(500).json({ error: 'Failed to read the exchange rate' })
   }
 })
 

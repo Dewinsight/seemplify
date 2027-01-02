@@ -14,6 +14,7 @@ import {
 import { createEmptyPlanFeatures } from '../config/planFeatures.js'
 import { createEmptyPlanLimits } from '../config/planLimits.js'
 import { PlanPricingError, normalizeCountryCode, quotePlan, readEmployeeCount } from '../utils/planPricing.js'
+import { withCurrentPrices } from './planExchangeRates.js'
 import { listCountries } from './geographyService.js'
 
 const EMPTY_EFFECTIVE_FEATURES = Object.freeze(createEmptyPlanFeatures())
@@ -87,6 +88,7 @@ class SubscriptionService {
   async createPlan(planData, createdBy) {
     const plan = new Plan({
       ...planData,
+      pricing: await withCurrentPrices(planData.pricing),
       createdBy
     })
     return plan.save()
@@ -103,7 +105,7 @@ class SubscriptionService {
 
     const { pricing, limits, ...rest } = planData
     // Only the prices and limits that were sent change; the others stay.
-    if (pricing) plan.set('pricing', { ...plan.pricing.toObject(), ...pricing })
+    if (pricing) plan.set('pricing', await withCurrentPrices({ ...plan.pricing.toObject(), ...pricing }))
     if (limits) plan.set('limits', { ...plan.limits.toObject(), ...limits })
     Object.assign(plan, rest, { updatedBy })
     return plan.save()

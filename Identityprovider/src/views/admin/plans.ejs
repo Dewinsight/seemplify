@@ -164,7 +164,7 @@
 
           <div class="admin-form-group">
             <label class="admin-form-label" for="planSlug">Slug (URL-friendly identifier) *</label>
-            <input type="text" id="planSlug" name="slug" class="admin-form-input" required placeholder="e.g., professional" pattern="[a-z0-9-]+" style="text-transform: lowercase;">
+            <input type="text" id="planSlug" name="slug" class="admin-form-input" required placeholder="e.g., professional" pattern="[a-z0-9\-]+" style="text-transform: lowercase;">
             <small style="color: var(--muted);">Only lowercase letters, numbers, and hyphens</small>
           </div>
 
@@ -375,7 +375,7 @@
             <input type="number" id="${id}each" class="admin-form-input" data-price="perEmployee" min="0" step="0.01" required>
           </div>
           <div class="admin-form-group">
-            <label class="admin-form-label" for="${id}minimum">Least a company pays, a month</label>
+            <label class="admin-form-label" for="${id}minimum">Plan price: the least a company pays, a month</label>
             <input type="number" id="${id}minimum" class="admin-form-input" data-price="minimum" min="0" step="0.01" required>
           </div>
           <div class="admin-form-group">
@@ -383,6 +383,10 @@
             <input type="number" id="${id}extra" class="admin-form-input" data-price="extraCountry" min="0" step="0.01" placeholder="Leave empty if not sold">
           </div>
         </div>
+        <label class="admin-form-checkbox" data-follow>
+          <input type="checkbox">
+          <span>Follow the first price at the daily exchange rate</span>
+        </label>
         <div class="admin-form-group">
           <label class="admin-form-label" for="${id}countries">Countries billed in this currency</label>
           <select id="${id}countries" class="admin-form-select" data-price="countries" multiple size="5">
@@ -399,14 +403,31 @@
       row.querySelector('[data-price="perEmployee"]').value = price.perEmployee === undefined ? '' : price.perEmployee / 100;
       row.querySelector('[data-price="minimum"]').value = price.minimum === undefined ? '' : price.minimum / 100;
       row.querySelector('[data-price="extraCountry"]').value = price.extraCountry == null ? '' : price.extraCountry / 100;
-      row.querySelector('button').addEventListener('click', () => row.remove());
+      row.querySelector('button').addEventListener('click', () => { row.remove(); showFollowing(); });
+      row.querySelector('[data-follow] input').checked = Boolean(price.followsCurrency);
+      row.querySelector('[data-follow] input').addEventListener('change', showFollowing);
       document.getElementById('priceRows').append(row);
+      showFollowing();
+    }
+
+    // The first price has its own amounts. The others can follow it; the server fills those in.
+    function showFollowing() {
+      document.querySelectorAll('.price-row').forEach((row, index) => {
+        const follow = row.querySelector('[data-follow]');
+        follow.hidden = index === 0;
+        follow.style.display = index === 0 ? 'none' : '';
+        if (index === 0) follow.querySelector('input').checked = false;
+        ['perEmployee', 'minimum', 'extraCountry'].forEach(key => {
+          row.querySelector(`[data-price="${key}"]`).disabled = follow.querySelector('input').checked;
+        });
+      });
     }
 
     // Prices are stored in hundredths of the currency.
     function readPriceRows() {
       return Array.from(document.querySelectorAll('.price-row')).map(row => ({
         currency: row.querySelector('[data-price="currency"]').value,
+        followsCurrency: row.querySelector('[data-follow] input').checked ? document.querySelector('.price-row [data-price="currency"]').value : null,
         perEmployee: Math.round(Number(row.querySelector('[data-price="perEmployee"]').value) * 100),
         minimum: Math.round(Number(row.querySelector('[data-price="minimum"]').value) * 100),
         extraCountry: row.querySelector('[data-price="extraCountry"]').value === '' ? null : Math.round(Number(row.querySelector('[data-price="extraCountry"]').value) * 100),

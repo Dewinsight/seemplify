@@ -106,6 +106,7 @@ import { registerCampaignConversion, resolveVisitorTouches } from './services/ma
 import { samlIdPService as samlService } from './services/samlService.js'
 import { billingCountryOf, subscriptionService } from './services/subscriptionService.js'
 import { listCountries } from './services/geographyService.js'
+import { exchangeRate, getExchangeRateTable, startPlanPriceUpdates } from './services/planExchangeRates.js'
 import { normalizeCountryCode, planPriceCard, readEmployeeCount, sellsExtraCountries } from './utils/planPricing.js'
 import cloudinary, { isCloudinaryConfigured } from './services/cloudinaryService.js'
 import { hydrateMediaConfigurationEnvironment, seedMediaConfigurationFromEnvironment } from './services/mediaPlatformConfigurationService.js'
@@ -3787,6 +3788,12 @@ async function logAppLaunchActivity({ req, account = null, app = null, appId = n
   }
 }
 
+/** The country Cloudflare saw the visitor in, when we know it. Only a first guess: people can change it. */
+function visitorCountry(req) {
+  const code = normalizeCountryCode(req.get('cf-ipcountry'))
+  return listCountries().some(country => country.code === code) ? code : ''
+}
+
 // Public Plans Page - View available subscription plans
 app.get('/plans', async (req, res) => {
   res.set('Cache-Control', 'private, no-store')
@@ -3816,7 +3823,8 @@ app.get('/plans', async (req, res) => {
 
     const country = req.query.country !== undefined
       ? normalizeCountryCode(req.query.country)
-      : billingCountryOf(organization)
+      // Before a company tells us, its visitor's country decides the currency shown.
+      : billingCountryOf(organization) || visitorCountry(req)
     const employees = readEmployeeCount(req.query.staff) || staffCount
     const priceCards = Object.fromEntries(plans.map(plan => [
       plan._id.toString(),
@@ -3827,6 +3835,9 @@ app.get('/plans', async (req, res) => {
       user: sessionAccount,
       plans,
       priceCards,
+      dollarRate: plans.some(plan => plan.pricing.prices?.some(price => price.followsCurrency)) && country !== 'NG'
+        ? exchangeRate(await getExchangeRateTable(), 'USD', 'NGN')
+        : null,
       planFeatures: PLAN_FEATURES,
       countries: listCountries(),
       country,
@@ -10608,6 +10619,8 @@ app.listen(PORT, async () => {
   } catch (error) {
     console.error('⚠️ Failed to initialize cleanup jobs:', error)
   }
+
+  startPlanPriceUpdates()
 
   // Initialize subscription lifecycle jobs (runs every 6 hours)
   try {
